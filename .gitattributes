@@ -1,0 +1,16 @@
+# Normalise line endings so commits stop warning about LF -> CRLF.
+* text=auto
+
+*.cs      text diff=csharp
+*.csproj  text
+*.sln     text eol=crlf
+*.slnx    text
+*.json    text
+*.md      text
+*.ps1     text eol=crlf
+
+# Bank exports: keep bytes exactly as the bank produced them, so parser
+# behaviour and any future fixtures are not changed by line-ending rewrites.
+*.csv     -text
+
+*.xlsx    binary

@@ -1,0 +1,26 @@
+# Build output
+bin/
+obj/
+
+# IDE
+.vs/
+.idea/
+*.user
+*.suo
+
+# Generated reports and the statements you drop in - excluded entirely.
+/input/
+/output/
+
+# Personal config. The *.example.json templates are tracked; your real
+# rules.json / categories.json / tags.json (with your name and merchants) are
+# not - keep them in a private folder (e.g. OneDrive) and point the tool at it
+# with --config-dir or the FINANCETRACKER_CONFIG environment variable.
+/config/*.json
+!/config/*.example.json
+
+# Personal Claude Code settings (shared settings live in .claude/settings.json).
+.claude/settings.local.json
+
+# Real bank exports - keep local. Sanitised fixtures can be added later for tests.
+Examples/

@@ -1,0 +1,259 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+Offline replacement for the Spiir app. Parses SEB and Revolut CSV statement
+exports, categorises and tags transactions from JSON config, writes an Excel
+report the user edits by hand afterwards.
+
+Runs fully offline. The only network access is the first NuGet restore. Keep it
+that way — no bank APIs, no telemetry, no cloud services.
+
+## Commands
+
+```powershell
+dotnet build src\FinanceTracker                 # build
+dotnet run --project src\FinanceTracker         # input\*.csv -> output\finance-<data-month>.xlsx
+dotnet run --project src\FinanceTracker -- --dump-csv dump.csv   # flat CSV of parsed rows
+```
+
+Options: `--input <dir>`, `--output <file>`, `--config-dir <dir>`, `--rules <file>`,
+`--categories <file>`, `--tags <file>`, `--dump-csv <file>`. Bank format is sniffed
+from file contents (`IStatementParser.CanParse`), so filenames don't matter.
+
+Config is resolved per file (`ResolveConfig` in `Program.cs`), first hit wins:
+explicit `--rules`/etc. → `<config-dir>/<name>.json` (from `--config-dir` or the
+`FINANCETRACKER_CONFIG` env var) → `config/<name>.json` (git-ignored personal
+copy) → `config/<name>.example.json` (tracked template). The real config is
+personal data and stays out of git; only the `*.example.json` templates are
+tracked. A fresh clone therefore runs on the templates.
+
+There is no test project yet. `--dump-csv` plus the reconciliation checks below is
+how correctness is currently verified.
+
+## Architecture
+
+Five stages, `Program.cs` wires them:
+
+1. **Parse** (`Parsing/`) — each `IStatementParser` sniffs a file and yields
+   normalised `Transaction`s. `Amount` is signed: negative = money out.
+2. **Categorise** (`Categorization/`) — `Categorizer` applies `config/rules.json`,
+   first match wins, falling back to `Uncategorized`.
+3. **Tag** (`Categorization/Tagger.cs`) — applies `config/tags.json`, assigning the
+   second axis (Shared vs Private), falling back to `Untagged`.
+4. **Match transfers** (`Matching/TransferMatcher.cs`) — pairs the two legs of each
+   internal transfer, labelling the rest `unmatched`.
+5. **Write** (`Excel/ReportWriter.cs`) — ClosedXML workbook: Transactions,
+   Transfers, Summary, Categories. The default output name follows the data's
+   month (`finance-2026-06.xlsx`), not the run date, so re-running a month
+   overwrites its file instead of accumulating near-duplicates.
+
+`RuleMatcher` is the one matching engine both rule passes share; `RuleBase` holds
+the common conditions and `MatchesExtra`/`HasExtraCondition` are the hooks a
+subclass extends (`TagRule` uses them for `whenCategory`/`whenSubcategory`).
+
+The three config files are user-owned and are the intended way to change
+behaviour — prefer editing config over adding code.
+
+**The tree is section > category > subcategory** (`config/categories.json`,
+nested). The four sections — `Income`, `Spending`, `Investments`, `Transfers` —
+are fixed in meaning: `Net` excludes `Transfers`, and the family budget counts
+only `Spending`. Nested rather than a flat list plus a section map, so a category
+belongs to exactly one section by construction and cannot be orphaned or
+double-counted.
+
+**The report has exactly one editable classification cell per row**: `Category
+path`, a dropdown holding `Section > Category > Subcategory` (built by
+`ReportWriter.BuildPath`). `Section`, `Category` and `Subcategory` are all
+`INDEX`/`MATCH` formulas over the flat leaf table on the Categories sheet, so one
+choice settles all three and they cannot contradict each other. Keep it that way:
+making any of the three editable again reintroduces the need to update levels by
+hand and lets a row claim a category its subcategory does not belong to.
+
+`SUMIFS` in the Summary keys off the derived columns, not a list of category
+names, so section totals survive tree changes. A category missing from the tree
+resolves to blank and is counted by the `Rows outside a section` check; the writer
+emits `? > Category > Subcategory` for it so the row stays visible rather than
+being filed somewhere plausible.
+
+**Tags are a second, orthogonal axis, not a sub-level of the category tree.**
+Category = what the money went on, tag = whose it is. They deliberately live in
+separate rule lists: folding `tag` into a category rule would chain the two
+dimensions to one first-match decision, so a merchant could not be re-tagged
+without disturbing its category.
+
+## Non-obvious constraints
+
+These were each found the hard way. Breaking them produces *silently wrong
+numbers* or a corrupt file, not an exception.
+
+**Transfer rows are written to a separate `Transfers` sheet** (split by section
+at write time), and **every Summary aggregate is therefore a two-sheet sum**:
+`SUMIFS(Transactions…)+SUMIFS(Transfers…)`. That is what makes re-categorising a
+row across the boundary safe — the row stays on the sheet it was written to but
+keeps counting. Never add a Summary formula that reads only one of the two
+sheets; it will be silently wrong for exactly the rows the user moved.
+
+**The Tagger must run after the Categorizer.** Tag rules match on the category
+just assigned (`whenCategory`), so reordering the two passes silently makes every
+such rule a no-op and dumps everything into `Untagged`.
+
+**`TagRule` conditions are `whenCategory`/`whenSubcategory`, not `category`.** On a
+category `Rule`, `category` is the *output*. Reusing the name would make
+`rules.json` and `tags.json` look identical while meaning opposite things.
+
+**Rules are first-match-wins, and ordering carries meaning.** Specific rules must
+sit above general ones, in `tags.json` (subcategory rules above their category
+rule) as much as in `rules.json`. Two live examples, both load-bearing:
+- The `Investments` rules (`Kids savings`, `Pension savings`, `Savings deposit`…)
+  all describe moves to the user's own accounts, so they must precede
+  `Between own accounts` or the saving is swallowed as a neutral `Transfer`.
+- `Credit card repayment (assign manually)` deliberately routes to
+  `Uncategorized` and must precede the loan rules — SEB describes card
+  repayments as `Krediitkaardi leping .../põhiosa/...`, so removing it files them
+  as `Financial / Loan principal`.
+
+**Transactions and Transfers must each stay a real Excel table** (`TxTable` /
+`TfTable`). The `Month` column is a
+calculated column; that is what auto-fills it when the user inserts a row to split
+a transaction. Without the table, Excel copies formatting but not formulas, the
+new row's `Month` is blank, and the row silently disappears from the Summary's
+per-month columns while still appearing in the Total column — so tests that only
+check totals will pass.
+
+**Never write structured references (`[@Date]`) via ClosedXML.** It produces a
+workbook Excel refuses to open ("Unable to get the Open property"). Use A1-style
+refs (`$A6`); they still register as a calculated column.
+
+**Table names (`TxTable`, `TfTable`) must not equal sheet names.** Table names
+share a namespace with defined names; colliding with a sheet name makes formulas
+ambiguous. The tables are also the interface a future yearly workbook imports
+(Power Query over `output\*.xlsx`), so treat their name and column set as a
+contract: append new columns at the end, never rename or reorder.
+
+**Summary uses generous fixed ranges** (`$G$2:$G$<n+500>`), not table refs, so
+hand-added rows count wherever they land. `SpareRows` in `ReportWriter` governs
+how far dropdowns and conditional formatting extend past the data.
+
+**Never hard-code column letters in a formula** — derive them with `L(ColFoo)`
+from the column constants. Inserting a column once silently pointed the
+conditional formats and a dropdown at the wrong columns, and the workbook still
+opened cleanly.
+
+**`InvariantGlobalization` is on**, so `CultureInfo.GetCultureInfo("et-EE")`
+throws at runtime. Parse locale-specific numbers with an explicit
+`NumberFormatInfo` (see `SebCsvParser`).
+
+**Revolut account names keep their currency** (`Personal Account (EUR)`). The same
+account exists per currency; dropping the suffix merges EUR and USD into one
+total.
+
+## Format notes
+
+**SEB** — flat semicolon CSV, `dd.MM.yyyy`, comma decimals, sign lives in a
+separate `D/C` column. One file may hold several accounts.
+
+**Revolut** — a *report*, not a table: summary blocks, then one transaction table
+per account/pocket, then fund/investment sections. `RevolutCsvParser` is a state
+machine that only imports the `Current Accounts Transaction Statements` section.
+
+## Transfers
+
+Money between the user's own accounts is the `Transfer` category — the whole of
+the `Transfers` section — excluded from `Net` and tagged `Private` by default, so
+it never reaches the family view.
+
+Revolut pockets appear twice (leaving the main account, entering the pocket).
+Both are imported so each account reconciles, and both are `Transfer`, so they
+cancel: **`Transfer / Pocket transfer` ≈ 0.00 in the Summary is a sanity check —
+if it drifts from zero, pocket parsing broke.**
+
+`TransferMatcher` pairs the legs (same amount/currency, opposite signs, different
+accounts, within 5 days) and gives each pair a shared `T00x` id. Both legs always
+survive — collapsing them would break per-account reconciliation. The matcher only
+labels.
+
+**Only `Transfer` rows are eligible to pair, and that restriction is load-bearing:**
+June 2026 holds a €2,220.00 savings withdrawal and a €2,220.00 camper van rental.
+Widen the candidate set beyond `Transfer` and they match each other.
+
+**A generic bank description is not proof the money stayed with the user.**
+`Mobile payment` is SEB's label for any phone-initiated payment; paying a friend
+reads identically to moving money to your own account. That rule therefore also
+requires the user's own name via `regex`. Filing a real payment as a `Transfer`
+drops it out of spending *and* the family budget silently, whereas failing to
+match leaves it `Uncategorized` and visible — always prefer that direction. Apply
+the same suspicion to any new rule keyed on a bank's generic wording.
+
+The window exists because banks book the same transfer on different days (one June
+transfer: Revolut credits on the 17th, SEB settles on the 18th). Widening it mostly
+buys false pairings between unrelated round amounts.
+
+Identical amounts moving between the same accounts within the window pair
+arbitrarily (nearest date wins). Aggregates are unaffected; only which `T00x` links
+to which is.
+
+## Verifying changes
+
+**Reconciliation invariant:** each Revolut account's parsed transactions must sum
+exactly to its stated closing minus opening balance (from the summary block at the
+top of the export). Check with `--dump-csv` and summing by account. This is what
+caught the EUR/USD account-merging bug. SEB exports carry no balances, so only the
+row count can be checked.
+
+**Tag partition invariant:** every transaction carries exactly one tag, so for any
+category row in the Summary, `Shared + Private + Untagged` must equal `Total`, and
+the per-tag spending rows must sum to total spending. If they drift, tagging is
+double-counting or dropping rows.
+
+**Transfer invariant:** matched pairs cancel by construction, so the Summary's
+`One-sided transfers` figure must equal the `Transfers` section total exactly
+(286.18 in the June 2026 data). If it doesn't, the matcher paired rows it
+shouldn't have. A leg that unexpectedly becomes one-sided is the signal that a
+statement is missing or a parser broke.
+
+**Section invariant:** `Net (excl. Transfers)` must equal Income + Spending +
+Investments (1,775.73 in the June 2026 data), and `Rows outside a section` must be
+0. A non-zero count means a category is not in the tree: such rows still reach Net
+but appear in none of the four blocks.
+
+**Currency invariant:** the Summary adds `Amount` regardless of `Currency`, so
+the `Non-EUR rows` check (base currency = the dominant one in the data) must be
+0; a non-zero count means totals are mixing currencies and those rows need
+converting. The checks sit at the top of the Summary (rows 4–8; the month header
+is row 10) — test scripts that scan for them should search by label, not row.
+
+**Excel is installed (16.0) and drivable via COM from PowerShell.** Formulas,
+dropdowns and data validation are inert strings until Excel opens them, so
+workbook changes are not verified by ClosedXML round-tripping. Open the report,
+`CalculateFullRebuild()`, then assert on computed values; check `SpecialCells(-4123, 16)`
+for formula errors. Exercise the real workflows — re-assign a category, insert a
+split row, append at the bottom — and assert the **per-month column** (not just
+Total) tracks them. This caught three bugs that all looked fine on paper.
+
+Kill stray `EXCEL` processes between runs; a file that fails to open with "Unable
+to get the Open property" usually means the workbook is corrupt, not that COM broke
+(confirm by opening a fresh workbook).
+
+## Data handling
+
+The repo is meant to be publishable as a public template, so **personal data is
+kept out of git**:
+- `config/*.json` (real rules with the user's name and their merchants) is
+  git-ignored; only the sanitised `config/*.example.json` templates are tracked.
+- `input/` (bank CSVs) and `output/` (generated reports) are git-ignored
+  entirely — no `.gitkeep`; the tool creates them as needed.
+- `Examples/` holds the user's real bank exports and is git-ignored — real IBANs
+  and transaction history.
+
+Never commit any of these, and don't paste account numbers, the user's name, or
+counterparty names into commit messages, code, or the `*.example.json` templates.
+When editing the example templates, keep them to common/placeholder merchants and
+the `YOUR NAME` placeholder. Sanitised fixtures for
+tests are wanted, but the personal details must be stripped first.
+
+Categorisation touches the user's money. When a merchant is genuinely ambiguous,
+leave it `Uncategorized` (highlighted yellow for manual assignment) rather than
+guessing — that is a valid end state, not a gap to close.

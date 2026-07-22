@@ -1,0 +1,235 @@
+{
+  "$comment": [
+    "EXAMPLE categorisation rules - a public template. Copy this to rules.json",
+    "(or to your personal config folder) and edit it with your own merchants.",
+    "The merchants below are common examples, not a complete list.",
+    "",
+    "FIRST MATCH WINS, so put specific rules above general ones.",
+    "A rule matches when every condition you specify is true. Available conditions:",
+    "  any          - list of substrings; matches if ANY appears in the text (case-insensitive)",
+    "  all          - list of substrings; matches only if ALL appear",
+    "  regex        - .NET regex, case-insensitive",
+    "  bank         - 'SEB' or 'Revolut'",
+    "  account      - substring of the account name, e.g. 'Subscriptions'",
+    "  direction    - 'out' (money out) or 'in' (money in)",
+    "  amountMin    - matches when abs(amount) >= this",
+    "  amountMax    - matches when abs(amount) <= this",
+    "The text searched is: Description + Counterparty + the bank's own category."
+  ],
+  "rules": [
+    {
+      "name": "Salary",
+      "any": [ "Salary" ],
+      "direction": "in",
+      "category": "Income",
+      "subcategory": "Salary"
+    },
+    {
+      "name": "Rent received",
+      "any": [ "Rent payment" ],
+      "direction": "in",
+      "category": "Income",
+      "subcategory": "Rent income"
+    },
+
+    {
+      "$comment": "INVESTMENTS. These all move money to or from your own accounts, so they must stay ABOVE the generic 'Between own accounts' rule below - otherwise they are swallowed as neutral Transfers and the saving becomes invisible.",
+      "name": "Kids savings",
+      "any": [ "for child savings" ],
+      "category": "Investments",
+      "subcategory": "Child savings"
+    },
+    {
+      "name": "Pension savings",
+      "any": [ "for pension savings" ],
+      "category": "Investments",
+      "subcategory": "Pension"
+    },
+    {
+      "name": "Investment account top-up",
+      "any": [ "Transfer to investment account" ],
+      "category": "Investments",
+      "subcategory": "Securities"
+    },
+    {
+      "$comment": "Money in or out of a savings deposit. Positive = withdrawal, i.e. disinvestment. If the deposit account is not in the export, without this rule these legs sit as one-sided Transfers and leave the Transfers total unexplained.",
+      "name": "Savings deposit",
+      "any": [ "savings deposit" ],
+      "category": "Investments",
+      "subcategory": "Savings deposit"
+    },
+
+    {
+      "name": "Revolut pocket transfers",
+      "any": [ "To pocket", "From pocket", "Pocket Withdrawal" ],
+      "category": "Transfer",
+      "subcategory": "Pocket transfer"
+    },
+    {
+      "name": "SEB round-ups",
+      "any": [ "Digikassa" ],
+      "category": "Transfer",
+      "subcategory": "Between own accounts"
+    },
+    {
+      "$comment": "Descriptions that say on their face that this is an own-account move. Replace YOUR NAME with your own name as it appears on statements.",
+      "name": "Between own accounts",
+      "any": [
+        "Transfer to own account",
+        "Transfer between own accounts",
+        "Payment between own accounts",
+        "Transfer to personal account",
+        "Payment from YOUR NAME",
+        "Top up"
+      ],
+      "category": "Transfer",
+      "subcategory": "Between own accounts"
+    },
+    {
+      "$comment": "'Mobile payment' is many banks' generic label for ANY phone-initiated payment, not a statement that the money stayed with you - pay a friend that way and it reads identically. So this rule ALSO demands your own name on the counterparty: both conditions must hold. Matching on the phrase alone would file a payment to a friend as a neutral transfer and silently drop it out of spending and the family budget. Replace the regex below with your own name, e.g. (jane\\s+doe|doe\\s+jane). If the name is ever spelled differently the rule simply misses, leaving the row Uncategorized and visible - the safe direction to fail.",
+      "name": "Mobile payment to own account",
+      "any": [ "Mobile payment" ],
+      "regex": "(your\\s+full\\s+name)",
+      "category": "Transfer",
+      "subcategory": "Between own accounts"
+    },
+    {
+      "$comment": "Deliberately left Uncategorized so you can assign it by hand: the card's own spending is not in these exports, so the repayment should not silently vanish into a Transfer. This rule must stay ABOVE the loan rules further down - SEB card repayment descriptions contain '/põhiosa/', so deleting this rule would file card repayments as Financial / Loan principal rather than leaving them for review.",
+      "name": "Credit card repayment (assign manually)",
+      "any": [ "Krediitkaardi leping" ],
+      "category": "Uncategorized",
+      "subcategory": "Uncategorized"
+    },
+
+    {
+      "name": "Fuel stations",
+      "any": [ "Circle K", "Neste", "Alexela", "Olerex", "Shell" ],
+      "category": "Transport",
+      "subcategory": "Fuel"
+    },
+    {
+      "name": "Parking",
+      "any": [ "Europark", "Parkimine", "EasyPark" ],
+      "category": "Transport",
+      "subcategory": "Parking"
+    },
+    { "name": "Car lease", "any": [ "Liising", "Leasing" ], "category": "Transport", "subcategory": "Car lease" },
+    { "name": "Car insurance", "any": [ "Kindlustus", "Insurance" ], "direction": "out", "amountMax": 200, "category": "Transport", "subcategory": "Car insurance" },
+    { "name": "Car rental", "any": [ "Sixt", "Hertz", "Rent a car" ], "category": "Travel", "subcategory": "Car rental" },
+
+    {
+      "name": "Groceries",
+      "any": [ "Lidl", "Selver", "Rimi", "Maxima", "Coop", "Prisma", "Barbora" ],
+      "category": "Groceries",
+      "subcategory": "Supermarket"
+    },
+
+    {
+      "$comment": "The Canteen rule must stay above the Restaurants rule - a work canteen is usually tagged Private while eating out is Shared.",
+      "name": "Canteen",
+      "any": [ "Canteen", "Staff restaurant" ],
+      "category": "Eating out",
+      "subcategory": "Canteen"
+    },
+    {
+      "name": "Restaurants & cafes",
+      "any": [ "Restaurant", "Ravintola", "Resto", "Cafe", "Coffee", "Kohvik", "Starbucks" ],
+      "category": "Eating out",
+      "subcategory": "Restaurant"
+    },
+    {
+      "name": "Takeaway",
+      "any": [ "Wolt", "Bolt Food", "Pizza", "Sushi" ],
+      "category": "Eating out",
+      "subcategory": "Takeaway"
+    },
+
+    { "name": "Electricity", "any": [ "Enefit", "Eesti Energia" ], "category": "Home", "subcategory": "Electricity" },
+    { "name": "Gas", "any": [ "Elenger", "Gaas" ], "category": "Home", "subcategory": "Gas" },
+    { "name": "Water", "any": [ "Veevärk", "Water" ], "category": "Home", "subcategory": "Water" },
+    { "name": "Waste", "any": [ "Keskkonnateenused", "Waste" ], "category": "Home", "subcategory": "Waste" },
+    { "name": "Security", "any": [ "G4S" ], "category": "Home", "subcategory": "Security" },
+    { "name": "Home maintenance", "any": [ "Haldus", "Maintenance" ], "category": "Home", "subcategory": "Maintenance" },
+    {
+      "name": "Furniture & DIY",
+      "any": [ "Bauhaus", "IKEA", "K-Rauta", "Bauhof", "Depo" ],
+      "category": "Home",
+      "subcategory": "Furniture & DIY"
+    },
+    { "name": "Garden", "any": [ "Aiand", "Garden" ], "category": "Home", "subcategory": "Garden" },
+
+    { "name": "Telecom", "any": [ "Telia", "Elisa", "Tele2" ], "category": "Subscriptions", "subcategory": "Mobile & Internet" },
+    {
+      "name": "Software & cloud subscriptions",
+      "any": [ "Anthropic", "OpenAI", "Github", "Google", "Microsoft", "Apple" ],
+      "category": "Subscriptions",
+      "subcategory": "Software"
+    },
+    { "name": "Streaming", "any": [ "Spotify", "Netflix", "Youtube", "Disney" ], "category": "Subscriptions", "subcategory": "Streaming" },
+
+    { "name": "Sport club", "any": [ "MyFitness", "Gym", "Spordiklubi" ], "category": "Health & Beauty", "subcategory": "Sport" },
+    {
+      "$comment": "Barbers and beauty salons share one subcategory.",
+      "name": "Barber & beauty",
+      "any": [ "Barber", "Beauty", "Salon", "Maniküür", "Pediküür" ],
+      "category": "Health & Beauty",
+      "subcategory": "Beauty"
+    },
+    { "name": "Pharmacy", "any": [ "Apotheka", "Benu", "Apteek", "Pharmacy" ], "category": "Health & Beauty", "subcategory": "Pharmacy" },
+
+    { "name": "Kids education", "any": [ "Lasteaed", "Kool", "Eelkool" ], "category": "Kids", "subcategory": "Education" },
+    { "name": "Toys", "any": [ "Toys", "Mängu" ], "category": "Kids", "subcategory": "Toys & clothes" },
+
+    { "name": "Pension fund", "any": [ "Pensionikeskus", "Pension Fund" ], "category": "Investments", "subcategory": "Pension" },
+    {
+      "name": "Insurance",
+      "any": [ "Life and Pension", "kindlustuse", "Poliis nr" ],
+      "category": "Financial",
+      "subcategory": "Insurance"
+    },
+    { "name": "Loan interest", "any": [ "/intress/" ], "category": "Financial", "subcategory": "Loan interest" },
+    { "name": "Loan principal", "any": [ "/põhiosa/" ], "category": "Financial", "subcategory": "Loan principal" },
+    {
+      "name": "Bank fees",
+      "any": [ "Esmaklassiline pakett", "kuutasu", "Service fee" ],
+      "category": "Financial",
+      "subcategory": "Bank fees"
+    },
+
+    { "name": "ATM withdrawals", "any": [ "Väljamakse", "ATM" ], "category": "Cash", "subcategory": "ATM" },
+
+    {
+      "$comment": "Ferries and flights share one subcategory: both are getting there.",
+      "name": "Flights & ferries",
+      "any": [ "Ryanair", "airBaltic", "Finnair", "Wizz", "Lufthansa", "Tallink", "Viking Line" ],
+      "category": "Travel",
+      "subcategory": "Flights"
+    },
+    {
+      "name": "Accommodation",
+      "any": [ "Booking.com", "Airbnb", "Hotel", "Hotelli", "Camping" ],
+      "category": "Travel",
+      "subcategory": "Hotels"
+    },
+
+    {
+      "name": "Concerts & cinema",
+      "any": [ "Apollo Kino", "Forum Cinemas", "Cinema" ],
+      "category": "Leisure",
+      "subcategory": "Concerts & cinema"
+    },
+    {
+      "name": "Events & tickets",
+      "any": [ "Ticketmaster", "Piletilevi", "Piletimaailm" ],
+      "category": "Leisure",
+      "subcategory": "Events & tickets"
+    },
+
+    {
+      "name": "General shopping",
+      "any": [ "Amazon", "Zalando" ],
+      "category": "Shopping",
+      "subcategory": "Other shopping"
+    }
+  ]
+}

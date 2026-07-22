@@ -1,0 +1,49 @@
+{
+  "$comment": [
+    "The category tree: SECTION > Category > Subcategory.",
+    "",
+    "Sections are the four top-level blocks of the report and are fixed in meaning:",
+    "  Income      - money coming in",
+    "  Spending    - money consumed; this is what the family budget is about",
+    "  Investments - money moved into (or back out of) pension, securities, savings",
+    "  Transfers   - moves between your own accounts; neutral, excluded from Net",
+    "",
+    "In the report you pick one value per row - 'Section > Category > Subcategory'",
+    "- and all three levels are derived from it. A category belongs to exactly one",
+    "section, so nothing can be orphaned, double-counted, or left contradicting",
+    "itself.",
+    "",
+    "Sections and categories are shown in the order they appear here."
+  ],
+  "categories": {
+    "Income": {
+      "Income": [ "Salary", "Rent income", "Refunds", "Other income" ]
+    },
+
+    "Spending": {
+      "Home": [ "Rent", "Electricity", "Gas", "Water", "Waste", "Security", "Internet & TV", "Maintenance", "Furniture & DIY", "Garden" ],
+      "Transport": [ "Fuel", "Parking", "Car lease", "Car insurance", "Car maintenance", "Public transport" ],
+      "Groceries": [ "Supermarket", "Convenience" ],
+      "Eating out": [ "Restaurant", "Canteen", "Takeaway" ],
+      "Health & Beauty": [ "Pharmacy", "Doctor", "Beauty", "Sport" ],
+      "Kids": [ "Education", "Activities", "Toys & clothes" ],
+      "Subscriptions": [ "Software", "Streaming", "Cloud", "Mobile & Internet" ],
+      "Shopping": [ "Clothing", "Electronics", "Home goods", "Other shopping" ],
+      "Travel": [ "Flights", "Hotels", "Car rental", "Activities", "Other travel" ],
+      "Leisure": [ "Events & tickets", "Concerts & cinema", "Hobbies", "Books & games" ],
+      "Gifts": [ "Gifts" ],
+      "Financial": [ "Loan principal", "Loan interest", "Bank fees", "Insurance" ],
+      "Private debt": [ "Private debt" ],
+      "Cash": [ "ATM" ],
+      "Uncategorized": [ "Uncategorized" ]
+    },
+
+    "Investments": {
+      "Investments": [ "Pension", "Securities", "Child savings", "Savings deposit" ]
+    },
+
+    "Transfers": {
+      "Transfer": [ "Between own accounts", "Pocket transfer", "Credit card payment" ]
+    }
+  }
+}
