@@ -176,8 +176,9 @@ survive — collapsing them would break per-account reconciliation. The matcher 
 labels.
 
 **Only `Transfer` rows are eligible to pair, and that restriction is load-bearing:**
-June 2026 holds a €2,220.00 savings withdrawal and a €2,220.00 camper van rental.
-Widen the candidate set beyond `Transfer` and they match each other.
+a single month can hold two unrelated payments of the same round amount (e.g. a
+savings withdrawal and a holiday rental). Widen the candidate set beyond
+`Transfer` and they match each other.
 
 **A generic bank description is not proof the money stayed with the user.**
 `Mobile payment` is SEB's label for any phone-initiated payment; paying a friend
@@ -187,8 +188,8 @@ drops it out of spending *and* the family budget silently, whereas failing to
 match leaves it `Uncategorized` and visible — always prefer that direction. Apply
 the same suspicion to any new rule keyed on a bank's generic wording.
 
-The window exists because banks book the same transfer on different days (one June
-transfer: Revolut credits on the 17th, SEB settles on the 18th). Widening it mostly
+The window exists because banks book the same transfer on different days (one bank
+can credit a transfer a day or two before the other settles it). Widening it mostly
 buys false pairings between unrelated round amounts.
 
 Identical amounts moving between the same accounts within the window pair
@@ -209,15 +210,14 @@ the per-tag spending rows must sum to total spending. If they drift, tagging is
 double-counting or dropping rows.
 
 **Transfer invariant:** matched pairs cancel by construction, so the Summary's
-`One-sided transfers` figure must equal the `Transfers` section total exactly
-(286.18 in the June 2026 data). If it doesn't, the matcher paired rows it
-shouldn't have. A leg that unexpectedly becomes one-sided is the signal that a
-statement is missing or a parser broke.
+`One-sided transfers` figure must equal the `Transfers` section total exactly. If
+it doesn't, the matcher paired rows it shouldn't have. A leg that unexpectedly
+becomes one-sided is the signal that a statement is missing or a parser broke.
 
 **Section invariant:** `Net (excl. Transfers)` must equal Income + Spending +
-Investments (1,775.73 in the June 2026 data), and `Rows outside a section` must be
-0. A non-zero count means a category is not in the tree: such rows still reach Net
-but appear in none of the four blocks.
+Investments, and `Rows outside a section` must be 0. A non-zero count means a
+category is not in the tree: such rows still reach Net but appear in none of the
+four blocks.
 
 **Currency invariant:** the Summary adds `Amount` regardless of `Currency`, so
 the `Non-EUR rows` check (base currency = the dominant one in the data) must be
