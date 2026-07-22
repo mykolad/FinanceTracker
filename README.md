@@ -14,8 +14,7 @@ network access is the one-time NuGet restore when you first build.
 ## Quick start
 
 ```powershell
-# 1. Drop your CSV exports into input/  (any filename, both banks can sit together)
-copy "Examples\*.csv" input\
+# 1. Drop your SEB / Revolut CSV exports into input/  (any filename, both banks can sit together)
 
 # 2. Run
 dotnet run --project src\FinanceTracker
@@ -32,7 +31,7 @@ in any particular way.
 | Option | Default | Purpose |
 | --- | --- | --- |
 | `--input <dir>` | `input/` | Folder to scan for `*.csv` |
-| `--output <file>` | `output/finance-<data month>.xlsx` | Report path. The default follows the data's month (`finance-2026-06.xlsx`), so re-running June always overwrites June's file |
+| `--output <file>` | `output/finance-<data month>.xlsx` | Report path. The default follows the data's month (e.g. `finance-2026-06.xlsx`), so re-running a month always overwrites that month's file |
 | `--config-dir <dir>` | – | Folder holding your personal `rules.json` / `categories.json` / `tags.json` (see below) |
 | `--rules <file>` | resolved (see below) | Categorisation rules |
 | `--categories <file>` | resolved (see below) | Category tree |
@@ -60,7 +59,7 @@ Four sheets:
   `Tag rule` columns explain why a row was filed where it was; they are grouped
   and collapsed — the `+` button above `Notes` unfolds them.
 - **Transfers** – the same table, but only moves between your own accounts. They
-  get a sheet of their own because 160-odd correctly matched pocket legs would
+  get a sheet of their own because the many correctly-matched pocket legs would
   bury the rows that actually need review. One-sided legs are highlighted blue.
   Editing works identically on both sheets, and the Summary always counts both —
   re-categorise a "transfer" into real spending (or the reverse) and it keeps
@@ -153,8 +152,8 @@ dotnet run --project src\FinanceTracker
 # or per-run:  dotnet run --project src\FinanceTracker -- --config-dir "<that folder>"
 ```
 
-`input/` (your CSV exports) and `output/` (the generated reports) are excluded
-from git entirely, for the same reason. Both are created as needed.
+`input/` (your CSV exports) and `output/` (the generated reports) are kept in the
+repo as empty folders; their contents are git-ignored, for the same reason.
 
 ## Configuring categories
 
@@ -234,22 +233,22 @@ Anything no rule matches becomes `Untagged` and is highlighted, rather than bein
 guessed into your family budget. `Shopping / Other shopping`, `Cash / ATM` and
 uncategorised rows are deliberately left there. Transfers are exempt —
 they never reach a total, so the report ignores them when counting untagged rows
-instead of nagging about 160-odd pocket transfers.
+instead of nagging about the many pocket transfers.
 
 Ordering bites in practice: `"Transfer to personal account, for child savings"`
 is both an own-account transfer and real saving. The `Kids savings` rule sits
 above the generic `Between own accounts` rule so it wins — flip the order and
-that €81 disappears into `Transfer` and is never counted as saving.
+that saving disappears into `Transfer` and is never counted as saving.
 
 The tool warns on startup if a rule assigns a category that
 `categories.json` doesn't define (such rows would be missing from the Summary).
 
 ## How the two formats are handled
 
-**SEB** (`kontovv*.csv`) — semicolon-delimited, `dd.MM.yyyy`, comma decimals, and
-a separate `D/C` column that carries the sign. One file can hold several accounts.
+**SEB** — semicolon-delimited, `dd.MM.yyyy`, comma decimals, and a separate `D/C`
+column that carries the sign. One file can hold several accounts.
 
-**Revolut** (`consolidated_statement*.csv`) — not a flat table but a report:
+**Revolut** — not a flat table but a report:
 summary blocks, then one transaction table per account/pocket, then fund and
 investment sections. Only the current-accounts transaction tables are imported.
 Account names keep their currency (`Personal Account (EUR)`) because the same
@@ -274,12 +273,12 @@ gets a shared id in the `Transfer` column (`T007`), so you can see the two halve
 of one movement.
 
 The 5-day window is there because the banks book the same transfer on different
-days — in the June 2026 data, one €96.00 transfer is credited by Revolut on the
-17th and settled by SEB on the 18th.
+days — one bank can credit a transfer a day or two before the other settles it.
 
-Only `Transfer` rows are ever paired. That restriction is doing real work: June
-contains a €2,220.00 savings withdrawal and a €2,220.00 camper van rental, which
-would otherwise look like a perfect match.
+Only `Transfer` rows are ever paired. That restriction is doing real work: a
+single month can hold two unrelated payments of the same round amount — say a
+savings withdrawal and a holiday rental — which would otherwise look like a
+perfect match.
 
 **A leg with no counterpart is labelled `unmatched`** (highlighted blue) and
 counted on the Summary as `One-sided transfers`. That figure always equals the
@@ -287,31 +286,32 @@ counted on the Summary as `One-sided transfers`. That figure always equals the
 exactly the one-sided legs.
 
 Usually one-sided is benign — it just means the other account is not in the
-export. June's are an Apple Pay top-up from an outside card and SEB Digikassa
-round-ups. But it is also what a missing statement or a broken parser looks like,
-which is why it is reported rather than buried.
+export. Common cases are a top-up from an outside card, or a bank's round-up
+transfers whose target account isn't imported. But it is also what a missing
+statement or a broken parser looks like, which is why it is reported rather than
+buried.
 
-The console prints the summary on every run:
+The console prints a summary on every run, of the shape:
 
 ```
 Internal transfers:
-  matched      101 pairs,   9,866.08 moved (both legs present, nets to 0.00)
-  one-sided    7 legs,     286.18 <- why Transfers does not net to zero
-        289.00  x1   Apple Pay top-up by *3687
-         -2.82  x6   Digikassa kanne
+  matched      <n> pairs,   <sum> moved (both legs present, nets to 0.00)
+  one-sided    <n> legs,    <sum> <- why Transfers does not net to zero
+        <sum>  x1   Apple Pay top-up
+        <sum>  x6   round-up transfer
 ```
 
 Treating the savings deposit as an investment rather than a transfer is what
-keeps this list short: the €2,720.00 of withdrawals is a real disinvestment
-flow, not an unexplained transfer, so it belongs in `Investments`.
+keeps this list short: the savings withdrawals are a real disinvestment flow,
+not an unexplained transfer, so they belong in `Investments`.
 
 ### Moves within one bank
 
 Transfers between two SEB accounts and between Revolut pockets are matched the
-same way, and in June 2026 all of them pair: the 162 pocket legs net to 0.00 with
-none left over, and every SEB→SEB move (`Mobile payment`, `Transfer to own
-account`, `Payment between own accounts`…) has both legs. The only single-legged
-ones are the SEB Digikassa round-ups, whose target account is not in the export.
+same way. When both accounts are in the export they pair up cleanly: the pocket
+legs net to 0.00 with none left over, and each SEB→SEB move (`Mobile payment`,
+`Transfer to own account`, `Payment between own accounts`…) has both legs. The
+only single-legged ones are round-ups whose target account is not in the export.
 
 One thing to be aware of when adding rules here: **`Mobile payment` is SEB's label
 for any phone-initiated payment**, not a promise that the money stayed with you —
@@ -345,9 +345,9 @@ the `/põhiosa/` rule and be filed as `Financial / Loan principal`. It must stay
 above the loan rules. (`Transfer / Credit card payment` is still in the category
 tree if you do import the card statement and want to net the two off.)
 
-In the June 2026 data six rows end up uncategorised: the card repayment, a
-€1,299.53 `Private transfer`, a €120 own-name `PP…` payment, and three small
-merchants.
+A handful of rows typically end up uncategorised: the card repayment, the odd
+`Private transfer` or own-name payment that needs a human decision, and a few
+unrecognised merchants.
 
 ## Toward a yearly overview
 

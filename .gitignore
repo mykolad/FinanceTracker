@@ -8,9 +8,12 @@ obj/
 *.user
 *.suo
 
-# Generated reports and the statements you drop in - excluded entirely.
-/input/
-/output/
+# The statements you drop in and the generated reports. The folders are tracked
+# (empty, via .gitkeep) so a fresh clone has them; their contents are ignored.
+/input/*
+!/input/.gitkeep
+/output/*
+!/output/.gitkeep
 
 # Personal config. The *.example.json templates are tracked; your real
 # rules.json / categories.json / tags.json (with your name and merchants) are
