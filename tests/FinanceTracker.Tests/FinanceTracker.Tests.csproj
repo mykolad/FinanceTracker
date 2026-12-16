@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>FinanceTracker.Tests</RootNamespace>
+    <!-- Same as the app, so a culture lookup that would throw at runtime throws here too. -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FinanceTracker\FinanceTracker.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Sanitised, made-up statements. Never replace these with real exports. -->
+    <None Include="Fixtures\*.csv" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The tracked templates, so rule-ordering tests run against what ships. -->
+    <None Include="..\..\config\*.example.json" Link="Config\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,43 @@
+Revolut Bank UAB
+Consolidated statement,"Generated on Feb 1, 2026"
+Period,"Jan 1, 2026 - Jan 31, 2026"
+
+Balance summary
+Product,Opening balance,Money out,Money in,Closing balance
+Personal Account (EUR),"€1,000.00",-€256.19,"€1,750.00","€2,493.81"
+Holiday (EUR),€0.00,-€80.00,€200.00,€120.00
+Personal Account (USD),$50.00,-$20.00,$5.00,$35.00
+
+Current Accounts Transaction Statements
+
+Personal Account (EUR)
+Date,Description,Category,Amount,Balance
+"Jan 2, 2026",Lidl,Groceries,-€45.20,€954.80
+"Jan 3, 2026",To pocket EUR Holiday,Transfers,-€200.00,€754.80
+"Jan 5, 2026",Top up by *0000,Transfers,€500.00,"€1,254.80"
+"Jan 10, 2026",Spotify,Entertainment,-€10.99,"€1,243.81"
+"Jan 20, 2026",Payment from Example Employer,General,"€1,250.00","€2,493.81"
+Total,,,"€1,493.81",
+---------
+
+Holiday (EUR)
+Date,Description,Category,Amount,Balance
+"Jan 3, 2026",To pocket EUR Holiday,Transfers,€200.00,€200.00
+"Jan 15, 2026",Booking.com,Travel,-€80.00,€120.00
+Total,,,€120.00,
+---------
+
+Personal Account (USD)
+Date,Description,Category,Amount,Balance
+"Jan 8, 2026",Amazon,Shopping,-$20.00 (-€18.40),$30.00 (€27.60)
+"Jan 9, 2026",Refund from Amazon,Shopping,$5.00 (€4.60),$35.00 (€32.20)
+Total,,,$15.00 (-€13.80),
+---------
+
+Savings Accounts Transaction Statements
+
+Instant Access Savings (EUR)
+Date,Description,Category,Amount,Balance
+"Jan 31, 2026",Interest earned,Savings,€1.23,€501.23
+Total,,,€1.23,
+---------
