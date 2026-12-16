@@ -243,8 +243,10 @@ The repo is meant to be publishable as a public template, so **personal data is
 kept out of git**:
 - `config/*.json` (real rules with the user's name and their merchants) is
   git-ignored; only the sanitised `config/*.example.json` templates are tracked.
-- `input/` (bank CSVs) and `output/` (generated reports) are git-ignored
-  entirely — no `.gitkeep`; the tool creates them as needed.
+- `input/` (bank CSVs) and `output/` (generated reports) are tracked as empty
+  folders via a `.gitkeep` each, so a fresh clone has them; everything else in
+  them is git-ignored. Keep the `!/input/.gitkeep` / `!/output/.gitkeep`
+  exceptions in `.gitignore`, and never commit anything else from these folders.
 - `Examples/` holds the user's real bank exports and is git-ignored — real IBANs
   and transaction history.
 
