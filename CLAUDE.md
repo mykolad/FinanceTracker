@@ -17,6 +17,7 @@ that way — no bank APIs, no telemetry, no cloud services.
 dotnet build src\FinanceTracker                 # build
 dotnet run --project src\FinanceTracker         # input\*.csv -> output\finance-<data-month>.xlsx
 dotnet run --project src\FinanceTracker -- --dump-csv dump.csv   # flat CSV of parsed rows
+dotnet test                                     # tests/FinanceTracker.Tests
 ```
 
 Options: `--input <dir>`, `--output <file>`, `--config-dir <dir>`, `--rules <file>`,
@@ -30,8 +31,10 @@ copy) → `config/<name>.example.json` (tracked template). The real config is
 personal data and stays out of git; only the `*.example.json` templates are
 tracked. A fresh clone therefore runs on the templates.
 
-There is no test project yet. `--dump-csv` plus the reconciliation checks below is
-how correctness is currently verified.
+`tests/FinanceTracker.Tests` (xUnit) covers the parsers, rule ordering, tagging and
+transfer pairing against made-up fixtures in `tests/FinanceTracker.Tests/Fixtures/`
+and the tracked `config/*.example.json` templates. It does not cover the Excel
+writer: workbook changes still need the Excel COM checks below.
 
 ## Architecture
 
@@ -253,8 +256,10 @@ kept out of git**:
 Never commit any of these, and don't paste account numbers, the user's name, or
 counterparty names into commit messages, code, or the `*.example.json` templates.
 When editing the example templates, keep them to common/placeholder merchants and
-the `YOUR NAME` placeholder. Sanitised fixtures for
-tests are wanted, but the personal details must be stripped first.
+the `YOUR NAME` placeholder. Test fixtures are invented from scratch (all-zero
+IBANs, `YOUR NAME` / `FRIEND EXAMPLE`, common chains); never copy rows from a real
+export into them. Some tests assert on the example templates' ordering, so
+reordering those rules can fail a test on purpose.
 
 Categorisation touches the user's money. When a merchant is genuinely ambiguous,
 leave it `Uncategorized` (highlighted yellow for manual assignment) rather than
