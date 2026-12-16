@@ -1,0 +1,85 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>FinanceTracker.App</RootNamespace>
+    <AssemblyName>FinanceTracker.App</AssemblyName>
+    <Version>1.0.0</Version>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <!-- x64 by default; -p:Platform=ARM64 builds natively for Windows on Arm. -->
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(Platform)' != 'ARM64'">win-x64</RuntimeIdentifier>
+    <UseWinUI>true</UseWinUI>
+    <!-- Unpackaged, so `dotnet run` works; Store builds package it (below). -->
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <!-- Program.cs provides Main so it can enforce a single running instance. -->
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <NeutralLanguage>en-US</NeutralLanguage>
+    <SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    Microsoft Store package: build with -p:FinanceTrackerPackage=true (see docs/STORE.md).
+    The Store signs what's uploaded, so the package isn't signed here.
+  -->
+  <PropertyGroup Condition="'$(FinanceTrackerPackage)' == 'true'">
+    <WindowsPackageType>MSIX</WindowsPackageType>
+    <!-- Customers' PCs needn't have .NET installed: the package carries the runtime too. -->
+    <SelfContained>true</SelfContained>
+    <!-- The Windows App SDK runtime isn't carried: the Store installs its framework package with the app. -->
+    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
+    <!-- A plain .msix, which Partner Center accepts; the .msixupload wrapper needs Visual Studio's MSBuild. -->
+    <UapAppxPackageBuildMode>SideloadOnly</UapAppxPackageBuildMode>
+    <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
+    <AppxBundle>Never</AppxBundle>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <AppxPackageDir>$(MSBuildThisFileDirectory)..\..\artifacts\store\</AppxPackageDir>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FinanceTrackerPackage)' == 'true'">
+    <AppxManifest Include="Package.appxmanifest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(FinanceTrackerPackage)' != 'true'">
+    <None Remove="Package.appxmanifest" />
+  </ItemGroup>
+
+  <!--
+    The Store build is the paid one with a free trial: its license is the Microsoft Store's.
+    Every other build is never limited, and has no Store code at all.
+  -->
+  <ItemGroup Condition="'$(FinanceTrackerPackage)' == 'true'">
+    <Compile Remove="Services\LicenseSources\UnlimitedLicenseSource.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(FinanceTrackerPackage)' != 'true'">
+    <Compile Remove="Services\LicenseSources\StoreLicenseSource.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.AI.Foundry.Local" Version="1.2.4" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2957" />
+    <!-- The Windows App SDK's parts the app uses, not the whole SDK. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FinanceTracker.Core\FinanceTracker.Core.csproj" />
+  </ItemGroup>
+
+</Project>

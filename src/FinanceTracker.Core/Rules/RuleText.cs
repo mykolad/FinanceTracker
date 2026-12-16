@@ -72,6 +72,8 @@ public static class RuleText
                 _ => $"{money(rule.AmountMax!.Value)} or less",
             });
         }
+        if (!needsAnd)
+            Plain("…");
         if (rule.Kind == RuleKind.Tag)
         {
             Plain(" → tag ");

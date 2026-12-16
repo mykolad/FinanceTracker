@@ -26,7 +26,22 @@ start output\finance-<month>.xlsx
 The bank is detected from the file contents, so you don't need to name the files
 in any particular way.
 
+### The Windows app
+
+The same import, rules and report behind a Windows 11 app, where you review a month, edit rules
+with a live preview and export to Excel without touching JSON:
+
+```powershell
+dotnet run --project src\FinanceTracker.App
+```
+
+Your `rules.json`, `tags.json` and `categories.json` come in through Settings › Import / export
+rules. The app keeps its data on your PC, or in step between your PCs through a folder in your own
+OneDrive. See [docs/STORE.md](docs/STORE.md) for the Microsoft Store build.
+
 ### Options
+
+These are the console app's.
 
 | Option | Default | Purpose |
 | --- | --- | --- |

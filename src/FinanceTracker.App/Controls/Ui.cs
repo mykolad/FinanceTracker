@@ -1,0 +1,82 @@
+using FinanceTracker.App.Services;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
+
+namespace FinanceTracker.App.Controls;
+
+/// <summary>Shorthand for the parts of the interface built in code, mostly dialogs.</summary>
+internal static class Ui
+{
+    public static Style Style(string key) => (Style)Application.Current.Resources[key];
+
+    public static Visibility Show(bool isShown) => isShown ? Visibility.Visible : Visibility.Collapsed;
+
+    public static TextBlock Text(string text, string style = "BodyTextBlockStyle") => new() { Text = text, Style = Style(style), TextWrapping = TextWrapping.Wrap };
+
+    /// <summary>A control under its label.</summary>
+    public static StackPanel Labelled(string label, FrameworkElement control)
+    {
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(control, label);
+        return new StackPanel { Spacing = 4, Children = { Text(label, "MutedCaptionStyle"), control } };
+    }
+
+    /// <summary>A line of a file with one part of it underlined and red.</summary>
+    public static void MarkBad(TextBlock block, string line, string bad)
+    {
+        block.Inlines.Clear();
+        var at = bad == "" ? -1 : line.IndexOf(bad, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            block.Inlines.Add(new Run { Text = line });
+            return;
+        }
+        block.Inlines.Add(new Run { Text = line[..at] });
+        block.Inlines.Add(new Run
+        {
+            Text = bad,
+            TextDecorations = Windows.UI.Text.TextDecorations.Underline,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+        });
+        block.Inlines.Add(new Run { Text = line[(at + bad.Length)..] });
+    }
+
+    private static ContentDialog? _open;
+
+    /// <summary>Shows a dialog, or returns None when one is already open: WinUI can show only one.</summary>
+    public static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
+    {
+        if (_open is not null)
+            return ContentDialogResult.None;
+        _open = dialog;
+        dialog.XamlRoot = App.MainWindow.Root.XamlRoot;
+        dialog.RequestedTheme = App.MainWindow.Root.ActualTheme;
+        try
+        {
+            return await dialog.ShowAsync();
+        }
+        finally
+        {
+            _open = null;
+        }
+    }
+
+    public static ContentDialog Dialog(string title, object content, string? primary = null, string close = "Cancel") => new()
+    {
+        Title = title,
+        Content = content,
+        PrimaryButtonText = primary ?? "",
+        CloseButtonText = close,
+        DefaultButton = primary is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
+        Style = Style("DefaultContentDialogStyle"),
+    };
+
+    public static Task MessageAsync(string title, string text) => ShowAsync(Dialog(title, Text(text), close: "Close"));
+
+    public static string Rows(int count) => count == 1 ? "1 row" : $"{count:N0} rows";
+
+    public static string Rules(int count) => count == 1 ? "1 rule" : $"{count:N0} rules";
+
+    /// <summary>"3 Nov".</summary>
+    public static string ShortDate(DateOnly date) => date.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture);
+}

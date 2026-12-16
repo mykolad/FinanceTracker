@@ -1,0 +1,420 @@
+using FinanceTracker.App.Controls;
+using FinanceTracker.App.Services;
+using FinanceTracker.Categorization;
+using FinanceTracker.Ledger;
+using FinanceTracker.Parsing;
+using FinanceTracker.Rules;
+using FinanceTracker.Storage;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+
+namespace FinanceTracker.App.Views;
+
+internal static class CategoryDialogs
+{
+    /// <summary>Asks for a name and a place, adds it, and returns the subcategory to use; null when cancelled.</summary>
+    public static async Task<string?> AddAsync(string name = "", string? underId = null)
+    {
+        var workspace = AppServices.Workspace;
+        var tree = workspace.Tree;
+        var nameBox = new TextBox { Text = name };
+        var parents = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var section in tree.Sections)
+        {
+            parents.Items.Add(new ComboBoxItem { Content = $"{section.Name} (new category)", Tag = section.Id });
+            foreach (var category in tree.Children(section.Id))
+                parents.Items.Add(new ComboBoxItem { Content = tree.Path(category.Id), Tag = category.Id, Padding = new Thickness(28, 6, 8, 6) });
+        }
+        // A subcategory can't hold anything, so a new one goes next to it.
+        var start = tree.Leaf(underId)?.ParentId ?? underId ?? CategoryTree.Spending;
+        parents.SelectedItem = parents.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == start);
+        var problem = Ui.Text("", "BadTextStyle");
+        var dialog = Ui.Dialog("Add a category", new StackPanel
+        {
+            Spacing = 12,
+            Width = 400,
+            Children = { Ui.Labelled("Name", nameBox), Ui.Labelled("Under", parents), problem },
+        }, "Add");
+
+        string Parent() => (string)((ComboBoxItem)parents.SelectedItem).Tag;
+        void Check()
+        {
+            var issue = workspace.Tree.NameProblem(nameBox.Text, Parent());
+            dialog.IsPrimaryButtonEnabled = issue is null;
+            // An empty box explains itself.
+            problem.Text = nameBox.Text == "" ? "" : issue ?? "";
+        }
+        nameBox.TextChanged += (_, _) => Check();
+        parents.SelectionChanged += (_, _) => Check();
+        Check();
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return null;
+        var id = workspace.AddNode(Parent(), nameBox.Text).Id;
+        return workspace.Tree.LeavesUnder(id).First().Id;
+    }
+
+    public static async Task<bool> RenameAsync(CategoryNode node)
+    {
+        var workspace = AppServices.Workspace;
+        var box = new TextBox { Text = node.Name };
+        box.SelectAll();
+        var problem = Ui.Text("", "BadTextStyle");
+        var dialog = Ui.Dialog($"Rename '{node.Name}'", new StackPanel { Spacing = 8, Width = 360, Children = { Ui.Labelled("Name", box), problem } }, "Rename");
+        box.TextChanged += (_, _) =>
+        {
+            problem.Text = workspace.Tree.NameProblem(box.Text, node.ParentId!, node.Id) ?? "";
+            dialog.IsPrimaryButtonEnabled = problem.Text == "";
+        };
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return false;
+        workspace.RenameNode(node.Id, box.Text);
+        return true;
+    }
+
+    /// <summary>Returns what to say afterwards and how to undo it; null when cancelled.</summary>
+    public static async Task<(string Message, UndoStep Undo)?> MergeAsync(CategoryNode node)
+    {
+        var workspace = AppServices.Workspace;
+        var tree = workspace.Tree;
+        var isLeaf = tree.Leaf(node.Id) is not null;
+        var targets = (isLeaf ? tree.Leaves : tree.Sections.SelectMany(s => tree.Children(s.Id))).Where(n => n.Id != node.Id).ToList();
+        var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = targets.Select(t => tree.Path(t.Id)).ToList(), PlaceholderText = "Choose a category" };
+        var rows = workspace.RowsUnder(node.Id).Count();
+        var dialog = Ui.Dialog($"Merge '{node.Name}' into…", new StackPanel
+        {
+            Spacing = 12,
+            Width = 420,
+            Children = { Ui.Text($"Its {Ui.Rows(rows)} and {Ui.Rules(workspace.RulesUnder(node.Id).Count())} go there, and '{node.Name}' is removed."), Ui.Labelled("Merge into", box) },
+        }, "Merge");
+        dialog.IsPrimaryButtonEnabled = false;
+        box.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.SelectedIndex >= 0;
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return null;
+        var target = targets[box.SelectedIndex];
+        return ($"Merged '{node.Name}' into {tree.ShortPath(target.Id)}. {Ui.Rows(rows)} moved.", workspace.MergeInto(node.Id, target.Id));
+    }
+
+    public static async Task<(string Message, UndoStep Undo)?> DeleteAsync(CategoryNode node)
+    {
+        var workspace = AppServices.Workspace;
+        var tree = workspace.Tree;
+        var gone = tree.LeavesUnder(node.Id).Select(l => l.Id).ToHashSet();
+        var rows = workspace.RowsUnder(node.Id).Count();
+        var rules = workspace.RulesUnder(node.Id).Count();
+        var content = new StackPanel { Spacing = 12, Width = 440 };
+
+        // Next to it first: that's the likeliest home.
+        var targets = tree.Leaves.Where(l => !gone.Contains(l.Id)).OrderByDescending(l => l.ParentId == node.ParentId).ToList();
+        var target = new ComboBox { MinWidth = 320 };
+        foreach (var leaf in targets)
+            target.Items.Add(tree.ShortPath(leaf.Id));
+        target.Items.Add(Categorizer.UncategorizedCategory);
+        target.SelectedIndex = 0;
+        var keep = new RadioButton { IsChecked = true, GroupName = "rules" };
+        var them = rules == 1 ? "it" : "them";
+        var drop = new RadioButton { Content = $"Delete {them}", GroupName = "rules" };
+        void Name() => keep.Content = $"Keep {them}, filing into {target.SelectedItem}";
+        target.SelectionChanged += (_, _) => Name();
+        Name();
+
+        if (rows > 0 || rules > 0)
+        {
+            content.Children.Add(Ui.Text($"It has {Ui.Rows(rows)} and {Ui.Rules(rules)}. Where should {(rows + rules == 1 ? "it" : "they")} go?"));
+            content.Children.Add(Ui.Labelled(rows > 0 ? $"Move its {Ui.Rows(rows)} to" : "File into", target));
+        }
+        else
+        {
+            content.Children.Add(Ui.Text("It has no rows and no rules."));
+        }
+        if (rules > 0)
+            content.Children.Add(new StackPanel { Children = { Ui.Text($"Its {Ui.Rules(rules)}", "MutedCaptionStyle"), keep, drop } });
+
+        var dialog = Ui.Dialog($"Delete '{node.Name}'?", content, rows > 0 ? "Delete and move rows" : "Delete");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return null;
+
+        var keepRules = keep.IsChecked == true;
+        var targetId = target.SelectedIndex < targets.Count ? targets[target.SelectedIndex].Id : null;
+        var message = $"Deleted '{node.Name}'."
+            + (rows > 0 ? $" {Ui.Rows(rows)} moved to {target.SelectedItem}." : "")
+            + (rules == 0 ? "" : keepRules ? $" Its {Ui.Rules(rules)} now {(rules == 1 ? "files" : "file")} there too." : $" Its {Ui.Rules(rules)} {(rules == 1 ? "was" : "were")} deleted.");
+        return (message, workspace.DeleteNode(node.Id, targetId, keepRules));
+    }
+}
+
+internal static class RowDialogs
+{
+    private sealed record Line(Grid View, CategoryButton Category, ComboBox Tag, TextBox Amount);
+
+    /// <summary>Splits a transaction into lines that add up to it. True when it was changed.</summary>
+    public static async Task<bool> SplitAsync(LedgerRow row)
+    {
+        var workspace = AppServices.Workspace;
+        var total = row.Tx.Amount;
+        // Lines are typed as plain amounts; the transaction's own sign is put back on them.
+        var sign = total < 0 ? -1 : 1;
+        var lines = new List<Line>();
+        var list = new StackPanel { Spacing = 8 };
+        var status = new InfoBar { IsOpen = true, IsClosable = false };
+        var dialog = Ui.Dialog("Split transaction", null!, "Split");
+
+        void Check()
+        {
+            var amounts = lines.Select(l => Money.TryParse(l.Amount.Text, out var a) ? a : (decimal?)null).ToList();
+            var left = Math.Abs(total) - amounts.Sum(a => a ?? 0);
+            var isComplete = amounts.All(a => a is not null and not 0) && lines.All(l => l.Category.SelectedId is not null);
+            status.Severity = left == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+            status.Message = left switch
+            {
+                > 0 => $"{Money.Format(left, row.Tx.Currency)} left to assign",
+                < 0 => $"{Money.Format(-left, row.Tx.Currency)} more than the transaction",
+                _ => $"Adds up to {Money.Format(Math.Abs(total), row.Tx.Currency)}",
+            };
+            dialog.IsPrimaryButtonEnabled = left == 0 && isComplete && lines.Count > 1;
+        }
+
+        void Add(string? categoryId, string? tag, decimal? amount)
+        {
+            var category = new CategoryButton { SelectedId = categoryId, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var tags = new ComboBox { ItemsSource = new[] { Tags.Shared, Tags.Private }, SelectedItem = tag ?? Tags.Shared, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var box = new TextBox { Text = amount is { } a ? Money.ForBox(a) : "", PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
+            var remove = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = "", FontSize = 12 } };
+            AutomationProperties.SetName(tags, "Tag");
+            AutomationProperties.SetName(box, "Amount");
+            AutomationProperties.SetName(remove, "Remove line");
+            var view = Columns();
+            FrameworkElement[] cells = [category, tags, box, remove];
+            for (var i = 0; i < cells.Length; i++)
+            {
+                Grid.SetColumn(cells[i], i);
+                view.Children.Add(cells[i]);
+            }
+            var line = new Line(view, category, tags, box);
+            lines.Add(line);
+            list.Children.Add(view);
+            box.TextChanged += (_, _) => Check();
+            category.Picked += (_, _) =>
+            {
+                tags.SelectedItem = workspace.Tree.DefaultTag(category.SelectedId!) ?? tags.SelectedItem;
+                Check();
+            };
+            remove.Click += (_, _) =>
+            {
+                if (lines.Count <= 2)
+                    return;
+                lines.Remove(line);
+                list.Children.Remove(view);
+                Check();
+            };
+        }
+
+        var head = Columns();
+        string[] titles = ["Category", "Tag", $"Amount ({row.Tx.Currency})"];
+        for (var i = 0; i < titles.Length; i++)
+        {
+            var title = Ui.Text(titles[i], "MutedCaptionStyle");
+            title.HorizontalAlignment = i == 2 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            Grid.SetColumn(title, i);
+            head.Children.Add(title);
+        }
+        var addLine = new HyperlinkButton { Content = "Add line", Style = Ui.Style("LinkStyle") };
+        addLine.Click += (_, _) => { Add(null, row.Tag, null); Check(); };
+
+        if (row.IsSplit)
+        {
+            foreach (var line in row.Split)
+                Add(line.CategoryId, line.Tag, line.Amount * sign);
+            dialog.SecondaryButtonText = "Remove split";
+        }
+        else
+        {
+            Add(row.CategoryId, row.Tag, Math.Abs(total));
+            Add(null, row.Tag, null);
+        }
+        dialog.Content = new StackPanel
+        {
+            Spacing = 10,
+            Width = 560,
+            Children = { Ui.Text($"{row.Tx.Description} · {Ui.ShortDate(row.Tx.Date)} · {Money.Format(total, row.Tx.Currency)}", "MutedTextStyle"), head, list, addLine, status },
+        };
+        dialog.Resources["ContentDialogMaxWidth"] = 680.0;
+        Check();
+
+        switch (await Ui.ShowAsync(dialog))
+        {
+            case ContentDialogResult.Primary:
+                workspace.Split(row, lines.Select(l =>
+                {
+                    Money.TryParse(l.Amount.Text, out var amount);
+                    return new SplitLine(l.Category.SelectedId, (string)l.Tag.SelectedItem, amount * sign);
+                }).ToList());
+                return true;
+            case ContentDialogResult.Secondary:
+                workspace.Split(row, null);
+                return true;
+            default:
+                return false;
+        }
+
+        static Grid Columns() => new()
+        {
+            ColumnSpacing = 8,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(110) },
+                new ColumnDefinition { Width = new GridLength(110) }, new ColumnDefinition { Width = new GridLength(32) },
+            },
+        };
+    }
+
+    public static Task ShowCsvLineAsync(LedgerRow row)
+    {
+        var dialog = Ui.Dialog("Original CSV line", new StackPanel
+        {
+            Spacing = 12,
+            Width = 560,
+            Children =
+            {
+                Ui.Text($"{row.Tx.SourceFile}, line {row.Tx.SourceLine}", "MutedTextStyle"),
+                new Border
+                {
+                    Style = Ui.Style("MonoBoxStyle"),
+                    Child = new TextBlock { Text = row.Tx.RawLine, Style = Ui.Style("MonoStyle"), TextWrapping = TextWrapping.Wrap },
+                },
+            },
+        }, close: "Close");
+        dialog.Resources["ContentDialogMaxWidth"] = 680.0;
+        return Ui.ShowAsync(dialog);
+    }
+
+    /// <summary>The user's name as banks write it: asked once, then kept.</summary>
+    public static async Task<string?> OwnNameAsync()
+    {
+        if (AppServices.Workspace.OwnName is { } known)
+            return known;
+        var box = new TextBox();
+        var dialog = Ui.Dialog("Your name", new StackPanel
+        {
+            Spacing = 12,
+            Width = 380,
+            Children = { Ui.Text("Write it the way it appears on your bank statements."), Ui.Labelled("Name", box) },
+        }, "Save");
+        dialog.IsPrimaryButtonEnabled = false;
+        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.Text.Trim().Length > 2;
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return null;
+        AppServices.Workspace.OwnName = box.Text;
+        return AppServices.Workspace.OwnName;
+    }
+}
+
+internal static class FormatDialog
+{
+    /// <summary>Describes an unknown file's format: which column is which. True when it was saved.</summary>
+    public static async Task<bool> ShowAsync(string path)
+    {
+        var guess = CsvGuess.FromFile(path);
+        var bank = new TextBox { PlaceholderText = "LHV" };
+        var account = new TextBox { PlaceholderText = "LHV Everyday" };
+        var dateFormat = new ComboBox { ItemsSource = CsvGuess.DateFormats, SelectedItem = guess.DateFormat, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var separator = new ComboBox { ItemsSource = new[] { "1234,56", "1234.56" }, SelectedIndex = guess.DecimalSeparator == ',' ? 0 : 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var currencyCode = new TextBox { Text = AppServices.Workspace.BaseCurrency, MaxLength = 3 };
+        ComboBox Column(int? guessed, bool isOptional)
+        {
+            var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            box.Items.Add(isOptional ? "Not in the file" : "Choose a column");
+            foreach (var column in guess.Columns)
+                box.Items.Add(column == "" ? "(no name)" : column);
+            box.SelectedIndex = guessed is { } g ? g + 1 : 0;
+            return box;
+        }
+        var date = Column(guess.Date, false);
+        var description = Column(guess.Description, false);
+        var amount = Column(guess.Amount, false);
+        var counterparty = Column(guess.Counterparty, true);
+        var currency = Column(guess.Currency, true);
+        var balance = Column(guess.Balance, true);
+        var reference = Column(guess.Reference, true);
+        static int? Index(ComboBox box) => box.SelectedIndex <= 0 ? null : box.SelectedIndex - 1;
+
+        var preview = new StackPanel { Spacing = 2 };
+        var dialog = Ui.Dialog("Add a bank format", null!, "Save and import");
+
+        CsvFormat? Format() => Index(date) is not { } d || Index(description) is not { } t || Index(amount) is not { } a ? null : new CsvFormat
+        {
+            Bank = bank.Text.Trim(),
+            Account = account.Text.Trim() == "" ? bank.Text.Trim() : account.Text.Trim(),
+            Header = guess.Header,
+            Delimiter = guess.Delimiter,
+            DateFormat = (string)dateFormat.SelectedItem,
+            DecimalSeparator = separator.SelectedIndex == 0 ? ',' : '.',
+            DateColumn = d,
+            DescriptionColumn = t,
+            AmountColumn = a,
+            CounterpartyColumn = Index(counterparty),
+            CurrencyColumn = Index(currency),
+            BalanceColumn = Index(balance),
+            ReferenceColumn = Index(reference),
+            Currency = currencyCode.Text.Trim().Length == 3 ? currencyCode.Text.Trim().ToUpperInvariant() : "EUR",
+        };
+
+        void Check()
+        {
+            preview.Children.Clear();
+            var readable = 0;
+            if (Format() is { } format)
+            {
+                var result = new CsvFormatParser(format).Read(path);
+                readable = result.Transactions.Count;
+                foreach (var t in result.Transactions.Take(10))
+                    preview.Children.Add(Ui.Text($"{Ui.ShortDate(t.Date)} {t.Date.Year}   {Money.Format(t.Amount, t.Currency)}   {t.Description}", "MonoStyle"));
+                if (result.Problems.Count > 0)
+                    preview.Children.Add(Ui.Text($"{Ui.Rows(result.Problems.Count)} can't be read. {result.Problems[0].Message}", "BadTextStyle"));
+            }
+            dialog.IsPrimaryButtonEnabled = readable > 0 && bank.Text.Trim() != "";
+        }
+        foreach (var box in new[] { date, description, amount, counterparty, currency, balance, reference, dateFormat, separator })
+            box.SelectionChanged += (_, _) => Check();
+        bank.TextChanged += (_, _) => Check();
+        currencyCode.TextChanged += (_, _) => Check();
+
+        var fields = new Grid { ColumnSpacing = 12, RowSpacing = 10, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition(), new ColumnDefinition() } };
+        (string Label, FrameworkElement Control)[] all =
+        [
+            ("Bank", bank), ("Account", account), ("Currency", currencyCode),
+            ("Date", date), ("Description", description), ("Amount", amount),
+            ("Date format", dateFormat), ("Amount format", separator), ("Counterparty", counterparty),
+            ("Currency column", currency), ("Balance", balance), ("Reference", reference),
+        ];
+        for (var i = 0; i < all.Length; i++)
+        {
+            if (i % 3 == 0)
+                fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var cell = Ui.Labelled(all[i].Label, all[i].Control);
+            Grid.SetColumn(cell, i % 3);
+            Grid.SetRow(cell, i / 3);
+            fields.Children.Add(cell);
+        }
+        dialog.Content = new ScrollViewer
+        {
+            Content = new StackPanel
+            {
+                Spacing = 12,
+                Width = 640,
+                Children =
+                {
+                    Ui.Text($"Show which column is which in {Path.GetFileName(path)}. The format is reused for future files from this bank."),
+                    fields, Ui.Text("First 10 rows", "BodyStrongTextBlockStyle"), preview,
+                },
+            },
+        };
+        dialog.Resources["ContentDialogMaxWidth"] = 760.0;
+        Check();
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Format() is not { } chosen)
+            return false;
+        AppServices.Workspace.SaveFormat(AppRule.NewId(), chosen);
+        return true;
+    }
+}

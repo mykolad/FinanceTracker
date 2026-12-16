@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="FinanceTracker.App.Views.CategoriesView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:FinanceTracker.App.Views">
+    <UserControl.Resources>
+        <DataTemplate x:Key="NodeTemplate" x:DataType="views:CategoryItem">
+            <TreeViewItem ItemsSource="{x:Bind Children}" IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Spoken}" CanDrag="{x:Bind IsMovable}">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE72E;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind IsLocked}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontWeight="{x:Bind Weight}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind Counts}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                </Grid>
+            </TreeViewItem>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid Padding="24,8,24,20" RowSpacing="12" ColumnSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="7*" />
+            <ColumnDefinition Width="5*" />
+        </Grid.ColumnDefinitions>
+
+        <InfoBar x:Name="DoneBar" Grid.ColumnSpan="2" IsOpen="False" Severity="Success">
+            <InfoBar.ActionButton>
+                <Button Content="Undo" Click="OnUndo" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
+        <Border Grid.Row="1" Style="{StaticResource CardStyle}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+                <Border Style="{StaticResource RowStyle}">
+                    <CommandBar DefaultLabelPosition="Right" OverflowButtonVisibility="Collapsed" HorizontalAlignment="Left" Background="Transparent">
+                        <AppBarButton Icon="Add" Label="Add" Click="OnAdd" />
+                        <AppBarButton x:Name="RenameButton" Icon="Rename" Label="Rename" Click="OnRename" />
+                        <AppBarButton x:Name="MergeButton" Label="Merge into…" Click="OnMerge">
+                            <AppBarButton.Icon><FontIcon Glyph="&#xE7C4;" /></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton x:Name="DeleteButton" Icon="Delete" Label="Delete" Click="OnDelete" />
+                    </CommandBar>
+                </Border>
+                <TreeView x:Name="Tree" Grid.Row="1" Padding="4,4,4,12" ItemTemplate="{StaticResource NodeTemplate}" SelectionMode="Single" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
+                          SelectionChanged="OnSelectionChanged" DragItemsCompleted="OnMoved" AutomationProperties.Name="Sections, categories and subcategories" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="20,18" VerticalAlignment="Top">
+            <StackPanel Spacing="12">
+                <StackPanel>
+                    <TextBlock x:Name="DetailPath" Style="{StaticResource MutedCaptionStyle}" />
+                    <TextBlock x:Name="DetailName" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="24">
+                    <StackPanel>
+                        <TextBlock x:Name="DetailRows" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="rows" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <StackPanel>
+                        <TextBlock x:Name="DetailRules" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="rules" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock x:Name="LockedText" Text="Sections can’t be renamed, moved or deleted." Style="{StaticResource MutedCaptionStyle}" />
+                <StackPanel x:Name="RulesPanel" Spacing="2">
+                    <TextBlock Text="Rules" Style="{StaticResource MutedCaptionStyle}" />
+                    <StackPanel x:Name="RuleLinks" />
+                </StackPanel>
+                <StackPanel x:Name="UsuallyPanel" Spacing="6">
+                    <TextBlock Text="Usually" Style="{StaticResource MutedCaptionStyle}" />
+                    <ComboBox x:Name="Usually" MinWidth="220" SelectionChanged="OnUsuallyChanged" AutomationProperties.Name="Usually" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
+</UserControl>
