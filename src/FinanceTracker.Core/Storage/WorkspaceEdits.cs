@@ -1,0 +1,201 @@
+using FinanceTracker.Categorization;
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Parsing;
+using FinanceTracker.Rules;
+using FinanceTracker.Suggestions;
+
+namespace FinanceTracker.Storage;
+
+// The edits a user can make. Each returns what it takes to undo it.
+public sealed partial class Workspace
+{
+    // ------------------------------------------------------------------ rows
+
+    public UndoStep SetCategory(IEnumerable<string> rowIds, string? categoryId) =>
+        Commit(rowIds.Select(id => Set(Assign, id, "category", categoryId)));
+
+    public UndoStep SetTag(IEnumerable<string> rowIds, string? tag) =>
+        Commit(rowIds.Select(id => Set(Assign, id, "tag", tag)));
+
+    public UndoStep SetCategoryAndTag(IEnumerable<string> rowIds, string? categoryId, string? tag) =>
+        Commit(rowIds.SelectMany(id => new[] { Set(Assign, id, "category", categoryId), Set(Assign, id, "tag", tag) }));
+
+    public UndoStep MarkReviewed(IEnumerable<string> rowIds) =>
+        Commit(rowIds.Select(id => Set<bool?>(Assign, id, "reviewed", true)));
+
+    public UndoStep SetNotTransfer(string rowId) => Commit([Set<bool?>(Assign, rowId, "notTransfer", true)]);
+
+    /// <summary>Splits a transaction, or joins it again when <paramref name="lines"/> is null.</summary>
+    public UndoStep Split(LedgerRow row, List<SplitLine>? lines)
+    {
+        if (lines is not null && (lines.Count < 2 || lines.Sum(l => l.Amount) != row.Tx.Amount))
+            throw new ArgumentException("The lines must add up to the transaction.", nameof(lines));
+        return Commit([Set(Assign, row.Id, "split", lines)]);
+    }
+
+    public UndoStep SetSuggestions(IEnumerable<(string RowId, Suggestion Suggestion)> suggestions) =>
+        Commit(suggestions.Select(s => Set(Assign, s.RowId, "suggestion", s.Suggestion)));
+
+    // ----------------------------------------------------------------- rules
+
+    public UndoStep SaveRules(IEnumerable<AppRule> rules) => Commit(rules.SelectMany(Writes));
+
+    public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
+
+    public UndoStep ReplaceRules(RuleKind kind, IEnumerable<AppRule> rules) =>
+        Commit(_rules.Values.Where(r => r.Kind == kind).Select(r => Delete(RuleEntry, r.Id)).Concat(rules.SelectMany(Writes)).ToList());
+
+    /// <summary>An order that puts a rule above every other of its kind.</summary>
+    public double TopOrder(RuleKind kind) => _rules.Values.Where(r => r.Kind == kind).Select(r => r.Order).DefaultIfEmpty(1).Min() - 1;
+
+    /// <summary>Puts a kind's rules in the given order.</summary>
+    public UndoStep Reorder(IReadOnlyList<string> ruleIds) =>
+        Commit(ruleIds.Select((id, i) => Set<double?>(RuleEntry, id, "order", i)));
+
+    private static IEnumerable<(Entry, string?)> Writes(AppRule rule) =>
+        [Set(RuleEntry, rule.Id, Doc, rule), Set<double?>(RuleEntry, rule.Id, "order", rule.Order), Set<bool?>(RuleEntry, rule.Id, Deleted, null)];
+
+    // ------------------------------------------------------------ categories
+
+    /// <summary>Adds a category, with a subcategory of the same name so it can be used at once, or a subcategory.</summary>
+    public (UndoStep Undo, string Id) AddNode(string parentId, string name)
+    {
+        var id = AppRule.NewId();
+        var order = Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1;
+        var writes = NodeWrites(new CategoryNode(id, parentId, name.Trim(), order)).ToList();
+        if (CategoryTree.IsSection(parentId))
+            writes.AddRange(NodeWrites(new CategoryNode(AppRule.NewId(), id, name.Trim(), 0)));
+        return (Commit(writes), id);
+    }
+
+    public UndoStep RenameNode(string id, string name) => Commit([Set(Node, id, "name", name.Trim())]);
+
+    public UndoStep SetDefaultTag(string id, string? tag) => Commit([Set(Node, id, "tag", tag)]);
+
+    public UndoStep SetDefaultTags(IEnumerable<(string Id, string Tag)> tags) => Commit(tags.Select(t => Set(Node, t.Id, "tag", t.Tag)));
+
+    /// <summary>Puts a node under another parent of the same level, at a position among its children.</summary>
+    public UndoStep MoveNode(string id, string parentId, int index)
+    {
+        var siblings = Tree.Children(parentId).Where(c => c.Id != id).Select(c => c.Id).ToList();
+        siblings.Insert(Math.Clamp(index, 0, siblings.Count), id);
+        return Commit([Set(Node, id, "parent", parentId), .. siblings.Select((s, i) => Set<double?>(Node, s, "order", i))]);
+    }
+
+    /// <summary>
+    /// Merges a subcategory into another, or a category into another: its rows and rules follow.
+    /// Subcategories both categories have are merged too; the rest move over.
+    /// </summary>
+    public UndoStep MergeInto(string id, string targetId)
+    {
+        var redirect = new Dictionary<string, string?>();
+        var writes = new List<(Entry, string?)>();
+        if (Tree.Leaf(id) is not null)
+        {
+            redirect[id] = targetId;
+        }
+        else
+        {
+            var existing = Tree.Children(targetId).ToDictionary(c => c.Name, c => c.Id, StringComparer.OrdinalIgnoreCase);
+            var order = Tree.Children(targetId).Select(c => c.Order).DefaultIfEmpty(0).Max();
+            redirect[id] = targetId;
+            foreach (var child in Tree.Children(id))
+            {
+                if (existing.TryGetValue(child.Name, out var same))
+                    redirect[child.Id] = same;
+                else
+                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order)]);
+            }
+        }
+        writes.AddRange(Redirect(redirect, keepRules: true));
+        writes.AddRange(redirect.Keys.Select(k => Delete(Node, k)));
+        return Commit(writes);
+    }
+
+    /// <summary>
+    /// Deletes a category or subcategory. Its rows go to <paramref name="targetLeafId"/>, or become
+    /// Uncategorized when that is null. Its rules go there too, or are deleted.
+    /// </summary>
+    public UndoStep DeleteNode(string id, string? targetLeafId, bool keepRules)
+    {
+        var gone = Tree.LeavesUnder(id).Select(l => l.Id).Append(id).Distinct().ToList();
+        var writes = Redirect(gone.ToDictionary(g => g, _ => targetLeafId), keepRules).ToList();
+        writes.AddRange(gone.Select(g => Delete(Node, g)));
+        return Commit(writes);
+    }
+
+    public IEnumerable<LedgerRow> RowsUnder(string nodeId)
+    {
+        var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
+        return Rows.Where(r => r.Parts.Any(p => p.CategoryId is not null && leaves.Contains(p.CategoryId)));
+    }
+
+    public IEnumerable<AppRule> RulesUnder(string nodeId)
+    {
+        var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
+        return _rules.Values.Where(r => r.Kind == RuleKind.Category && r.CategoryId is not null && leaves.Contains(r.CategoryId));
+    }
+
+    // Everything that names a category on its way out, pointed at its replacement.
+    private IEnumerable<(Entry, string?)> Redirect(Dictionary<string, string?> to, bool keepRules)
+    {
+        string? New(string? id) => id is not null && to.TryGetValue(id, out var target) ? target : id;
+        bool Goes(string? id) => id is not null && to.ContainsKey(id);
+
+        foreach (var (id, a) in _assignments)
+        {
+            if (Goes(a.Category))
+                yield return Set(Assign, id, "category", New(a.Category));
+            if (a.Suggestion is { } s && Goes(s.CategoryId))
+                yield return Set(Assign, id, "suggestion", New(s.CategoryId) is { } target ? s with { CategoryId = target } : null);
+            if (a.Split is { } split && split.Any(l => Goes(l.CategoryId)))
+                yield return Set(Assign, id, "split", split.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList());
+        }
+
+        foreach (var rule in _rules.Values)
+        {
+            if (rule.Kind == RuleKind.Category && Goes(rule.CategoryId))
+            {
+                if (keepRules)
+                    yield return Set(RuleEntry, rule.Id, Doc, rule with { CategoryId = New(rule.CategoryId) });
+                else
+                    yield return Delete(RuleEntry, rule.Id);
+            }
+            if (rule.Conditions.Any(c => c.Field == RuleFields.Category && c.Values.Any(Goes)))
+            {
+                var conditions = rule.Conditions.Select(c => c.Field != RuleFields.Category ? c
+                    : c with { Values = c.Values.Select(New).OfType<string>().Distinct().ToList() }).ToList();
+                yield return conditions.Any(c => c.Values.Count == 0)
+                    ? Delete(RuleEntry, rule.Id)
+                    : Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
+            }
+        }
+
+        // With its rules gone nothing would file these rows any more, and the user was asked where they should go.
+        if (!keepRules)
+        {
+            foreach (var row in Rows.Where(r => !r.IsUserCategory && r.Source is RowSource.Rule or RowSource.Learned && Goes(r.CategoryId)))
+            {
+                if (New(row.CategoryId) is { } target)
+                    yield return Set(Assign, row.Id, "category", target);
+            }
+        }
+    }
+
+    private static IEnumerable<(Entry, string?)> NodeWrites(CategoryNode node) =>
+        [Set(Node, node.Id, "name", node.Name), Set(Node, node.Id, "parent", node.ParentId), Set<double?>(Node, node.Id, "order", node.Order)];
+
+    // --------------------------------------------------------------- imports
+
+    public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions) =>
+        Commit(transactions.SelectMany(t => new[] { Set(Tx, t.Id, Doc, StoredTransaction.From(t)), Set<bool?>(Tx, t.Id, Deleted, null) })
+            .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList());
+
+    public UndoStep SaveFormat(string id, CsvFormat format) => Commit([Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)]);
+
+    public UndoStep DeleteFormat(string id) => Commit([Delete(Format, id)]);
+
+    private static (Entry, string?) Delete(string kind, string id) => Set<bool?>(kind, id, Deleted, true);
+}

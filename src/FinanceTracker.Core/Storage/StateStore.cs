@@ -1,0 +1,240 @@
+using System.Globalization;
+using Microsoft.Data.Sqlite;
+
+namespace FinanceTracker.Storage;
+
+/// <summary>The address of one stored value: "the category of row 4f2a".</summary>
+public readonly record struct Entry(string Kind, string Id, string Field);
+
+/// <summary>One value as it was set at one moment on one PC. Value is JSON, or null when cleared.</summary>
+public sealed record Change(string Kind, string Id, string Field, string? Value, string Stamp)
+{
+    public Entry Entry => new(Kind, Id, Field);
+}
+
+/// <summary>
+/// The app's data on this PC: a local SQLite file holding the latest value of every entry.
+///
+/// Every value carries the moment it was set, and the latest one wins wherever it came from. That
+/// makes applying changes from another PC safe in any order and any number of times, so two PCs
+/// that have seen the same changes hold the same data. The stamp is a hybrid clock (wall time, a
+/// counter, the device), so a PC whose clock runs slow still can't put its own edits out of order.
+/// </summary>
+public sealed class StateStore : IDisposable
+{
+    /// <summary>Older than any edit, so what the app ships with never replaces what a user did.</summary>
+    public const string SeedStamp = "000000000000000-00000-seed";
+
+    private readonly SqliteConnection _connection;
+    private readonly Dictionary<Entry, (string? Value, string Stamp)> _state = [];
+    private readonly Dictionary<(string Kind, string Id), HashSet<string>> _fields = [];
+    private readonly Func<DateTimeOffset> _now;
+    private long _lastMilliseconds;
+    private int _counter;
+
+    public string DeviceId { get; }
+
+    public StateStore(string path, Func<DateTimeOffset>? now = null)
+    {
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+        if (path != ":memory:")
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        _connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
+        _connection.Open();
+        Execute("""
+            PRAGMA journal_mode = WAL;
+            CREATE TABLE IF NOT EXISTS state (
+                kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT, stamp TEXT NOT NULL,
+                PRIMARY KEY (kind, id, field)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS outbox (
+                number INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT, stamp TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS applied_files (name TEXT PRIMARY KEY) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+            """);
+
+        using (var command = Command("SELECT kind, id, field, value, stamp FROM state"))
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read())
+                Remember(new Change(reader.GetString(0), reader.GetString(1), reader.GetString(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4)));
+        }
+
+        DeviceId = GetMeta("device") ?? Guid.NewGuid().ToString("N")[..8];
+        SetMeta("device", DeviceId);
+    }
+
+    /// <summary>Settings of this PC only, such as the sync folder's path. Never synced.</summary>
+    public string? GetMeta(string name)
+    {
+        using var command = Command("SELECT value FROM meta WHERE name = $name", ("$name", name));
+        return command.ExecuteScalar() as string;
+    }
+
+    public void SetMeta(string name, string? value)
+    {
+        using var command = Command("INSERT INTO meta VALUES ($name, $value) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+            ("$name", name), ("$value", value));
+        command.ExecuteNonQuery();
+    }
+
+    public string? Get(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Value : null;
+
+    public string? StampOf(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
+
+    public IEnumerable<string> Ids(string kind) => _fields.Keys.Where(k => k.Kind == kind).Select(k => k.Id).ToList();
+
+    public IEnumerable<string> Kinds => _fields.Keys.Select(k => k.Kind).Distinct().ToList();
+
+    /// <summary>Saves edits made on this PC, all or nothing, and returns the ones that changed something.</summary>
+    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes)
+    {
+        var changes = writes.Where(w => Get(w.Entry) != w.Value)
+            .Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value, NextStamp())).ToList();
+        Save(changes, toOutbox: GetMeta("syncFolder") is not null);
+        return changes;
+    }
+
+    /// <summary>Puts in what the app ships with, without replacing anything.</summary>
+    public IReadOnlyList<Change> Seed(IEnumerable<(Entry Entry, string? Value)> values) =>
+        Apply(values.Select(v => new Change(v.Entry.Kind, v.Entry.Id, v.Entry.Field, v.Value, SeedStamp)));
+
+    /// <summary>Takes in changes from elsewhere: each one counts only if it is newer than what is here.</summary>
+    public IReadOnlyList<Change> Apply(IEnumerable<Change> changes, string? appliedFile = null)
+    {
+        var newer = changes.GroupBy(c => c.Entry).Select(g => g.MaxBy(c => c.Stamp, StringComparer.Ordinal)!)
+            .Where(c => !_state.TryGetValue(c.Entry, out var cell) || string.CompareOrdinal(c.Stamp, cell.Stamp) > 0)
+            .ToList();
+        Save(newer, toOutbox: false, appliedFile);
+        return newer;
+    }
+
+    /// <summary>The other PCs' change files already taken in.</summary>
+    public IReadOnlySet<string> AppliedFiles()
+    {
+        using var command = Command("SELECT name FROM applied_files");
+        using var reader = command.ExecuteReader();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        while (reader.Read())
+            names.Add(reader.GetString(0));
+        return names;
+    }
+
+    /// <summary>Queues everything this PC knows, for a folder that has none of it.</summary>
+    public void QueueEverything() => Execute("""
+        DELETE FROM outbox;
+        INSERT INTO outbox (kind, id, field, value, stamp) SELECT kind, id, field, value, stamp FROM state;
+        DELETE FROM applied_files;
+        """);
+
+    public void ClearOutbox() => Execute("DELETE FROM outbox");
+
+    public (long LastNumber, IReadOnlyList<Change> Changes) ReadOutbox()
+    {
+        using var command = Command("SELECT number, kind, id, field, value, stamp FROM outbox ORDER BY number");
+        using var reader = command.ExecuteReader();
+        var changes = new List<Change>();
+        var last = 0L;
+        while (reader.Read())
+        {
+            last = reader.GetInt64(0);
+            changes.Add(new Change(reader.GetString(1), reader.GetString(2), reader.GetString(3),
+                reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetString(5)));
+        }
+        return (last, changes);
+    }
+
+    public void RemoveFromOutbox(long upToNumber)
+    {
+        using var command = Command("DELETE FROM outbox WHERE number <= $number", ("$number", upToNumber));
+        command.ExecuteNonQuery();
+    }
+
+    private void Save(List<Change> changes, bool toOutbox, string? appliedFile = null)
+    {
+        if (changes.Count == 0 && appliedFile is null)
+            return;
+        using (var transaction = _connection.BeginTransaction())
+        {
+            using var state = Command("""
+                INSERT INTO state VALUES ($kind, $id, $field, $value, $stamp)
+                ON CONFLICT(kind, id, field) DO UPDATE SET value = excluded.value, stamp = excluded.stamp
+                """);
+            using var outbox = Command("INSERT INTO outbox (kind, id, field, value, stamp) VALUES ($kind, $id, $field, $value, $stamp)");
+            foreach (var command in toOutbox ? new[] { state, outbox } : [state])
+            {
+                command.Transaction = transaction;
+                foreach (var name in (string[])["$kind", "$id", "$field", "$value", "$stamp"])
+                    command.Parameters.Add(name, SqliteType.Text);
+                foreach (var change in changes)
+                {
+                    command.Parameters[0].Value = change.Kind;
+                    command.Parameters[1].Value = change.Id;
+                    command.Parameters[2].Value = change.Field;
+                    command.Parameters[3].Value = (object?)change.Value ?? DBNull.Value;
+                    command.Parameters[4].Value = change.Stamp;
+                    command.ExecuteNonQuery();
+                }
+            }
+            if (appliedFile is not null)
+            {
+                using var applied = Command("INSERT OR IGNORE INTO applied_files VALUES ($name)", ("$name", appliedFile));
+                applied.Transaction = transaction;
+                applied.ExecuteNonQuery();
+            }
+            transaction.Commit();
+        }
+        // Only once it's on disk, so a failed save leaves the app showing what is really stored.
+        foreach (var change in changes)
+            Remember(change);
+    }
+
+    private void Remember(Change change)
+    {
+        _state[change.Entry] = (change.Value, change.Stamp);
+        if (!_fields.TryGetValue((change.Kind, change.Id), out var fields))
+            _fields[(change.Kind, change.Id)] = fields = [];
+        fields.Add(change.Field);
+        // Never stamp a later edit earlier than something already seen, from this PC or another.
+        var milliseconds = long.Parse(change.Stamp.AsSpan(0, 15), CultureInfo.InvariantCulture);
+        var counter = int.Parse(change.Stamp.AsSpan(16, 5), CultureInfo.InvariantCulture);
+        if (milliseconds > _lastMilliseconds || (milliseconds == _lastMilliseconds && counter > _counter))
+            (_lastMilliseconds, _counter) = (milliseconds, counter);
+    }
+
+    private string NextStamp()
+    {
+        var now = _now().ToUnixTimeMilliseconds();
+        if (now > _lastMilliseconds)
+            (_lastMilliseconds, _counter) = (now, 0);
+        else if (++_counter > 99999)
+            (_lastMilliseconds, _counter) = (_lastMilliseconds + 1, 0);
+        return string.Create(CultureInfo.InvariantCulture, $"{_lastMilliseconds:D15}-{_counter:D5}-{DeviceId}");
+    }
+
+    private SqliteCommand Command(string sql, params (string Name, string? Value)[] parameters) =>
+        Command(sql, parameters.Select(p => (p.Name, (object?)p.Value)).ToArray());
+
+    private SqliteCommand Command(string sql, params (string Name, object? Value)[] parameters)
+    {
+        var command = _connection.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return command;
+    }
+
+    private SqliteCommand Command(string sql, (string Name, long Value) parameter) =>
+        Command(sql, [(parameter.Name, (object?)parameter.Value)]);
+
+    private SqliteCommand Command(string sql) => Command(sql, Array.Empty<(string, object?)>());
+
+    private void Execute(string sql)
+    {
+        using var command = Command(sql);
+        command.ExecuteNonQuery();
+    }
+
+    public void Dispose() => _connection.Dispose();
+}

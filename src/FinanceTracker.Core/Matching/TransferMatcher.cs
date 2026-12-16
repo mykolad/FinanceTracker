@@ -43,11 +43,21 @@ public sealed class TransferMatcher
         foreach (var leg in legs)
             leg.Transfer = Unmatched;
 
-        var pairs = 0;
-        var matchedTotal = 0m;
+        var found = Pair(legs);
+        for (var i = 0; i < found.Count; i++)
+            found[i].Out.Transfer = found[i].In.Transfer = $"T{i + 1:D3}";
 
-        // Group by amount and currency, then pair each outgoing leg with the
-        // closest-dated incoming leg from a different account.
+        var unmatched = legs.Where(t => t.Transfer == Unmatched).ToList();
+        return new MatchResult(found.Count, found.Sum(p => p.In.Amount), unmatched);
+    }
+
+    /// <summary>
+    /// Pairs legs already known to be transfers, without labelling them: each outgoing leg with
+    /// the closest-dated incoming leg of the same amount and currency from a different account.
+    /// </summary>
+    public List<(Transaction Out, Transaction In)> Pair(IReadOnlyList<Transaction> legs)
+    {
+        var pairs = new List<(Transaction Out, Transaction In)>();
         foreach (var group in legs.GroupBy(t => (Amount: Math.Abs(t.Amount), t.Currency)))
         {
             var outgoing = group.Where(t => t.Amount < 0).OrderBy(t => t.Date).ToList();
@@ -57,9 +67,7 @@ public sealed class TransferMatcher
             foreach (var left in outgoing)
             {
                 var candidate = incoming
-                    .Where(r => !taken.Contains(r))
-                    .Where(r => r.Account != left.Account)
-                    .Where(r => Math.Abs(r.Date.DayNumber - left.Date.DayNumber) <= _windowDays)
+                    .Where(r => !taken.Contains(r) && IsOtherSide(left, r))
                     .OrderBy(r => Math.Abs(r.Date.DayNumber - left.Date.DayNumber))
                     .FirstOrDefault();
 
@@ -67,18 +75,16 @@ public sealed class TransferMatcher
                     continue;
 
                 taken.Add(candidate);
-                pairs++;
-                matchedTotal += Math.Abs(left.Amount);
-
-                var id = $"T{pairs:D3}";
-                left.Transfer = id;
-                candidate.Transfer = id;
+                pairs.Add((left, candidate));
             }
         }
-
-        var unmatched = legs.Where(t => t.Transfer == Unmatched).ToList();
-        return new MatchResult(pairs, matchedTotal, unmatched);
+        return pairs;
     }
+
+    /// <summary>Whether two rows could be the two sides of one transfer.</summary>
+    public bool IsOtherSide(Transaction a, Transaction b) =>
+        a.Amount == -b.Amount && a.Currency == b.Currency && a.Account != b.Account
+        && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays;
 }
 
 public sealed record MatchResult(int Pairs, decimal MatchedTotal, IReadOnlyList<Transaction> Unmatched)

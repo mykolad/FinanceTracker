@@ -14,16 +14,39 @@ public static class DelimitedReader
         return Parse(text, delimiter);
     }
 
-    public static List<string[]> Parse(string text, char delimiter)
+    public static List<string[]> Parse(string text, char delimiter) =>
+        ParseRecords(text, delimiter).Select(r => r.Fields).ToList();
+
+    public static List<DelimitedRecord> ReadRecords(string path, char delimiter, Encoding? encoding = null) =>
+        ParseRecords(File.ReadAllText(path, encoding ?? Encoding.UTF8), delimiter);
+
+    /// <summary>
+    /// The same rows with the line each one starts on and its raw text, so a problem can be
+    /// shown exactly as it stands in the file.
+    /// </summary>
+    public static List<DelimitedRecord> ParseRecords(string text, char delimiter)
     {
-        var rows = new List<string[]>();
+        var rows = new List<DelimitedRecord>();
+        var line = 1;
+        var startLine = 1;
+        var start = 0;
         var fields = new List<string>();
         var field = new StringBuilder();
         var inQuotes = false;
 
+        void EndRecord(int end)
+        {
+            fields.Add(field.ToString().Trim());
+            field.Clear();
+            rows.Add(new DelimitedRecord(fields.ToArray(), startLine, text[start..end].TrimEnd('\r')));
+            fields.Clear();
+        }
+
         for (var i = 0; i < text.Length; i++)
         {
             var c = text[i];
+            if (c == '\n')
+                line++;
 
             if (inQuotes)
             {
@@ -59,10 +82,9 @@ public static class DelimitedReader
                 case '\r':
                     break;
                 case '\n':
-                    fields.Add(field.ToString().Trim());
-                    field.Clear();
-                    rows.Add(fields.ToArray());
-                    fields.Clear();
+                    EndRecord(i);
+                    start = i + 1;
+                    startLine = line;
                     break;
                 default:
                     field.Append(c);
@@ -71,14 +93,17 @@ public static class DelimitedReader
         }
 
         if (field.Length > 0 || fields.Count > 0)
-        {
-            fields.Add(field.ToString().Trim());
-            rows.Add(fields.ToArray());
-        }
+            EndRecord(text.Length);
 
         return rows;
     }
 
     public static string At(this string[] row, int index) =>
         index >= 0 && index < row.Length ? row[index] : "";
+}
+
+/// <summary>One record: its fields, the 1-based line it starts on, and its text as it stands in the file.</summary>
+public sealed record DelimitedRecord(string[] Fields, int Line, string Raw)
+{
+    public string At(int index) => Fields.At(index);
 }

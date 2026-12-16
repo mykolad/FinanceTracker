@@ -6,6 +6,10 @@ namespace FinanceTracker.Models;
 /// </summary>
 public sealed class Transaction
 {
+    /// <summary>Stable id (TransactionId), set when the row is stored. Empty in the console app.</summary>
+    public string Id { get => _id; init => _id = value; }
+    private string _id = "";
+
     public required DateOnly Date { get; init; }
     public required string Bank { get; init; }
     public required string Account { get; init; }
@@ -19,6 +23,14 @@ public sealed class Transaction
 
     /// <summary>Bank reference/archive id, used to keep rows stable across re-runs.</summary>
     public string Reference { get; init; } = "";
+
+    /// <summary>The account's balance after this row, when the statement gives one.</summary>
+    public decimal? BalanceAfter { get; init; }
+
+    /// <summary>Where the row came from: shown by "Show original CSV line".</summary>
+    public string SourceFile { get; init; } = "";
+    public int SourceLine { get; init; }
+    public string RawLine { get; init; } = "";
 
     // Filled in by the Categorizer.
     public string Category { get; set; } = "";
@@ -38,5 +50,14 @@ public sealed class Transaction
     public string Transfer { get; set; } = "";
 
     /// <summary>Text the rules match against.</summary>
-    public string MatchText => $"{Description} {Counterparty} {BankCategory}";
+    public string MatchText => _matchText ??= $"{Description} {Counterparty} {BankCategory}";
+
+    private string? _matchText;
+
+    public Transaction WithId(string id)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        copy._id = id;
+        return copy;
+    }
 }

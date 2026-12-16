@@ -1,0 +1,94 @@
+using System.Globalization;
+using FinanceTracker.Models;
+using FinanceTracker.Suggestions;
+
+namespace FinanceTracker.Ledger;
+
+public enum RowSource { None, Rule, Learned, Suggested, You }
+
+/// <summary>One line of a split transaction.</summary>
+public sealed record SplitLine(string? CategoryId, string? Tag, decimal Amount);
+
+/// <summary>What the user, or the Suggested step, has said about a row. What the rules say is not stored: they are applied afresh.</summary>
+public sealed record Assignment
+{
+    public static readonly Assignment None = new();
+
+    public string? Category { get; init; }
+    public string? Tag { get; init; }
+    public bool Reviewed { get; init; }
+
+    /// <summary>The user answered "Not a transfer".</summary>
+    public bool NotTransfer { get; init; }
+    public Suggestion? Suggestion { get; init; }
+    public List<SplitLine>? Split { get; init; }
+}
+
+/// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
+public sealed record LedgerPart(LedgerRow Row, string? CategoryId, string? SectionId, string? Tag, decimal Amount);
+
+/// <summary>A transaction with everything worked out about it.</summary>
+public sealed class LedgerRow
+{
+    public required Transaction Tx { get; init; }
+    public string Id => Tx.Id;
+
+    /// <summary>The subcategory, or null for Uncategorized.</summary>
+    public string? CategoryId { get; init; }
+    public string? SectionId { get; init; }
+    public string? Tag { get; init; }
+    public RowSource Source { get; init; }
+    public Confidence Confidence { get; init; } = Confidence.High;
+
+    /// <summary>Which rule matched, or why this was suggested.</summary>
+    public string Reason { get; init; } = "";
+    public string RuleName { get; init; } = "";
+    public string TagRuleName { get; init; } = "";
+    public bool IsUserCategory { get; init; }
+    public bool IsUserTag { get; init; }
+    public bool IsReviewed { get; init; }
+    public Suggestion? Suggestion { get; init; }
+    public IReadOnlyList<SplitLine> Split { get; init; } = [];
+    public bool IsSplit => Split.Count > 0;
+
+    /// <summary>The category the user chose no longer exists, such as one deleted on another PC.</summary>
+    public bool LostCategory { get; init; }
+
+    public bool IsTransfer => SectionId == CategoryTree.Transfers && !IsSplit;
+
+    /// <summary>"T004", when both sides of the transfer are known.</summary>
+    public string? PairId { get; internal set; }
+    public LedgerRow? OtherSide { get; internal set; }
+    public bool IsOneSided => IsTransfer && OtherSide is null;
+
+    /// <summary>Why this looks like a transfer nobody has confirmed, or null.</summary>
+    public string? LikelyTransfer { get; internal set; }
+
+    public bool NeedsReview =>
+        !IsReviewed && !IsUserCategory && !IsSplit
+        && (CategoryId is null || IsOneSided || (Source == RowSource.Suggested && Confidence != Confidence.High));
+
+    public YearMonth Month => YearMonth.Of(Tx.Date);
+
+    /// <summary>The amounts this row adds to the totals.</summary>
+    public IReadOnlyList<LedgerPart> Parts { get; internal set; } = [];
+}
+
+public readonly record struct YearMonth(int Year, int Month) : IComparable<YearMonth>
+{
+    public static YearMonth Of(DateOnly date) => new(date.Year, date.Month);
+
+    public static YearMonth Parse(string value) =>
+        new(int.Parse(value.AsSpan(0, 4), CultureInfo.InvariantCulture), int.Parse(value.AsSpan(5, 2), CultureInfo.InvariantCulture));
+
+    public YearMonth Add(int months) => Of(new DateOnly(Year, Month, 1).AddMonths(months));
+
+    /// <summary>"November 2026", in the app's language rather than Windows'.</summary>
+    public string Label => $"{Name} {Year}";
+
+    public string Name => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(Month);
+
+    public int CompareTo(YearMonth other) => (Year * 12 + Month).CompareTo(other.Year * 12 + other.Month);
+
+    public override string ToString() => $"{Year:D4}-{Month:D2}";
+}

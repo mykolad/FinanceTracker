@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="ClosedXML" Version="0.104.2" />
+    <ProjectReference Include="..\FinanceTracker.Core\FinanceTracker.Core.csproj" />
   </ItemGroup>
 
 </Project>

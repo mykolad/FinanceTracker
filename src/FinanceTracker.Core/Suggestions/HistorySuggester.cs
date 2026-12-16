@@ -1,0 +1,73 @@
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+
+namespace FinanceTracker.Suggestions;
+
+/// <summary>
+/// Suggests from the user's own past rows: the same merchant first, then merchants that share
+/// words with it. Needs no model, and says which rows it went by.
+/// </summary>
+public sealed class HistorySuggester
+{
+    private readonly CategoryTree _tree;
+    private readonly ILookup<string, LedgerRow> _byMerchant;
+    private readonly ILookup<string, LedgerRow> _byWord;
+
+    public HistorySuggester(CategoryTree tree, IEnumerable<LedgerRow> rows)
+    {
+        _tree = tree;
+        // Filed by the user or by the user's rules. A suggestion never backs up another suggestion.
+        var filed = rows.Where(r => r is { CategoryId: not null, IsSplit: false, Source: RowSource.Rule or RowSource.Learned or RowSource.You }
+            && !BankWording.IsGeneric(Merchant.Text(r.Tx))).ToList();
+        _byMerchant = filed.ToLookup(r => Merchant.Key(r.Tx));
+        _byWord = filed.SelectMany(r => Words(r.Tx).Select(w => (Word: w, Row: r))).ToLookup(x => x.Word, x => x.Row);
+    }
+
+    /// <summary>The past rows most like this one. Shown to the model as examples.</summary>
+    public IReadOnlyList<LedgerRow> Similar(Transaction tx, int count)
+    {
+        var same = _byMerchant[Merchant.Key(tx)].OrderByDescending(r => r.Tx.Date);
+        var related = Words(tx).SelectMany(w => _byWord[w])
+            .GroupBy(r => r).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Key.Tx.Date).Select(g => g.Key);
+        return same.Concat(related).Where(r => r.Id != tx.Id)
+            // One example per merchant and category says as much as ten of them.
+            .DistinctBy(r => (Merchant.Key(r.Tx), r.CategoryId)).Take(count).ToList();
+    }
+
+    public Suggestion? Suggest(Transaction tx)
+    {
+        bool Comparable(LedgerRow r) => r.Id != tx.Id && r.Tx.Amount < 0 == tx.Amount < 0;
+
+        var sameMerchant = _byMerchant[Merchant.Key(tx)].Where(Comparable).ToList();
+        if (sameMerchant.Count > 0)
+        {
+            var ranked = Rank(sameMerchant);
+            // A merchant filed two ways is ambiguous: always up to the user.
+            return Make(ranked, ranked.Count > 1 ? Confidence.Low : sameMerchant.Count > 1 ? Confidence.High : Confidence.Medium);
+        }
+
+        var words = Words(tx);
+        var related = words.SelectMany(w => _byWord[w]).Where(Comparable)
+            .GroupBy(r => r).Where(g => g.Count() * 2 >= words.Count).Select(g => g.Key).ToList();
+        return related.Count == 0 ? null : Make(Rank(related), Confidence.Low);
+    }
+
+    private static List<IGrouping<string, LedgerRow>> Rank(IEnumerable<LedgerRow> rows) =>
+        rows.GroupBy(r => r.CategoryId!).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(r => r.Tx.Date)).ToList();
+
+    private Suggestion Make(List<IGrouping<string, LedgerRow>> ranked, Confidence confidence)
+    {
+        var best = ranked[0];
+        var count = best.Count();
+        var latest = YearMonth.Of(best.Max(r => r.Tx.Date));
+        var category = _tree.SelfAndAncestors(best.Key).ElementAt(1).Name;
+        return new Suggestion(best.Key, confidence,
+            $"Similar to {count} {(count == 1 ? "row" : "rows")} filed as {category}, last in {latest.Name}.",
+            ranked.Skip(1).Take(2).Select(g => g.Key).ToList());
+    }
+
+    private static HashSet<string> Words(Transaction tx) =>
+        Merchant.Text(tx).ToUpperInvariant()
+            .Split([' ', '.', ',', '/', '*', '-', '_', ':', ';', '(', ')', '&', '\''], StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => w.Length >= 4 && w.All(char.IsLetter)).ToHashSet();
+}

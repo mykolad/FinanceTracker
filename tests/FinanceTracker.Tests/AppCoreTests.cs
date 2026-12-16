@@ -1,0 +1,494 @@
+using FinanceTracker.Categorization;
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Licensing;
+using FinanceTracker.Models;
+using FinanceTracker.Rules;
+using FinanceTracker.Storage;
+using FinanceTracker.Suggestions;
+using static FinanceTracker.Tests.TestData;
+
+namespace FinanceTracker.Tests;
+
+/// <summary>A workspace in memory, with rows put straight in.</summary>
+internal static class TestWorkspace
+{
+    public static readonly string Supermarket = CategoryTree.SeedId("Spending", "Groceries", "Supermarket");
+    public static readonly string Takeaway = CategoryTree.SeedId("Spending", "Eating out", "Takeaway");
+    public static readonly string Restaurant = CategoryTree.SeedId("Spending", "Eating out", "Restaurant");
+    public static readonly string EatingOut = CategoryTree.SeedId("Spending", "Eating out");
+
+    public static Workspace With(params Transaction[] rows)
+    {
+        var workspace = new Workspace(new StateStore(":memory:"));
+        Add(workspace, rows);
+        return workspace;
+    }
+
+    public static void Add(Workspace workspace, params Transaction[] rows) =>
+        workspace.AddImport(new ImportRecord("i", "test.csv", "SEB", "", "2026-01-01", "2026-01-31", rows.Length, rows.Length, 0, []),
+            rows.Select((r, i) => r.WithId($"r{i}")));
+
+    public static LedgerRow Row(this Workspace workspace, int index) => workspace.Rows.Single(r => r.Id == $"r{index}");
+
+    public static AppRule Rule(string words, string? category, double order = 0, string field = RuleFields.Text) => new()
+    {
+        Id = AppRule.NewId(),
+        Name = words,
+        Order = order,
+        Conditions = [new RuleCondition { Field = field, Values = RuleText.ParseWords(words) }],
+        CategoryId = category,
+    };
+}
+
+public class ImportTests : IDisposable
+{
+    private readonly Workspace _workspace = new(new StateStore(":memory:"));
+    private readonly string _folder = Directory.CreateTempSubdirectory("ft-import").FullName;
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+        Directory.Delete(_folder, true);
+    }
+
+    private string File(string name, string text)
+    {
+        var path = Path.Combine(_folder, name);
+        System.IO.File.WriteAllText(path, text);
+        return path;
+    }
+
+    private ImportedFile Import(string path) => new StatementImporter(_workspace).Import(path);
+
+    [Fact]
+    public void Importing_the_same_file_twice_adds_nothing_the_second_time()
+    {
+        var first = Import(SebSample);
+        var second = Import(SebSample);
+
+        Assert.Equal(ImportStatus.Imported, first.Status);
+        Assert.Equal(8, first.NewRowIds.Count);
+        Assert.Empty(second.NewRowIds);
+        Assert.Equal(8, second.DuplicateRows);
+        Assert.Equal(8, _workspace.Rows.Count);
+    }
+
+    [Fact]
+    public void Two_identical_purchases_on_one_day_both_survive()
+    {
+        var coffee = Tx(-3.50m, "COFFEE");
+        var ids = Parsing.TransactionId.ForFile([coffee, coffee]);
+        Assert.NotEqual(ids[0], ids[1]);
+        Assert.Equal(ids, Parsing.TransactionId.ForFile([coffee, coffee]));
+    }
+
+    [Fact]
+    public void A_bad_date_is_reported_with_its_line_and_the_other_rows_come_in()
+    {
+        var text = System.IO.File.ReadAllText(SebSample).Replace("\"07.01.2026\"", "\"31.13.2026\"");
+        var file = Import(File("bad.csv", text));
+
+        var problem = Assert.Single(file.Result.Problems);
+        Assert.Equal("Line 5: date '31.13.2026' could not be read, row skipped.", problem.Message);
+        Assert.Equal("Expected day.month.year – there is no month 13.", problem.Hint);
+        Assert.Contains("31.13.2026", problem.RawLine);
+        Assert.Equal(ImportStatus.ImportedWithWarnings, file.Status);
+        Assert.Equal(7, file.NewRowIds.Count);
+    }
+
+    [Fact]
+    public void Balances_that_add_up_pass_in_the_table_layout()
+    {
+        var file = Import(RevolutSample);
+        Assert.Equal(3, file.Result.BalanceChecks.Count);
+        Assert.Empty(file.Result.FailedChecks);
+    }
+
+    // The layout of current exports: a block per account instead of one table.
+    private const string BlockLayout = """
+        "Current Accounts Summaries",,,,,,,
+        "Personal Account (EUR)",,,,,,,
+        "Financial institution name","Revolut Bank UAB",,,,,,
+        "Deposit value",,,,,,,
+        ,,"Opening balance","€1,700.00",,,,
+        ,,"Closing balance",€485.90,,,,
+        "Current Accounts Transaction Statements",,,,,,,
+        "Personal Account (EUR)",,,,,,,
+        "Transaction statement",,,,,,,
+        Date,Description,Category,"Money in/out",Balance,"Tax withheld","Other taxes",Fees
+        "Nov 12, 2026","Rent",Home,"-€1,000.00",€700.00,€0.00,€0.00,€0.00
+        "Nov 14, 2026","Olive Bistro",Restaurants,-€46.80,€653.20,€0.00,€0.00,€0.00
+        "Nov 16, 2026","StreamPlus",Entertainment,-€157.30,€485.90,€0.00,€0.00,€0.00
+        Total,,,"-€1,204.10",,€0.00,€0.00,€0.00
+        """;
+
+    [Fact]
+    public void A_gap_in_the_balances_blocks_the_file_until_the_user_accepts_it()
+    {
+        var file = Import(File("revolut.csv", BlockLayout));
+
+        var check = Assert.Single(file.Result.FailedChecks);
+        Assert.Equal(ImportStatus.Blocked, file.Status);
+        Assert.Equal((-1204.10m, -1214.10m, -10m), (check.RowSum, check.StatedChange, check.Difference));
+        Assert.Empty(_workspace.Rows);
+
+        var around = file.RowsAroundGap(check.Account);
+        Assert.Equal(-10m, around.Single(r => r.Row is null).Missing);
+        Assert.Equal("StreamPlus", around[^1].Row!.Description);
+
+        var importer = new StatementImporter(_workspace);
+        importer.ImportAnyway(file);
+        Assert.Equal(3, _workspace.Rows.Count);
+        Assert.Equal(10m, Assert.Single(MonthSummary.For(_workspace, new(2026, 11)).AcceptedDifferences).Amount);
+
+        importer.UndoImportAnyway(file);
+        Assert.Empty(_workspace.Rows);
+        Assert.Empty(_workspace.Imports);
+    }
+
+    [Fact]
+    public void An_unknown_bank_is_imported_once_its_format_is_described()
+    {
+        var path = File("other.csv", "Kuupäev;Selgitus;Summa;Valuuta;Saldo;Viitenumber\n01.11.2026;BOOKSHOP;-12,50;EUR;87,50;A1\n02.11.2026;SALARY;1 000,00;EUR;1 087,50;A2\n");
+        var unknown = Import(path);
+        Assert.Equal(ImportStatus.Unrecognised, unknown.Status);
+        Assert.Equal("Kuupäev;Selgitus;Summa;Valuuta;Saldo;Viitenumber", unknown.FirstLine);
+
+        var guess = Parsing.CsvGuess.FromFile(path);
+        Assert.Equal((0, 1, 2, 3, 4), (guess.Date, guess.Description, guess.Amount, guess.Currency, guess.Balance));
+        Assert.Equal(("dd.MM.yyyy", ',', ';'), (guess.DateFormat, guess.DecimalSeparator, guess.Delimiter));
+        _workspace.SaveFormat("f", new Parsing.CsvFormat
+        {
+            Bank = "Other", Account = "Other Everyday", Header = guess.Header, Delimiter = guess.Delimiter, DateFormat = guess.DateFormat,
+            DateColumn = 0, DescriptionColumn = 1, AmountColumn = 2, CurrencyColumn = 3, BalanceColumn = 4, ReferenceColumn = 5,
+        });
+
+        Assert.Equal(ImportStatus.Imported, Import(path).Status);
+        Assert.Equal(987.50m, _workspace.Rows.Sum(r => r.Tx.Amount));
+    }
+}
+
+public class LedgerTests
+{
+    [Fact]
+    public void The_users_category_survives_any_rule()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "FRESHMART"));
+        w.SetCategoryAndTag(["r0"], TestWorkspace.Takeaway, Tags.Private);
+        w.SaveRules([TestWorkspace.Rule("FRESHMART", TestWorkspace.Supermarket, w.TopOrder(RuleKind.Category))]);
+
+        Assert.Equal((TestWorkspace.Takeaway, Tags.Private, RowSource.You), (w.Row(0).CategoryId, w.Row(0).Tag, w.Row(0).Source));
+    }
+
+    [Fact]
+    public void The_first_rule_that_matches_wins_and_one_below_never_applies()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "CENTRAL MARKET HALL"), Tx(-5m, "VALUEMART"));
+        var wide = TestWorkspace.Rule("MARKET, MART", TestWorkspace.Supermarket, -20);
+        var narrow = TestWorkspace.Rule("CENTRAL MARKET", TestWorkspace.Restaurant, -10);
+        w.SaveRules([wide, narrow]);
+
+        Assert.Equal(TestWorkspace.Supermarket, w.Row(0).CategoryId);
+        var stats = RuleAnalysis.Analyse(w.Rows, w.Tree, w.Rules, RuleKind.Category);
+        Assert.True(stats[narrow.Id].NeverApplies);
+        Assert.Equal(wide.Id, stats[narrow.Id].BlockedBy);
+
+        w.Reorder([narrow.Id, wide.Id]);
+        Assert.Equal(TestWorkspace.Restaurant, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void A_preview_counts_the_rows_that_would_change_and_saves_nothing()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "GREENBASKET 1"), Tx(-5m, "GREENBASKET 2"), Tx(-5m, "GREENBASKET PIZZA"));
+        var rule = TestWorkspace.Rule("GREENBASKET", TestWorkspace.Supermarket, -20);
+        var preview = RuleAnalysis.Preview(w.Input, w.Rows, [.. w.Rules, rule], rule.Id);
+
+        Assert.Equal(3, preview.ChangedRows);
+        Assert.Equal([("Uncategorized", 2), ("Eating out", 1)], preview.Changes);
+        Assert.Null(w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void A_suggestion_never_files_a_transfer_or_an_investment()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "SOMEONE"), Tx(-20m, "SOMETHING"), Tx(-30m, "SHOP"));
+        var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
+        w.SetSuggestions([
+            ("r0", new Suggestion(CategoryTree.OwnAccounts, Confidence.High, "Looks like your own name", [])),
+            ("r1", new Suggestion(pension, Confidence.High, "x", [])),
+            ("r2", new Suggestion(TestWorkspace.Supermarket, Confidence.Medium, "x", []))]);
+
+        Assert.Null(w.Row(0).CategoryId);
+        Assert.Equal("Looks like your own name", w.Row(0).LikelyTransfer);
+        Assert.Null(w.Row(1).CategoryId);
+        Assert.Equal(RowSource.Suggested, w.Row(2).Source);
+        Assert.All(w.Rows, r => Assert.True(r.NeedsReview));
+    }
+
+    [Fact]
+    public void Transfers_pair_and_a_lone_leg_asks_for_review()
+    {
+        using var w = TestWorkspace.With(
+            Tx(-500m, "Transfer to own account", account: "A"), Tx(500m, "Transfer to own account", account: "B"),
+            Tx(-70m, "Transfer to own account", account: "A"));
+
+        Assert.Equal("T001", w.Row(0).PairId);
+        Assert.Equal(w.Row(0), w.Row(1).OtherSide);
+        Assert.False(w.Row(0).NeedsReview);
+        Assert.True(w.Row(2) is { IsOneSided: true, NeedsReview: true });
+        Assert.Null(w.Row(0).Tag);
+    }
+
+    [Fact]
+    public void An_unfiled_row_matching_a_lone_transfer_is_offered_not_filed()
+    {
+        using var w = TestWorkspace.With(Tx(-500m, "Transfer to own account", account: "A"), Tx(500m, "SOMEBODY", account: "B"));
+        Assert.Null(w.Row(1).CategoryId);
+        Assert.NotNull(w.Row(1).LikelyTransfer);
+
+        w.SetNotTransfer("r1");
+        Assert.Null(w.Row(1).LikelyTransfer);
+    }
+
+    [Fact]
+    public void A_split_must_add_up_and_its_lines_count_separately()
+    {
+        using var w = TestWorkspace.With(Tx(-120m, "FRESHMART"));
+        var lines = new List<SplitLine> { new(TestWorkspace.Supermarket, Tags.Shared, -100m), new(TestWorkspace.Takeaway, Tags.Private, -19.99m) };
+        Assert.Throws<ArgumentException>(() => w.Split(w.Row(0), lines));
+
+        lines[1] = lines[1] with { Amount = -20m };
+        w.Split(w.Row(0), lines);
+        var summary = MonthSummary.For(w, new(2026, 1));
+        Assert.Equal((-120m, 100m, 20m), (summary.Spending, summary.SpendingByCategory.Shared, summary.SpendingByCategory.Private));
+        Assert.Equal(2, Excel.MonthExport.ToTransactions(w.Rows, w.Tree).Count);
+    }
+
+    [Fact]
+    public void Deleting_a_category_moves_its_rows_and_rules_and_can_be_undone()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "PIZZA CORNER"), Tx(-10m, "CORNER SHOP"));
+        w.SetCategory(["r1"], TestWorkspace.Takeaway);
+        var rules = w.RulesUnder(TestWorkspace.Takeaway).Count();
+
+        var undo = w.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
+        Assert.All(w.Rows, r => Assert.Equal(TestWorkspace.Restaurant, r.CategoryId));
+        w.Undo(undo);
+        Assert.All(w.Rows, r => Assert.Equal(TestWorkspace.Takeaway, r.CategoryId));
+        Assert.Equal(rules, w.RulesUnder(TestWorkspace.Takeaway).Count());
+
+        w.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: false);
+        Assert.All(w.Rows, r => Assert.Equal(TestWorkspace.Restaurant, r.CategoryId));
+        Assert.DoesNotContain(w.Rules, r => r.CategoryId == TestWorkspace.Takeaway);
+    }
+
+    [Fact]
+    public void Totals_equal_the_rows_and_leave_out_what_cannot_be_added()
+    {
+        using var w = TestWorkspace.With(Tx(2500m, "Salary"), Tx(-40m, "LIDL"), Tx(5m, "LIDL refund"), Tx(-35m, "SOMEONE"),
+            Tx(-20m, "LIDL", currency: "USD"), Tx(-100m, "for pension savings"));
+        var s = MonthSummary.For(w, new(2026, 1));
+
+        Assert.Equal((2500m, -35m, -100m, 2365m), (s.Income, s.Spending, s.Investments, s.Net));
+        Assert.Equal(35m, s.UncategorizedAmount);
+        Assert.Single(s.OtherCurrency);
+        Assert.Equal(-s.Spending, s.SpendingByCategory.Children.Sum(c => c.Total));
+    }
+
+    [Fact]
+    public void Wording_banks_use_for_any_payment_asks_for_the_users_name()
+    {
+        using var w = TestWorkspace.With();
+        var rule = TestWorkspace.Rule("MOBILE PAYMENT", CategoryTree.OwnAccounts);
+        Assert.True(RuleAnalysis.NeedsOwnName(rule, w.Tree));
+        rule.Conditions.Add(RuleAnalysis.OwnNameCondition("Your Name"));
+        Assert.False(RuleAnalysis.NeedsOwnName(rule, w.Tree));
+        Assert.Equal(["Your Name", "Name Your"], rule.Conditions[1].Values);
+        Assert.Null(RuleAnalysis.FromRow(TestWorkspace.With(Tx(-5m, "Mobile payment")).Row(0), 0, true));
+    }
+
+    [Theory]
+    [InlineData("a, b c ,d", new[] { "a", "b c", "d" })]
+    [InlineData("\"a, b\", c", new[] { "a, b", "c" })]
+    [InlineData("\"ATM \"", new[] { "ATM " })]
+    [InlineData("say \"hi\"", new[] { "say \"hi\"" })]
+    public void Words_survive_the_text_box(string text, string[] words)
+    {
+        Assert.Equal(words, RuleText.ParseWords(text));
+        Assert.Equal(words, RuleText.ParseWords(RuleText.FormatWords(words)));
+    }
+}
+
+public class SuggestionTests
+{
+    [Fact]
+    public void The_same_merchant_filed_twice_is_certain_and_filed_two_ways_is_not()
+    {
+        using var w = TestWorkspace.With(Tx(-1m, "BOOKNOOK 1"), Tx(-2m, "BOOKNOOK 2"), Tx(-3m, "BOOKNOOK 3"));
+        w.SetCategory(["r0", "r1"], TestWorkspace.Supermarket);
+        var sure = new HistorySuggester(w.Tree, w.Rows).Suggest(w.Row(2).Tx)!;
+        Assert.Equal((TestWorkspace.Supermarket, Confidence.High), (sure.CategoryId, sure.Confidence));
+        Assert.Equal("Similar to 2 rows filed as Groceries, last in January.", sure.Reason);
+
+        w.SetCategory(["r1"], TestWorkspace.Takeaway);
+        Assert.Equal(Confidence.Low, new HistorySuggester(w.Tree, w.Rows).Suggest(w.Row(2).Tx)!.Confidence);
+    }
+
+    [Fact]
+    public void An_answer_outside_the_tree_is_no_answer()
+    {
+        using var w = TestWorkspace.With(Tx(-1m, "X"));
+        var tx = w.Row(0).Tx;
+        var number = w.Tree.Leaves.ToList().FindIndex(l => l.Id == TestWorkspace.Supermarket) + 1;
+
+        var good = ModelPrompt.Parse($"Sure! {{\"category\": {number}, \"others\": [1, 999], \"confidence\": \"High\", \"reason\": \"A shop\"}}", tx, w.Tree)!;
+        Assert.Equal((TestWorkspace.Supermarket, Confidence.High, "A shop"), (good.CategoryId, good.Confidence, good.Reason));
+        Assert.Single(good.Alternatives);
+        Assert.Null(ModelPrompt.Parse("{\"category\": 0}", tx, w.Tree));
+        Assert.Null(ModelPrompt.Parse("{\"category\": 999}", tx, w.Tree));
+        Assert.Null(ModelPrompt.Parse("no idea", tx, w.Tree));
+        // Income for money going out can't be certain.
+        Assert.Equal(Confidence.Low, ModelPrompt.Parse("{\"category\": 1, \"confidence\": \"high\"}", tx, w.Tree)!.Confidence);
+    }
+}
+
+public class SyncTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("ft-sync").FullName;
+
+    public void Dispose() => Directory.Delete(_folder, true);
+
+    private static string? Sync(Workspace w)
+    {
+        var job = w.Sync.Prepare()!;
+        job.Run();
+        return w.FinishSync(job).Waiting;
+    }
+
+    [Fact]
+    public void Two_PCs_end_up_with_the_same_data_and_the_later_edit_wins()
+    {
+        var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z");
+        using var a = new Workspace(new StateStore(":memory:", () => clock));
+        using var b = new Workspace(new StateStore(":memory:", () => clock));
+        TestWorkspace.Add(a, Tx(-10m, "SHOP"), Tx(-20m, "OTHER"));
+        a.Sync.Connect(_folder);
+        b.Sync.Connect(_folder);
+        Sync(a); Sync(b);
+        Assert.Equal(2, b.Rows.Count);
+
+        clock = clock.AddMinutes(1);
+        a.SetCategory(["r0"], TestWorkspace.Supermarket);
+        a.SetTag(["r1"], Tags.Private);
+        clock = clock.AddMinutes(1);
+        b.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Sync(a); Sync(b); Sync(a);
+
+        foreach (var w in new[] { a, b })
+        {
+            Assert.Equal(TestWorkspace.Takeaway, w.Row(0).CategoryId);
+            Assert.Equal(Tags.Private, w.Row(1).Tag);
+        }
+        // Each PC writes only into its own folder.
+        Assert.Equal(2, Directory.GetDirectories(_folder).Length);
+    }
+
+    [Fact]
+    public void A_file_that_arrived_in_part_is_left_for_later()
+    {
+        using var a = TestWorkspace.With(Tx(-10m, "SHOP"));
+        using var b = new Workspace(new StateStore(":memory:"));
+        a.Sync.Connect(_folder);
+        Sync(a);
+        var file = Directory.GetFiles(_folder, "*.jsonl", SearchOption.AllDirectories).Single();
+        var whole = File.ReadAllBytes(file);
+        File.WriteAllBytes(file, whole[..(whole.Length / 2)]);
+
+        b.Sync.Connect(_folder);
+        Assert.NotNull(Sync(b));
+        Assert.Empty(b.Rows);
+
+        File.WriteAllBytes(file, whole);
+        Assert.Null(Sync(b));
+        Assert.Single(b.Rows);
+    }
+
+    [Fact]
+    public void Data_is_still_there_after_a_restart()
+    {
+        var path = Path.Combine(_folder, "data.db");
+        using (var w = new Workspace(new StateStore(path)))
+        {
+            TestWorkspace.Add(w, Tx(-10.05m, "SHOP"));
+            w.SetCategory(["r0"], TestWorkspace.Supermarket);
+        }
+        using var again = new Workspace(new StateStore(path));
+        Assert.Equal((TestWorkspace.Supermarket, -10.05m), (again.Row(0).CategoryId, again.Row(0).Tx.Amount));
+    }
+}
+
+public class TrialAndJsonTests
+{
+    [Fact]
+    public void The_first_month_exported_is_the_free_one_for_good()
+    {
+        var october = new YearMonth(2026, 10);
+        var november = new YearMonth(2026, 11);
+        Assert.Null(TrialAllowance.FreeMonth([]));
+        var free = TrialAllowance.FreeMonth([(november, "2"), (october, "1")]);
+        Assert.Equal(october, free);
+        Assert.True(TrialAllowance.MayExport(november, null, false));
+        Assert.True(TrialAllowance.MayExport(october, free, false));
+        Assert.False(TrialAllowance.MayExport(november, free, false));
+        Assert.True(TrialAllowance.MayExport(november, free, true));
+
+        using var w = TestWorkspace.With();
+        w.RecordFirstExport(october);
+        w.RecordFirstExport(november);
+        Assert.Equal(october, TrialAllowance.FreeMonth(w.FirstExports));
+    }
+
+    [Fact]
+    public void The_console_apps_files_come_in_and_go_out_again_meaning_the_same()
+    {
+        var folder = Directory.CreateTempSubdirectory("ft-json").FullName;
+        try
+        {
+            Transaction[] rows = [Tx(-10m, "LIDL"), Tx(-1m, "Canteen"), Tx(-5m, "Krediitkaardi leping 1/põhiosa/"), Tx(-9m, "Telia")];
+            using var w = TestWorkspace.With(rows);
+            var result = RuleJson.Import(w, [ExampleConfig("rules"), ExampleConfig("tags"), ExampleConfig("categories")]);
+            Assert.Empty(result.Problems);
+            Assert.Equal(ExampleRules().Count, result.CategoryRules);
+            RuleJson.Export(w, folder);
+
+            var categorizer = Categorizer.FromFile(Path.Combine(folder, "rules.json"));
+            var tags = Tagger.ReadConfig(Path.Combine(folder, "tags.json"));
+            categorizer.Apply(rows);
+            new Tagger(tags.Rules, tags.DefaultTag).Apply(rows);
+            for (var i = 0; i < rows.Length; i++)
+            {
+                var leaf = w.Tree.Leaf(w.Row(i).CategoryId);
+                Assert.Equal(rows[i].Subcategory, leaf?.Name ?? "Uncategorized");
+                Assert.Equal(rows[i].Tag, w.Row(i).Tag ?? "Untagged");
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void A_month_exports_to_a_workbook()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
+        using var w = TestWorkspace.With(Tx(-10m, "LIDL"), Tx(-500m, "Transfer to own account"));
+        Excel.MonthExport.Write(path, w.Rows, w.Tree, new(2026, 1));
+        using var book = new ClosedXML.Excel.XLWorkbook(path);
+        Assert.Equal("Spending > Groceries > Supermarket", book.Worksheet("Transactions").Cell(2, 9).GetString());
+        Assert.Equal("unmatched", book.Worksheet("Transfers").Cell(2, 14).GetString());
+        File.Delete(path);
+    }
+}

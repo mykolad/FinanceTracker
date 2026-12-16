@@ -24,17 +24,25 @@ public sealed partial class RevolutCsvParser : IStatementParser
         return head.Any(l => l.Contains("Revolut", StringComparison.OrdinalIgnoreCase));
     }
 
-    public IEnumerable<Transaction> Parse(string path)
+    public StatementParseResult Read(string path)
     {
-        var rows = DelimitedReader.ReadFile(path, ',');
+        var rows = DelimitedReader.ReadRecords(path, ',');
+        var transactions = new List<Transaction>();
+        var problems = new List<RowProblem>();
+        var balances = new Dictionary<string, (decimal? Opening, decimal? Closing)>();
+        var accounts = new List<(string Name, string Currency)>();
 
         var inTxSection = false;
         var account = "";
         var currency = "EUR";
         var inTable = false;
+        var inBalanceTable = false;
+        var summaryAccount = "";
+        var sourceFile = Path.GetFileName(path);
 
-        foreach (var row in rows)
+        foreach (var record in rows)
         {
+            var row = record.Fields;
             var c0 = row.At(0);
 
             // Top-level section switch. Everything after the current-accounts
@@ -48,17 +56,25 @@ public sealed partial class RevolutCsvParser : IStatementParser
             if (c0.EndsWith("Transaction Statements", StringComparison.Ordinal) && c0 != TxSection)
             {
                 inTxSection = false;
+                summaryAccount = "";
                 continue;
             }
+
+            var heading = AccountHeading().Match(c0);
+            var isHeading = heading.Success && string.IsNullOrEmpty(row.At(1));
+
             if (!inTxSection)
+            {
+                ReadBalances(row, isHeading ? c0 : null, balances, ref summaryAccount, ref inBalanceTable);
                 continue;
+            }
 
             // Account/pocket heading, e.g. "Personal Account (EUR)" or "Subscriptions (EUR)".
-            var heading = AccountHeading().Match(c0);
-            if (heading.Success && string.IsNullOrEmpty(row.At(1)))
+            if (isHeading)
             {
                 account = heading.Groups[1].Value.Trim();
                 currency = heading.Groups[2].Value;
+                accounts.Add((account, currency));
                 inTable = false;
                 continue;
             }
@@ -74,35 +90,93 @@ public sealed partial class RevolutCsvParser : IStatementParser
                 continue;
 
             // "Total" row, separator or blank line ends the table.
-            if (c0 is "Total" or "---------" or "")
+            if (c0 is "Total" or "---------" || row.All(string.IsNullOrEmpty))
             {
                 inTable = false;
                 continue;
             }
 
             if (!TryParseDate(c0, out var date))
+            {
+                problems.Add(RowProblem.BadDate(record.Line, c0, record.Raw, "a date like Nov 3, 2026"));
                 continue;
+            }
 
             var amount = ParseMoney(row.At(3));
             if (amount is null)
+            {
+                problems.Add(new RowProblem(record.Line, "amount", row.At(3), record.Raw, "Expected an amount like -€12.40."));
                 continue;
+            }
 
-            yield return new Transaction
+            transactions.Add(new Transaction
             {
                 Date = date,
                 Bank = Bank,
-                // Currency stays in the name: "Personal Account" exists per
-                // currency, and merging EUR with USD would silently add up
-                // amounts that are not comparable.
-                Account = $"Revolut {account} ({currency})",
+                Account = AccountName(account, currency),
                 Description = row.At(1),
                 Counterparty = row.At(1),
                 Amount = amount.Value,
                 Currency = currency,
                 BankCategory = row.At(2),
                 Reference = "",
-            };
+                BalanceAfter = ParseMoney(row.At(4)),
+                SourceFile = sourceFile,
+                SourceLine = record.Line,
+                RawLine = record.Raw,
+            });
         }
+
+        var checks = new List<BalanceCheck>();
+        foreach (var (name, accountCurrency) in accounts.Distinct())
+        {
+            if (balances.GetValueOrDefault($"{name} ({accountCurrency})") is not ({ } opening, { } closing))
+                continue;
+            var accountName = AccountName(name, accountCurrency);
+            checks.Add(new BalanceCheck(accountName, accountCurrency, opening, closing,
+                transactions.Where(t => t.Account == accountName).Sum(t => t.Amount)));
+        }
+        return new StatementParseResult(transactions, problems, checks);
+    }
+
+    // Currency stays in the name: "Personal Account" exists per currency, and merging EUR
+    // with USD would silently add up amounts that are not comparable.
+    private static string AccountName(string account, string currency) => $"Revolut {account} ({currency})";
+
+    /// <summary>
+    /// The balances stated ahead of the transactions, in either layout Revolut uses: a block per
+    /// account with "Opening balance" and "Closing balance" lines, or one table with a line per account.
+    /// </summary>
+    private static void ReadBalances(string[] row, string? heading,
+        Dictionary<string, (decimal? Opening, decimal? Closing)> balances, ref string summaryAccount, ref bool inBalanceTable)
+    {
+        if (heading is not null)
+        {
+            summaryAccount = heading;
+            inBalanceTable = false;
+            return;
+        }
+        if (row.At(1) == "Opening balance" && row.At(4) == "Closing balance")
+        {
+            inBalanceTable = true;
+            return;
+        }
+        if (inBalanceTable)
+        {
+            if (string.IsNullOrEmpty(row.At(0)))
+                inBalanceTable = false;
+            else
+                balances[row.At(0)] = (ParseMoney(row.At(1)), ParseMoney(row.At(4)));
+            return;
+        }
+        if (summaryAccount == "")
+            return;
+        // The label sits in the third column, with the amount after it.
+        var known = balances.GetValueOrDefault(summaryAccount);
+        if (row.At(2) == "Opening balance")
+            balances[summaryAccount] = (ParseMoney(row.At(3)), known.Closing);
+        else if (row.At(2) == "Closing balance")
+            balances[summaryAccount] = (known.Opening, ParseMoney(row.At(3)));
     }
 
     private static bool TryParseDate(string value, out DateOnly date) =>

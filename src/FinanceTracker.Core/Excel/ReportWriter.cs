@@ -74,8 +74,12 @@ public sealed class ReportWriter
     private readonly CategoriesConfig _tree;
     private readonly List<string> _tags;
 
-    public ReportWriter(CategoriesConfig tree, IEnumerable<string> tags)
+    // The notes in the workbook point at where a lasting change is made: the app, or the config files.
+    private readonly bool _isFromApp;
+
+    public ReportWriter(CategoriesConfig tree, IEnumerable<string> tags, bool isFromApp = false)
     {
+        _isFromApp = isFromApp;
         _tree = tree;
         _tags = tags.ToList();
     }
@@ -170,7 +174,8 @@ public sealed class ReportWriter
 
         ws.Columns(1, 6).AdjustToContents();
         ws.Cell(1, 8).Value = "This sheet feeds the dropdowns in Transactions and Transfers. It is generated from "
-            + "config/categories.json - to change the tree for good, edit that file and re-run. "
+            + (_isFromApp ? "FinanceTracker - to change the tree for good, edit it there and export again. "
+                : "config/categories.json - to change the tree for good, edit that file and re-run. ")
             + "Editing here only affects this one workbook, and column A must keep matching B/C/D.";
         ws.Cell(1, 8).Style.Font.Italic = true;
         ws.Cell(1, 8).Style.Font.FontColor = XLColor.Gray;
@@ -310,14 +315,16 @@ public sealed class ReportWriter
         pathValidation.ErrorStyle = XLErrorStyle.Warning;
         pathValidation.ErrorTitle = "Unknown category";
         pathValidation.ErrorMessage =
-            "Pick one from the list. To add a new category, edit config/categories.json and re-run.";
+            _isFromApp ? "Pick one from the list. To add a new category, add it in FinanceTracker and export again."
+                : "Pick one from the list. To add a new category, edit config/categories.json and re-run.";
 
         var tagValidation = ws.Range(2, ColTag, lastRow, ColTag).CreateDataValidation();
         tagValidation.List($"={lookup.TagList}", true);
         tagValidation.IgnoreBlanks = true;
         tagValidation.ErrorStyle = XLErrorStyle.Warning;
         tagValidation.ErrorTitle = "Unknown tag";
-        tagValidation.ErrorMessage = "Pick a tag from the list, or add it in config/tags.json first.";
+        tagValidation.ErrorMessage = _isFromApp ? "Pick a tag from the list."
+            : "Pick a tag from the list, or add it in config/tags.json first.";
     }
 
     private static void HighlightUncategorized(IXLWorksheet ws, int lastRow)
@@ -400,7 +407,8 @@ public sealed class ReportWriter
         WriteCheckRow(ws, checkRow++, "Still uncategorized",
             Across(x => $"COUNTIF({x.Category},\"{Categorizer.UncategorizedCategory}\")"),
             Across(x => $"SUMIF({x.Category},\"{Categorizer.UncategorizedCategory}\",{x.Amount})"),
-            "#FFF2CC", "assign by hand, or add a rule to config/rules.json");
+            "#FFF2CC", _isFromApp ? "assign by hand, or add a rule in FinanceTracker"
+                : "assign by hand, or add a rule to config/rules.json");
 
         WriteCheckRow(ws, checkRow++, "Still untagged",
             Across(x => $"COUNTIFS({x.Tag},\"{Tagger.Untagged}\",{x.Section},\"<>{Categorizer.TransfersSection}\")"),

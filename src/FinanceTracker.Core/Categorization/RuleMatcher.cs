@@ -47,6 +47,9 @@ public sealed class RuleMatcher
         if (rule.AmountMax is { } max && magnitude > max)
             return false;
 
+        if (rule.Conditions is not null && !rule.Conditions.All(c => Holds(c, tx)))
+            return false;
+
         if (!rule.MatchesExtra(tx))
             return false;
 
@@ -55,7 +58,30 @@ public sealed class RuleMatcher
         return HasAnyCondition(rule);
     }
 
+    private static bool Holds(RuleCondition condition, Transaction tx)
+    {
+        // Decided by the rule itself (MatchesExtra): it needs the category tree.
+        if (condition.Field == RuleFields.Category)
+            return true;
+        var text = condition.Field switch
+        {
+            RuleFields.Description => tx.Description,
+            RuleFields.Counterparty => tx.Counterparty,
+            RuleFields.Account => tx.Account,
+            RuleFields.Reference => tx.Reference,
+            RuleFields.Bank => tx.Bank,
+            _ => tx.MatchText,
+        };
+        return condition.Values.Any(v => condition.Op switch
+        {
+            RuleOps.Is => text.Trim().Equals(v.Trim(), StringComparison.OrdinalIgnoreCase),
+            RuleOps.StartsWith => text.StartsWith(v, StringComparison.OrdinalIgnoreCase),
+            _ => v != "" && text.Contains(v, StringComparison.OrdinalIgnoreCase),
+        });
+    }
+
     private static bool HasAnyCondition(RuleBase rule) =>
+        rule.Conditions is { Count: > 0 } ||
         rule.Any is { Count: > 0 } || rule.All is { Count: > 0 }
         || !string.IsNullOrEmpty(rule.Regex) || !string.IsNullOrEmpty(rule.Bank)
         || !string.IsNullOrEmpty(rule.Account) || !string.IsNullOrEmpty(rule.Direction)

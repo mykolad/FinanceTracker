@@ -1,0 +1,68 @@
+using FinanceTracker.Models;
+
+namespace FinanceTracker.Parsing;
+
+/// <summary>What one statement file held: its rows, the rows that couldn't be read, and the balance checks.</summary>
+public sealed record StatementParseResult(
+    IReadOnlyList<Transaction> Transactions,
+    IReadOnlyList<RowProblem> Problems,
+    IReadOnlyList<BalanceCheck> BalanceChecks)
+{
+    public IEnumerable<BalanceCheck> FailedChecks => BalanceChecks.Where(c => !c.Passed);
+}
+
+/// <summary>A row that couldn't be read and was skipped.</summary>
+/// <param name="Line">1-based line in the file.</param>
+/// <param name="BadValue">The text that couldn't be read, to underline in <paramref name="RawLine"/>.</param>
+/// <param name="Hint">What was expected, or empty.</param>
+public sealed record RowProblem(int Line, string Field, string BadValue, string RawLine, string Hint = "")
+{
+    public string Message => $"Line {Line}: {Field} '{BadValue}' could not be read, row skipped.";
+
+    public static RowProblem BadDate(int line, string value, string raw, string expected)
+    {
+        var hint = $"Expected {expected}.";
+        // The commonest mangling, worth naming: a day and month swapped, or a month that doesn't exist.
+        var parts = value.Split('.', '/', '-');
+        if (expected == "day.month.year" && parts.Length == 3 && int.TryParse(parts[1], out var month) && month > 12)
+            hint = $"Expected day.month.year – there is no month {month}.";
+        return new RowProblem(line, "date", value, raw, hint);
+    }
+}
+
+/// <summary>
+/// One account's opening balance plus its rows against the closing balance the bank states.
+/// A difference means a row is missing or was misread.
+/// </summary>
+public sealed record BalanceCheck(string Account, string Currency, decimal Opening, decimal Closing, decimal RowSum)
+{
+    public decimal StatedChange => Closing - Opening;
+
+    /// <summary>What the rows are short of: stated change minus the rows.</summary>
+    public decimal Difference => StatedChange - RowSum;
+
+    public bool Passed => Difference == 0m;
+}
+
+/// <summary>Where a running balance stops adding up, to show the rows around a gap.</summary>
+public static class BalanceGap
+{
+    /// <summary>
+    /// The index of the first row whose balance doesn't follow from the row before it, with the
+    /// amount missing there; null when every step adds up. Statements run oldest first or newest
+    /// first, so the direction that fits more steps is used.
+    /// </summary>
+    public static (int Index, decimal Missing)? Find(IReadOnlyList<Transaction> rows)
+    {
+        if (rows.Count < 2 || rows.Any(r => r.BalanceAfter is null))
+            return null;
+        var oldestFirst = Steps(rows, (previous, row) => row.BalanceAfter!.Value - previous.BalanceAfter!.Value - row.Amount);
+        var newestFirst = Steps(rows, (previous, row) => previous.BalanceAfter!.Value - row.BalanceAfter!.Value - previous.Amount);
+        var steps = oldestFirst.Count(s => s == 0) >= newestFirst.Count(s => s == 0) ? oldestFirst : newestFirst;
+        var index = steps.FindIndex(s => s != 0);
+        return index < 0 ? null : (index + 1, steps[index]);
+    }
+
+    private static List<decimal> Steps(IReadOnlyList<Transaction> rows, Func<Transaction, Transaction, decimal> gap) =>
+        Enumerable.Range(1, rows.Count - 1).Select(i => gap(rows[i - 1], rows[i])).ToList();
+}

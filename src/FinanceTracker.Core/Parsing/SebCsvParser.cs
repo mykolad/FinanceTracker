@@ -29,15 +29,17 @@ public sealed class SebCsvParser : IStatementParser
             && header.Contains("Archive ID", StringComparison.OrdinalIgnoreCase);
     }
 
-    public IEnumerable<Transaction> Parse(string path)
+    public StatementParseResult Read(string path)
     {
-        var rows = DelimitedReader.ReadFile(path, ';');
-        if (rows.Count == 0)
-            yield break;
+        var records = DelimitedReader.ReadRecords(path, ';');
+        var transactions = new List<Transaction>();
+        var problems = new List<RowProblem>();
+        if (records.Count == 0)
+            return new StatementParseResult(transactions, problems, []);
 
         // Column order is fixed in the SEB export, but resolve by header name so a
         // future column insert doesn't silently shift everything.
-        var header = rows[0];
+        var header = records[0].Fields;
         int Col(string name) => Array.FindIndex(header,
             h => h.Trim().Trim('"').Equals(name, StringComparison.OrdinalIgnoreCase));
 
@@ -49,29 +51,43 @@ public sealed class SebCsvParser : IStatementParser
         var iArchive = Col("Archive ID");
         var iDescription = Col("Description");
         var iCurrency = Col("Currency");
+        var sourceFile = Path.GetFileName(path);
 
-        foreach (var row in rows.Skip(1))
+        foreach (var row in records.Skip(1))
         {
             var rawDate = row.At(iDate);
             var rawAmount = row.At(iAmount);
-            if (string.IsNullOrWhiteSpace(rawDate) || string.IsNullOrWhiteSpace(rawAmount))
+
+            // Blank lines, and the opening/closing balance lines some exports carry.
+            if (string.IsNullOrWhiteSpace(rawDate) && string.IsNullOrWhiteSpace(row.At(iArchive)))
                 continue;
 
             if (!DateOnly.TryParseExact(rawDate, "dd.MM.yyyy", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var date))
+            {
+                problems.Add(RowProblem.BadDate(row.Line, rawDate, row.Raw, "day.month.year"));
                 continue;
+            }
 
             if (!decimal.TryParse(rawAmount, NumberStyles.Number, SebNumbers, out var amount))
+            {
+                problems.Add(new RowProblem(row.Line, "amount", rawAmount, row.Raw, "Expected a number like 1 234,56."));
                 continue;
+            }
 
-            // "D" = debit (money out), "C" = credit (money in).
-            var isDebit = row.At(iDc).Equals("D", StringComparison.OrdinalIgnoreCase);
-            var signed = isDebit ? -Math.Abs(amount) : Math.Abs(amount);
+            // "D" = debit (money out), "C" = credit (money in). Anything else leaves the sign unknown.
+            var dc = row.At(iDc).ToUpperInvariant();
+            if (dc is not ("D" or "C"))
+            {
+                problems.Add(new RowProblem(row.Line, "debit/credit mark", row.At(iDc), row.Raw, "Expected D or C."));
+                continue;
+            }
+            var signed = dc == "D" ? -Math.Abs(amount) : Math.Abs(amount);
 
             var description = row.At(iDescription);
             var counterparty = row.At(iName);
 
-            yield return new Transaction
+            transactions.Add(new Transaction
             {
                 Date = date,
                 Bank = Bank,
@@ -81,8 +97,14 @@ public sealed class SebCsvParser : IStatementParser
                 Amount = signed,
                 Currency = string.IsNullOrWhiteSpace(row.At(iCurrency)) ? "EUR" : row.At(iCurrency),
                 Reference = row.At(iArchive),
-            };
+                SourceFile = sourceFile,
+                SourceLine = row.Line,
+                RawLine = row.Raw,
+            });
         }
+
+        // SEB exports carry no balances, so there is nothing to check the rows against.
+        return new StatementParseResult(transactions, problems, []);
     }
 
     /// <summary>IBANs are noisy in a report; keep the tail so accounts stay distinguishable.</summary>

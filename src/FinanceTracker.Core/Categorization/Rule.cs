@@ -19,11 +19,44 @@ public abstract class RuleBase
     public decimal? AmountMin { get; set; }
     public decimal? AmountMax { get; set; }
 
+    /// <summary>Conditions on one field each, as the app's rule editor writes them. All must hold.</summary>
+    public List<RuleCondition>? Conditions { get; set; }
+
     /// <summary>Extra conditions a subclass adds. Base implementation matches everything.</summary>
     protected internal virtual bool MatchesExtra(Transaction tx) => true;
 
     /// <summary>Whether the subclass contributed any condition of its own.</summary>
     protected internal virtual bool HasExtraCondition => false;
+}
+
+/// <summary>"description contains any of X, Y". Fields and operators are the names in <see cref="RuleFields"/> and <see cref="RuleOps"/>.</summary>
+public sealed record RuleCondition
+{
+    public string Field { get; init; } = RuleFields.Text;
+    public string Op { get; init; } = RuleOps.ContainsAny;
+    public List<string> Values { get; init; } = [];
+}
+
+public static class RuleFields
+{
+    /// <summary>Description, counterparty and the bank's category together: what "any" searches.</summary>
+    public const string Text = "text";
+    public const string Description = "description";
+    public const string Counterparty = "counterparty";
+    public const string Account = "account";
+    public const string Reference = "reference";
+    public const string Bank = "bank";
+
+    /// <summary>The category just assigned. The app's tag rules only; values are category ids.</summary>
+    public const string Category = "category";
+}
+
+public static class RuleOps
+{
+    public const string ContainsAny = "containsAny";
+    public const string Contains = "contains";
+    public const string Is = "is";
+    public const string StartsWith = "startsWith";
 }
 
 /// <summary>Assigns a category and subcategory. See config/rules.json.</summary>

@@ -58,9 +58,14 @@ foreach (var file in files.OrderBy(f => f))
         continue;
     }
 
-    var parsed = parser.Parse(file).ToList();
+    var result = parser.Read(file);
+    var parsed = result.Transactions;
     transactions.AddRange(parsed);
     Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank})");
+    foreach (var problem in result.Problems)
+        Console.WriteLine($"     !  {problem.Message}");
+    foreach (var check in result.FailedChecks)
+        Console.WriteLine($"     !  Balance check failed for {check.Account}: rows add up to {check.RowSum:N2} but the statement says {check.StatedChange:N2}");
 }
 
 if (transactions.Count == 0)
