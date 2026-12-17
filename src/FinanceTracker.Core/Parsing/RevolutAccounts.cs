@@ -49,6 +49,26 @@ public static partial class RevolutAccounts
         }).ToList();
     }
 
+    /// <summary>The rows that count: all but those a consolidated statement has too.</summary>
+    public static List<Transaction> Counted(IReadOnlyCollection<Transaction> transactions)
+    {
+        var covered = Pair(transactions).Select(p => p.Brief.Id).ToHashSet();
+        return transactions.Where(t => !covered.Contains(t.Id)).ToList();
+    }
+
+    /// <summary>
+    /// Which of these rows are additions once the incoming ones are in. A row that only takes the place of the
+    /// same one from another statement isn't.
+    /// </summary>
+    public static List<string> Added(IReadOnlyCollection<Transaction> existing, IReadOnlyCollection<Transaction> incoming)
+    {
+        var (before, after) = (Counted(existing), Counted([.. existing, .. incoming]));
+        var (idsBefore, idsAfter) = (before.Select(t => t.Id).ToHashSet(), after.Select(t => t.Id).ToHashSet());
+        var replaced = before.Where(t => !idsAfter.Contains(t.Id)).CountBy(Key).ToDictionary();
+        return after.Where(t => !idsBefore.Contains(t.Id)).GroupBy(Key)
+            .SelectMany(g => g.Skip(replaced.GetValueOrDefault(g.Key))).Select(t => t.Id).ToList();
+    }
+
     // Both statements give an account of its own the same running balance, which tells equal payments
     // apart. For pockets the single-account one only has the balance of all together.
     private static (DateOnly, decimal, string, string, string, decimal?) Key(Transaction t) =>

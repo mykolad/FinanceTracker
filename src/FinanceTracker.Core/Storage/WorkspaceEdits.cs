@@ -157,7 +157,7 @@ public sealed partial class Workspace
         }
         writes.AddRange(Redirect(redirect, keepRules: true));
         writes.AddRange(redirect.Keys.Select(k => Delete(Node, k)));
-        return Commit(writes);
+        return CommitStored(writes);
     }
 
     /// <summary>
@@ -169,7 +169,7 @@ public sealed partial class Workspace
         var gone = Tree.LeavesUnder(id).Select(l => l.Id).Append(id).Distinct().ToList();
         var writes = Redirect(gone.ToDictionary(g => g, _ => targetLeafId), keepRules).ToList();
         writes.AddRange(gone.Select(g => Delete(Node, g)));
-        return Commit(writes);
+        return CommitStored(writes);
     }
 
     public IEnumerable<LedgerRow> RowsUnder(string nodeId)
@@ -190,18 +190,9 @@ public sealed partial class Workspace
         string? New(string? id) => id is not null && to.TryGetValue(id, out var target) ? target : id;
         bool Goes(string? id) => id is not null && to.ContainsKey(id);
 
-        // The versions of rows that aren't shown as well, as they come back when the other's import is undone.
-        // Those first, and then the shown ones in full, so that what is shown stays the latest.
-        var hidden = Covered.Values.Where(_assignments.ContainsKey).ToDictionary(id => id, id => _assignments[id]);
-        foreach (var (id, a) in hidden.Concat(Assignments()))
+        // As stored, so also for a version of a row that isn't shown: it comes back when the other's import is undone.
+        foreach (var (id, a) in _assignments)
         {
-            var stands = Covered.TryGetValue(id, out var other) && hidden.ContainsKey(other);
-            if (stands)
-            {
-                yield return Set(Assign, id, "category", a.Category);
-                yield return Set(Assign, id, "suggestion", a.Suggestion);
-                yield return Set(Assign, id, "split", a.Split);
-            }
             if (Goes(a.Category))
                 yield return Set(Assign, id, "category", New(a.Category) ?? Assignment.Uncategorized);
             if (a.Suggestion is { } s && Goes(s.CategoryId))

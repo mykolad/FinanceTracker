@@ -44,7 +44,10 @@ public sealed record BalanceCheck(string Account, string Currency, decimal Openi
     /// <summary>The running balance jumps somewhere. Missing payments in and out can cancel in the total and still be missing.</summary>
     public bool HasGap { get; init; }
 
-    public bool Passed => Difference == 0m && !HasGap;
+    /// <summary>A row of the account couldn't be read. The others may add up without it, and it is still missing.</summary>
+    public bool HasUnreadRows { get; init; }
+
+    public bool Passed => Difference == 0m && !HasGap && !HasUnreadRows;
 }
 
 /// <summary>Where a running balance stops adding up, to show the rows around a gap.</summary>

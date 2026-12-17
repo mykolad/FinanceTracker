@@ -100,26 +100,46 @@ public sealed class RevolutAccountCsvParser : IStatementParser
         return new StatementParseResult(rows.Select(r => r.Tx).ToList(), problems,
             rows.GroupBy(r => (r.Tx.Account, r.Tx.Currency)).Select(g => Check(g.ToList(), incomplete.Remove(g.Key)))
                 // What is left had no row that could be read at all.
-                .ToList().Concat(incomplete.Select(a => new BalanceCheck(a.Account, a.Currency, 0m, 0m, 0m) { HasGap = true })).ToList());
+                .ToList().Concat(incomplete.Select(a => new BalanceCheck(a.Account, a.Currency, 0m, 0m, 0m) { HasUnreadRows = true })).ToList());
     }
 
     // No balances are stated apart from the running one, so what can be checked is that it adds up.
     private static BalanceCheck Check(List<(DateTime Completed, Transaction Tx)> rows, bool isIncomplete)
     {
-        // In the order they were booked. Rows of the same second can be listed either way round, so for
-        // those the other order may be the one that adds up.
-        var oldestFirst = rows.OrderBy(r => r.Completed).Select(r => r.Tx).ToList();
-        var reversed = rows.AsEnumerable().Reverse().OrderBy(r => r.Completed).Select(r => r.Tx).ToList();
-        var ordered = !AddsUp(oldestFirst) && AddsUp(reversed) ? reversed : oldestFirst;
+        var ordered = InOrder(rows);
         var (first, last) = (ordered[0], ordered[^1]);
         return new BalanceCheck(first.Account, first.Currency, first.BalanceAfter!.Value - first.Amount, last.BalanceAfter!.Value, ordered.Sum(t => t.Amount))
         {
-            HasGap = isIncomplete || !AddsUp(ordered),
+            HasGap = !AddsUp(ordered),
+            HasUnreadRows = isIncomplete,
         };
     }
 
+    // In the order they were booked. Rows of the same second can be listed any way round, and among those
+    // the balances say which comes next.
+    private static List<Transaction> InOrder(List<(DateTime Completed, Transaction Tx)> rows)
+    {
+        var ordered = new List<Transaction>();
+        foreach (var moment in rows.GroupBy(r => r.Completed).OrderBy(g => g.Key))
+        {
+            var left = moment.Select(r => r.Tx).ToList();
+            while (left.Count > 0)
+            {
+                // The very first row follows from none of the others.
+                var next = ordered.Count > 0 ? left.FindIndex(t => Before(t) == ordered[^1].BalanceAfter)
+                    : left.FindIndex(t => left.All(o => o == t || o.BalanceAfter != Before(t)));
+                next = Math.Max(0, next);
+                ordered.Add(left[next]);
+                left.RemoveAt(next);
+            }
+        }
+        return ordered;
+    }
+
+    private static decimal? Before(Transaction row) => row.BalanceAfter - row.Amount;
+
     private static bool AddsUp(List<Transaction> rows) =>
-        rows.Zip(rows.Skip(1)).All(p => p.First.BalanceAfter + p.Second.Amount == p.Second.BalanceAfter);
+        rows.Zip(rows.Skip(1)).All(p => p.First.BalanceAfter == Before(p.Second));
 
     private static decimal? Number(string value) =>
         decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) ? number : null;

@@ -335,4 +335,56 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         _workspace.AddImport(new ImportRecord("x", "x.csv", "SEB", "", "", "", 2, 2, 0, []), [In("a", "USD"), In("b", "EUR")]);
         Assert.Equal("EUR", _workspace.BaseCurrency);
     }
+
+    [Fact]
+    public void Equal_payments_of_one_second_in_two_files_are_two()
+    {
+        const string row = "Transfer,Savings,2026-01-05 10:00:00,2026-01-05 10:00:00,SHOP,-5.00,0.00,EUR,COMPLETED,";
+        Import(Write("one.csv", Header + row + "95.00\n"));
+        Assert.Single(Import(Write("two.csv", Header + row + "90.00\n")).NewRowIds);
+    }
+
+    [Fact]
+    public void Each_second_is_put_in_order_by_itself()
+    {
+        static string Row(int second, string amount, string balance) =>
+            $"Transfer,Current,2026-01-05 10:00:0{second},2026-01-05 10:00:0{second},X,{amount},0.00,EUR,COMPLETED,{balance}\n";
+        var path = Write("seconds.csv", Header + Row(1, "-1.00", "9.00") + Row(1, "-2.00", "7.00") + Row(2, "-1.00", "3.00") + Row(2, "-3.00", "4.00"));
+        Assert.Equal((10m, 3m, true), _parser.Read(path).BalanceChecks.Select(c => (c.Opening, c.Closing, c.Passed)).Single());
+    }
+
+    [Fact]
+    public void Undo_gives_a_row_back_the_choice_it_took_over_rather_than_one_of_its_own()
+    {
+        LedgerRow Lidl() => _workspace.Rows.Single(r => r.Tx.Description == "Lidl");
+        Import(RevolutAccountSample);
+        _workspace.SetTag([Lidl().Id], "Private");
+        Import(RevolutSample);
+        _workspace.Undo(_workspace.SetTag([Lidl().Id], "Shared"));
+        Assert.Equal("Private", Lidl().Tag);
+        Assert.Null(_workspace.Stored(Lidl().Id).Tag);
+    }
+
+    [Fact]
+    public void A_merged_category_is_not_copied_to_the_other_version()
+    {
+        LedgerRow Lidl() => _workspace.Rows.Single(r => r.Tx.Description == "Lidl");
+        Import(RevolutAccountSample);
+        _workspace.SetCategory([Lidl().Id], TestWorkspace.Takeaway);
+        Import(RevolutSample);
+        _workspace.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
+        Assert.Equal((TestWorkspace.Restaurant, null), (Lidl().CategoryId, _workspace.Stored(Lidl().Id).Category));
+    }
+
+    [Fact]
+    public void A_payment_from_another_pocket_counts_as_new_even_when_it_takes_over_a_match()
+    {
+        // Whichever of the two the flat row is matched with, one payment has been added.
+        var (flat, known) = (Payment("b1", "Pockets", isBrief: true), Payment("f5", "Holiday"));
+        Assert.Equal(["f1"], RevolutAccounts.Added([flat, known], [Payment("f1", "Bills")]));
+        Assert.Equal(["f9"], RevolutAccounts.Added([flat, known], [Payment("f9", "Bills")]));
+        // Two flat rows, one of them named by now: naming the other adds nothing.
+        Assert.Empty(RevolutAccounts.Added([flat, Payment("b2", "Pockets", isBrief: true), known], [Payment("f1", "Bills")]));
+        Assert.Empty(RevolutAccounts.Added([known], [flat]));
+    }
 }
