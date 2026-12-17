@@ -32,6 +32,9 @@ public sealed record AppRule
 
     public string? Tag { get; init; }
 
+    /// <summary>The <see cref="ChangedAt"/> of a rule being tried out: later than anything stored.</summary>
+    public const string JustNow = "~";
+
     /// <summary>When it was last saved, in the store's clock: a choice the user made before then is no argument against the rule.</summary>
     [JsonIgnore]
     public string ChangedAt { get; init; } = "";

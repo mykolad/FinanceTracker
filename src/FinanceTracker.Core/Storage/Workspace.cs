@@ -32,6 +32,10 @@ public sealed partial class Workspace : IDisposable
     private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export";
     private const string Doc = "doc", Deleted = "deleted";
 
+    // When the user last decided about a row or saved a rule. Values of their own rather than the
+    // store's stamps, so undoing an edit also puts back when the earlier one was made.
+    private const string DecidedAt = "decidedAt", ChangedAt = "changedAt";
+
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
     private readonly Dictionary<string, Assignment> _assignments = [];
@@ -163,7 +167,7 @@ public sealed partial class Workspace : IDisposable
                     NotTransfer = Read<bool?>(Assign, id, "notTransfer") == true,
                     Suggestion = Read<Suggestion>(Assign, id, "suggestion"),
                     Split = Read<List<SplitLine>>(Assign, id, "split"),
-                    DecidedAt = new[] { "category", "tag", "split", "reviewed" }.Select(f => _store.StampOf(new Entry(Assign, id, f)) ?? "").Max(StringComparer.Ordinal)!,
+                    DecidedAt = Read<string>(Assign, id, DecidedAt) ?? "",
                 });
                 break;
             case Node:
@@ -176,7 +180,7 @@ public sealed partial class Workspace : IDisposable
                 Update(_rules, id, rule is null ? null : rule with
                 {
                     Order = Read<double?>(RuleEntry, id, "order") ?? rule.Order,
-                    ChangedAt = _store.StampOf(new Entry(RuleEntry, id, Doc)) ?? "",
+                    ChangedAt = Read<string>(RuleEntry, id, ChangedAt) ?? "",
                 });
                 break;
             case Import:

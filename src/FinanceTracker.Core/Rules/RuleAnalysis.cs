@@ -58,6 +58,12 @@ public static class RuleAnalysis
     public static RulePreview Preview(LedgerInput input, IReadOnlyList<LedgerRow> before, IReadOnlyList<AppRule> rules, string editedId)
     {
         var edited = rules.Single(r => r.Id == editedId);
+        // Saving it makes it the user's latest word, over earlier choices too, so the preview has to as well.
+        if (input.Rules.FirstOrDefault(r => r.Id == editedId) is not { } saved || !saved.SameAs(edited))
+        {
+            edited = edited with { ChangedAt = AppRule.JustNow };
+            rules = rules.Select(r => r.Id == editedId ? edited : r).ToList();
+        }
         // Built from the same input, so the rows line up.
         var after = LedgerBuilder.Build(input with { Rules = rules });
         var stats = Analyse(after, input.Tree, rules, edited.Kind)[editedId];

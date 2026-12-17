@@ -1,5 +1,6 @@
 using FinanceTracker.Ledger;
 using FinanceTracker.Models;
+using FinanceTracker.Rules;
 
 namespace FinanceTracker.Suggestions;
 
@@ -7,6 +8,9 @@ namespace FinanceTracker.Suggestions;
 public sealed record PastChoice(string? CategoryId, string? Tag, IReadOnlyList<SplitLine> Split, int Times)
 {
     public bool IsSplit => Split.Count > 0;
+
+    /// <summary>When the user last chose it, in the store's clock.</summary>
+    internal string DecidedAt { get; init; } = "";
 
     internal string Key => IsSplit
         ? string.Join('|', Split.Select(l => $"{l.CategoryId}/{l.Tag}/{l.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))
@@ -45,11 +49,16 @@ internal sealed class Habits
 
     private readonly Dictionary<(string, bool, string), List<Observation>> _byMerchant = [];
 
+    /// <summary>Every row of a merchant, looked at or not: what corrections are a share of.</summary>
+    private readonly Dictionary<(string, bool, string), int> _rowCounts;
+
     /// <param name="rows">The rows as the user and the rules have them.</param>
     /// <param name="ruleChoice">What the rules alone say about a row and when they were saved, or null when none covers it.</param>
-    public Habits(IEnumerable<LedgerRow> rows, Func<LedgerRow, (PastChoice Choice, string ChangedAt)?> ruleChoice)
+    /// <param name="tagRule">The tag rule that applies to a transaction once it has a category, or null.</param>
+    public Habits(IEnumerable<LedgerRow> rows, Func<LedgerRow, (PastChoice Choice, string ChangedAt)?> ruleChoice, Func<Transaction, string?, AppRule?> tagRule)
     {
         var all = rows.Where(r => HasMerchant(r.Tx)).ToList();
+        _rowCounts = all.GroupBy(r => Key(r.Tx)).ToDictionary(g => g.Key, g => g.Count());
         // A month in which the user decided nothing may never have been looked at, so what the rules
         // did there isn't evidence that it was right.
         var reviewed = all.Where(IsDecided).Select(r => r.Month).ToHashSet();
@@ -58,11 +67,11 @@ internal sealed class Habits
             var isDecided = IsDecided(row);
             if (!isDecided && !(row.Source is RowSource.Rule or RowSource.Learned && reviewed.Contains(row.Month)))
                 continue;
-            var choice = new PastChoice(row.IsSplit ? null : row.CategoryId, row.IsSplit ? null : row.Tag, row.Split, 1);
+            var choice = Retagged(new PastChoice(row.IsSplit ? null : row.CategoryId, row.IsSplit ? null : row.Tag, row.Split, 1) { DecidedAt = row.DecidedAt }, row.Tx, tagRule);
             var rule = isDecided ? ruleChoice(row) : null;
             var goesAgainst = rule is { } r && r.Choice.Key != choice.Key;
-            // The rule came later, so it is the user's newer word on the matter.
-            if (goesAgainst && string.CompareOrdinal(rule!.Value.ChangedAt, row.DecidedAt) > 0)
+            // The category rule came later, so it is the user's newer word on the category.
+            if (goesAgainst && rule!.Value.Choice.CategoryId != choice.CategoryId && string.CompareOrdinal(rule.Value.ChangedAt, row.DecidedAt) > 0)
                 continue;
             var key = Key(row.Tx);
             if (!_byMerchant.TryGetValue(key, out var list))
@@ -70,6 +79,14 @@ internal sealed class Habits
             list.Add(new Observation(row.Tx.Date, Math.Abs(row.Tx.Amount), choice, isDecided, goesAgainst));
         }
     }
+
+    /// <summary>
+    /// A choice with the tag a later tag rule gives it. Category and tag are decided by different rules, so
+    /// a newer one of either kind overrules only its own half of what the user once chose.
+    /// </summary>
+    internal static PastChoice Retagged(PastChoice choice, Transaction tx, Func<Transaction, string?, AppRule?> tagRule) =>
+        !choice.IsSplit && tagRule(tx, choice.CategoryId) is { } rule && string.CompareOrdinal(rule.ChangedAt, choice.DecidedAt) > 0
+            ? choice with { Tag = rule.Tag } : choice;
 
     /// <summary>The user said what this row is, rather than leaving it to the rules.</summary>
     public static bool IsDecided(LedgerRow row) =>
@@ -98,7 +115,7 @@ internal sealed class Habits
         {
             // A rule stands until the user has gone against it more than now and then.
             var corrections = whole.Count(o => o.IsCorrection);
-            if (corrections < 2 || corrections * 5 < whole.Count)
+            if (corrections < 2 || corrections * 5 < _rowCounts[Key(tx)])
                 return WithSplitOffered(null, all, amount, byRule);
         }
         else if (!whole.Any(o => o.IsDecision))
@@ -147,7 +164,7 @@ internal sealed class Habits
         var common = seen.GroupBy(o => o.Choice.Key).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(o => o.Date)).First();
         // Do amounts tell the choices apart? Guess each past row from the others and see how often
         // that's right, against always giving the most common answer.
-        var right = seen.Count(o => Nearest(seen.Where(x => x != o), o.Amount, 1)[0].Choice.Key == o.Choice.Key);
+        var right = CountPredictable(seen);
         if (right <= common.Count())
             return new Habit(Ranked(seen, common.First().Choice), false, $"Your most common choice for this merchant, {common.Count()} of {seen.Count} times.");
 
@@ -161,6 +178,23 @@ internal sealed class Habits
             $"You chose this {Times(alike.Count)} for amounts {(from == to ? $"of {from:0.00}" : $"from {from:0.00} to {to:0.00}")} {currency}.");
     }
 
+    // How many past rows the closest other one would have got right. In order of amount the closest is
+    // always a neighbour, which keeps this quick for a merchant with years of rows.
+    private static int CountPredictable(List<Observation> seen)
+    {
+        var sorted = seen.OrderBy(o => o.Amount).ThenBy(o => o.Date).ToList();
+        var right = 0;
+        for (var i = 0; i < sorted.Count; i++)
+        {
+            var (below, above) = (i > 0 ? sorted[i - 1] : null, i < sorted.Count - 1 ? sorted[i + 1] : null);
+            var closest = below is null ? above! : above is null ? below
+                : Ratio(below.Amount, sorted[i].Amount) < Ratio(above.Amount, sorted[i].Amount) ? below : above;
+            if (closest.Choice.Key == sorted[i].Choice.Key)
+                right++;
+        }
+        return right;
+    }
+
     private static List<Observation> Nearest(IEnumerable<Observation> seen, decimal amount, int count) =>
         seen.OrderBy(o => Ratio(o.Amount, amount)).ThenByDescending(o => o.Date).Take(count).ToList();
 
@@ -168,7 +202,7 @@ internal sealed class Habits
 
     private static List<PastChoice> Ranked(List<Observation> seen, PastChoice best) =>
         seen.GroupBy(o => o.Choice.Key).OrderByDescending(g => g.Key == best.Key).ThenByDescending(g => g.Count()).ThenByDescending(g => g.Max(o => o.Date))
-            .Take(ChoicesOffered).Select(g => g.First().Choice with { Times = g.Count() }).ToList();
+            .Take(ChoicesOffered).Select(g => g.MaxBy(o => o.Choice.DecidedAt, StringComparer.Ordinal)!.Choice with { Times = g.Count() }).ToList();
 
     private static string Times(int count) => count switch { 1 => "once", 2 => "twice", _ => $"{count} times" };
 }

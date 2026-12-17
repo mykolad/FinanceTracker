@@ -132,4 +132,75 @@ public class HabitTests
         w.SetCategoryAndTag(["r0"], Coffee, Tags.Private);
         Assert.Null(w.Row(1).CategoryId);
     }
+
+    private static AppRule TagRule(string words, string tag) => new()
+    {
+        Id = AppRule.NewId(), Name = tag, Kind = RuleKind.Tag, Tag = tag, Conditions = [new() { Values = [words] }],
+    };
+
+    private static Workspace ThreeCoffees(params AppRule[] rules)
+    {
+        var w = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(1, 3, -4.5m), On(2, 1, -4m));
+        w.SaveRules(rules);
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        return w;
+    }
+
+    [Fact]
+    public void A_later_tag_rule_changes_the_tag_and_leaves_the_learned_category()
+    {
+        using var w = ThreeCoffees(TestWorkspace.Rule("RIVERSTOP", Fuel, -10));
+        w.SaveRules([TagRule("RIVERSTOP", Tags.Shared)]);
+        Assert.Equal((Coffee, Tags.Shared, false), (w.Row(3).CategoryId, w.Row(3).Tag, w.Row(3).NeedsReview));
+    }
+
+    [Fact]
+    public void Undoing_a_rule_edit_brings_back_what_was_learned()
+    {
+        var rule = TestWorkspace.Rule("RIVERSTOP", Fuel, -10);
+        using var w = ThreeCoffees(rule);
+        var undo = w.SaveRules([rule with { Name = "Edited" }]);
+        Assert.Equal(Fuel, w.Row(3).CategoryId);
+        w.Undo(undo);
+        Assert.Equal(Coffee, w.Row(3).CategoryId);
+    }
+
+    [Fact]
+    public void A_preview_shows_what_saving_does_to_learned_rows()
+    {
+        using var w = ThreeCoffees();
+        var rule = TestWorkspace.Rule("RIVERSTOP", Fuel, -10);
+        Assert.Equal(1, RuleAnalysis.Preview(w.Input, w.Rows, [.. w.Rules, rule], rule.Id).ChangedRows);
+        w.SaveRules([rule]);
+        Assert.Equal(Fuel, w.Row(3).CategoryId);
+        Assert.Equal(0, RuleAnalysis.Preview(w.Input, w.Rows, w.Rules.ToList(), rule.Id).ChangedRows);
+    }
+
+    [Fact]
+    public void Tagging_a_learned_row_keeps_its_category()
+    {
+        using var w = ThreeCoffees(TestWorkspace.Rule("RIVERSTOP", Fuel, -10));
+        w.SetTag(["r3"], Tags.Shared);
+        Assert.Equal((Coffee, Tags.Shared), (w.Row(3).CategoryId, w.Row(3).Tag));
+    }
+
+    [Fact]
+    public void A_few_corrections_among_many_rows_do_not_unsettle_a_rule()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(0, 40).Select(i => On(1, 1 + i % 28, -50m - i)), On(2, 1, -60m)]);
+        w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10)]);
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        Assert.Equal((Fuel, false), (w.Row(40).CategoryId, w.Row(40).NeedsReview));
+    }
+
+    [Fact]
+    public void Years_of_mixed_rows_are_worked_out_quickly()
+    {
+        using var w = TestWorkspace.With(Enumerable.Range(0, 1000).Select(i => On(1 + i % 12, 1 + i % 28, -1m - i * 0.07m)).ToArray());
+        w.SetCategoryAndTag(Enumerable.Range(0, 500).Where(i => i % 2 == 0).Select(i => $"r{i}"), Coffee, Tags.Private);
+        w.SetCategoryAndTag(Enumerable.Range(0, 500).Where(i => i % 2 == 1).Select(i => $"r{i}"), Fuel, Tags.Shared);
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        LedgerBuilder.Build(w.Input);
+        Assert.True(time.Elapsed < TimeSpan.FromSeconds(3), $"{time.Elapsed}");
+    }
 }

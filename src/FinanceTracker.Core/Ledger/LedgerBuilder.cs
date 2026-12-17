@@ -30,7 +30,8 @@ public static class LedgerBuilder
         var rows = input.Transactions
             .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules))
             .ToList();
-        ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules));
+        ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules),
+            (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
         PairTransfers(rows);
         FindLikelyTransfers(rows, input);
         return rows;
@@ -43,11 +44,12 @@ public static class LedgerBuilder
     /// and rows of a merchant whose rule the user keeps correcting. What isn't consistent is only a
     /// guess, for the user to confirm.
     /// </summary>
-    private static void ApplyPastChoices(List<LedgerRow> rows, LedgerInput input, Func<Transaction, LedgerRow> byRules)
+    private static void ApplyPastChoices(List<LedgerRow> rows, LedgerInput input,
+        Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule)
     {
         static PastChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned ? new PastChoice(row.CategoryId, row.Tag, [], 0) : null;
 
-        var habits = new Habits(rows, row => byRules(row.Tx) is var ruled && Choice(ruled) is { } choice ? (choice, ruled.RuleChangedAt) : null);
+        var habits = new Habits(rows, row => byRules(row.Tx) is var ruled && Choice(ruled) is { } choice ? (choice, ruled.RuleChangedAt) : null, tagRule);
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -55,13 +57,13 @@ public static class LedgerBuilder
             if (Habits.IsDecided(row) || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
                 continue;
             if (habits.For(row.Tx, Choice(row), input.SplitLikeBefore) is { } habit)
-                rows[i] = Refile(row, habit, input.Tree);
+                rows[i] = Refile(row, habit, input.Tree, tagRule);
         }
     }
 
-    private static LedgerRow Refile(LedgerRow row, Habit habit, CategoryTree tree)
+    private static LedgerRow Refile(LedgerRow row, Habit habit, CategoryTree tree, Func<Transaction, string?, AppRule?> tagRule)
     {
-        var best = habit.Best;
+        var best = Habits.Retagged(habit.Best, row.Tx, tagRule);
         var section = best.CategoryId is null ? null : tree.SectionOf(best.CategoryId);
         // Never out of spending without a rule or the user's word for this very row.
         var isOnlyOffered = habit.IsOnlyOffered || section is CategoryTree.Transfers or CategoryTree.Investments
@@ -83,7 +85,7 @@ public static class LedgerBuilder
             IsUserTag = row.IsUserTag,
             Suggestion = row.Suggestion,
             Split = keepsRow ? [] : best.Split,
-            PastChoices = habit.Choices,
+            PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
         filed.Parts = filed.IsSplit ? filed.Split.Select(l => Part(filed, l, tree)).ToList()
@@ -149,7 +151,7 @@ public static class LedgerBuilder
             Reason = split.Count > 0 ? "You split this transaction." : reason,
             RuleName = ruleName,
             TagRuleName = tagRule?.Name ?? "",
-            RuleChangedAt = string.CompareOrdinal(tagRule?.ChangedAt, ruleChangedAt) > 0 ? tagRule!.ChangedAt : ruleChangedAt,
+            RuleChangedAt = ruleChangedAt,
             DecidedAt = assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,

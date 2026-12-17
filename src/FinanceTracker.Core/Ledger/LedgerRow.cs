@@ -51,7 +51,7 @@ public sealed class LedgerRow
     public string RuleName { get; init; } = "";
     public string TagRuleName { get; init; } = "";
 
-    /// <summary>When the rules that decided the row were last saved.</summary>
+    /// <summary>When the rule that gave the category was last saved.</summary>
     public string RuleChangedAt { get; init; } = "";
     public string DecidedAt { get; init; } = "";
     public bool IsUserCategory { get; init; }

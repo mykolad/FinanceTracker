@@ -258,7 +258,8 @@ public sealed partial class ReviewPage : Page
             if (id is null)
                 return;
             var rows = Chosen(first);
-            TellAbove($"{Ui.Rows(rows.Count)} filed as {Data.Tree.Path(id)}.", Data.SetCategory(rows, id));
+            if (rows.Count > 0)
+                TellAbove($"{Ui.Rows(rows.Count)} filed as {Data.Tree.Path(id)}.", Data.SetCategory(rows, id));
         });
     }
 
@@ -269,15 +270,17 @@ public sealed partial class ReviewPage : Page
     private void TagGroup(ReviewRow first, string tag)
     {
         var rows = Chosen(first);
-        TellAbove($"{Ui.Rows(rows.Count)} tagged {tag}.", Data.SetTag(rows, tag));
+        if (rows.Count > 0)
+            TellAbove($"{Ui.Rows(rows.Count)} tagged {tag}.", Data.SetTag(rows, tag));
     }
 
     // The ticked rows of a merchant's group, or all of it when none is ticked. A split row keeps its lines.
     private List<string> Chosen(ReviewRow first)
     {
         var key = Merchant.Key(first.Row.Tx);
-        var group = _shown.Where(r => Merchant.Key(r.Row.Tx) == key && !r.Row.IsSplit).ToList();
-        var rows = (group.Any(r => r.IsTicked) ? group.Where(r => r.IsTicked) : group).ToList();
+        var group = _shown.Where(r => Merchant.Key(r.Row.Tx) == key).ToList();
+        // Ticks first: with only a split row ticked nothing is changed, rather than everything else.
+        var rows = (group.Any(r => r.IsTicked) ? group.Where(r => r.IsTicked) : group).Where(r => !r.Row.IsSplit).ToList();
         foreach (var row in rows)
         {
             _changed.Add(row.Id);
