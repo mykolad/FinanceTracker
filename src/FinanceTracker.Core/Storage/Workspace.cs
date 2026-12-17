@@ -21,6 +21,9 @@ public sealed class UndoStep
     /// <summary>The stamps of the other entries that were written.</summary>
     internal Dictionary<Entry, string> Written { get; } = [];
 
+    /// <summary>What was written to the fields of rows.</summary>
+    internal Dictionary<Entry, string?> Values { get; } = [];
+
     /// <summary>The stamps those entries had before, where they had one.</summary>
     internal Dictionary<Entry, string> Replaced { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
@@ -257,6 +260,8 @@ public sealed partial class Workspace : IDisposable
             undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
         }
         var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
+        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind == Assign && !keepsPlace(c.Entry)))
+            undo.Values[entry] = value;
         foreach (var change in written)
             (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
         Refresh(written);
@@ -287,9 +292,16 @@ public sealed partial class Workspace : IDisposable
         // So does a bank row that another import has brought in again, with a balance that was put right.
         bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx && step.Written.TryGetValue(entry, out stamp)))
             || _store.StampOf(entry) == stamp;
-        var writes = step.Previous.Where(p => IsOurs(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
+        // Or a field of a row that says something else by now, such as a tag from another PC. By value, as undoing a
+        // later edit brings this one's back under a new stamp.
+        bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
+        // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
+        var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
+        bool IsBehind(Entry entry) => entry.Kind == Assign && step.Written.TryGetValue(entry, out var at) && shown.TryGetValue(entry.Id, out var full)
+            && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
+        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
-        var written = _store.Write(writes, step.Amended.Keys.ToHashSet());
+        var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx))
         {
             foreach (var other in earlier ?? [])

@@ -686,6 +686,35 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     }
 
     [Fact]
+    public void Undo_leaves_what_was_said_about_the_row_since()
+    {
+        var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, TestData.Tx(-1m, "QUIBBLE"));
+        var first = w.SetTag(["r0"], "Shared");
+        var second = w.SetTag(["r0"], "Private");
+        w.Undo(first);
+        Assert.Equal("Private", w.Row(0).Tag);
+        // One after the other goes all the way back.
+        w.Undo(second);
+        Assert.Equal("Shared", w.Row(0).Tag);
+        w.Undo(first);
+        Assert.False(w.Row(0).IsUserTag);
+    }
+
+    [Fact]
+    public void Undo_of_a_choice_for_the_hidden_version_leaves_a_later_one_for_the_shown_one()
+    {
+        var brief = Import(RevolutAccountSample).Rows.Single(r => r.Description == "Lidl").Id;
+        var undo = _workspace.SetTag([brief], "Private");
+        Import(RevolutSample);
+        LedgerRow Lidl() => _workspace.Rows.Single(r => r.Tx.Description == "Lidl");
+        _workspace.SetTag([Lidl().Id], "Shared");
+        _workspace.Undo(undo);
+        Assert.Equal(("Shared", true), (Lidl().Tag, Lidl().IsUserTag));
+    }
+
+    [Fact]
     public void Undo_leaves_a_choice_for_the_other_version_that_came_in_since()
     {
         var store = new StateStore(":memory:");
