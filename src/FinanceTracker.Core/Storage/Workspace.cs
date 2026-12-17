@@ -68,7 +68,7 @@ public sealed partial class Workspace : IDisposable
 
     public LedgerInput Input => _input ??= new LedgerInput(
         _transactions.Values.OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), new Dictionary<string, Assignment>(_assignments));
+        Tree, _rules.Values.ToList(), new Dictionary<string, Assignment>(_assignments), SplitsLikeBefore);
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
@@ -90,6 +90,13 @@ public sealed partial class Workspace : IDisposable
     {
         get => GetSetting("ownName");
         set => SetSetting("ownName", string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+    }
+
+    /// <summary>Whether a transaction is split by itself when the user split the same merchant and amount before.</summary>
+    public bool SplitsLikeBefore
+    {
+        get => GetSetting("splitLikeBefore") != "off";
+        set => SetSetting("splitLikeBefore", value ? null : "off");
     }
 
     /// <summary>The month each PC exported first in the trial, by when it did.</summary>
@@ -156,6 +163,7 @@ public sealed partial class Workspace : IDisposable
                     NotTransfer = Read<bool?>(Assign, id, "notTransfer") == true,
                     Suggestion = Read<Suggestion>(Assign, id, "suggestion"),
                     Split = Read<List<SplitLine>>(Assign, id, "split"),
+                    DecidedAt = new[] { "category", "tag", "split", "reviewed" }.Select(f => _store.StampOf(new Entry(Assign, id, f)) ?? "").Max(StringComparer.Ordinal)!,
                 });
                 break;
             case Node:
@@ -165,13 +173,19 @@ public sealed partial class Workspace : IDisposable
                 break;
             case RuleEntry:
                 var rule = isDeleted ? null : Read<AppRule>(RuleEntry, id, Doc);
-                Update(_rules, id, rule is null ? null : rule with { Order = Read<double?>(RuleEntry, id, "order") ?? rule.Order });
+                Update(_rules, id, rule is null ? null : rule with
+                {
+                    Order = Read<double?>(RuleEntry, id, "order") ?? rule.Order,
+                    ChangedAt = _store.StampOf(new Entry(RuleEntry, id, Doc)) ?? "",
+                });
                 break;
             case Import:
                 Update(_imports, id, isDeleted ? null : Read<ImportRecord>(Import, id, Doc));
                 break;
             case Format:
                 Update(_formats, id, isDeleted ? null : Read<CsvFormat>(Format, id, Doc));
+                break;
+            case Setting:
                 break;
             default:
                 return;

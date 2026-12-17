@@ -22,17 +22,45 @@ public sealed partial class Workspace
     public UndoStep SetCategoryAndTag(IEnumerable<string> rowIds, string? categoryId, string? tag) =>
         Commit(rowIds.SelectMany(id => new[] { Set(Assign, id, "category", categoryId), Set(Assign, id, "tag", tag) }));
 
-    public UndoStep MarkReviewed(IEnumerable<string> rowIds) =>
-        Commit(rowIds.Select(id => Set<bool?>(Assign, id, "reviewed", true)));
+    public UndoStep MarkReviewed(IEnumerable<string> rowIds)
+    {
+        var ids = rowIds.ToHashSet();
+        // What past choices say about a row changes as the user makes new ones. Accepting it settles it.
+        var guessed = Rows.Where(r => ids.Contains(r.Id) && r.IsFromPastChoices).ToList();
+        return Commit(ids.Select(id => Set<bool?>(Assign, id, "reviewed", true)).Concat(guessed.SelectMany(r =>
+            Writes(r.Id, r.Tx.Amount, new PastChoice(r.CategoryId, r.Tag, r.Split, 1)))).ToList());
+    }
+
+    /// <summary>Does with rows what the user did with the merchant before.</summary>
+    public UndoStep Choose(IEnumerable<LedgerRow> rows, PastChoice choice) =>
+        Commit(rows.SelectMany(r => Writes(r.Id, r.Tx.Amount, choice)).ToList());
+
+    private static IEnumerable<(Entry, string?)> Writes(string rowId, decimal amount, PastChoice choice)
+    {
+        if (!choice.IsSplit)
+            return [Set(Assign, rowId, "category", choice.CategoryId), Set(Assign, rowId, "tag", choice.Tag), Set<List<SplitLine>>(Assign, rowId, "split", null)];
+        if (choice.Split.Sum(l => l.Amount) != amount)
+            throw new ArgumentException("The lines must add up to the transaction.", nameof(choice));
+        return [Set(Assign, rowId, "split", choice.Split.ToList())];
+    }
 
     public UndoStep SetNotTransfer(string rowId) => Commit([Set<bool?>(Assign, rowId, "notTransfer", true)]);
 
-    /// <summary>Splits a transaction, or joins it again when <paramref name="lines"/> is null.</summary>
-    public UndoStep Split(LedgerRow row, List<SplitLine>? lines)
+    public UndoStep Split(LedgerRow row, List<SplitLine> lines)
     {
-        if (lines is not null && (lines.Count < 2 || lines.Sum(l => l.Amount) != row.Tx.Amount))
+        if (lines.Count < 2 || lines.Sum(l => l.Amount) != row.Tx.Amount)
             throw new ArgumentException("The lines must add up to the transaction.", nameof(lines));
         return Commit([Set(Assign, row.Id, "split", lines)]);
+    }
+
+    /// <summary>
+    /// Makes a split transaction whole again, filed as its largest line was. It has to be filed as
+    /// something: with nothing said about it, an earlier split of the same amount would split it again.
+    /// </summary>
+    public UndoStep Join(LedgerRow row)
+    {
+        var line = row.Split.MaxBy(l => Math.Abs(l.Amount)) ?? throw new ArgumentException("The transaction isn't split.", nameof(row));
+        return Commit(Writes(row.Id, row.Tx.Amount, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)).ToList());
     }
 
     public UndoStep SetSuggestions(IEnumerable<(string RowId, Suggestion Suggestion)> suggestions) =>

@@ -4,16 +4,49 @@ using FinanceTracker.App.Services;
 using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
 using FinanceTracker.Storage;
+using FinanceTracker.Suggestions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Views;
+
+/// <summary>A past choice on a button.</summary>
+public sealed class ChoiceChip
+{
+    internal ChoiceChip(ReviewRow row, PastChoice choice, bool isFiled)
+    {
+        IsFiled = Ui.Show(isFiled);
+        (Row, Choice) = (row, choice);
+        var tree = AppServices.Workspace.Tree;
+        var currency = row.Row.Tx.Currency;
+        string Name(string? id) => tree.Leaf(id)?.Name ?? Categorizer.UncategorizedCategory;
+        string Tagged(string? tag) => tag is null ? "" : $", {tag}";
+        Label = (choice.IsSplit ? $"Split {string.Join(" + ", choice.Split.Select(l => Money.Format(Math.Abs(l.Amount), currency)))}" : Name(choice.CategoryId) + Tagged(choice.Tag))
+            + (choice.Times > 1 ? $" · {choice.Times}×" : "");
+        Details = choice.IsSplit
+            ? string.Join(Environment.NewLine, choice.Split.Select(l => $"{Money.Format(l.Amount, currency)}  {(tree.Leaf(l.CategoryId) is null ? Name(null) : tree.Path(l.CategoryId!))}{Tagged(l.Tag)}"))
+            : (tree.Leaf(choice.CategoryId) is null ? Name(null) : tree.Path(choice.CategoryId!)) + Tagged(choice.Tag);
+    }
+
+    internal ReviewRow Row { get; }
+    internal PastChoice Choice { get; }
+    public string Label { get; }
+    public string Details { get; }
+
+    /// <summary>The way the row is filed now, so choosing it accepts the guess.</summary>
+    public Visibility IsFiled { get; }
+    public string Spoken => $"File as {Details}";
+}
 
 /// <summary>Column widths shared by every row: on a narrow window the account moves under the description.</summary>
 public sealed partial class ReviewLayout : ObservableObject
 {
     [ObservableProperty]
     public partial bool IsNarrow { get; set; }
+
+    /// <summary>Rows are grouped by merchant and can be ticked to set them together.</summary>
+    [ObservableProperty]
+    public partial Visibility IsGrouped { get; set; } = Visibility.Collapsed;
 
     [ObservableProperty]
     public partial GridLength AccountWidth { get; set; } = new(92);
@@ -61,6 +94,7 @@ public sealed partial class ReviewRow : ObservableObject
     /// <summary>Room for the description, less the pair's label next to it.</summary>
     public double NameWidth(double width) => Row.PairId is null ? width : width - 72;
 
+    public string TickName => $"Select {Description}, {Date}";
     public string MoreName => $"More actions for {Description}";
 
     public string SecondLine(bool isNarrow)
@@ -74,7 +108,7 @@ public sealed partial class ReviewRow : ObservableObject
     public Style RowStyle => Ui.Style(Row.LikelyTransfer is not null && Row.NeedsReview ? "NoticeRowStyle"
         : Row.CategoryId is null && !Row.IsSplit ? "CautionRowStyle" : "RowStyle");
 
-    public Visibility IsDone => Ui.Show((Row.IsReviewed || Row.IsUserCategory || Row.IsSplit) && !Row.NeedsReview);
+    public Visibility IsDone => Ui.Show((Row.IsReviewed || Row.IsUserCategory || (Row.IsSplit && !Row.IsFromPastChoices)) && !Row.NeedsReview);
 
     public string CategoryPath => Row.IsSplit
         ? string.Join(Environment.NewLine, Row.Split.Select(l => $"{Money.Format(l.Amount, Row.Tx.Currency)}  {(Tree.Leaf(l.CategoryId) is { } leaf ? Tree.Path(leaf.Id) : Categorizer.UncategorizedCategory)}"))
@@ -120,6 +154,35 @@ public sealed partial class ReviewRow : ObservableObject
             return Row.Reason.TrimEnd('.') + (Row.Reason == "" ? "" : ".") + tag;
         }
     }
+
+    // -------------------------------------------------------------- past choices
+
+    /// <summary>What to pick from in one tap: past choices for this merchant, or else the suggestion itself.</summary>
+    public IReadOnlyList<ChoiceChip> Choices
+    {
+        get
+        {
+            if (!Row.NeedsReview || Row.LikelyTransfer is not null)
+                return [];
+            var offered = Row.PastChoices.Count > 0 ? Row.PastChoices
+                : Row.Source == RowSource.Suggested ? [new PastChoice(Row.CategoryId, Row.Tag, [], 0)] : [];
+            return offered.Select((c, i) => new ChoiceChip(this, c, isFiled: i == 0 && Row.Source == RowSource.Suggested)).ToList();
+        }
+    }
+
+    public Visibility HasChoices => Ui.Show(Choices.Count > 0);
+
+    // ----------------------------------------------------------- merchant groups
+
+    [ObservableProperty]
+    public partial bool IsTicked { get; set; }
+
+    /// <summary>"RIVERSTOP · 5 rows · −82.10 €" on the first row of a merchant's group, else empty.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGroup))]
+    public partial string GroupTitle { get; set; } = "";
+
+    public Visibility HasGroup => Ui.Show(GroupTitle != "");
 
     // ----------------------------------------------------------------- transfers
 

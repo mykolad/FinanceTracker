@@ -310,11 +310,12 @@ public sealed partial class ImportPage : Page
         var workspace = AppServices.Workspace;
         var open = AppServices.Model.IsOn ? Sorter.Open(ids) : [];
         var sorted = workspace.Rows.Count(r => ids.Contains(r.Id) && r.Source is RowSource.Rule or RowSource.Learned);
+        var byChoices = workspace.Rows.Any(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, Source: RowSource.Learned });
 
         FilesView.Visibility = Foot.Visibility = Visibility.Collapsed;
         ProgressView.Visibility = Visibility.Visible;
         ProgressFiles.Text = $"{ids.Count:N0} new rows from {string.Join(" and ", session.Where(f => f.NewRowIds.Count > 0).Select(f => f.Name))}";
-        RulesLine.Text = $"Your rules sorted {Ui.Rows(sorted)}";
+        RulesLine.Text = $"Your rules{(byChoices ? " and past choices" : "")} sorted {Ui.Rows(sorted)}";
         ModelStep.Visibility = Ui.Show(open.Count > 0);
         ShowRunning(true);
         ResultBar.Visibility = Visibility.Collapsed;

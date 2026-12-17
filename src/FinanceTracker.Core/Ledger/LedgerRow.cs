@@ -25,6 +25,9 @@ public sealed record Assignment
     public bool NotTransfer { get; init; }
     public Suggestion? Suggestion { get; init; }
     public List<SplitLine>? Split { get; init; }
+
+    /// <summary>When the user last said something about the row, in the store's clock.</summary>
+    public string DecidedAt { get; init; } = "";
 }
 
 /// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
@@ -47,11 +50,21 @@ public sealed class LedgerRow
     public string Reason { get; init; } = "";
     public string RuleName { get; init; } = "";
     public string TagRuleName { get; init; } = "";
+
+    /// <summary>When the rules that decided the row were last saved.</summary>
+    public string RuleChangedAt { get; init; } = "";
+    public string DecidedAt { get; init; } = "";
     public bool IsUserCategory { get; init; }
     public bool IsUserTag { get; init; }
     public bool IsReviewed { get; init; }
     public Suggestion? Suggestion { get; init; }
     public IReadOnlyList<SplitLine> Split { get; init; } = [];
+
+    /// <summary>Up to three things the user did with this merchant before, the likeliest first, to choose from in one tap.</summary>
+    public IReadOnlyList<PastChoice> PastChoices { get; init; } = [];
+
+    /// <summary>Filed by the user's past choices. Not stored, so accepting such a row has to write down what it says.</summary>
+    public bool IsFromPastChoices { get; init; }
     public bool IsSplit => Split.Count > 0;
 
     /// <summary>The category the user chose no longer exists, such as one deleted on another PC.</summary>
@@ -71,10 +84,12 @@ public sealed class LedgerRow
     public string? LikelyTransfer { get; internal set; }
 
     public bool NeedsReview =>
-        !IsReviewed && (IsSplit
+        !IsReviewed && (IsGuess || (IsSplit
             // A line can lose its category later, and would then be in no total.
             ? Parts.Any(p => p.CategoryId is null)
-            : !IsUserCategory && (CategoryId is null || IsOneSided || (Source == RowSource.Suggested && Confidence != Confidence.High)));
+            : !IsUserCategory && (CategoryId is null || IsOneSided)));
+
+    private bool IsGuess => Source == RowSource.Suggested && Confidence != Confidence.High;
 
     public YearMonth Month => YearMonth.Of(Tx.Date);
 

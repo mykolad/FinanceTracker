@@ -9,6 +9,20 @@
     <Page.Resources>
         <DataTemplate x:Key="RowTemplate" x:DataType="views:ReviewRow">
             <StackPanel>
+                <Border Style="{StaticResource RowStyle}" Padding="12,10" Visibility="{x:Bind HasGroup, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind GroupTitle, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <Button Content="Set category…" FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" />
+                            <Button Content="Shared" FontSize="12" Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Shared" />
+                            <Button Content="Private" FontSize="12" Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Private" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
                 <Border Style="{x:Bind RowStyle, Mode=OneWay}" Padding="12,8" ContextRequested="OnRowContextRequested" Tag="{x:Bind}">
                     <Grid ColumnSpacing="8" MinHeight="40">
                         <Grid.ColumnDefinitions>
@@ -27,6 +41,7 @@
                         </Grid.RowDefinitions>
 
                         <StackPanel VerticalAlignment="Center">
+                            <CheckBox IsChecked="{x:Bind IsTicked, Mode=TwoWay}" MinWidth="0" MinHeight="0" Padding="0" Visibility="{x:Bind Layout.IsGrouped, Mode=OneWay}" AutomationProperties.Name="{x:Bind TickName}" />
                             <TextBlock Text="{x:Bind Date}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" />
                             <FontIcon Glyph="&#xE73E;" FontSize="11" HorizontalAlignment="Left" Foreground="{ThemeResource SystemFillColorSuccessBrush}"
                                       Visibility="{x:Bind IsDone, Mode=OneWay}" AutomationProperties.Name="Reviewed" />
@@ -94,6 +109,23 @@
                             <FontIcon Glyph="&#xE712;" FontSize="14" />
                         </Button>
 
+                        <ItemsControl Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="7" Margin="0,6,0,0" ItemsSource="{x:Bind Choices, Mode=OneWay}" Visibility="{x:Bind HasChoices, Mode=OneWay}" IsTabStop="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="views:ChoiceChip">
+                                    <Button Click="OnChoice" Tag="{x:Bind}" Padding="10,3" CornerRadius="12" ToolTipService.ToolTip="{x:Bind Details}" AutomationProperties.Name="{x:Bind Spoken}">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <FontIcon Glyph="&#xE73E;" FontSize="10" Visibility="{x:Bind IsFiled}" />
+                                            <TextBlock Text="{x:Bind Label}" FontSize="12" />
+                                        </StackPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                         <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="7" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0" Visibility="{x:Bind IsOneSided, Mode=OneWay}">
                             <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                             <TextBlock Text="Other side not found – is a statement missing?" Style="{StaticResource CaptionTextBlockStyle}" />
@@ -153,7 +185,10 @@
                         <RadioButton x:Name="TransfersView" Content="Transfers" Style="{StaticResource SegmentStyle}" FontSize="13" Padding="14,4" GroupName="view" Click="OnFilterChanged" />
                     </StackPanel>
                 </Border>
-                <ToggleButton x:Name="OnlyReview" Grid.Column="1" IsChecked="True" Click="OnFilterChanged" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <ToggleButton x:Name="OnlyReview" IsChecked="True" Click="OnFilterChanged" />
+                    <ToggleButton x:Name="ByMerchant" Content="Group by merchant" Click="OnFilterChanged" />
+                </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, note, category" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
             </Grid>
         </StackPanel>

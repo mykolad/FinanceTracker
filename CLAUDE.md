@@ -107,6 +107,13 @@ user's choice beats a rule and a rule beats a suggestion, and it lets the rule
 editor preview a change by building the ledger with the edited rules. Don't
 start storing a rule's result.
 
+**The same goes for what the app learns.** `Habits` works out from the user's past
+choices how a merchant is usually filed, with the amount telling fuel from coffee
+where it can. Only choices made about *earlier* rows may file a row without
+asking, or a correction today would quietly refile last spring. A rule saved after
+the choices outranks them. Accepting a guess writes it down
+(`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
+
 **Every edit goes through `Workspace.Commit`**, which makes it undoable and
 synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
 from another PC can be applied in any order, any number of times.
