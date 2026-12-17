@@ -24,6 +24,19 @@ public interface ITransactionClassifier
 /// </summary>
 public static partial class ModelPrompt
 {
+    /// <summary>
+    /// Small models know little Estonian or Finnish. General words and big chains only: what a particular
+    /// user buys belongs in their own examples, never here.
+    /// </summary>
+    private const string ShopWords = """
+        Words that often say what a merchant is (Estonian, Finnish, English):
+        apteek, apteekki = pharmacy; hambaravi, hammas = dentist; kliinik, arst, lääkäri = doctor; ilusalong, juuksur, barber, kampaamo, maniküür = beauty; spordiklubi, kuntosali, gym = sport
+        lasteaed, kool, huvikool, päiväkoti, koulu = kids' education; mänguasjad, lelut = toys; toidukaup, market, kauppa, selver, rimi, prisma, k-, s-market = supermarket
+        resto, ravintola, kohvik, kahvila, grill, bistro = restaurant; pitsa, kebab, burger, wolt = takeaway; tankla, neste, circle k, alexela, abc, huoltoasema = fuel; parkla, parkimine, pysäköinti, park = parking; liising = car lease
+        elekter, energia, sähkö = electricity; gaas = gas; vesi, veevärk = water; jäätmed, prügi, keskkonnateenused = waste; haldus, ühistu, remont, korteriühistu = home maintenance; aiand, lilled = garden or flowers; ehitus, mööbel, rauta = furniture and DIY; valve, turva = security
+        kindlustus, vakuutus = insurance; intress = loan interest; põhiosa, laen = loan principal; kuutasu, teenustasu = bank fee; pilet, lippu = tickets; kino = cinema; hotell, hotelli, majutus, camping = accommodation; laev, line = ferry
+        """;
+
     public static string System(CategoryTree tree)
     {
         var text = new StringBuilder();
@@ -36,6 +49,8 @@ public static partial class ModelPrompt
         text.AppendLine("Categories:");
         foreach (var leaf in tree.Leaves)
             text.AppendLine(Name(tree, leaf.Id));
+        text.AppendLine();
+        text.AppendLine(ShopWords);
         return text.ToString();
     }
 
@@ -45,7 +60,7 @@ public static partial class ModelPrompt
         var usable = examples.Where(e => tree.Leaf(e.CategoryId) is not null).ToList();
         if (usable.Count > 0)
         {
-            text.AppendLine("How this household filed similar transactions:");
+            text.AppendLine("How this household filed other transactions:");
             foreach (var example in usable)
                 text.AppendLine(CultureInfo.InvariantCulture, $"- {Describe(example.Tx)} => {Name(tree, example.CategoryId!)}");
             text.AppendLine();

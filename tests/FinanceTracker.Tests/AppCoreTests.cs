@@ -359,6 +359,24 @@ public class SuggestionTests
     }
 
     [Fact]
+    public void The_model_is_shown_how_this_user_files_other_merchants()
+    {
+        using var w = TestWorkspace.With(Tx(-1m, "BOOKNOOK"), Tx(-2m, "QUIBBLE CORNER"), Tx(-3m, "QUIBBLE PLACE"), Tx(-4m, "QUIBBLE PLACE"), Tx(-5m, "NEVER SEEN"), Tx(-6m, "BOOKNOOK CAFE"));
+        Assert.Empty(new HistorySuggester(w.Tree, w.Rows).Examples(w.Row(4).Tx, 24));
+
+        w.SetCategory(["r0"], TestWorkspace.Supermarket);
+        w.SetCategory(["r1", "r2", "r3"], TestWorkspace.Takeaway);
+        var history = new HistorySuggester(w.Tree, w.Rows);
+        // One per category, from the merchant filed there most.
+        Assert.Equal(["QUIBBLE PLACE", "BOOKNOOK"], history.Examples(w.Row(4).Tx, 24).Select(r => r.Tx.Description));
+        // The one that looks alike comes first.
+        Assert.Equal("BOOKNOOK", history.Examples(w.Row(5).Tx, 24)[0].Tx.Description);
+
+        var question = ModelPrompt.User(w.Row(4).Tx, w.Tree, history.Examples(w.Row(4).Tx, 24));
+        Assert.Contains("\"BOOKNOOK\", money out, 1.00 EUR => Groceries > Supermarket", question);
+    }
+
+    [Fact]
     public void An_answer_outside_the_tree_is_no_answer()
     {
         using var w = TestWorkspace.With(Tx(-1m, "X"));
