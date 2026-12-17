@@ -46,8 +46,8 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>A model is being downloaded or deleted. Only one of the two can go on at a time.</summary>
     public bool IsChangingFiles { get; private set; }
 
-    /// <summary>When a download or a delete has ended, whichever page started it.</summary>
-    public event EventHandler? FilesChanged;
+    /// <summary>When a download, a delete or a switch has ended, whichever page started it.</summary>
+    public event EventHandler? ModelsChanged;
 
     private static string CacheFolder => Path.Combine(AppServices.DataFolder, "model", "cache");
 
@@ -92,6 +92,7 @@ internal sealed class ModelService : ITransactionClassifier
         {
             _gate.Release();
         }
+        ModelsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <param name="progress">Percent, 0 to 100.</param>
@@ -149,7 +150,7 @@ internal sealed class ModelService : ITransactionClassifier
         finally
         {
             IsChangingFiles = false;
-            FilesChanged?.Invoke(this, EventArgs.Empty);
+            ModelsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -190,7 +191,18 @@ internal sealed class ModelService : ITransactionClassifier
     }
 
     // The models are in a folder for each maker. Next to those is a small list of the models there are, which stays.
-    private static string[] MakerFolders() => Directory.Exists(CacheFolder) ? Directory.GetDirectories(CacheFolder) : [];
+    // Only a missing folder is an empty one: one that can't be read is an error, or its models would be forgotten.
+    private static string[] MakerFolders()
+    {
+        try
+        {
+            return Directory.GetDirectories(CacheFolder);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return [];
+        }
+    }
 
     /// <summary>What deleting the models would free, in bytes.</summary>
     public static Task<long> SpaceUsedAsync() => Task.Run(() =>
@@ -216,7 +228,7 @@ internal sealed class ModelService : ITransactionClassifier
             await Task.Run(async () =>
             {
                 if (_found?.Choice != choice)
-                    _found = (choice, await FindModelAsync(choice));
+                    _found = (choice, await FindModelAsync(choice, isToLoad: true));
                 var model = _found!.Value.Model;
                 _isInMemory = true;
                 await model.LoadAsync(cancellation);
@@ -282,7 +294,8 @@ internal sealed class ModelService : ITransactionClassifier
         return ModelPrompt.Parse(answer.Choices?.FirstOrDefault()?.Message.Content, tx, tree);
     }
 
-    private async Task<IModel> FindModelAsync(ModelChoice choice)
+    /// <param name="isToLoad">It has to be downloaded already, so the version for the processor when that is the one there is.</param>
+    private async Task<IModel> FindModelAsync(ModelChoice choice, bool isToLoad = false)
     {
         if (_manager is null)
         {
@@ -304,6 +317,16 @@ internal sealed class ModelService : ITransactionClassifier
             ?? throw new InvalidOperationException("The model isn't in the catalog any more.");
         if (hasGraphics && model.Variants.FirstOrDefault(v => v.Id.Contains("generic-gpu", StringComparison.OrdinalIgnoreCase)) is { } variant)
             model.SelectVariant(variant);
+        if (isToLoad && !await model.IsCachedAsync())
+        {
+            foreach (var other in model.Variants)
+            {
+                if (!await other.IsCachedAsync())
+                    continue;
+                model.SelectVariant(other);
+                break;
+            }
+        }
         return model;
     }
 

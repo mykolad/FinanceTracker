@@ -24,12 +24,12 @@ public sealed partial class SettingsPage : Page
         Refresh();
         StoreLicense.Changed += OnLicenseChanged;
         AppServices.Sync.StatusChanged += OnSyncChanged;
-        AppServices.Model.FilesChanged += OnModelFilesChanged;
+        AppServices.Model.ModelsChanged += OnModelsChanged;
         Unloaded += (_, _) =>
         {
             StoreLicense.Changed -= OnLicenseChanged;
             AppServices.Sync.StatusChanged -= OnSyncChanged;
-            AppServices.Model.FilesChanged -= OnModelFilesChanged;
+            AppServices.Model.ModelsChanged -= OnModelsChanged;
             _download?.Cancel();
         };
         _ = StoreLicense.RefreshAsync();
@@ -41,7 +41,7 @@ public sealed partial class SettingsPage : Page
 
     private void OnSyncChanged(object? sender, EventArgs e) => ShowSync();
 
-    private void OnModelFilesChanged(object? sender, EventArgs e) => FillModel();
+    private void OnModelsChanged(object? sender, EventArgs e) => FillModel();
 
     private void Refresh()
     {
@@ -238,6 +238,7 @@ public sealed partial class SettingsPage : Page
     {
         var dialog = Ui.Dialog("Delete downloaded models?",
             Ui.Text($"This frees {_space}. Suggestions you already have stay. To get new ones you'd download a model again."), "Delete");
+        dialog.DefaultButton = ContentDialogButton.Close;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return;
         ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = DownloadButton.IsEnabled = false;
