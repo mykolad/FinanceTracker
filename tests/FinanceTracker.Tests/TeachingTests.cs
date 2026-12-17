@@ -97,6 +97,27 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Tagging_keeps_a_category_from_past_choices()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -5m, "QUIBBLE"), On(2, 1, -5m, "QUIBBLE"), On(2, 2, -5m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10)]);
+        w.SetCategory(["r0", "r1"], Takeaway);
+        Assert.True(w.Row(2) is { IsFromPastChoices: true } row && row.CategoryId == Takeaway);
+        w.FileAlike(Rows(w, 2), null, Tags.Private, forLater: false);
+        Assert.Equal((Takeaway, Tags.Private), (w.Row(2).CategoryId, w.Row(2).Tag));
+    }
+
+    [Fact]
+    public void A_merchant_that_goes_two_ways_gets_no_rule()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(2, 1, -60m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        var (_, ruleId) = w.FileAlike(Rows(w, 1), Fuel, null, forLater: true);
+        Assert.Null(ruleId);
+        Assert.Equal((Takeaway, Fuel), (w.Row(0).CategoryId, w.Row(1).CategoryId));
+    }
+
+    [Fact]
     public void Another_branch_of_a_shop_is_related_unless_the_word_means_different_things()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE NORTH"), On(1, 2, -5m, "QUIBBLE SOUTH"), On(1, 3, -5m, "BOOKNOOK"), On(1, 4, -5m, "QUIBBLE WEST"));

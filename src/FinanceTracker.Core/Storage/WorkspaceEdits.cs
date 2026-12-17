@@ -65,9 +65,12 @@ public sealed partial class Workspace
         var now = _store.NextStamp();
         var (order, tagOrder) = (TopOrder(RuleKind.Category), TopOrder(RuleKind.Tag));
         string? ruleId = null;
+        var ids = rows.Select(r => r.Id).ToHashSet();
         foreach (var merchant in rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)))
         {
-            var rule = forLater ? Teaching.ExactRule(Rows, merchant.First().Tx, Tree) : null;
+            var of = merchant.First().Tx;
+            // A rule covers every amount, so a merchant the user files in more than one way doesn't get one.
+            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids) ? Teaching.ExactRule(Rows, of, Tree) : null;
             if (rule is not null && categoryId is not null)
             {
                 writes.AddRange(Writes(rule with { CategoryId = categoryId, Order = order-- }));
@@ -84,6 +87,9 @@ public sealed partial class Workspace
             {
                 if (categoryId is not null)
                     writes.AddRange([Set(Assign, row.Id, "category", categoryId), Set<List<SplitLine>>(Assign, row.Id, "split", null)]);
+                // As in SetTag: a category from past choices would otherwise fall back to what the rules say.
+                else if (row is { IsFromPastChoices: true, IsSplit: false })
+                    writes.Add(Set(Assign, row.Id, "category", row.CategoryId));
                 if (tag is not null)
                     writes.Add(Set(Assign, row.Id, "tag", tag));
                 writes.Add(Set(Assign, row.Id, DecidedAt, now));

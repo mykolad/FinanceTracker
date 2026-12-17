@@ -105,14 +105,18 @@ internal sealed class BackgroundSorter
                 }
                 Changed?.Invoke(this, EventArgs.Empty);
             }
+            _wanted.Clear();
         }
         catch (OperationCanceledException)
         {
+            // Stop has cleared the rows, so what is wanted now was asked for since.
         }
         catch (Exception ex)
         {
             // The model not starting must never stand between the user and their rows.
             Problem = ex.Message;
+            // Not tried again by itself.
+            _wanted.Clear();
         }
         finally
         {
@@ -121,6 +125,9 @@ internal sealed class BackgroundSorter
                 await AppServices.Model.UnloadAsync();
             _stop = null;
             Left = 0;
+            // Rows that came in while this run was ending.
+            if (_wanted.Count > 0)
+                Start([]);
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
