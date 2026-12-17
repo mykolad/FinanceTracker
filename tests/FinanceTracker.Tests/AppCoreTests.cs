@@ -75,6 +75,23 @@ public class ImportTests : IDisposable
     }
 
     [Fact]
+    public void A_Revolut_statement_of_one_account_adds_nothing_to_one_of_all_accounts()
+    {
+        var text = System.IO.File.ReadAllText(RevolutSample).ReplaceLineEndings("\n");
+        // Only the dollar account: the balance line, then its table.
+        var lines = text.Split('\n');
+        var usd = string.Join('\n', lines.Where(l => !l.StartsWith("Personal Account (EUR),") && !l.StartsWith("Holiday (EUR),")));
+        var from = usd.IndexOf("\nPersonal Account (EUR)\n", StringComparison.Ordinal);
+        usd = usd.Remove(from, usd.IndexOf("\nPersonal Account (USD)\n", StringComparison.Ordinal) - from);
+        var one = File("one-account.csv", usd);
+
+        var all = Import(RevolutSample);
+        var again = Import(one);
+        Assert.Equal((2, 2, 0), (again.Rows.Count, again.DuplicateRows, again.NewRowIds.Count));
+        Assert.Equal(all.Rows.Count, _workspace.Rows.Count);
+    }
+
+    [Fact]
     public void Two_identical_purchases_on_one_day_both_survive()
     {
         var coffee = Tx(-3.50m, "COFFEE");
@@ -479,6 +496,36 @@ public class SyncTests : IDisposable
             Assert.Equal(TestWorkspace.Takeaway, w.Rows.Single(r => r.Id == ids[0]).CategoryId);
             Assert.Equal(Tags.Private, w.Rows.Single(r => r.Id == ids[1]).Tag);
         }
+    }
+
+    [Fact]
+    public void What_a_newer_version_wrote_is_kept_until_this_one_can_read_it()
+    {
+        static string At(int second) => $"{second * 1000L:D15}-00000-newer";
+        var path = Path.Combine(_folder, "old.db");
+        var rule = TestWorkspace.Rule("SHOP", TestWorkspace.Supermarket);
+        var newer = new Change("rule", rule.Id, "doc", """{"id":"ID","name":"New","kind":"somethingNew","conditions":[],"accounts":["A"]}""".Replace("ID", rule.Id), At(2));
+        Change[] written = [new("budget", "b1", "doc", """{"amount":100}""", At(1)), newer];
+        using (var old = new Workspace(new StateStore(path)))
+        {
+            // A bank only the newer version can read: its rows are stored like any other bank's.
+            using var pc = TestWorkspace.With(Tx(-10m, "SHOP"));
+            pc.Sync.Connect(Path.Combine(_folder, "sync"));
+            Sync(pc);
+            old.Sync.Connect(Path.Combine(_folder, "sync"));
+            Sync(old);
+            Assert.Single(old.Rows);
+        }
+        using (var store = new StateStore(path))
+            store.Apply(written);
+        using (var old = new Workspace(new StateStore(path)))
+        {
+            Assert.DoesNotContain(old.Rules, r => r.Id == rule.Id);
+            old.SetCategory([old.Rows.Single().Id], TestWorkspace.Takeaway);
+        }
+        using var after = new StateStore(path);
+        foreach (var change in written)
+            Assert.Equal((change.Value, change.Stamp), (after.Get(change.Entry), after.StampOf(change.Entry)));
     }
 
     [Fact]
