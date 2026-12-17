@@ -579,6 +579,26 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Equal((rows, rows), (_workspace.Rows.Count, clean.StoredRowIds.Count));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_row_one_forced_import_put_right_for_another_goes_with_both(bool laterFirst)
+    {
+        // The first has the EUR balance wrong. The second has it right, and the total of another account wrong.
+        static string Statement(string last, string other) => "Consolidated statement\n\nBalance summary\nProduct,Opening balance,Money out,Money in,Closing balance\n"
+            + "Personal Account (EUR),€10.00,,,€7.00\nPersonal Account (USD),$10.00,,," + other + "\n\nCurrent Accounts Transaction Statements\n\n"
+            + $"Personal Account (EUR)\nDate,Description,Category,Amount,Balance\n\"Jan 1, 2026\",A,X,-€1.00,€9.00\n\"Jan 2, 2026\",B,X,-€2.00,{last}\n"
+            + "\nPersonal Account (USD)\nDate,Description,Category,Amount,Balance\n\"Jan 1, 2026\",C,X,-$1.00,$9.00\n";
+        var importer = new StatementImporter(_workspace);
+        ImportedFile[] files = [Import(Write("eur.csv", Statement("€5.00", "$9.00"))), Import(Write("usd.csv", Statement("€7.00", "$1.00")))];
+        foreach (var file in files)
+            importer.ImportAnyway(file);
+        Assert.Equal(7m, _workspace.Rows.Single(r => r.Tx.Description == "B").Tx.BalanceAfter);
+        foreach (var file in laterFirst ? files.Reverse() : files)
+            importer.UndoImportAnyway(file, files);
+        Assert.Empty(_workspace.Rows);
+    }
+
     [Fact]
     public void Rows_of_two_imports_go_when_both_are_taken_back()
     {

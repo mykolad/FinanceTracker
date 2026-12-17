@@ -20,6 +20,9 @@ public sealed class UndoStep
 
     /// <summary>The stamps of the other entries that were written.</summary>
     internal Dictionary<Entry, string> Written { get; } = [];
+
+    /// <summary>The stamps those entries had before, where they had one.</summary>
+    internal Dictionary<Entry, string> Replaced { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -247,6 +250,8 @@ public sealed partial class Workspace : IDisposable
             // A choice that says the same as the row's other version is still written: the two can come apart again.
             if (keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
                 continue;
+            if (_store.StampOf(entry) is { } before)
+                undo.Replaced[entry] = before;
             changes.Add((entry, keepsPlace(entry) && IsMarked(stored) ? Marked(value) : value));
             // A value that came from the row's other version goes back to coming from there, whatever it is by then.
             undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
@@ -275,7 +280,8 @@ public sealed partial class Workspace : IDisposable
     }
 
     /// <param name="keepRows">Bank rows to leave, as another import has them too.</param>
-    public void Undo(UndoStep step, IReadOnlySet<string>? keepRows = null)
+    /// <param name="earlier">Steps that can still be undone. One whose bank row comes back knows it by its new stamp.</param>
+    public void Undo(UndoStep step, IReadOnlySet<string>? keepRows = null, IReadOnlyList<UndoStep>? earlier = null)
     {
         // Something said about the row since then stays.
         // So does a bank row that another import has brought in again, with a balance that was put right.
@@ -283,7 +289,16 @@ public sealed partial class Workspace : IDisposable
             || _store.StampOf(entry) == stamp;
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
-        Refresh(_store.Write(writes, step.Amended.Keys.ToHashSet()));
+        var written = _store.Write(writes, step.Amended.Keys.ToHashSet());
+        foreach (var change in written.Where(c => c.Kind is Tx or BriefTx))
+        {
+            foreach (var other in earlier ?? [])
+            {
+                if (step.Replaced.TryGetValue(change.Entry, out var before) && other.Written.TryGetValue(change.Entry, out var theirs) && theirs == before)
+                    other.Written[change.Entry] = change.Stamp;
+            }
+        }
+        Refresh(written);
     }
 
     private void Refresh(IReadOnlyList<Change> changes)

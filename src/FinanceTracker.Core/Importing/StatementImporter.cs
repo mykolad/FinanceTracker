@@ -90,7 +90,8 @@ public sealed class StatementImporter(Workspace workspace)
     {
         var stored = file.StoredRowIds.ToHashSet();
         var kept = new HashSet<string>();
-        foreach (var other in (session ?? []).Where(f => f != file && f.Undo is not null))
+        var others = (session ?? []).Where(f => f != file && f.Undo is not null).ToList();
+        foreach (var other in others)
         {
             var shared = other.Rows.Select(r => r.Id).Where(id => stored.Contains(id) && kept.Add(id)).ToList();
             other.StoredRowIds = [.. other.StoredRowIds, .. shared];
@@ -98,7 +99,7 @@ public sealed class StatementImporter(Workspace workspace)
                 Workspace.HandOver(file.Undo, other.Undo!, shared.ToHashSet());
         }
         if (file.Undo is { } undo)
-            workspace.Undo(undo, kept);
+            workspace.Undo(undo, kept, others.Select(f => f.Undo!).ToList());
         (file.Undo, file.WasForced, file.Status, file.NewRowIds, file.StoredRowIds) = (null, false, ImportStatus.Blocked, [], []);
     }
 
