@@ -387,4 +387,36 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Empty(RevolutAccounts.Added([flat, Payment("b2", "Pockets", isBrief: true), known], [Payment("f1", "Bills")]));
         Assert.Empty(RevolutAccounts.Added([known], [flat]));
     }
+
+    [Fact]
+    public void A_missing_balance_is_worked_out_in_a_statement_that_runs_newest_first_too()
+    {
+        static string Statement(string rows) => "Consolidated statement\n\nBalance summary\nProduct,Opening balance,Money out,Money in,Closing balance\n"
+            + "Personal Account (EUR),€10.00,,,€4.00\n\nCurrent Accounts Transaction Statements\n\nPersonal Account (EUR)\nDate,Description,Category,Amount,Balance\n" + rows;
+        var newestFirst = new RevolutCsvParser().Read(Write("newest.csv", Statement("\"Jan 3, 2026\",C,X,-€3.00,€4.00\n\"Jan 2, 2026\",B,X,-€2.00,\n\"Jan 1, 2026\",A,X,-€1.00,€9.00\n")));
+        Assert.Equal([4m, 7m, 9m], newestFirst.Transactions.Select(t => t.BalanceAfter));
+        Assert.Empty(newestFirst.FailedChecks);
+
+        // All on one day and no balance to go by: either order would do, so neither is chosen.
+        var unclear = new RevolutCsvParser().Read(Write("unclear.csv", Statement("\"Jan 1, 2026\",C,X,-€3.00,\n\"Jan 1, 2026\",B,X,-€2.00,\n\"Jan 1, 2026\",A,X,-€1.00,\n")));
+        Assert.True(Assert.Single(unclear.FailedChecks).HasGap);
+    }
+
+    [Fact]
+    public void Importing_again_adds_a_balance_the_stored_row_was_missing()
+    {
+        var text = File.ReadAllText(RevolutSample).ReplaceLineEndings("\n").Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,");
+        // As a version that didn't work balances out would have stored it.
+        var rows = new RevolutCsvParser().Read(RevolutSample).Transactions;
+        var ids = TransactionId.ForFile(rows);
+        _workspace.AddImport(new ImportRecord("old", "old.csv", "Revolut", "", "", "", rows.Count, rows.Count, 0, []), rows.Select((t, i) => new Transaction
+        {
+            Id = ids[i], Date = t.Date, Bank = t.Bank, Account = t.Account, Description = t.Description, Counterparty = t.Counterparty, Amount = t.Amount, Currency = t.Currency,
+            BalanceAfter = t.Description == "Spotify" ? null : t.BalanceAfter,
+        }));
+        var again = Import(Write("again.csv", text));
+        Assert.Empty(again.NewRowIds);
+        Import(RevolutAccountSample);
+        Assert.Equal(9, _workspace.Rows.Count);
+    }
 }

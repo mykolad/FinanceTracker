@@ -60,8 +60,9 @@ foreach (var file in files.OrderBy(f => f))
     }
 
     var result = parser.Read(file);
-    // Nothing but the running balance says whether this layout is complete, so it has to add up.
-    if (parser is RevolutAccountCsvParser && result.FailedChecks.Any())
+    // Nothing but the running balance says whether Revolut's single-account layout is complete, so it has to
+    // add up. And without its balances the other layout's rows can't be matched to it.
+    if (parser is RevolutAccountCsvParser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
     {
         Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: rows are missing or unreadable for {string.Join(", ", result.FailedChecks.Select(c => c.Account))}");
         foreach (var problem in result.Problems)

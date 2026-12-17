@@ -86,6 +86,8 @@ public sealed partial class Workspace : IDisposable
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
+    public Transaction? Transaction(string id) => _transactions.GetValueOrDefault(id);
+
     /// <summary>The rows the user will have more of once these come in.</summary>
     public IReadOnlyList<string> Added(IReadOnlyList<Transaction> incoming) => RevolutAccounts.Added(_transactions.Values, incoming);
 

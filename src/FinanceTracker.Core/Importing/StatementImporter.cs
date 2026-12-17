@@ -160,6 +160,8 @@ public sealed class StatementImporter(Workspace workspace)
             file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference))).ToList());
-        file.Undo = workspace.AddImport(record, fresh);
+        // A balance worked out since the row first came in is added to it: it is what tells the row from others.
+        var completed = file.Rows.Where(r => r.BalanceAfter is not null && workspace.Transaction(r.Id) is { BalanceAfter: null });
+        file.Undo = workspace.AddImport(record, fresh.Concat(completed));
     }
 }
