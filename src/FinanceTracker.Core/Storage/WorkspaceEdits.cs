@@ -51,6 +51,41 @@ public sealed partial class Workspace
         return Decide(amounts.Keys, id => Writes(id, amounts[id], choice));
     }
 
+    /// <summary>
+    /// Files all open rows of these merchants, and the ones that come in later. That takes a learned rule; a
+    /// merchant that already goes different ways gets a decision for each row instead, which is learned from by amount.
+    /// </summary>
+    /// <param name="tag">Null for the tag the category usually has.</param>
+    public UndoStep Teach(IEnumerable<OpenMerchant> merchants, string categoryId, string? tag)
+    {
+        var writes = new List<(Entry, string?)>();
+        var now = _store.NextStamp();
+        var (order, tagOrder) = (TopOrder(RuleKind.Category), TopOrder(RuleKind.Tag));
+        foreach (var merchant in merchants)
+        {
+            var open = merchant.Rows.Select(r => r.Id).ToHashSet();
+            var settled = Rows.Where(r => !open.Contains(r.Id) && r.Tx.Amount < 0 == merchant.IsOut && Merchant.Key(r.Tx) == merchant.Key).ToList();
+            var goesOtherWays = settled.Any(r => r.IsSplit || r.CategoryId != categoryId || (tag is not null && r.Tag != tag))
+                || merchant.Rows.Any(r => r.PastChoices.Any(c => c.IsSplit || c.CategoryId != categoryId || (tag is not null && c.Tag != tag)));
+            if (goesOtherWays || RuleAnalysis.FromRow(merchant.Rows[0], order, learned: true) is not { } rule)
+            {
+                writes.AddRange(merchant.Rows.SelectMany(r => new[]
+                {
+                    Set(Assign, r.Id, "category", categoryId), Set(Assign, r.Id, "tag", tag), Set(Assign, r.Id, DecidedAt, now),
+                }));
+                continue;
+            }
+            writes.AddRange(Writes(rule with { CategoryId = categoryId }));
+            order--;
+            if (tag is not null && tag != Tree.DefaultTag(categoryId))
+            {
+                writes.AddRange(Writes(rule with { Id = AppRule.NewId(), Kind = RuleKind.Tag, Order = tagOrder, CategoryId = null, Tag = tag }));
+                tagOrder--;
+            }
+        }
+        return Commit(writes);
+    }
+
     private static IEnumerable<(Entry, string?)> Writes(string rowId, decimal amount, PastChoice choice)
     {
         if (!choice.IsSplit)
