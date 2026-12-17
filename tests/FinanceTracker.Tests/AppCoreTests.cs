@@ -651,6 +651,7 @@ public class SyncTests : IDisposable
     [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"containsAny","values":["SHOP"],"caseSensitive":true}]}""")]
     [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"endsWith","values":["SHOP"]}]}""")]
     [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"weekday","op":"is","values":["SHOP"]}]}""")]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"containsAny","values":["SHOP"]}],"direction":"between"}""")]
     public void A_rule_this_version_does_not_fully_know_sorts_nothing_and_stays_whole(string json)
     {
         var doc = json.Replace("ID", "rule1").Replace("CAT", TestWorkspace.Takeaway);
@@ -662,6 +663,8 @@ public class SyncTests : IDisposable
         var rule = w.Rules.Single(r => r.Id == "rule1");
         Assert.True(rule.NeedsNewerApp);
         Assert.NotEqual(TestWorkspace.Takeaway, w.Row(0).CategoryId);
+        // The list still shows it.
+        Assert.NotEmpty(RuleText.Sentence(rule, w.Tree, m => $"{m}"));
 
         // Deleting the category it files under writes the rule again, with everything in it.
         w.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
