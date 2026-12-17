@@ -609,7 +609,8 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         static string Statement(string second) => "Consolidated statement\n\nCurrent Accounts Transaction Statements\n\nPersonal Account (EUR)\nDate,Description,Category,Amount,Balance\n"
             + $"\"Jan 2, 2026\",B,X,-€2.00,{second}\n\"Jan 1, 2026\",A,X,-€1.00,€9.00\n";
         Assert.Empty(new RevolutCsvParser().Read(Write("fits.csv", Statement("€7.00"))).FailedChecks);
-        Assert.True(Assert.Single(new RevolutCsvParser().Read(Write("jumps.csv", Statement("€6.00"))).FailedChecks).HasGap);
+        var jump = Assert.Single(new RevolutCsvParser().Read(Write("jumps.csv", Statement("€6.00"))).FailedChecks);
+        Assert.Equal((true, -1m), (jump.HasGap, jump.Difference));
         // A blank one follows from any other.
         var blank = new RevolutCsvParser().Read(Write("blank.csv", Statement("€7.00").Replace("€9.00", "")));
         Assert.Empty(blank.FailedChecks);

@@ -63,7 +63,7 @@ public sealed partial class ImportCard : ObservableObject
             var isOnlyGaps = check.Difference == 0;
             BlockText = check.HasUnreadRows && isOnlyGaps ? "Some rows of this account could not be read, so the statement isn't complete. Nothing from this file was imported."
                 : check.IsUnclear ? "Some balances are left out, and the rows could have been booked in more than one order. Without them the app can't tell which of your payments these are. Nothing from this file was imported."
-                : isOnlyGaps ? "The running balance jumps in more than one place, and the jumps cancel out. Rows are probably missing. Nothing from this file was imported."
+                : isOnlyGaps ? "The running balance jumps, so rows are probably missing. Nothing from this file was imported."
                 : $"Rows add up to {M(check.RowSum)} but the statement says {M(check.StatedChange)} ({M(Math.Abs(check.Difference))} missing). Nothing from this file was imported.";
             ForcedText = check.HasUnreadRows && isOnlyGaps ? "Imported without the rows that could not be read. Summary shows it under Sanity checks."
                 : check.IsUnclear ? "Imported with balances left out. Summary shows it under Sanity checks."

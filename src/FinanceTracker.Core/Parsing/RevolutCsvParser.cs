@@ -186,20 +186,33 @@ public sealed partial class RevolutCsvParser : IStatementParser
             // A pocket's rows are matched without their balances, so there it is enough that they add up.
             if (fits.Count > 0 && RevolutAccounts.IsPocket(rows.First().Tx))
                 continue;
-            var check = at < 0 ? new BalanceCheck(rows.Key.Account, rows.Key.Currency, 0m, 0m, 0m) : checks[at];
+            var check = at < 0 ? WithoutSummary(rows.Key.Account, rows.Key.Currency, directions) : checks[at];
             checks.RemoveAll(c => c == check);
             checks.Add(check with { HasGap = true, IsUnclear = fits.Count > 1 });
         }
         return checks;
     }
 
+    // What the first and the last running balance say, for an account without a summary. Nothing when the dates
+    // don't tell which of them is the first.
+    private static BalanceCheck WithoutSummary(string account, string currency, IEnumerable<List<(Transaction Tx, int Index)>> directions)
+    {
+        var ordered = directions.Where(IsInOrder).ToList();
+        if (ordered is not [var rows] || rows.FindIndex(r => r.Tx.BalanceAfter is not null) is not (>= 0 and var first))
+            return new BalanceCheck(account, currency, 0m, 0m, 0m);
+        var last = rows.FindLastIndex(r => r.Tx.BalanceAfter is not null);
+        return new BalanceCheck(account, currency, rows[first].Tx.BalanceAfter!.Value - rows.Take(first + 1).Sum(r => r.Tx.Amount),
+            rows[last].Tx.BalanceAfter!.Value + rows.Skip(last + 1).Sum(r => r.Tx.Amount), rows.Sum(r => r.Tx.Amount));
+    }
+
+    private static bool IsInOrder(List<(Transaction Tx, int Index)> rows) => rows.Zip(rows.Skip(1)).All(p => p.First.Tx.Date <= p.Second.Tx.Date);
+
     // The balance after each row, going from the oldest; null when a date or a stated balance says otherwise.
     private static List<(int Index, decimal Balance)>? Balances(List<(Transaction Tx, int Index)> oldestFirst, decimal opening)
     {
         var balance = opening;
         var balances = oldestFirst.Select(r => (r.Index, Balance: balance += r.Tx.Amount)).ToList();
-        var isInOrder = oldestFirst.Zip(oldestFirst.Skip(1)).All(p => p.First.Tx.Date <= p.Second.Tx.Date);
-        return isInOrder && oldestFirst.Zip(balances).All(r => r.First.Tx.BalanceAfter is not { } stated || stated == r.Second.Balance) ? balances : null;
+        return IsInOrder(oldestFirst) && oldestFirst.Zip(balances).All(r => r.First.Tx.BalanceAfter is not { } stated || stated == r.Second.Balance) ? balances : null;
     }
 
     /// <summary>
