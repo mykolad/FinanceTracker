@@ -15,6 +15,21 @@ public sealed class UndoStep
 {
     internal List<(Entry Entry, string? Value)> Previous { get; } = [];
 
+    /// <summary>Entries whose change kept their place in time, with the stamp it got. Taking it back keeps the place too.</summary>
+    internal Dictionary<Entry, string> Amended { get; } = [];
+
+    /// <summary>The stamps of the other entries that were written.</summary>
+    internal Dictionary<Entry, string> Written { get; } = [];
+
+    /// <summary>What was written to the fields of rows.</summary>
+    internal Dictionary<Entry, string?> Values { get; } = [];
+
+    /// <summary>The bank rows it wrote, new ones and ones it put right.</summary>
+    internal IEnumerable<string> BankRows => Written.Keys.Where(e => e.Kind is "tx" or "briefTx").Select(e => e.Id).Distinct();
+
+    /// <summary>The stamps those entries had before, where they had one.</summary>
+    internal Dictionary<Entry, string> Replaced { get; } = [];
+
     /// <summary>What was written to rules, to tell whether another version of the app has changed them since.</summary>
     internal Dictionary<Entry, string?> RuleDocs { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
@@ -32,6 +47,9 @@ public sealed partial class Workspace : IDisposable
         Converters = { new JsonStringEnumConverter() },
     };
 
+    // Rows of a single-account statement have a kind of their own. A version of the app that doesn't know
+    // they can stand for another row would count both.
+    private const string BriefTx = "briefTx";
     private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export";
     private const string Doc = "doc", Deleted = "deleted";
 
@@ -49,6 +67,8 @@ public sealed partial class Workspace : IDisposable
     private CategoryTree? _tree;
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
+    private List<StatementPair>? _pairs;
+    private Dictionary<string, string>? _covered;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
@@ -75,19 +95,83 @@ public sealed partial class Workspace : IDisposable
     public IReadOnlyDictionary<string, CsvFormat> Formats => _formats;
 
     public LedgerInput Input => _input ??= new LedgerInput(
-        _transactions.Values.OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), new Dictionary<string, Assignment>(_assignments), SplitsLikeBefore);
+        Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
+        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore);
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
+    /// <summary>Every stored bank row, also those that aren't shown because another stands for them.</summary>
+    public IReadOnlyCollection<Transaction> Transactions => _transactions.Values;
+
+    public Transaction? Transaction(string id) => _transactions.GetValueOrDefault(id);
+
+    /// <summary>The rows the user will have more of once these come in.</summary>
+    public IReadOnlyList<string> Added(IReadOnlyList<Transaction> incoming) => RevolutAccounts.Added(_transactions.Values, incoming);
+
+    /// <summary>Which rows the user has because of these, looking back over several files: the ids as they are shown now.</summary>
+    public IReadOnlySet<string> AddedBy(IEnumerable<string> importedIds)
+    {
+        var imported = importedIds.ToHashSet();
+        var all = _transactions.Values.ToLookup(t => imported.Contains(t.Id));
+        return RevolutAccounts.Added(all[false].ToList(), all[true].ToList()).ToHashSet();
+    }
+
+    // Rows that came in from two statement layouts. Both stay stored, so it doesn't matter which came
+    // first or on which PC.
+    private List<StatementPair> Pairs => _pairs ??= RevolutAccounts.Pair(_transactions.Values);
+
+    // Where it is certain which two are the same: the id of the row shown, and of the one it stands for.
+    private Dictionary<string, string> Covered =>
+        _covered ??= Pairs.Where(p => p.IsSure).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+
+    private IEnumerable<Transaction> Shown()
+    {
+        var covered = Pairs.Select(p => p.Brief.Id).ToHashSet();
+        return _transactions.Values.Where(t => !covered.Contains(t.Id));
+    }
+
+    // What the user said about either of the two counts for the one shown.
+    private Dictionary<string, Assignment> Assignments()
+    {
+        var assignments = new Dictionary<string, Assignment>(_assignments);
+        foreach (var (shown, covered) in Covered)
+            if (assignments.Remove(covered) || assignments.ContainsKey(shown))
+                assignments[shown] = ReadAssignment(shown, Current);
+        return assignments;
+    }
+
+    /// <summary>What is stored for one version of a row, whatever the other says.</summary>
+    public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
+
+    // Around the value of a row that stands for another, when an undo takes it back to what the other one says.
+    // The value inside is the row's own from before, for when the two no longer go together.
+    private const string InheritedStart = "{\"inherited\":", InheritedEnd = "}";
+
+    private static bool IsMarked(string? stored) => stored?.StartsWith(InheritedStart, StringComparison.Ordinal) == true;
+
+    private static string Marked(string? own) => InheritedStart + (own ?? "null") + InheritedEnd;
+
+    /// <summary>What is stored for an entry itself, whatever the row's other version says.</summary>
+    private string? Own(Entry entry) => _store.Get(entry) is not { } stored ? null : !IsMarked(stored) ? stored
+        : stored[InheritedStart.Length..^InheritedEnd.Length] is var own && own != "null" ? own : null;
+
+    // Whether what counts for the user is stored with the version of the row that isn't shown: it is the later one.
+    private bool IsInherited(Entry entry) => entry.Kind == Assign && Covered.ContainsKey(entry.Id)
+        && (IsMarked(_store.Get(entry)) || IsOutranked(entry, _store.StampOf(entry)));
+
+    private bool IsOutranked(Entry entry, string? stamp) => entry.Kind == Assign && Covered.TryGetValue(entry.Id, out var covered)
+        && string.CompareOrdinal(_store.StampOf(entry with { Id = covered }), stamp) > 0;
+
+    private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Covered[entry.Id] } : entry);
+
     public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
 
     /// <summary>The currency totals are in: the one most rows have.</summary>
     public string BaseCurrency =>
-        _transactions.Values.GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? "EUR";
+        Shown().GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
 
@@ -150,22 +234,103 @@ public sealed partial class Workspace : IDisposable
     internal static (Entry, string?) Set<T>(string kind, string id, string field, T? value) =>
         (new Entry(kind, id, field), value is null ? null : JsonSerializer.Serialize(value, Json));
 
-    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes)
+    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes) => Commit(writes, _ => false);
+
+    /// <summary>
+    /// For changes to what is stored rather than to what the user chose, such as a category that was merged into
+    /// another. What was said about a row keeps its place in time, so it doesn't outrank the row's other version,
+    /// or a choice made on another PC that hasn't arrived yet.
+    /// </summary>
+    /// <param name="chosen">The writes among them that are a choice, and so count from now.</param>
+    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null)
     {
-        // The last write to an entry is the one that counts.
-        var final = writes.GroupBy(w => w.Entry).Select(g => g.Last()).ToList();
+        var fresh = (chosen ?? []).Select(w => w.Entry).ToHashSet();
+        return Commit(writes.Concat(chosen ?? []), e => e.Kind == Assign && !fresh.Contains(e));
+    }
+
+    private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace)
+    {
         var undo = new UndoStep();
-        undo.Previous.AddRange(final.Where(w => _store.Get(w.Entry) != w.Value).Select(w => (w.Entry, _store.Get(w.Entry))));
-        foreach (var (entry, value) in final.Where(c => c.Entry is { Kind: RuleEntry, Field: Doc }))
-            undo.RuleDocs[entry] = value;
-        Refresh(_store.Write(final));
+        var changes = new List<(Entry Entry, string? Value)>();
+        // The last write to an entry is the one that counts.
+        foreach (var (entry, value) in writes.GroupBy(w => w.Entry).Select(g => g.Last()))
+        {
+            var stored = _store.Get(entry);
+            if (entry is { Kind: RuleEntry, Field: Doc })
+                undo.RuleDocs[entry] = value;
+            // A choice that says the same as the row's other version is still written: the two can come apart again.
+            if (keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
+                continue;
+            if (_store.StampOf(entry) is { } before)
+                undo.Replaced[entry] = before;
+            changes.Add((entry, keepsPlace(entry) && IsMarked(stored) ? Marked(value) : value));
+            // A value that came from the row's other version goes back to coming from there, whatever it is by then.
+            undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
+        }
+        var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
+        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind == Assign && !keepsPlace(c.Entry)))
+            undo.Values[entry] = value;
+        foreach (var change in written)
+            (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
+        Refresh(written);
         return undo;
     }
 
-    // A rule that a newer version of the app has added something to since stays as it is. Without what this version
-    // doesn't know, the rule would be a broader one, and would run.
-    public void Undo(UndoStep step) => Commit(step.Previous.Where(p => !(p.Entry is { Kind: RuleEntry, Field: Doc }
-        && _store.Get(p.Entry) is { } stored && stored != step.RuleDocs.GetValueOrDefault(p.Entry) && Parse<AppRule>(stored) is not { NeedsNewerApp: false })));
+    /// <summary>
+    /// Makes the second import the one that takes these rows away when it is undone, as it has them too and the
+    /// first is about to be undone.
+    /// </summary>
+    internal static void HandOver(UndoStep from, UndoStep to, IReadOnlySet<string> rowIds)
+    {
+        // The same file imported again has one record, the latest import's. What was there before goes to the import that replaced it.
+        bool IsShared(Entry entry) => entry.Kind is Tx or BriefTx ? rowIds.Contains(entry.Id)
+            : entry.Kind == Import && to.Replaced.TryGetValue(entry, out var replaced) && from.Written.TryGetValue(entry, out var written) && replaced == written;
+        foreach (var (entry, value) in from.Previous.Where(p => IsShared(p.Entry)))
+        {
+            // Where the second wrote the row as well, what was there before it was the first one's.
+            to.Previous.RemoveAll(p => p.Entry == entry);
+            to.Previous.Add((entry, value));
+            if (from.Replaced.TryGetValue(entry, out var before))
+                to.Replaced[entry] = before;
+            else
+                to.Replaced.Remove(entry);
+            if (from.Written.TryGetValue(entry, out var stamp))
+                to.Written.TryAdd(entry, stamp);
+        }
+    }
+
+    /// <param name="keepRows">Bank rows to leave, as another import has them too.</param>
+    /// <param name="earlier">Steps that can still be undone. One whose bank row comes back knows it by its new stamp.</param>
+    public void Undo(UndoStep step, IReadOnlySet<string>? keepRows = null, IReadOnlyList<UndoStep>? earlier = null)
+    {
+        // Something said about the row since then stays.
+        // So does a bank row that another import has brought in again, with a balance that was put right.
+        bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx or Import && step.Written.TryGetValue(entry, out stamp)))
+            || _store.StampOf(entry) == stamp;
+        // Or a field of a row that says something else by now, such as a tag from another PC. By value, as undoing a
+        // later edit brings this one's back under a new stamp.
+        bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
+        // A rule that a newer version of the app has added something to since stays as it is, too. Without what this
+        // version doesn't know, the rule would be a broader one, and would run.
+        bool IsReadable(Entry entry) => entry is not { Kind: RuleEntry, Field: Doc } || _store.Get(entry) is not { } stored
+            || stored == step.RuleDocs.GetValueOrDefault(entry) || Parse<AppRule>(stored) is { NeedsNewerApp: false };
+        // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
+        var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
+        bool IsBehind(Entry entry) => entry.Kind == Assign && step.Written.TryGetValue(entry, out var at) && shown.TryGetValue(entry.Id, out var full)
+            && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
+        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsReadable(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
+            .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
+        var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
+        foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
+        {
+            foreach (var other in earlier ?? [])
+            {
+                if (step.Replaced.TryGetValue(change.Entry, out var before) && other.Written.TryGetValue(change.Entry, out var theirs) && theirs == before)
+                    other.Written[change.Entry] = change.Stamp;
+            }
+        }
+        Refresh(written);
+    }
 
     private void Refresh(IReadOnlyList<Change> changes)
     {
@@ -181,20 +346,12 @@ public sealed partial class Workspace : IDisposable
         var isDeleted = Read<bool?>(kind, id, Deleted) == true;
         switch (kind)
         {
-            case Tx:
-                Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(Tx, id, Doc)?.ToTransaction(id));
+            case Tx or BriefTx:
+                Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(kind, id, Doc)?.ToTransaction(id, isBrief: kind == BriefTx));
+                (_pairs, _covered) = (null, null);
                 break;
             case Assign:
-                Update(_assignments, id, new Assignment
-                {
-                    Category = Read<string>(Assign, id, "category"),
-                    Tag = Read<string>(Assign, id, "tag"),
-                    Reviewed = Read<bool?>(Assign, id, "reviewed") == true,
-                    NotTransfer = Read<bool?>(Assign, id, "notTransfer") == true,
-                    Suggestion = Read<Suggestion>(Assign, id, "suggestion"),
-                    Split = Read<List<SplitLine>>(Assign, id, "split"),
-                    DecidedAt = Read<string>(Assign, id, DecidedAt) ?? "",
-                });
+                Update(_assignments, id, ReadAssignment(id, Own));
                 break;
             case Node:
                 Update(_nodes, id, isDeleted || Read<string>(Node, id, "name") is not { } name ? null
@@ -221,6 +378,21 @@ public sealed partial class Workspace : IDisposable
                 return;
         }
         (_rows, _input) = (null, null);
+    }
+
+    private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
+    {
+        T? Value<T>(string field) => Parse<T>(get(new Entry(Assign, id, field)));
+        return new Assignment
+        {
+            Category = Value<string>("category"),
+            Tag = Value<string>("tag"),
+            Reviewed = Value<bool?>("reviewed") == true,
+            NotTransfer = Value<bool?>("notTransfer") == true,
+            Suggestion = Value<Suggestion>("suggestion"),
+            Split = Value<List<SplitLine>>("split"),
+            DecidedAt = Value<string>(DecidedAt) ?? "",
+        };
     }
 
     private static void Update<T>(Dictionary<string, T> values, string id, T? value) where T : class
@@ -252,13 +424,14 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
-        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw)
+        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw,
+        string? BookedAt = null, bool? Doubtful = null)
     {
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
-            t.SourceFile, t.SourceLine, t.RawLine);
+            t.SourceFile, t.SourceLine, t.RawLine, t.BookedAt?.ToString("s", CultureInfo.InvariantCulture), t.IsDoubtful ? true : null);
 
-        public Transaction ToTransaction(string id) => new()
+        public Transaction ToTransaction(string id, bool isBrief) => new()
         {
             Id = id,
             Date = DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -274,6 +447,9 @@ public sealed partial class Workspace : IDisposable
             SourceFile = File,
             SourceLine = Line,
             RawLine = Raw,
+            IsBrief = isBrief,
+            BookedAt = BookedAt is null ? null : DateTime.ParseExact(BookedAt, "s", CultureInfo.InvariantCulture),
+            IsDoubtful = Doubtful == true,
         };
 
         private static string? NullIfEmpty(string value) => value == "" ? null : value;

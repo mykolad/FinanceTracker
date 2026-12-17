@@ -46,9 +46,10 @@ if (files.Length == 0)
     return 1;
 }
 
-IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser()];
+IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser()];
 
 var transactions = new List<Transaction>();
+var known = new Dictionary<string, Transaction>();
 foreach (var file in files.OrderBy(f => f))
 {
     var parser = parsers.FirstOrDefault(p => p.CanParse(file));
@@ -59,13 +60,44 @@ foreach (var file in files.OrderBy(f => f))
     }
 
     var result = parser.Read(file);
-    var parsed = result.Transactions;
+    // Nothing but the running balance says whether Revolut's single-account layout is complete, so it has to
+    // add up. And without its balances the other layout's rows can't be matched to it.
+    if (parser is RevolutAccountCsvParser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
+    {
+        Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: {string.Join(", ", result.FailedChecks.Select(c => $"{(c.IsUnclear ? "balances are missing" : "rows are missing or unreadable")} for {c.Account}"))}");
+        foreach (var problem in result.Problems)
+            Console.WriteLine($"     !  {problem.Message}");
+        continue;
+    }
+
+    // The same row in two files, as in overlapping exports, counts once.
+    var ids = TransactionId.ForFile(result.Transactions, known.Values);
+    var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).ToList();
+    // A copy from an account that adds up can have the balance that the first one was left without. It is what
+    // tells the row from an equal payment in the next file.
+    var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
+    foreach (var copy in parsed.Where(t => t.BalanceAfter is not null && !failed.Contains((t.Account, t.Currency)) && known.GetValueOrDefault(t.Id) is { BalanceAfter: null }))
+    {
+        var first = known[copy.Id];
+        transactions[transactions.IndexOf(first)] = known[copy.Id] = first.WithBalance(copy.BalanceAfter!.Value);
+    }
+    parsed = parsed.Where(t => known.TryAdd(t.Id, t)).ToList();
     transactions.AddRange(parsed);
-    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank})");
+    var repeated = result.Transactions.Count - parsed.Count;
+    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
     foreach (var problem in result.Problems)
         Console.WriteLine($"     !  {problem.Message}");
     foreach (var check in result.FailedChecks)
         Console.WriteLine($"     !  Balance check failed for {check.Account}: rows add up to {check.RowSum:N2} but the statement says {check.StatedChange:N2}");
+}
+
+// Revolut's two statement layouts have the same rows. Only once every file is in can each be matched
+// to exactly one other.
+var covered = RevolutAccounts.Pair(transactions).Select(p => p.Brief.Id).ToHashSet();
+if (covered.Count > 0)
+{
+    transactions.RemoveAll(t => covered.Contains(t.Id));
+    Console.WriteLine($"  =  {covered.Count} transactions are in two Revolut statements and count once");
 }
 
 if (transactions.Count == 0)

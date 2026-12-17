@@ -250,6 +250,15 @@ separate `D/C` column. One file may hold several accounts.
 per account/pocket, then fund/investment sections. `RevolutCsvParser` is a state
 machine that only imports the `Current Accounts Transaction Statements` section.
 
+**Revolut, single account** — a flat table (`RevolutAccountCsvParser`). It holds the
+same transactions, with less detail: booked on the completed date, amount minus
+fee, `REVERTED` rows skipped. On a real month all 263 rows matched the
+consolidated ones that way. Its rows have ids of their own (`IsBrief`) and are all
+stored; `RevolutAccounts.Pair` works out which ones a consolidated statement
+covers, and only the consolidated one counts. Anything that adds up stored rows
+must leave the covered ones out, as `Workspace.Input` does. Don't merge them at
+import: two PCs can each import another layout while offline.
+
 ## Transfers
 
 Money between the user's own accounts is the `Transfer` category — the whole of

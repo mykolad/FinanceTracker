@@ -208,7 +208,7 @@ public sealed partial class Workspace
         }
         writes.AddRange(Redirect(redirect, keepRules: true));
         writes.AddRange(redirect.Keys.Select(k => Delete(Node, k)));
-        return Commit(writes);
+        return CommitStored(writes);
     }
 
     /// <summary>
@@ -220,7 +220,10 @@ public sealed partial class Workspace
         var gone = Tree.LeavesUnder(id).Select(l => l.Id).Append(id).Distinct().ToList();
         var writes = Redirect(gone.ToDictionary(g => g, _ => targetLeafId), keepRules).ToList();
         writes.AddRange(gone.Select(g => Delete(Node, g)));
-        return Commit(writes);
+        // With its rules gone nothing would file their rows any more, and the user was asked where they should go.
+        var refiled = keepRules ? [] : Rows.Where(r => !r.IsUserCategory && r.Source is RowSource.Rule or RowSource.Learned && r.CategoryId is not null && gone.Contains(r.CategoryId))
+            .Select(r => Set(Assign, r.Id, "category", targetLeafId ?? Assignment.Uncategorized)).ToList();
+        return CommitStored(writes, refiled);
     }
 
     public IEnumerable<LedgerRow> RowsUnder(string nodeId)
@@ -241,6 +244,7 @@ public sealed partial class Workspace
         string? New(string? id) => id is not null && to.TryGetValue(id, out var target) ? target : id;
         bool Goes(string? id) => id is not null && to.ContainsKey(id);
 
+        // As stored, so also for a version of a row that isn't shown: it comes back when the other's import is undone.
         foreach (var (id, a) in _assignments)
         {
             if (Goes(a.Category))
@@ -269,15 +273,6 @@ public sealed partial class Workspace
                     : Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
             }
         }
-
-        // With its rules gone nothing would file these rows any more, and the user was asked where they should go.
-        if (!keepRules)
-        {
-            foreach (var row in Rows.Where(r => !r.IsUserCategory && r.Source is RowSource.Rule or RowSource.Learned && Goes(r.CategoryId)))
-            {
-                yield return Set(Assign, row.Id, "category", New(row.CategoryId) ?? Assignment.Uncategorized);
-            }
-        }
     }
 
     private static IEnumerable<(Entry, string?)> NodeWrites(CategoryNode node) =>
@@ -286,8 +281,10 @@ public sealed partial class Workspace
     // --------------------------------------------------------------- imports
 
     public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions) =>
-        Commit(transactions.SelectMany(t => new[] { Set(Tx, t.Id, Doc, StoredTransaction.From(t)), Set<bool?>(Tx, t.Id, Deleted, null) })
+        Commit(transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t)), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
             .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList());
+
+    private static string KindOf(Transaction t) => t.IsBrief ? BriefTx : Tx;
 
     public UndoStep SaveFormat(string id, CsvFormat format) => Commit([Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)]);
 

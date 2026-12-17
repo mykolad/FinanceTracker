@@ -11,6 +11,9 @@ public sealed class Transaction
     private string _id = "";
 
     public required DateOnly Date { get; init; }
+    /// <summary>The exact moment, when the statement gives one. Only used to tell its rows apart.</summary>
+    public DateTime? BookedAt { get; init; }
+
     public required string Bank { get; init; }
     public required string Account { get; init; }
     public required string Description { get; init; }
@@ -25,7 +28,18 @@ public sealed class Transaction
     public string Reference { get; init; } = "";
 
     /// <summary>The account's balance after this row, when the statement gives one.</summary>
-    public decimal? BalanceAfter { get; init; }
+    public decimal? BalanceAfter { get => _balanceAfter; init => _balanceAfter = value; }
+    private decimal? _balanceAfter;
+
+    /// <summary>From an account that didn't add up and was imported anyway, so the balance can be wrong.</summary>
+    public bool IsDoubtful { get => _isDoubtful; init => _isDoubtful = value; }
+    private bool _isDoubtful;
+
+    /// <summary>
+    /// From a statement that leaves things out: Revolut's single-account one, which names neither the pocket
+    /// nor the bank's category. It makes way for the same row from a fuller statement (RevolutAccounts.Pair).
+    /// </summary>
+    public bool IsBrief { get; init; }
 
     /// <summary>Where the row came from: shown by "Show original CSV line".</summary>
     public string SourceFile { get; init; } = "";
@@ -58,6 +72,20 @@ public sealed class Transaction
     {
         var copy = (Transaction)MemberwiseClone();
         copy._id = id;
+        return copy;
+    }
+
+    public Transaction AsDoubtful()
+    {
+        var copy = (Transaction)MemberwiseClone();
+        copy._isDoubtful = true;
+        return copy;
+    }
+
+    public Transaction WithBalance(decimal balance)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        copy._balanceAfter = balance;
         return copy;
     }
 }

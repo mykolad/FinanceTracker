@@ -16,7 +16,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
 {
     private const string TxSection = "Current Accounts Transaction Statements";
 
-    public string Bank => "Revolut";
+    public string Bank => RevolutAccounts.Bank;
 
     public bool CanParse(string path)
     {
@@ -123,7 +123,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
             {
                 Date = date,
                 Bank = Bank,
-                Account = AccountName(account, currency),
+                Account = RevolutAccounts.Name(account, currency),
                 Description = row.At(1),
                 Counterparty = row.At(1),
                 Amount = amount.Value,
@@ -145,16 +145,76 @@ public sealed partial class RevolutCsvParser : IStatementParser
             if (stated is not ({ } opening, { } closing) || AccountHeading().Match(key) is not { Success: true } named)
                 continue;
             var (name, accountCurrency) = (named.Groups[1].Value.Trim(), named.Groups[2].Value);
-            var accountName = AccountName(name, accountCurrency);
+            var accountName = RevolutAccounts.Name(name, accountCurrency);
             checks.Add(new BalanceCheck(accountName, accountCurrency, opening, closing,
                 transactions.Where(t => t.Account == accountName).Sum(t => t.Amount)));
         }
-        return new StatementParseResult(transactions, problems, checks);
+        return new StatementParseResult(transactions, problems, WithBalances(transactions, checks));
     }
 
-    // Currency stays in the name: "Personal Account" exists per currency, and merging EUR
-    // with USD would silently add up amounts that are not comparable.
-    private static string AccountName(string account, string currency) => $"Revolut {account} ({currency})";
+    // A row without a balance of its own gets the one that follows from the opening balance, as long as
+    // every other balance and the closing one agree. Without it the row can't be told from its copy in a
+    // single-account statement (RevolutAccounts.Pair), so where that fails the account doesn't pass.
+    private static List<BalanceCheck> WithBalances(List<Transaction> transactions, List<BalanceCheck> checks)
+    {
+        foreach (var rows in transactions.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)).ToList())
+        {
+            var at = checks.FindIndex(c => (c.Account, c.Currency) == rows.Key);
+            var hasAny = rows.Any(r => r.Tx.BalanceAfter is not null);
+            var hasAll = rows.All(r => r.Tx.BalanceAfter is not null);
+            // An account that doesn't add up to its summary has failed already. What is still worth knowing is whether
+            // its balances jump, so they are checked against each other.
+            var hasFailed = hasAll && at >= 0 && !checks[at].Passed;
+            // The same goes for an account without a summary.
+            var isOnItsOwn = at < 0 || hasFailed;
+            var canCheck = isOnItsOwn ? hasAny : checks[at].Passed;
+            decimal Opening(List<(Transaction Tx, int Index)> oldestFirst)
+            {
+                if (!isOnItsOwn)
+                    return checks[at].Opening;
+                var first = oldestFirst.FindIndex(r => r.Tx.BalanceAfter is not null);
+                return oldestFirst[first].Tx.BalanceAfter!.Value - oldestFirst.Take(first + 1).Sum(r => r.Tx.Amount);
+            }
+            // Statements run oldest first or newest first. Usually only one of the two fits the dates and balances.
+            List<(Transaction Tx, int Index)>[] directions = [rows.ToList(), rows.Reverse().ToList()];
+            var fits = !canCheck ? [] : directions.Select(d => Balances(d, Opening(d))).OfType<List<(int Index, decimal Balance)>>().ToList();
+            if (fits.Count > 0 && fits.All(f => f.OrderBy(b => b.Index).SequenceEqual(fits[0].OrderBy(b => b.Index))))
+            {
+                foreach (var (index, balance) in fits[0])
+                    transactions[index] = transactions[index].WithBalance(balance);
+                continue;
+            }
+            // A pocket's rows are matched without their balances, so there it is enough that they add up.
+            if (fits.Count > 0 && RevolutAccounts.IsPocket(rows.First().Tx))
+                continue;
+            var check = at < 0 ? WithoutSummary(rows.Key.Account, rows.Key.Currency, directions) : checks[at];
+            checks.RemoveAll(c => c == check);
+            checks.Add(check with { HasGap = true, IsUnclear = fits.Count > 1 });
+        }
+        return checks;
+    }
+
+    // What the first and the last running balance say, for an account without a summary. Nothing when the dates
+    // don't tell which of them is the first.
+    private static BalanceCheck WithoutSummary(string account, string currency, IEnumerable<List<(Transaction Tx, int Index)>> directions)
+    {
+        var ordered = directions.Where(IsInOrder).ToList();
+        if (ordered is not [var rows] || rows.FindIndex(r => r.Tx.BalanceAfter is not null) is not (>= 0 and var first))
+            return new BalanceCheck(account, currency, 0m, 0m, 0m);
+        var last = rows.FindLastIndex(r => r.Tx.BalanceAfter is not null);
+        return new BalanceCheck(account, currency, rows[first].Tx.BalanceAfter!.Value - rows.Take(first + 1).Sum(r => r.Tx.Amount),
+            rows[last].Tx.BalanceAfter!.Value + rows.Skip(last + 1).Sum(r => r.Tx.Amount), rows.Sum(r => r.Tx.Amount));
+    }
+
+    private static bool IsInOrder(List<(Transaction Tx, int Index)> rows) => rows.Zip(rows.Skip(1)).All(p => p.First.Tx.Date <= p.Second.Tx.Date);
+
+    // The balance after each row, going from the oldest; null when a date or a stated balance says otherwise.
+    private static List<(int Index, decimal Balance)>? Balances(List<(Transaction Tx, int Index)> oldestFirst, decimal opening)
+    {
+        var balance = opening;
+        var balances = oldestFirst.Select(r => (r.Index, Balance: balance += r.Tx.Amount)).ToList();
+        return IsInOrder(oldestFirst) && oldestFirst.Zip(balances).All(r => r.First.Tx.BalanceAfter is not { } stated || stated == r.Second.Balance) ? balances : null;
+    }
 
     /// <summary>
     /// The balances stated ahead of the transactions, in either layout Revolut uses: a block per
