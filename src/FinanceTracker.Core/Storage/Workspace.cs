@@ -157,7 +157,10 @@ public sealed partial class Workspace : IDisposable
         return undo;
     }
 
-    public void Undo(UndoStep step) => Commit(step.Previous);
+    // A rule that a newer version of the app has added something to since stays as it is. Without what this version
+    // doesn't know, the rule would be a broader one, and would run.
+    public void Undo(UndoStep step) => Commit(step.Previous.Where(p => !(p.Entry is { Kind: RuleEntry, Field: Doc }
+        && _rules.TryGetValue(p.Entry.Id, out var rule) && rule.NeedsNewerApp && Parse<AppRule>(p.Value)?.NeedsNewerApp != true)));
 
     private void Refresh(IReadOnlyList<Change> changes)
     {
@@ -223,9 +226,11 @@ public sealed partial class Workspace : IDisposable
             values[id] = value;
     }
 
-    private T? Read<T>(string kind, string id, string field)
+    private T? Read<T>(string kind, string id, string field) => Parse<T>(_store.Get(new Entry(kind, id, field)));
+
+    private static T? Parse<T>(string? json)
     {
-        if (_store.Get(new Entry(kind, id, field)) is not { } json)
+        if (json is null)
             return default;
         try
         {

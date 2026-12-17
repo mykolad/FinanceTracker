@@ -622,6 +622,22 @@ public class SyncTests : IDisposable
     }
 
     [Fact]
+    public void Undo_does_not_take_away_what_a_newer_version_added_to_a_rule()
+    {
+        var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        w.SaveRules([TestWorkspace.Rule("SHOP", TestWorkspace.Takeaway, 0) with { Id = "a" }]);
+        var undo = w.MergeInto(TestWorkspace.Takeaway, TestWorkspace.Restaurant);
+        var doc = store.Get(new Entry("rule", "a", "doc"))!;
+        store.Apply([new Change("rule", "a", "doc", doc[..^1] + ",\"new\":1}", $"{DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds():D15}-00000-newer")]);
+        using var again = new Workspace(store);
+        Assert.True(again.Rules.Single(r => r.Id == "a").NeedsNewerApp);
+        again.Undo(undo);
+        Assert.True(again.Rules.Single(r => r.Id == "a").NeedsNewerApp);
+        Assert.NotNull(again.Tree.Leaf(TestWorkspace.Takeaway));
+    }
+
+    [Fact]
     public void A_backup_put_back_catches_up_with_what_this_PC_had_sent()
     {
         var (path, backup) = (Path.Combine(_folder, "data.db"), Path.Combine(_folder, "backup.db"));
