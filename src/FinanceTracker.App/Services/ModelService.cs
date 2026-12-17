@@ -55,9 +55,11 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>When a download, a delete or a switch has ended, whichever page started it.</summary>
     public event EventHandler? ModelsChanged;
 
-    private static string CacheFolder => Path.Combine(AppServices.DataFolder, "model", "cache");
+    private static string ModelFolder => Path.Combine(AppServices.DataFolder, "model");
 
-    private static string DeletedFolder => Path.Combine(AppServices.DataFolder, "model", "deleted");
+    private static string CacheFolder => Path.Combine(ModelFolder, "cache");
+
+    private static string DeletedFolder => Path.Combine(ModelFolder, "deleted");
 
     /// <summary>The model to use, downloaded or not.</summary>
     public ModelChoice Chosen => Choices.FirstOrDefault(c => c.Alias == AppServices.Workspace.GetLocal("model")) ?? Choices[0];
@@ -95,7 +97,10 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>Whether the user wants suggestions from a model at all.</summary>
     public bool IsWanted => AppServices.Workspace.GetLocal("suggestions") != "off";
 
-    public bool IsOn => IsWanted && IsInstalled;
+    /// <summary>Whether new work for a model can start: not while the models are being deleted.</summary>
+    public bool IsOn => IsWanted && !_isDeleting && IsInstalled;
+
+    private bool _isDeleting;
 
     public void SetOn(bool isOn)
     {
@@ -116,6 +121,9 @@ internal sealed class ModelService : ITransactionClassifier
             // Written down first: until now the choice itself could be the only record of what is downloaded.
             SetInstalled(Installed);
             AppServices.Workspace.SetLocal("model", choice.Alias);
+            // With one that's there, the sorting goes on. Not waited for here, as it can be waiting for the gate.
+            if (!IsInstalled)
+                AppServices.Sorting.Stop();
         }
         finally
         {
@@ -133,7 +141,7 @@ internal sealed class ModelService : ITransactionClassifier
         await _gate.WaitAsync(cancellation);
         try
         {
-            model = await Task.Run(() => FindModelAsync(choice), cancellation);
+            model = (await Task.Run(() => FindModelAsync(choice), cancellation))!;
         }
         finally
         {
@@ -147,7 +155,20 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>Deletes every downloaded model, and what is left of a download that was stopped. Starts nothing for it.</summary>
     public Task RemoveAllAsync() => ChangeFilesAsync(async () =>
     {
-        await AppServices.Sorting.StopAsync();
+        _isDeleting = true;
+        try
+        {
+            await AppServices.Sorting.StopAsync();
+            await DeleteAllAsync();
+        }
+        finally
+        {
+            _isDeleting = false;
+        }
+    });
+
+    private async Task DeleteAllAsync()
+    {
         await _gate.WaitAsync();
         try
         {
@@ -167,7 +188,7 @@ internal sealed class ModelService : ITransactionClassifier
         {
             _gate.Release();
         }
-    });
+    }
 
     private async Task ChangeFilesAsync(Func<Task> change)
     {
@@ -191,12 +212,10 @@ internal sealed class ModelService : ITransactionClassifier
     {
         var kept = new List<string>();
         Exception? problem = null;
+        RejectLinks();
         Directory.CreateDirectory(DeletedFolder);
         // Listed before anything moves, so what can't be read stops it while every model is still whole.
         var makers = MakerFolders();
-        // A link can lead out of the app's own folder, to models or anything else that isn't its to delete.
-        if (makers.Append(CacheFolder).Any(f => Directory.Exists(f) && File.GetAttributes(f).HasFlag(FileAttributes.ReparsePoint)))
-            throw new IOException("The folder with the models is a link to another one.");
         foreach (var model in makers.SelectMany(Directory.GetDirectories).ToList())
         {
             try
@@ -224,6 +243,13 @@ internal sealed class ModelService : ITransactionClassifier
         return (kept, problem);
     }
 
+    // A link can lead out of the app's own folder, to models or anything else that isn't its to delete.
+    private static void RejectLinks()
+    {
+        if (MakerFolders().Concat([ModelFolder, CacheFolder, DeletedFolder]).Any(f => Directory.Exists(f) && File.GetAttributes(f).HasFlag(FileAttributes.ReparsePoint)))
+            throw new IOException("The folder with the models is a link to another one.");
+    }
+
     // The models are in a folder for each maker. Next to those is a small list of the models there are, which stays.
     // Only a missing folder is an empty one: one that can't be read is an error, or its models would be forgotten.
     private static string[] MakerFolders()
@@ -240,7 +266,12 @@ internal sealed class ModelService : ITransactionClassifier
 
     /// <summary>What deleting the models would free, in bytes.</summary>
     public static Task<long> SpaceUsedAsync() => Task.Run(() =>
-        MakerFolders().Append(DeletedFolder).Where(Directory.Exists).Sum(f => new DirectoryInfo(f).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length)));
+    {
+        RejectLinks();
+        // What a link leads to isn't deleted with it.
+        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
+        return MakerFolders().Append(DeletedFolder).Where(Directory.Exists).Sum(f => new DirectoryInfo(f).EnumerateFiles("*", options).Sum(file => file.Length));
+    });
 
     private static void SetInstalled(IEnumerable<ModelChoice> choices) =>
         AppServices.Workspace.SetLocal("models", string.Join(',', choices.Select(c => c.Alias).Distinct()));
@@ -261,6 +292,7 @@ internal sealed class ModelService : ITransactionClassifier
 
     private async Task<OpenAIChatClient> LoadNowAsync(CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         // It can have been switched, deleted or turned off while this waited. Read here, as the database
         // isn't for other threads.
         if (!IsOn)
@@ -269,10 +301,19 @@ internal sealed class ModelService : ITransactionClassifier
         if (_chat is { } loaded && _found?.Choice == choice)
             return loaded;
         await UnloadNowAsync();
+        if (_found?.Choice != choice)
+        {
+            if (await Task.Run(() => FindModelAsync(choice, isToLoad: true)) is not { } found)
+            {
+                // So that Settings offers the download again, which then takes the version that does work.
+                SetInstalled(Installed.Where(c => c != choice));
+                ModelsChanged?.Invoke(this, EventArgs.Empty);
+                throw new InvalidOperationException("The downloaded version can't run on this PC. Download the model again in Settings to get one that can.");
+            }
+            _found = (choice, found);
+        }
         return await Task.Run(async () =>
         {
-            if (_found?.Choice != choice)
-                _found = (choice, await FindModelAsync(choice, isToLoad: true));
             var model = _found!.Value.Model;
             _isInMemory = true;
             await model.LoadAsync(cancellation);
@@ -334,7 +375,8 @@ internal sealed class ModelService : ITransactionClassifier
     }
 
     /// <param name="isToLoad">It has to be downloaded already, so the version for the processor when that is the one there is.</param>
-    private async Task<IModel> FindModelAsync(ModelChoice choice, bool isToLoad = false)
+    /// <returns>Null when it is to be loaded and no version of it that is downloaded can run here.</returns>
+    private async Task<IModel?> FindModelAsync(ModelChoice choice, bool isToLoad = false)
     {
         if (_manager is null)
         {
@@ -364,8 +406,9 @@ internal sealed class ModelService : ITransactionClassifier
                 if (!await other.IsCachedAsync())
                     continue;
                 model.SelectVariant(other);
-                break;
+                return model;
             }
+            return null;
         }
         return model;
     }
