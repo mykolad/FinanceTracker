@@ -341,16 +341,17 @@ public class SuggestionTests
     {
         using var w = TestWorkspace.With(Tx(-1m, "X"));
         var tx = w.Row(0).Tx;
-        var number = w.Tree.Leaves.ToList().FindIndex(l => l.Id == TestWorkspace.Supermarket) + 1;
 
-        var good = ModelPrompt.Parse($"Sure! {{\"category\": {number}, \"others\": [1, 999], \"confidence\": \"High\", \"reason\": \"A shop\"}}", tx, w.Tree)!;
-        Assert.Equal((TestWorkspace.Supermarket, Confidence.High, "A shop"), (good.CategoryId, good.Confidence, good.Reason));
-        Assert.Single(good.Alternatives);
-        Assert.Null(ModelPrompt.Parse("{\"category\": 0}", tx, w.Tree));
-        Assert.Null(ModelPrompt.Parse("{\"category\": 999}", tx, w.Tree));
+        var good = ModelPrompt.Parse("Sure! {\"about\": \"A food shop\", \"category\": \"groceries > supermarket\"}", tx, w.Tree)!;
+        // Never certain, whatever the model says: it always goes past the user.
+        Assert.Equal((TestWorkspace.Supermarket, Confidence.Medium, "Looks like: A food shop"), (good.CategoryId, good.Confidence, good.Reason));
+        Assert.Equal(TestWorkspace.Takeaway, ModelPrompt.Parse("{\"category\": \"Takeaway\"}", tx, w.Tree)!.CategoryId);
+        // Two categories have an "Activities", so the name alone doesn't say which.
+        Assert.Null(ModelPrompt.Parse("{\"category\": \"Activities\"}", tx, w.Tree));
+        Assert.Null(ModelPrompt.Parse("{\"category\": \"Unknown\"}", tx, w.Tree));
+        Assert.Null(ModelPrompt.Parse("{\"category\": \"Leisure > Camping\"}", tx, w.Tree));
         Assert.Null(ModelPrompt.Parse("no idea", tx, w.Tree));
-        // Income for money going out can't be certain.
-        Assert.Equal(Confidence.Low, ModelPrompt.Parse("{\"category\": 1, \"confidence\": \"high\"}", tx, w.Tree)!.Confidence);
+        Assert.Equal(Confidence.Low, ModelPrompt.Parse("{\"category\": \"Income > Salary\"}", tx, w.Tree)!.Confidence);
     }
 }
 

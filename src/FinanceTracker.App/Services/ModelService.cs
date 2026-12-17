@@ -15,7 +15,13 @@ internal sealed class ModelService : ITransactionClassifier
 {
     /// <summary>The model's name in Foundry Local's catalog, and its size there.</summary>
     private const string Alias = "phi-3.5-mini";
-    public const string DownloadSize = "2.6 GB";
+    public const string DownloadSize = "2.2 GB";
+
+    /// <summary>
+    /// Runs the model on any maker's graphics card, for a 27 MB download. NVIDIA's own is about three
+    /// times faster but takes 2.3 GB. Without either a row takes some 20 seconds on the processor.
+    /// </summary>
+    private const string GraphicsSupport = "WebGpuExecutionProvider";
 
     private FoundryLocalManager? _manager;
     private IModel? _model;
@@ -57,7 +63,7 @@ internal sealed class ModelService : ITransactionClassifier
             await model.LoadAsync(cancellation);
             var chat = await model.GetChatClientAsync(cancellation);
             chat.Settings.Temperature = 0;
-            chat.Settings.MaxTokens = 120;
+            chat.Settings.MaxTokens = 80;
             _chat = chat;
         }, cancellation);
     }
@@ -103,9 +109,27 @@ internal sealed class ModelService : ITransactionClassifier
             }, NullLogger.Instance);
             _manager = FoundryLocalManager.Instance;
         }
+        var hasGraphics = await AddGraphicsSupportAsync(_manager);
         var catalog = await _manager.GetCatalogAsync();
-        return _model = await catalog.GetModelAsync(Alias)
+        var model = await catalog.GetModelAsync(Alias)
             ?? throw new InvalidOperationException("The model isn't in the catalog any more.");
+        if (hasGraphics && model.Variants.FirstOrDefault(v => v.Id.Contains("generic-gpu", StringComparison.OrdinalIgnoreCase)) is { } variant)
+            model.SelectVariant(variant);
+        return _model = model;
+    }
+
+    // Needed at every start; after the first time it is already on the PC.
+    private static async Task<bool> AddGraphicsSupportAsync(FoundryLocalManager manager)
+    {
+        try
+        {
+            return (await manager.DownloadAndRegisterEpsAsync([GraphicsSupport])).Success;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // No suitable graphics card or driver: the processor still works, only slowly.
+            return false;
+        }
     }
 }
 
@@ -129,6 +153,8 @@ internal static class Sorter
         var tree = workspace.Tree;
         var history = new HistorySuggester(tree, workspace.Rows);
         var found = new List<(string, Suggestion)>();
+        // The same merchant gets the same answer, so the model is asked about each only once.
+        var answers = new Dictionary<(string, bool), Suggestion?>();
         var done = 0;
         try
         {
@@ -139,13 +165,18 @@ internal static class Sorter
                 var suggestion = history.Suggest(row.Tx);
                 if (suggestion is not { Confidence: Confidence.High })
                 {
-                    if (!isLoaded)
+                    // Bank wording such as "Mobile payment" names no merchant, so those rows aren't alike.
+                    var key = (BankWording.IsGeneric(Merchant.Text(row.Tx)) ? row.Id : Merchant.Key(row.Tx), row.Tx.Amount < 0);
+                    if (!answers.TryGetValue(key, out var answer))
                     {
-                        await AppServices.Model.LoadAsync(cancellation);
-                        isLoaded = true;
+                        if (!isLoaded)
+                        {
+                            await AppServices.Model.LoadAsync(cancellation);
+                            isLoaded = true;
+                        }
+                        answers[key] = answer = await AppServices.Model.SuggestAsync(row.Tx, tree, history.Similar(row.Tx, 12), cancellation);
                     }
                     // Where the user's own rows point two ways, the model doesn't get to settle it.
-                    var answer = await AppServices.Model.SuggestAsync(row.Tx, tree, history.Similar(row.Tx, 12), cancellation);
                     suggestion = suggestion is { Alternatives.Count: > 0 } ? suggestion : answer ?? suggestion;
                 }
                 if (suggestion is not null)

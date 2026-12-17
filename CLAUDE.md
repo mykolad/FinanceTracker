@@ -119,6 +119,13 @@ file has two writers.
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
 unnoticed.
 
+**The AI model's answers always need review.** Measured on a real month,
+Phi-3.5-mini got about half of the spending rows into the right category and
+called nearly all of them certain, so its own confidence is never used
+(`ModelPrompt`). Measure on real rows again before changing the prompt or the
+model. It runs through Foundry Local with the WebGPU provider: 27 MB and any
+graphics card, against 2.3 GB for NVIDIA's own.
+
 **Rows refer to categories by id**, so renaming or moving one touches no row or
 rule. Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.
