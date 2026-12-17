@@ -166,7 +166,7 @@ internal static class Sorter
                 if (suggestion is not { Confidence: Confidence.High })
                 {
                     // Bank wording such as "Mobile payment" names no merchant, so those rows aren't alike.
-                    var key = (BankWording.IsGeneric(Merchant.Text(row.Tx)) ? row.Id : Merchant.Key(row.Tx), row.Tx.Amount < 0);
+                    var key = (Merchant.GroupKey(row.Tx), row.Tx.Amount < 0);
                     if (!answers.TryGetValue(key, out var answer))
                     {
                         if (!isLoaded)

@@ -48,6 +48,7 @@ public sealed partial class SettingsPage : Page
 
         ShowSync();
         ShowModel();
+        SplitSwitch.IsOn = Data.SplitsLikeBefore;
         OwnNameBox.Text = Data.OwnName ?? "";
         var added = Data.Formats.Count;
         FormatsText.Text = added == 0 ? "SEB, Revolut" : $"SEB, Revolut, and {(added == 1 ? "1 format" : $"{added} formats")} you added";
@@ -120,6 +121,12 @@ public sealed partial class SettingsPage : Page
     {
         if (!_isFilling && AppServices.Model.IsInstalled)
             AppServices.Model.SetOn(ModelSwitch.IsOn);
+    }
+
+    private void OnSplitToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isFilling)
+            Data.SplitsLikeBefore = SplitSwitch.IsOn;
     }
 
     private async void OnDownload(object sender, RoutedEventArgs e)

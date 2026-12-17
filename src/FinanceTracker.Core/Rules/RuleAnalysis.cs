@@ -58,6 +58,12 @@ public static class RuleAnalysis
     public static RulePreview Preview(LedgerInput input, IReadOnlyList<LedgerRow> before, IReadOnlyList<AppRule> rules, string editedId)
     {
         var edited = rules.Single(r => r.Id == editedId);
+        // Saving it makes it the user's latest word, over earlier choices too, so the preview has to as well.
+        if (input.Rules.FirstOrDefault(r => r.Id == editedId) is not { } saved || !saved.SameAs(edited))
+        {
+            edited = edited with { ChangedAt = AppRule.JustNow };
+            rules = rules.Select(r => r.Id == editedId ? edited : r).ToList();
+        }
         // Built from the same input, so the rows line up.
         var after = LedgerBuilder.Build(input with { Rules = rules });
         var stats = Analyse(after, input.Tree, rules, edited.Kind)[editedId];
@@ -70,9 +76,10 @@ public static class RuleAnalysis
             if (rule.Matches(matcher, after[i].Tx, input.Tree, after[i].CategoryId))
                 matches.Add((before[i], after[i]));
             var isChanged = edited.Kind == RuleKind.Category ? before[i].CategoryId != after[i].CategoryId : before[i].Tag != after[i].Tag;
+            isChanged |= !before[i].Split.SequenceEqual(after[i].Split);
             if (!isChanged)
                 continue;
-            var from = edited.Kind == RuleKind.Tag ? before[i].Tag ?? "untagged" : CategoryName(input.Tree, before[i].CategoryId);
+            var from = before[i].IsSplit ? "Split" : edited.Kind == RuleKind.Tag ? before[i].Tag ?? "untagged" : CategoryName(input.Tree, before[i].CategoryId);
             changes[from] = changes.GetValueOrDefault(from) + 1;
         }
         return new RulePreview(stats, matches, changes.Values.Sum(),
@@ -112,7 +119,7 @@ public static class RuleAnalysis
     public static AppRule? FromRow(LedgerRow row, double order, bool learned)
     {
         var text = Merchant.Text(row.Tx);
-        if (text == "" || BankWording.IsGeneric(text))
+        if (!Merchant.IsNamed(row.Tx))
             return null;
         var stem = Merchant.Stem(text);
         return new AppRule

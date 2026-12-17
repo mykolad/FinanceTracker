@@ -203,7 +203,8 @@ public sealed class StateStore : IDisposable
             (_lastMilliseconds, _counter) = (milliseconds, counter);
     }
 
-    private string NextStamp()
+    /// <summary>A moment later than everything stored so far, for values that have to remember when they were set.</summary>
+    public string NextStamp()
     {
         var now = _now().ToUnixTimeMilliseconds();
         if (now > _lastMilliseconds)
