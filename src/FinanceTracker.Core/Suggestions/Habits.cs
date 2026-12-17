@@ -154,11 +154,14 @@ internal sealed class Habits
 
         var habit = (mayFile && before.Count > 0 ? Predict(before, amount, tx.Currency) : null) is { IsCertain: true } certain
             ? certain : Predict(whole, amount, tx.Currency) with { IsCertain = false };
-        // Going against a rule without asking takes amounts like this one: three coffees say little about 60 euros.
-        if (byRule is not null && habit.IsCertain && habit.Best.Key != byRule.Key
-            && before.Count(o => o.IsDecision && o.Choice.Key == habit.Best.Key && Ratio(o.Amount, amount) <= AlikeRatio) < TimesToBeCertain)
+        // Going against a rule takes amounts like this one: three coffees say nothing about 60 euros.
+        if (byRule is not null && habit.Best.Key != byRule.Key)
         {
-            habit = habit with { IsCertain = false };
+            bool IsLikeThis(Observation o) => o.IsDecision && o.Choice.Key == habit.Best.Key && Ratio(o.Amount, amount) <= AlikeRatio;
+            if (!whole.Any(IsLikeThis))
+                return WithSplitOffered(null, all, amount, byRule);
+            if (before.Count(IsLikeThis) < TimesToBeCertain)
+                habit = habit with { IsCertain = false };
         }
         return WithSplitOffered(WithRuleTag(habit, earlier, tx), all, amount, byRule);
     }

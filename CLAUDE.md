@@ -114,6 +114,15 @@ asking, or a correction today would quietly refile last spring. A rule saved aft
 the choices outranks them. Accepting a guess writes it down
 (`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
 
+**Filing a merchant's rows alike saves a rule only when it fits that merchant alone**
+(`Workspace.FileAlike`, `Teaching.ExactRule`). "QUIBBLE 1" would make one for
+everything that starts with QUIBBLE. Otherwise, and for a merchant the user files
+in more than one way, each row gets a decision, which is learned from as well.
+
+**The model works in the background** (`BackgroundSorter`) and never holds the user
+up. It looks again at what is open before each merchant; don't hand it a fixed
+list, or it keeps asking about what the user has just filed.
+
 **Every edit goes through `Workspace.Commit`**, which makes it undoable and
 synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
 from another PC can be applied in any order, any number of times.

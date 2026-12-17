@@ -74,7 +74,12 @@ internal sealed class ModelService : ITransactionClassifier
 
     public bool IsOn => IsWanted && IsInstalled;
 
-    public void SetOn(bool isOn) => AppServices.Workspace.SetLocal("suggestions", isOn ? null : "off");
+    public void SetOn(bool isOn)
+    {
+        AppServices.Workspace.SetLocal("suggestions", isOn ? null : "off");
+        if (!isOn)
+            AppServices.Sorting.Stop();
+    }
 
     public async Task ChooseAsync(ModelChoice choice)
     {
@@ -117,6 +122,7 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>Deletes every downloaded model, and what is left of a download that was stopped. Starts nothing for it.</summary>
     public Task RemoveAllAsync() => ChangeFilesAsync(async () =>
     {
+        await AppServices.Sorting.StopAsync();
         await _gate.WaitAsync();
         try
         {
@@ -345,10 +351,7 @@ internal sealed class ModelService : ITransactionClassifier
     }
 }
 
-/// <summary>How far categorising has come. Null means there was nothing for the model to do.</summary>
-internal sealed record SortProgress(int Done, int Total);
-
-/// <summary>The Suggested step: the user's own history first, then the model for what is left.</summary>
+/// <summary>Which rows are left for a suggestion.</summary>
 internal static class Sorter
 {
     /// <summary>Rows no rule covers and nobody has decided, out of the given ones.</summary>
@@ -357,50 +360,5 @@ internal static class Sorter
         var only = onlyIds?.ToHashSet();
         return AppServices.Workspace.Rows.Where(r => r is { CategoryId: null, IsSplit: false, RuleName: "", IsReviewed: false, IsLeftOpen: false, Suggestion: null }
             && (only is null || only.Contains(r.Id))).ToList();
-    }
-
-    public static async Task RunAsync(IReadOnlyList<LedgerRow> rows, IProgress<SortProgress> progress, CancellationToken cancellation)
-    {
-        var workspace = AppServices.Workspace;
-        var tree = workspace.Tree;
-        var history = new HistorySuggester(tree, workspace.Rows);
-        var found = new List<(string, Suggestion)>();
-        // The same merchant gets the same answer, so the model is asked about each only once.
-        var answers = new Dictionary<(string, bool), Suggestion?>();
-        var done = 0;
-        try
-        {
-            var isLoaded = false;
-            foreach (var row in rows)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var suggestion = history.Suggest(row.Tx);
-                if (suggestion is not { Confidence: Confidence.High })
-                {
-                    // Bank wording such as "Mobile payment" names no merchant, so those rows aren't alike.
-                    var key = (Merchant.GroupKey(row.Tx), row.Tx.Amount < 0);
-                    if (!answers.TryGetValue(key, out var answer))
-                    {
-                        if (!isLoaded)
-                        {
-                            await AppServices.Model.LoadAsync(cancellation);
-                            isLoaded = true;
-                        }
-                        answers[key] = answer = await AppServices.Model.SuggestAsync(row.Tx, tree, history.Examples(row.Tx, 24), cancellation);
-                    }
-                    // Where the user's own rows point two ways, the model doesn't get to settle it.
-                    suggestion = suggestion is { Alternatives.Count: > 0 } ? suggestion : answer ?? suggestion;
-                }
-                if (suggestion is not null)
-                    found.Add((row.Id, suggestion));
-                progress.Report(new SortProgress(++done, rows.Count));
-            }
-        }
-        finally
-        {
-            // Stopped half-way keeps what was done.
-            workspace.SetSuggestions(found);
-            await AppServices.Model.UnloadAsync();
-        }
     }
 }

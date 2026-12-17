@@ -24,6 +24,8 @@ internal static class AppServices
 
     public static ModelService Model { get; } = new();
 
+    public static BackgroundSorter Sorting { get; } = new();
+
     /// <summary>The files on the Import screen. They stay there until the list is cleared.</summary>
     public static List<ImportedFile> ImportSession { get; } = [];
 
