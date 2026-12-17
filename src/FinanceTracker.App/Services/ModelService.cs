@@ -174,7 +174,7 @@ internal static class Sorter
                             await AppServices.Model.LoadAsync(cancellation);
                             isLoaded = true;
                         }
-                        answers[key] = answer = await AppServices.Model.SuggestAsync(row.Tx, tree, history.Similar(row.Tx, 12), cancellation);
+                        answers[key] = answer = await AppServices.Model.SuggestAsync(row.Tx, tree, history.Examples(row.Tx, 24), cancellation);
                     }
                     // Where the user's own rows point two ways, the model doesn't get to settle it.
                     suggestion = suggestion is { Alternatives.Count: > 0 } ? suggestion : answer ?? suggestion;
