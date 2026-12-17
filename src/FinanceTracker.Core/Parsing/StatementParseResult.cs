@@ -44,6 +44,9 @@ public sealed record BalanceCheck(string Account, string Currency, decimal Openi
     /// <summary>The running balance jumps somewhere. Missing payments in and out can cancel in the total and still be missing.</summary>
     public bool HasGap { get; init; }
 
+    /// <summary>The rows in the order they were checked in, where that can differ from the file's.</summary>
+    public IReadOnlyList<Transaction>? Rows { get; init; }
+
     /// <summary>A row of the account couldn't be read. The others may add up without it, and it is still missing.</summary>
     public bool HasUnreadRows { get; init; }
 

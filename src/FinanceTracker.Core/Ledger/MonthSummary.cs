@@ -40,7 +40,7 @@ public sealed class MonthSummary
     public static MonthSummary For(Workspace workspace, YearMonth month) =>
         For(workspace.Rows, workspace.Tree, month, workspace.BaseCurrency,
             workspace.Imports.Where(i => string.CompareOrdinal(i.From[..7], month.ToString()) <= 0 && string.CompareOrdinal(i.To[..7], month.ToString()) >= 0)
-                .SelectMany(i => i.Differences.Select(d => new AcceptedDifferenceIn(i.FileName, d.Account, d.Currency, d.Amount))).ToList());
+                .SelectMany(i => i.Differences.Select(d => new AcceptedDifferenceIn(i.FileName, d.Account, d.Currency, d.Amount, d.HasUnreadRows))).ToList());
 
     public static MonthSummary For(IEnumerable<LedgerRow> allRows, CategoryTree tree, YearMonth month, string currency,
         IReadOnlyList<AcceptedDifferenceIn>? differences = null)
@@ -89,4 +89,4 @@ public sealed class MonthSummary
 }
 
 /// <summary>A file imported although its balances don't add up.</summary>
-public sealed record AcceptedDifferenceIn(string FileName, string Account, string Currency, decimal Amount);
+public sealed record AcceptedDifferenceIn(string FileName, string Account, string Currency, decimal Amount, bool HasUnreadRows = false);

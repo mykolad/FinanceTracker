@@ -307,7 +307,7 @@ public sealed partial class ImportPage : Page
     private async Task SortAsync()
     {
         var session = AppServices.ImportSession;
-        var ids = AppServices.Workspace.ShownIds(session.SelectMany(f => f.NewRowIds));
+        var ids = AppServices.Workspace.AddedBy(session.SelectMany(f => f.StoredRowIds));
         if (ids.Count == 0)
         {
             App.MainWindow.Go("review");

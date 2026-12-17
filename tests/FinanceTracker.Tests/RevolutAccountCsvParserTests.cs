@@ -219,12 +219,13 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     }
 
     [Fact]
-    public void Rows_replaced_in_the_same_import_are_found_under_their_new_ids()
+    public void What_an_import_added_is_found_after_a_later_file_replaced_it()
     {
-        var ids = Import(RevolutAccountSample).NewRowIds;
-        Import(RevolutSample);
-        var shown = _workspace.ShownIds(ids);
-        Assert.Equal(7, _workspace.Rows.Count(r => shown.Contains(r.Id)));
+        Import(Consolidated("before.csv", ("Dec 5, 2025", "OLD", -1m)));
+        var files = new[] { Import(RevolutAccountSample), Import(RevolutSample) };
+        var added = _workspace.AddedBy(files.SelectMany(f => f.StoredRowIds));
+        Assert.Equal(9, added.Count);
+        Assert.Equal(_workspace.Rows.Where(r => r.Tx.Description != "OLD").Select(r => r.Id).Order(), added.Order());
     }
 
     [Fact]
@@ -418,5 +419,52 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Empty(again.NewRowIds);
         Import(RevolutAccountSample);
         Assert.Equal(9, _workspace.Rows.Count);
+    }
+
+    [Fact]
+    public void Rows_of_a_second_are_put_in_order_when_a_balance_comes_back()
+    {
+        static string Row(string amount, string balance) => $"Transfer,Current,2026-01-05 10:00:00,2026-01-05 10:00:00,X,{amount},0.00,EUR,COMPLETED,{balance}\n";
+        static string Before(string balance) => $"Transfer,Current,2026-01-04 10:00:00,2026-01-04 10:00:00,X,-1.00,0.00,EUR,COMPLETED,{balance}\n";
+        // 10 to 8 fits first, and only works last.
+        var path = Write("loop.csv", Header + Before("10.00") + Row("-2.00", "8.00") + Row("-1.00", "9.00") + Row("1.00", "10.00"));
+        var check = _parser.Read(path).BalanceChecks.Single();
+        Assert.Equal((11m, 8m, true), (check.Opening, check.Closing, check.Passed));
+        Assert.Equal([10m, 9m, 10m, 8m], check.Rows!.Select(r => r.BalanceAfter));
+    }
+
+    [Fact]
+    public void A_file_imported_without_its_unreadable_rows_says_so_in_the_summary()
+    {
+        var file = Import(Write("cut-off.csv", File.ReadAllText(RevolutAccountSample).TrimEnd() + "\nCard Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00:00,SHOP,x,0.00,EUR,COMPLETED,1.00"));
+        new StatementImporter(_workspace).ImportAnyway(file);
+        var accepted = Assert.Single(MonthSummary.For(_workspace, new YearMonth(2026, 1)).AcceptedDifferences);
+        Assert.Equal((0m, true), (accepted.Amount, accepted.HasUnreadRows));
+        // Nothing to point at between the rows that were read.
+        Assert.All(file.RowsAroundGap(file.Result.FailedChecks.Single()), r => Assert.Null(r.Missing));
+    }
+
+    [Fact]
+    public void A_choice_that_arrives_later_is_not_outranked_by_a_merge_or_an_undo()
+    {
+        var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        LedgerRow Row() => w.Rows.Single(r => r.Tx.Description == "Lidl");
+        new StatementImporter(w).Import(RevolutAccountSample);
+        var flat = Row().Id;
+        w.SetCategoryAndTag([flat], TestWorkspace.Takeaway, "Private");
+        new StatementImporter(w).Import(RevolutSample);
+
+        // Made on another PC after the choice here and before the merge and the undo, and synced after them.
+        string After(string field) => string.Concat(store.StampOf(new Entry("assign", flat, field))!.AsSpan(0, 15), "-99999-other");
+        var (category, tag) = (new Change("assign", flat, "category", $"\"{TestWorkspace.Supermarket}\"", After("category")), new Change("assign", flat, "tag", "\"Shared\"", After("tag")));
+        w.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
+        w.Undo(w.SetTag([Row().Id], "Shared"));
+        Assert.Equal((TestWorkspace.Restaurant, "Private"), (Row().CategoryId, Row().Tag));
+
+        store.Apply([category, tag]);
+        using var again = new Workspace(store);
+        var row = again.Rows.Single(r => r.Tx.Description == "Lidl");
+        Assert.Equal((TestWorkspace.Supermarket, "Shared"), (row.CategoryId, row.Tag));
     }
 }

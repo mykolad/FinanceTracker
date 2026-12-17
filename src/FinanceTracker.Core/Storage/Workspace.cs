@@ -14,6 +14,9 @@ namespace FinanceTracker.Storage;
 public sealed class UndoStep
 {
     internal List<(Entry Entry, string? Value)> Previous { get; } = [];
+
+    /// <summary>Entries whose change kept their place in time, and so does taking it back.</summary>
+    internal HashSet<Entry> Amended { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -51,7 +54,6 @@ public sealed partial class Workspace : IDisposable
     private LedgerInput? _input;
     private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
-    private Dictionary<string, string>? _twins;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
@@ -91,11 +93,12 @@ public sealed partial class Workspace : IDisposable
     /// <summary>The rows the user will have more of once these come in.</summary>
     public IReadOnlyList<string> Added(IReadOnlyList<Transaction> incoming) => RevolutAccounts.Added(_transactions.Values, incoming);
 
-    /// <summary>The ids these rows are shown under, now that a fuller statement may have come in since.</summary>
-    public IReadOnlySet<string> ShownIds(IEnumerable<string> ids)
+    /// <summary>Which rows the user has because of these, looking back over several files: the ids as they are shown now.</summary>
+    public IReadOnlySet<string> AddedBy(IEnumerable<string> importedIds)
     {
-        var shownAs = Pairs.ToDictionary(p => p.Brief.Id, p => p.Full.Id);
-        return ids.Select(id => shownAs.GetValueOrDefault(id, id)).ToHashSet();
+        var imported = importedIds.ToHashSet();
+        var all = _transactions.Values.ToLookup(t => imported.Contains(t.Id));
+        return RevolutAccounts.Added(all[false].ToList(), all[true].ToList()).ToHashSet();
     }
 
     // Rows that came in from two statement layouts. Both stay stored, so it doesn't matter which came
@@ -106,9 +109,7 @@ public sealed partial class Workspace : IDisposable
     private Dictionary<string, string> Covered =>
         _covered ??= Pairs.Where(p => p.IsSure).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
 
-    // The same field of the other version of a row, either way round.
-    private Entry? Twin(Entry entry) => entry.Kind != Assign ? null
-        : (_twins ??= Covered.Concat(Covered.Select(c => KeyValuePair.Create(c.Value, c.Key))).ToDictionary()).TryGetValue(entry.Id, out var id) ? entry with { Id = id } : null;
+    private bool HasTwin(Entry entry) => entry.Kind == Assign && (Covered.ContainsKey(entry.Id) || Covered.ContainsValue(entry.Id));
 
     private IEnumerable<Transaction> Shown()
     {
@@ -129,14 +130,14 @@ public sealed partial class Workspace : IDisposable
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
 
-    // The value an entry has for the user. A row that stands for another takes the later of the two.
-    private string? Current(Entry entry)
-    {
-        if (entry.Kind == Assign && Covered.TryGetValue(entry.Id, out var covered) && entry with { Id = covered } is var other
-            && string.CompareOrdinal(_store.StampOf(other), _store.StampOf(entry)) > 0)
-            return _store.Get(other);
-        return _store.Get(entry);
-    }
+    // Stored for a row that stands for another when an undo takes it back to what the other one says.
+    private const string Inherited = "{\"inherited\":true}";
+
+    // Whether what counts for the user is stored with the version of the row that isn't shown: it is the later one.
+    private bool IsInherited(Entry entry) => entry.Kind == Assign && Covered.TryGetValue(entry.Id, out var covered)
+        && (_store.Get(entry) == Inherited || string.CompareOrdinal(_store.StampOf(entry with { Id = covered }), _store.StampOf(entry)) > 0);
+
+    private string? Current(Entry entry) => _store.Get(IsInherited(entry) ? entry with { Id = Covered[entry.Id] } : entry);
 
     public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
 
@@ -209,34 +210,33 @@ public sealed partial class Workspace : IDisposable
     {
         // The last write to an entry is the one that counts.
         var changes = writes.GroupBy(w => w.Entry).Select(g => g.Last()).Where(w => Current(w.Entry) != w.Value).ToList();
-        return Write(changes);
-    }
-
-    /// <summary>
-    /// For changes to what is stored rather than to what is shown: each version of a row keeps its own value,
-    /// and the one that counted still does.
-    /// </summary>
-    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes)
-    {
-        var final = writes.GroupBy(w => w.Entry).ToDictionary(g => g.Key, g => g.Last().Value);
-        var changes = final.Where(w => _store.Get(w.Key) != w.Value).Select(w => w.Key).ToList();
-        return Write(BothVersions(changes).Select(e => (e, final.TryGetValue(e, out var value) ? value : _store.Get(e))).ToList());
-    }
-
-    public void Undo(UndoStep step) => Refresh(_store.Write(step.Previous));
-
-    private UndoStep Write(List<(Entry Entry, string? Value)> changes)
-    {
         var undo = new UndoStep();
-        undo.Previous.AddRange(BothVersions(changes.Select(w => w.Entry)).Select(e => (e, _store.Get(e))));
-        Refresh(_store.Write(changes));
+        // A value that came from the row's other version goes back to coming from there, whatever it is by then.
+        undo.Previous.AddRange(changes.Select(w => (w.Entry, IsInherited(w.Entry) ? Inherited : _store.Get(w.Entry))));
+        Save(changes, undo.Amended);
         return undo;
     }
 
-    // With each entry the same one of the row's other version, in the order they were last written. Written
-    // back in that order, the one that counted counts again.
-    private List<Entry> BothVersions(IEnumerable<Entry> entries) =>
-        entries.SelectMany(e => Twin(e) is { } twin ? [e, twin] : new[] { e }).Distinct().OrderBy(e => Twin(e) is null ? null : _store.StampOf(e), StringComparer.Ordinal).ToList();
+    /// <summary>
+    /// For changes to what is stored rather than to what is shown: each version of a row keeps its own value, and
+    /// the one that counted still does.
+    /// </summary>
+    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes)
+    {
+        var changes = writes.GroupBy(w => w.Entry).Select(g => g.Last()).Where(w => _store.Get(w.Entry) != w.Value).ToList();
+        var undo = new UndoStep();
+        undo.Previous.AddRange(changes.Select(w => (w.Entry, _store.Get(w.Entry))));
+        undo.Amended.UnionWith(changes.Select(w => w.Entry).Where(HasTwin));
+        Save(changes, undo.Amended);
+        return undo;
+    }
+
+    public void Undo(UndoStep step) => Save(step.Previous, step.Amended);
+
+    // An amended value keeps its place in time, so it doesn't outrank the row's other version, or a choice
+    // made on another PC that hasn't arrived yet.
+    private void Save(IReadOnlyList<(Entry Entry, string? Value)> writes, IReadOnlySet<Entry> amended) =>
+        Refresh(_store.Write(writes, amended));
 
     private void Refresh(IReadOnlyList<Change> changes)
     {
@@ -254,7 +254,7 @@ public sealed partial class Workspace : IDisposable
         {
             case Tx or BriefTx:
                 Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(kind, id, Doc)?.ToTransaction(id, isBrief: kind == BriefTx));
-                (_pairs, _covered, _twins) = (null, null, null);
+                (_pairs, _covered) = (null, null);
                 break;
             case Assign:
                 Update(_assignments, id, ReadAssignment(id, _store.Get));

@@ -112,6 +112,7 @@ public sealed class RevolutAccountCsvParser : IStatementParser
         {
             HasGap = !AddsUp(ordered),
             HasUnreadRows = isIncomplete,
+            Rows = ordered,
         };
     }
 
@@ -123,17 +124,35 @@ public sealed class RevolutAccountCsvParser : IStatementParser
         foreach (var moment in rows.GroupBy(r => r.Completed).OrderBy(g => g.Key))
         {
             var left = moment.Select(r => r.Tx).ToList();
-            while (left.Count > 0)
-            {
-                // The very first row follows from none of the others.
-                var next = ordered.Count > 0 ? left.FindIndex(t => Before(t) == ordered[^1].BalanceAfter)
-                    : left.FindIndex(t => left.All(o => o == t || o.BalanceAfter != Before(t)));
-                next = Math.Max(0, next);
-                ordered.Add(left[next]);
-                left.RemoveAt(next);
-            }
+            ordered.AddRange(Chain(left, ordered.LastOrDefault()?.BalanceAfter) ?? left);
         }
         return ordered;
+    }
+
+    // Every row leads from one balance to another, so an order that adds up is a walk over all of them. Taking
+    // whatever fits next can end too early when a balance comes back, so loops left out are put in on the way
+    // back (Hierholzer's algorithm). Null when there is no such order.
+    private static List<Transaction>? Chain(List<Transaction> rows, decimal? start)
+    {
+        if (rows.Count < 2)
+            return rows;
+        var from = rows.GroupBy(r => Before(r)!.Value).ToDictionary(g => g.Key, g => new Stack<Transaction>(g.Reverse()));
+        // The first rows of all start at the balance that is left once more often than it is reached.
+        var first = start ?? from.Keys.OrderByDescending(b => from[b].Count - rows.Count(r => r.BalanceAfter == b)).First();
+        var (walk, path) = (new Stack<(decimal Balance, Transaction? Row)>([(first, null)]), new List<Transaction>());
+        while (walk.TryPeek(out var at))
+        {
+            if (from.TryGetValue(at.Balance, out var next) && next.TryPop(out var row))
+            {
+                walk.Push((row.BalanceAfter!.Value, row));
+                continue;
+            }
+            walk.Pop();
+            if (at.Row is not null)
+                path.Add(at.Row);
+        }
+        path.Reverse();
+        return path.Count == rows.Count && AddsUp(path) ? path : null;
     }
 
     private static decimal? Before(Transaction row) => row.BalanceAfter - row.Amount;
