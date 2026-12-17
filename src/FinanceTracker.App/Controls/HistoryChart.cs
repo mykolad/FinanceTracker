@@ -12,7 +12,7 @@ internal sealed record ChartColumn(string Label, string SubLabel, string Spoken,
 
 /// <summary>
 /// Bars over time. Each column is a button, so the keyboard and Narrator reach every figure. One of them can be
-/// picked, which fades the others.
+/// picked, which fades the bars of the others. Their labels stay as readable as before.
 /// </summary>
 public sealed partial class HistoryChart : UserControl
 {
@@ -25,7 +25,7 @@ public sealed partial class HistoryChart : UserControl
         for (var i = 0; i < _columns.Count; i++)
         {
             var (button, column) = _columns[i];
-            button.Opacity = picked is null || picked == i ? 1 : 0.35;
+            ((StackPanel)button.Content).Children[0].Opacity = picked is null || picked == i ? 1 : 0.35;
             AutomationProperties.SetName(button, picked == i ? $"{column.Spoken}, picked" : column.Spoken);
         }
     }
