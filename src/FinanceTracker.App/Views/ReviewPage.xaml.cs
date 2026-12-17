@@ -16,7 +16,8 @@ namespace FinanceTracker.App.Views;
 
 /// <summary>What Review should open on.</summary>
 /// <param name="RowIds">Only these rows, as from a sanity check or a line of the Summary.</param>
-internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label);
+/// <param name="IsAnyMonth">Whether they can be from any month, rather than the one being looked at.</param>
+internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false);
 
 public sealed partial class ReviewPage : Page
 #if DEBUG
@@ -62,7 +63,9 @@ public sealed partial class ReviewPage : Page
     private void Refresh()
     {
         var month = AppServices.Month;
-        var rows = Data.Rows.Where(r => r.Month == month).ToList();
+        var only = _request?.RowIds.ToHashSet();
+        var isAnyMonth = _request is { IsAnyMonth: true };
+        var rows = RowsInView();
         var isEmpty = rows.Count == 0;
         Empty.Visibility = Ui.Show(isEmpty);
         ListCard.Visibility = Foot.Visibility = Filters.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
@@ -74,12 +77,11 @@ public sealed partial class ReviewPage : Page
         }
 
         var needReview = rows.Count(r => r.NeedsReview);
-        Subtitle.Text = $"{month.Label} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}";
+        Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}";
 
         var isTransfers = TransfersView.IsChecked == true;
         var view = rows.Where(r => r.IsTransfer == isTransfers).ToList();
         OnlyReview.Content = $"Needs review ({view.Count(r => r.NeedsReview):N0})";
-        var only = _request?.RowIds.ToHashSet();
         var words = SearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var wanted = view
             .Where(r => only is null || only.Contains(r.Id))
@@ -102,6 +104,14 @@ public sealed partial class ReviewPage : Page
         var approvable = Approvable(rows).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         ApproveButton.Visibility = Ui.Show(approvable > 0);
+    }
+
+    private List<LedgerRow> RowsInView()
+    {
+        if (_request is not { IsAnyMonth: true } request)
+            return Data.Rows.Where(r => r.Month == AppServices.Month).ToList();
+        var only = request.RowIds.ToHashSet();
+        return Data.Rows.Where(r => only.Contains(r.Id)).ToList();
     }
 
     private static string Count(int rows) => rows == 1 ? "1 transaction" : $"{rows:N0} transactions";
@@ -183,7 +193,9 @@ public sealed partial class ReviewPage : Page
 
     private void OnFilterChanged(object sender, RoutedEventArgs e)
     {
-        _request = null;
+        // Rows from any month stay the ones looked at until a month is picked: without them this would be another month.
+        if (_request is { IsAnyMonth: false })
+            _request = null;
         StartOver();
     }
 
@@ -453,7 +465,7 @@ public sealed partial class ReviewPage : Page
 
     private void OnApprove(object sender, RoutedEventArgs e)
     {
-        var rows = Approvable(Data.Rows.Where(r => r.Month == AppServices.Month));
+        var rows = Approvable(RowsInView());
         _bulk = Data.MarkReviewed(rows.Select(r => r.Id));
         BulkBar.Message = rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.";
         BulkBar.IsOpen = true;
