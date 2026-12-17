@@ -126,7 +126,8 @@ public sealed class HistoryTransaction
     /// <summary>Opens it in Review, where it can be changed.</summary>
     public void Click() => App.MainWindow.Go("review", new ReviewRequest([_row.Id], Description, IsAnyMonth: true));
 
-    private static string Name(string? id) => id is null ? Categorizer.UncategorizedCategory : AppServices.Workspace.Tree.ShortPath(id);
+    // A split line can still name a category that was deleted on another PC.
+    private static string Name(string? id) => AppServices.Workspace.Tree.Leaf(id) is { } leaf ? AppServices.Workspace.Tree.ShortPath(leaf.Id) : Categorizer.UncategorizedCategory;
 }
 
 /// <summary>Many months together: how they compare, and where the money goes over time.</summary>
