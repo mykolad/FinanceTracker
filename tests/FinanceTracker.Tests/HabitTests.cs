@@ -284,4 +284,56 @@ public class HabitTests
         w.SetCategoryAndTag(["r3", "r4", "r5"], Fuel, Tags.Shared);
         Assert.True(w.Row(6).NeedsReview);
     }
+
+    [Fact]
+    public void Choosing_only_tags_says_nothing_against_the_category_rule()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -10m), On(1, 2, -60m), On(1, 3, -62m), On(1, 4, -61m), On(2, 1, -10m), On(2, 2, -61m));
+        w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10)]);
+        w.SetCategoryAndTag(["r0"], Coffee, Tags.Private);
+        w.SetTag(["r1", "r2", "r3"], Tags.Private);
+        Assert.Equal(Fuel, w.Row(4).CategoryId);
+        // The tag itself is learned all the same.
+        Assert.Equal((Fuel, Tags.Private), (w.Row(5).CategoryId, w.Row(5).Tag));
+    }
+
+    [Fact]
+    public void Splits_alone_do_not_unsettle_a_rule_for_other_amounts()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -75m), On(1, 2, -75m), On(1, 20, -40m));
+        w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Beauty, -10)]);
+        w.Split(w.Row(0), [new(Beauty, Tags.Private, -45m), new(Beauty, Tags.Shared, -30m)]);
+        w.Split(w.Row(1), [new(Beauty, Tags.Private, -45m), new(Beauty, Tags.Shared, -30m)]);
+        Assert.Equal((Beauty, false), (w.Row(2).CategoryId, w.Row(2).IsSplit));
+    }
+
+    [Fact]
+    public void Data_from_before_the_times_were_kept_gets_them_from_the_store()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ft-{Guid.NewGuid():N}.db");
+        try
+        {
+            var rule = TestWorkspace.Rule("RIVERSTOP", Fuel, -10);
+            using (var w = new Workspace(new StateStore(path)))
+            {
+                w.SetCategoryAndTag(["r0"], Coffee, Tags.Private);
+                w.SaveRules([rule]);
+            }
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                db.Open();
+                using var command = db.CreateCommand();
+                command.CommandText = "DELETE FROM state WHERE field IN ('changedAt', 'decidedAt')";
+                Assert.True(command.ExecuteNonQuery() >= 2);
+            }
+            using var again = new Workspace(new StateStore(path));
+            var decided = again.Input.Assignments["r0"].DecidedAt;
+            Assert.NotEqual("", decided);
+            Assert.True(string.CompareOrdinal(again.Rules.Single(r => r.Id == rule.Id).ChangedAt, decided) > 0);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
 }

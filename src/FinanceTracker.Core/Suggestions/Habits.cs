@@ -44,7 +44,7 @@ internal sealed class Habits
     /// <summary>Amounts up to this many times apart count as alike.</summary>
     private const decimal AlikeRatio = 1.5m;
 
-    /// <param name="IsCorrection">The user decided otherwise than the rules.</param>
+    /// <param name="IsCorrection">The user gave it another category than the rules.</param>
     /// <param name="IsTagCorrection">The user gave it another tag than the tag rule for that category.</param>
     private sealed record Observation(DateOnly Date, decimal Amount, PastChoice Choice, bool IsDecision, bool IsCorrection, bool IsTagCorrection);
 
@@ -72,14 +72,14 @@ internal sealed class Habits
                 continue;
             var choice = Retagged(new PastChoice(row.IsSplit ? null : row.CategoryId, row.IsSplit ? null : row.Tag, row.Split, 1) { DecidedAt = row.DecidedAt }, row.Tx, tagRule);
             var rule = isDecided ? ruleChoice(row) : null;
-            var goesAgainst = rule is { } r && r.Choice.Key != choice.Key;
             // The category rule came later, so it is the user's newer word on the category.
-            if (goesAgainst && IsOverruled(choice, rule!.Value.Choice, rule.Value.ChangedAt))
+            if (rule is not null && IsOverruled(choice, rule!.Value.Choice, rule.Value.ChangedAt))
                 continue;
             var key = Key(row.Tx);
             if (!_byMerchant.TryGetValue(key, out var list))
                 _byMerchant[key] = list = [];
-            list.Add(new Observation(row.Tx.Date, Math.Abs(row.Tx.Amount), choice, isDecided, goesAgainst,
+            list.Add(new Observation(row.Tx.Date, Math.Abs(row.Tx.Amount), choice, isDecided,
+                rule is { } r && !choice.IsSplit && r.Choice.CategoryId != choice.CategoryId,
                 isDecided && !choice.IsSplit && tagRule(row.Tx, choice.CategoryId) is { } tagged && tagged.Tag != choice.Tag));
         }
     }
@@ -120,19 +120,26 @@ internal sealed class Habits
             return split;
 
         var whole = all.Where(o => !o.Choice.IsSplit && (o.IsDecision || YearMonth.Of(o.Date) != YearMonth.Of(tx.Date))).ToList();
-        // What came later may raise the question, but not settle it.
-        var mayFile = byRule is null || GoesAgainst(earlier, o => o.IsCorrection, tx, tx.Date);
-        if (byRule is not null)
-        {
-            if (!mayFile && !GoesAgainst(whole, o => o.IsCorrection, tx, DateOnly.MaxValue))
-                return WithSplitOffered(null, all, amount, byRule);
-        }
-        else if (!whole.Any(o => o.IsDecision))
-        {
-            return WithSplitOffered(null, all, amount, byRule);
-        }
-
         var before = earlier.Where(o => !o.Choice.IsSplit).ToList();
+        if (byRule is null && !whole.Any(o => o.IsDecision))
+            return WithSplitOffered(null, all, amount, byRule);
+
+        // What came later may raise the question, but not settle it.
+        var mayFile = byRule is null || GoesAgainst(before, o => o.IsCorrection, tx, tx.Date);
+        if (byRule is not null && !mayFile)
+        {
+            // The rule's category stands, but the user may still have a habit about the tag.
+            var (sameBefore, sameWhole) = (before.Where(IsSameCategory).ToList(), whole.Where(IsSameCategory).ToList());
+            mayFile = GoesAgainst(sameBefore, IsOtherTag, tx, tx.Date);
+            var isCategoryInDoubt = GoesAgainst(whole, o => o.IsCorrection, tx, DateOnly.MaxValue);
+            if (!mayFile && !isCategoryInDoubt && !GoesAgainst(sameWhole, IsOtherTag, tx, DateOnly.MaxValue))
+                return WithSplitOffered(null, all, amount, byRule);
+            if (mayFile || !isCategoryInDoubt)
+                (before, whole) = (sameBefore, sameWhole);
+        }
+        bool IsSameCategory(Observation o) => o.Choice.CategoryId == byRule!.CategoryId;
+        bool IsOtherTag(Observation o) => o.IsDecision && o.Choice.Tag != byRule!.Tag;
+
         var habit = (mayFile && before.Count > 0 ? Predict(before, amount, tx.Currency) : null) is { IsCertain: true } certain
             ? certain : Predict(whole, amount, tx.Currency) with { IsCertain = false };
         return WithSplitOffered(WithRuleTag(habit, earlier, tx), all, amount, byRule);

@@ -127,14 +127,14 @@ public sealed partial class ReviewPage : Page
 
     // Merchants with the most rows first; those with one row keep their place at the end.
     private static List<LedgerRow> MerchantsTogether(List<LedgerRow> rows) =>
-        rows.GroupBy(r => Merchant.Key(r.Tx)).OrderByDescending(g => g.Count()).SelectMany(g => g).ToList();
+        rows.GroupBy(r => Merchant.GroupKey(r.Tx)).OrderByDescending(g => g.Count()).SelectMany(g => g).ToList();
 
     private void TitleGroups(bool isGrouped)
     {
-        var groups = _shown.GroupBy(r => Merchant.Key(r.Row.Tx)).ToDictionary(g => g.Key, g => g.ToList());
+        var groups = _shown.GroupBy(r => Merchant.GroupKey(r.Row.Tx)).ToDictionary(g => g.Key, g => g.ToList());
         foreach (var row in _shown)
         {
-            var group = groups[Merchant.Key(row.Row.Tx)];
+            var group = groups[Merchant.GroupKey(row.Row.Tx)];
             var currencies = group.Select(r => r.Row.Tx.Currency).Distinct().ToList();
             row.GroupTitle = !isGrouped || group.Count == 1 || group[0] != row ? ""
                 : $"{Merchant.Stem(Merchant.Text(row.Row.Tx))} · {Ui.Rows(group.Count)}{(currencies.Count == 1 ? $" · {Money.Format(group.Sum(r => r.Row.Tx.Amount), currencies[0])}" : "")}";
@@ -277,8 +277,8 @@ public sealed partial class ReviewPage : Page
     // The ticked rows of a merchant's group, or all of it when none is ticked. A split row keeps its lines.
     private List<string> Chosen(ReviewRow first)
     {
-        var key = Merchant.Key(first.Row.Tx);
-        var group = _shown.Where(r => Merchant.Key(r.Row.Tx) == key).ToList();
+        var key = Merchant.GroupKey(first.Row.Tx);
+        var group = _shown.Where(r => Merchant.GroupKey(r.Row.Tx) == key).ToList();
         // Ticks first: with only a split row ticked nothing is changed, rather than everything else.
         var rows = (group.Any(r => r.IsTicked) ? group.Where(r => r.IsTicked) : group).Where(r => !r.Row.IsSplit).ToList();
         foreach (var row in rows)

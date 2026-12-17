@@ -57,6 +57,7 @@ public sealed partial class Workspace : IDisposable
         _store = store;
         Sync = new SyncFolder(store);
         _store.Seed(StarterData.Values());
+        DateOlderData();
         foreach (var kind in _store.Kinds)
             foreach (var id in _store.Ids(kind))
                 Reload(kind, id);
@@ -118,8 +119,22 @@ public sealed partial class Workspace : IDisposable
     public SyncResult FinishSync(SyncJob job)
     {
         var result = Sync.Finish(job);
-        Refresh(result.Received);
+        Refresh([.. result.Received, .. DateOlderData()]);
         return result;
+    }
+
+    // Data saved before the app kept these times gets them from when it was stored. They go in with that
+    // same stamp, so every PC works out the same and no newer edit is replaced.
+    private IReadOnlyList<Change> DateOlderData()
+    {
+        IEnumerable<Change> Dated(string kind, string field, params string[] sources) =>
+            from id in _store.Ids(kind)
+            where _store.StampOf(new Entry(kind, id, field)) is null
+            let stamp = sources.Select(f => _store.StampOf(new Entry(kind, id, f))).Max(StringComparer.Ordinal)
+            where stamp is not null && stamp != StateStore.SeedStamp
+            select new Change(kind, id, field, JsonSerializer.Serialize(stamp, Json), stamp);
+
+        return _store.Apply(Dated(RuleEntry, ChangedAt, Doc).Concat(Dated(Assign, DecidedAt, "category", "tag", "split", "reviewed")).ToList());
     }
 
     public string? GetLocal(string name) => _store.GetMeta("app." + name);
