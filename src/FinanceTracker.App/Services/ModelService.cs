@@ -23,6 +23,8 @@ internal sealed class ModelService : ITransactionClassifier
     /// </summary>
     private const string GraphicsSupport = "WebGpuExecutionProvider";
 
+    // A download started while the model is being removed waits for that, and the other way round.
+    private readonly SemaphoreSlim _files = new(1);
     private FoundryLocalManager? _manager;
     private IModel? _model;
     private OpenAIChatClient? _chat;
@@ -43,18 +45,27 @@ internal sealed class ModelService : ITransactionClassifier
     /// <param name="progress">Percent, 0 to 100.</param>
     public async Task DownloadAsync(IProgress<double> progress, CancellationToken cancellation)
     {
-        var model = await Task.Run(FindModelAsync, cancellation);
-        await Task.Run(() => model.DownloadAsync(p => progress.Report(p), cancellation), cancellation);
-        AppServices.Workspace.SetLocal("model", Alias);
-        SetOn(true);
+        await _files.WaitAsync(cancellation);
+        try
+        {
+            var model = await Task.Run(FindModelAsync, cancellation);
+            await Task.Run(() => model.DownloadAsync(p => progress.Report(p), cancellation), cancellation);
+            AppServices.Workspace.SetLocal("model", Alias);
+            SetOn(true);
+        }
+        finally
+        {
+            _files.Release();
+        }
     }
 
     public async Task RemoveAsync()
     {
-        // First, so nothing new starts with it while it goes.
-        AppServices.Workspace.SetLocal("model", null);
+        await _files.WaitAsync();
         try
         {
+            // First, so nothing new starts with it while it goes.
+            AppServices.Workspace.SetLocal("model", null);
             await AppServices.Sorting.StopAsync();
             await UnloadAsync();
             var model = await Task.Run(FindModelAsync);
@@ -64,6 +75,10 @@ internal sealed class ModelService : ITransactionClassifier
         {
             AppServices.Workspace.SetLocal("model", Alias);
             throw;
+        }
+        finally
+        {
+            _files.Release();
         }
     }
 
