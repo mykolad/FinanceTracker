@@ -9,7 +9,7 @@ namespace FinanceTracker.Parsing;
 ///
 /// Both describe the same transactions, and a user may well import both. So each row is brought into
 /// the form the consolidated statement has it in: booked on the completed date, with the fee taken
-/// off the amount. <see cref="TransactionId"/> then gives it the same id, and it comes in once.
+/// off the amount. <see cref="RevolutAccounts.Pair"/> can then tell which rows are the same.
 /// </summary>
 public sealed class RevolutAccountCsvParser : IStatementParser
 {
@@ -29,6 +29,9 @@ public sealed class RevolutAccountCsvParser : IStatementParser
         var rows = new List<(DateTime Completed, Transaction Tx)>();
         var problems = new List<RowProblem>();
         var sourceFile = Path.GetFileName(path);
+        // Accounts with a row that couldn't be read. Their balances may well add up without it, at the
+        // start or end of the file, but the statement isn't complete.
+        var incomplete = new HashSet<(string Account, string Currency)>();
 
         foreach (var row in DelimitedReader.ReadRecords(path, ',').Where(r => r.Fields.Any(f => f != "")).Skip(1))
         {
@@ -41,6 +44,11 @@ public sealed class RevolutAccountCsvParser : IStatementParser
                 problems.Add(new RowProblem(row.Line, "state", row.At(State), row.Raw, "Not booked yet. Import the statement again once it is."));
                 continue;
             }
+            if (!RevolutAccounts.IsCurrency(row.At(Currency)))
+            {
+                problems.Add(new RowProblem(row.Line, "currency", row.At(Currency), row.Raw, "Expected a code like EUR."));
+                continue;
+            }
             if (RevolutAccounts.FromProduct(row.At(Product), row.At(Currency)) is not { } account)
             {
                 problems.Add(new RowProblem(row.Line, "product", row.At(Product), row.Raw, "Expected Current or Savings."));
@@ -49,11 +57,14 @@ public sealed class RevolutAccountCsvParser : IStatementParser
             if (!DateTime.TryParseExact(row.At(Completed), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var completed))
             {
                 problems.Add(RowProblem.BadDate(row.Line, row.At(Completed), row.Raw, "a date like 2026-11-30 12:15:00"));
+                incomplete.Add((account, row.At(Currency)));
                 continue;
             }
-            if (Number(row.At(Amount)) is not { } amount || Number(row.At(Fee)) is not { } fee)
+            if (Number(row.At(Amount)) is not { } amount || Number(row.At(Fee)) is not { } fee || Number(row.At(Balance)) is not { } balance)
             {
-                var (field, value) = Number(row.At(Amount)) is null ? ("amount", row.At(Amount)) : ("fee", row.At(Fee));
+                var (field, value) = Number(row.At(Amount)) is null ? ("amount", row.At(Amount))
+                    : Number(row.At(Fee)) is null ? ("fee", row.At(Fee)) : ("balance", row.At(Balance));
+                incomplete.Add((account, row.At(Currency)));
                 problems.Add(new RowProblem(row.Line, field, value, row.Raw, "Expected a number like -12.40."));
                 continue;
             }
@@ -67,10 +78,12 @@ public sealed class RevolutAccountCsvParser : IStatementParser
                 Counterparty = row.At(Description),
                 Amount = amount - fee,
                 Currency = row.At(Currency),
-                // The consolidated statement's words for the same, so a rule on them works with either.
-                BankCategory = row.At(Type) switch { "Card Payment" => "Merchant", "Topup" => "Top up", "Transfer" or "Rev Payment" => "Others", var other => other },
+                // The type says how it was paid, not what for, so it is no category. Money put in is the
+                // exception: there Revolut's category is just that.
+                BankCategory = row.At(Type) == "Topup" ? "Top up" : "",
                 Reference = "",
-                BalanceAfter = Number(row.At(Balance)),
+                BalanceAfter = balance,
+                IsBrief = true,
                 SourceFile = sourceFile,
                 SourceLine = row.Line,
                 RawLine = row.Raw,
@@ -78,14 +91,14 @@ public sealed class RevolutAccountCsvParser : IStatementParser
         }
 
         return new StatementParseResult(rows.Select(r => r.Tx).ToList(), problems,
-            rows.GroupBy(r => r.Tx.Account).Select(g => Check(g.ToList())).OfType<BalanceCheck>().ToList());
+            rows.GroupBy(r => (r.Tx.Account, r.Tx.Currency)).Select(g => Check(g.ToList(), incomplete.Remove(g.Key)))
+                // What is left had no row that could be read at all.
+                .ToList().Concat(incomplete.Select(a => new BalanceCheck(a.Account, a.Currency, 0m, 0m, 0m) { HasGap = true })).ToList());
     }
 
     // No balances are stated apart from the running one, so what can be checked is that it adds up.
-    private static BalanceCheck? Check(List<(DateTime Completed, Transaction Tx)> rows)
+    private static BalanceCheck Check(List<(DateTime Completed, Transaction Tx)> rows, bool isIncomplete)
     {
-        if (rows.Any(r => r.Tx.BalanceAfter is null))
-            return null;
         // In the order they were booked. Rows of the same second can be listed either way round, so for
         // those the other order may be the one that adds up.
         var oldestFirst = rows.OrderBy(r => r.Completed).Select(r => r.Tx).ToList();
@@ -94,7 +107,7 @@ public sealed class RevolutAccountCsvParser : IStatementParser
         var (first, last) = (ordered[0], ordered[^1]);
         return new BalanceCheck(first.Account, first.Currency, first.BalanceAfter!.Value - first.Amount, last.BalanceAfter!.Value, ordered.Sum(t => t.Amount))
         {
-            HasGap = !AddsUp(ordered),
+            HasGap = isIncomplete || !AddsUp(ordered),
         };
     }
 

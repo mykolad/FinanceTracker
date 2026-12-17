@@ -148,22 +148,20 @@ public sealed class StatementImporter(Workspace workspace)
     private void Store(ImportedFile file)
     {
         var fresh = file.Rows.Where(r => !workspace.HasTransaction(r.Id)).ToList();
-        file.DuplicateRows = file.Rows.Count - fresh.Count;
+        // Stored all the same, but a row the user already has from another statement isn't new to them.
+        var known = workspace.AlsoInOtherStatements(fresh);
+        file.NewRowIds = fresh.Select(r => r.Id).Where(id => !known.Contains(id)).ToList();
+        file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count;
         if (file.DuplicateRows > 0)
             file.Status = ImportStatus.ImportedWithWarnings;
-        file.NewRowIds = fresh.Select(r => r.Id).ToList();
         if (file.Rows.Count == 0)
             return;
         var record = new ImportRecord(
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
             file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
-            file.Rows.Count, fresh.Count, file.Result.Problems.Count,
+            file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference))).ToList());
-        // Rows that came from the statement of a single account say which pocket they belong to once the
-        // consolidated statement does.
-        var named = file.Rows.Where(r => workspace.Transaction(r.Id) is { Bank: RevolutAccounts.Bank } known
-            && known.Account == RevolutAccounts.Pockets(known.Currency) && r.Account != known.Account);
-        file.Undo = workspace.AddImport(record, fresh.Concat(named));
+        file.Undo = workspace.AddImport(record, fresh);
     }
 }

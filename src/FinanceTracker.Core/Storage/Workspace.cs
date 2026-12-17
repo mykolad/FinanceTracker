@@ -42,6 +42,7 @@ public sealed partial class Workspace : IDisposable
     private CategoryTree? _tree;
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
+    private Dictionary<string, string>? _covered;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
@@ -67,15 +68,51 @@ public sealed partial class Workspace : IDisposable
     public IReadOnlyDictionary<string, CsvFormat> Formats => _formats;
 
     public LedgerInput Input => _input ??= new LedgerInput(
-        _transactions.Values.OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), new Dictionary<string, Assignment>(_assignments));
+        Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
+        Tree, _rules.Values.ToList(), Assignments());
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
-    public Transaction? Transaction(string id) => _transactions.GetValueOrDefault(id);
+    /// <summary>Of rows about to come in, the ones the user already has from a statement in another layout.</summary>
+    public IReadOnlySet<string> AlsoInOtherStatements(IReadOnlyList<Transaction> incoming)
+    {
+        var ids = incoming.Select(t => t.Id).ToHashSet();
+        return RevolutAccounts.Pair(_transactions.Values.Concat(incoming))
+            .SelectMany(p => new[] { p.Brief.Id, p.Full.Id }).Where(ids.Contains).ToHashSet();
+    }
+
+    // Rows that came in from two statement layouts: the id of the one shown, and of the one it stands for.
+    // Both stay stored, so it doesn't matter which came first or on which PC.
+    private Dictionary<string, string> Covered =>
+        _covered ??= RevolutAccounts.Pair(_transactions.Values).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+
+    private IEnumerable<Transaction> Shown()
+    {
+        var covered = Covered.Values.ToHashSet();
+        return _transactions.Values.Where(t => !covered.Contains(t.Id));
+    }
+
+    // What the user said about either of the two counts for the one shown.
+    private Dictionary<string, Assignment> Assignments()
+    {
+        var assignments = new Dictionary<string, Assignment>(_assignments);
+        foreach (var (shown, covered) in Covered)
+            if (assignments.Remove(covered) || assignments.ContainsKey(shown))
+                assignments[shown] = ReadAssignment(shown, Current);
+        return assignments;
+    }
+
+    // The value an entry has for the user. A row that stands for another takes the later of the two.
+    private string? Current(Entry entry)
+    {
+        if (entry.Kind == Assign && Covered.TryGetValue(entry.Id, out var covered) && entry with { Id = covered } is var other
+            && string.CompareOrdinal(_store.StampOf(other), _store.StampOf(entry)) > 0)
+            return _store.Get(other);
+        return _store.Get(entry);
+    }
 
     public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
 
@@ -125,8 +162,8 @@ public sealed partial class Workspace : IDisposable
         // The last write to an entry is the one that counts.
         var final = writes.GroupBy(w => w.Entry).Select(g => g.Last()).ToList();
         var undo = new UndoStep();
-        undo.Previous.AddRange(final.Where(w => _store.Get(w.Entry) != w.Value).Select(w => (w.Entry, _store.Get(w.Entry))));
-        Refresh(_store.Write(final));
+        undo.Previous.AddRange(final.Where(w => Current(w.Entry) != w.Value).Select(w => (w.Entry, Current(w.Entry))));
+        Refresh(_store.Write(final, Current));
         return undo;
     }
 
@@ -148,17 +185,10 @@ public sealed partial class Workspace : IDisposable
         {
             case Tx:
                 Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(Tx, id, Doc)?.ToTransaction(id));
+                _covered = null;
                 break;
             case Assign:
-                Update(_assignments, id, new Assignment
-                {
-                    Category = Read<string>(Assign, id, "category"),
-                    Tag = Read<string>(Assign, id, "tag"),
-                    Reviewed = Read<bool?>(Assign, id, "reviewed") == true,
-                    NotTransfer = Read<bool?>(Assign, id, "notTransfer") == true,
-                    Suggestion = Read<Suggestion>(Assign, id, "suggestion"),
-                    Split = Read<List<SplitLine>>(Assign, id, "split"),
-                });
+                Update(_assignments, id, ReadAssignment(id, _store.Get));
                 break;
             case Node:
                 Update(_nodes, id, isDeleted || Read<string>(Node, id, "name") is not { } name ? null
@@ -181,6 +211,20 @@ public sealed partial class Workspace : IDisposable
         (_rows, _input) = (null, null);
     }
 
+    private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
+    {
+        T? Value<T>(string field) => Parse<T>(get(new Entry(Assign, id, field)));
+        return new Assignment
+        {
+            Category = Value<string>("category"),
+            Tag = Value<string>("tag"),
+            Reviewed = Value<bool?>("reviewed") == true,
+            NotTransfer = Value<bool?>("notTransfer") == true,
+            Suggestion = Value<Suggestion>("suggestion"),
+            Split = Value<List<SplitLine>>("split"),
+        };
+    }
+
     private static void Update<T>(Dictionary<string, T> values, string id, T? value) where T : class
     {
         if (value is null)
@@ -189,9 +233,11 @@ public sealed partial class Workspace : IDisposable
             values[id] = value;
     }
 
-    private T? Read<T>(string kind, string id, string field)
+    private T? Read<T>(string kind, string id, string field) => Parse<T>(_store.Get(new Entry(kind, id, field)));
+
+    private static T? Parse<T>(string? json)
     {
-        if (_store.Get(new Entry(kind, id, field)) is not { } json)
+        if (json is null)
             return default;
         try
         {
@@ -208,11 +254,11 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
-        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw)
+        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw, bool? Brief = null)
     {
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
-            t.SourceFile, t.SourceLine, t.RawLine);
+            t.SourceFile, t.SourceLine, t.RawLine, t.IsBrief ? true : null);
 
         public Transaction ToTransaction(string id) => new()
         {
@@ -230,6 +276,7 @@ public sealed partial class Workspace : IDisposable
             SourceFile = File,
             SourceLine = Line,
             RawLine = Raw,
+            IsBrief = Brief == true,
         };
 
         private static string? NullIfEmpty(string value) => value == "" ? null : value;

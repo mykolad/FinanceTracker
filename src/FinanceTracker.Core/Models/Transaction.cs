@@ -27,6 +27,12 @@ public sealed class Transaction
     /// <summary>The account's balance after this row, when the statement gives one.</summary>
     public decimal? BalanceAfter { get; init; }
 
+    /// <summary>
+    /// From a statement that leaves things out: Revolut's single-account one, which names neither the pocket
+    /// nor the bank's category. It makes way for the same row from a fuller statement (RevolutAccounts.Pair).
+    /// </summary>
+    public bool IsBrief { get; init; }
+
     /// <summary>Where the row came from: shown by "Show original CSV line".</summary>
     public string SourceFile { get; init; } = "";
     public int SourceLine { get; init; }

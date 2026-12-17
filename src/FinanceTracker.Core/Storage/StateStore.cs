@@ -88,9 +88,10 @@ public sealed class StateStore : IDisposable
     public IEnumerable<string> Kinds => _fields.Keys.Select(k => k.Kind).Distinct().ToList();
 
     /// <summary>Saves edits made on this PC, all or nothing, and returns the ones that changed something.</summary>
-    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes)
+    /// <param name="current">What an entry counts as now, where that isn't simply what is stored for it.</param>
+    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, string?>? current = null)
     {
-        var changes = writes.Where(w => Get(w.Entry) != w.Value)
+        var changes = writes.Where(w => (current ?? Get)(w.Entry) != w.Value)
             .Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value, NextStamp())).ToList();
         Save(changes, toOutbox: GetMeta("syncFolder") is not null);
         return changes;

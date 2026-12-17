@@ -50,8 +50,7 @@ IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new Re
 
 var transactions = new List<Transaction>();
 var seen = new HashSet<string>();
-// Revolut's single-account statements go last: they can't name a pocket, and where another
-// file has the same rows with the name, that one should be kept.
+// Revolut's single-account statements go last: a consolidated one has the same rows with more detail.
 foreach (var (file, parser) in files.Select(f => (File: f, Parser: parsers.FirstOrDefault(p => p.CanParse(f))))
              .OrderBy(f => f.Parser is RevolutAccountCsvParser).ThenBy(f => f.File))
 {
@@ -62,9 +61,20 @@ foreach (var (file, parser) in files.Select(f => (File: f, Parser: parsers.First
     }
 
     var result = parser.Read(file);
+    // Nothing but the running balance says whether this layout is complete, so it has to add up.
+    if (parser is RevolutAccountCsvParser && result.FailedChecks.Any())
+    {
+        Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: rows are missing or unreadable for {string.Join(", ", result.FailedChecks.Select(c => c.Account))}");
+        foreach (var problem in result.Problems)
+            Console.WriteLine($"     !  {problem.Message}");
+        continue;
+    }
+
     // The same row in two files, as in overlapping exports, counts once.
     var ids = TransactionId.ForFile(result.Transactions);
-    var parsed = result.Transactions.Where((_, i) => seen.Add(ids[i])).ToList();
+    var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).Where(t => seen.Add(t.Id)).ToList();
+    var covered = RevolutAccounts.Pair(transactions.Concat(parsed)).Select(p => p.Brief.Id).ToHashSet();
+    parsed.RemoveAll(t => covered.Contains(t.Id));
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
     Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");

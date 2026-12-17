@@ -22,9 +22,12 @@ public static class TransactionId
         var ids = new List<string>(rows.Count);
         foreach (var row in rows)
         {
-            var key = string.Join('|', row.Bank, RevolutAccounts.ForId(row.Bank, row.Account, row.Currency), row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            var key = string.Join('|', row.Bank, row.Account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
                 row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
+            // An id of its own, so neither statement's version of a row ever replaces the other.
+            if (row.IsBrief)
+                key += "|brief";
             var count = seen[key] = seen.GetValueOrDefault(key) + 1;
             ids.Add(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{key}|{count}")))[..24].ToLowerInvariant());
         }

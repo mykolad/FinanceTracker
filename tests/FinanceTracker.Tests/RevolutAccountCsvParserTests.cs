@@ -1,4 +1,5 @@
 using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
 using FinanceTracker.Models;
 using FinanceTracker.Parsing;
 using FinanceTracker.Storage;
@@ -70,28 +71,75 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     }
 
     [Fact]
-    public void What_the_user_said_about_a_row_stays_when_its_pocket_gets_a_name()
+    public void The_consolidated_statement_gives_the_banks_category_whichever_came_first()
+    {
+        Import(RevolutAccountSample);
+        Assert.Equal("", _workspace.Rows.Single(r => r.Tx.Description == "Lidl").Tx.BankCategory);
+        Assert.Equal("Top up", _workspace.Rows.Single(r => r.Tx.Description == "Top up by *0000").Tx.BankCategory);
+        Import(RevolutSample);
+        Assert.Equal("Groceries", _workspace.Rows.Single(r => r.Tx.Description == "Lidl").Tx.BankCategory);
+    }
+
+    [Fact]
+    public void What_the_user_said_about_either_version_of_a_row_counts_and_can_be_undone()
     {
         Import(RevolutAccountSample);
         var id = _workspace.Rows.Single(r => r.Tx.Description == "Booking.com").Id;
         _workspace.SetTag([id], "Private");
         Import(RevolutSample);
-        var row = _workspace.Rows.Single(r => r.Id == id);
+        var row = _workspace.Rows.Single(r => r.Tx.Description == "Booking.com");
         Assert.Equal(("Revolut Holiday (EUR)", "Private"), (row.Tx.Account, row.Tag));
+
+        var undo = _workspace.SetTag([row.Id], "Shared");
+        Assert.Equal("Shared", Booking().Tag);
+        _workspace.Undo(undo);
+        Assert.Equal("Private", Booking().Tag);
+        // Cleared means cleared: the older choice for the other version doesn't come back.
+        _workspace.SetTag([row.Id], null);
+        Assert.False(Booking().IsUserTag);
+
+        LedgerRow Booking() => _workspace.Rows.Single(r => r.Tx.Description == "Booking.com");
+    }
+
+    private static Transaction Payment(string id, string account, bool isBrief = false) => new()
+    {
+        Id = id, Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = $"Revolut {account} (EUR)", Description = "SHOP", Counterparty = "SHOP",
+        Amount = -5m, Currency = "EUR", IsBrief = isBrief,
+    };
+
+    [Fact]
+    public void Equal_payments_from_different_accounts_are_never_taken_for_one()
+    {
+        static string[] Covered(params Transaction[] rows) => RevolutAccounts.Pair(rows).Select(p => p.Brief.Id).ToArray();
+        var (one, two) = (Payment("b1", "Pockets", isBrief: true), Payment("b2", "Pockets", isBrief: true));
+
+        Assert.Equal(2, Parsing.TransactionId.ForFile([Payment("", "Holiday")]).Concat(Parsing.TransactionId.ForFile([Payment("", "Bills")])).Distinct().Count());
+        Assert.Equal(["b1", "b2"], Covered(one, two, Payment("f1", "Holiday"), Payment("f2", "Bills")));
+        // Only one pocket is known by name, so the other payment stays.
+        Assert.Equal(["b1"], Covered(one, two, Payment("f1", "Holiday")));
+        Assert.Empty(Covered(one, Payment("f1", "Personal Account"), Payment("f2", "Joint Account")));
+        Assert.Empty(Covered(Payment("b3", "Personal Account", isBrief: true), Payment("f1", "Holiday")));
     }
 
     [Fact]
-    public void The_same_payment_from_two_pockets_is_still_two()
+    public void Two_PCs_that_imported_different_layouts_agree_after_a_sync()
     {
-        Transaction From(string pocket) => new()
+        using var other = new Workspace(new StateStore(":memory:"));
+        Import(RevolutSample);
+        new StatementImporter(other).Import(RevolutAccountSample);
+        _workspace.Sync.Connect(_folder);
+        other.Sync.Connect(_folder);
+        foreach (var w in new[] { _workspace, other, _workspace })
         {
-            Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = $"Revolut {pocket} (EUR)", Description = "SHOP", Counterparty = "SHOP",
-            Amount = -5m, Currency = "EUR", SourceFile = "", SourceLine = 1, RawLine = "",
-        };
-        var named = TransactionId.ForFile([From("Holiday"), From("Bills")]);
-        Assert.Equal(2, named.Distinct().Count());
-        Assert.Equal(named, TransactionId.ForFile([From("Pockets"), From("Pockets")]));
-        Assert.DoesNotContain(TransactionId.ForFile([From("Personal Account")])[0], named);
+            var job = w.Sync.Prepare()!;
+            job.Run();
+            w.FinishSync(job);
+        }
+        foreach (var w in new[] { _workspace, other })
+        {
+            Assert.Equal(9, w.Rows.Count);
+            Assert.DoesNotContain(w.Rows, r => r.Tx.IsBrief);
+        }
     }
 
     [Fact]
@@ -118,9 +166,20 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
             + "Card Payment,Current,2026-01-05 10:00:00,,SHOP,-1.00,0.00,EUR,PENDING,\n"
             + "Interest,Deposit,2026-01-05 10:00:00,2026-01-05 10:00:00,Interest,1.00,0.00,EUR,COMPLETED,1.00\n"
             + "Card Payment,Current,2026-01-05 10:00:00,05/01/2026,SHOP,-1.00,0.00,EUR,COMPLETED,9.00\n"
-            + "Card Payment,Current,2026-01-05 10:00:00,2026-01-05 10:00:00,SHOP,-1.00,x,EUR,COMPLETED,9.00\n");
+            + "Card Payment,Current,2026-01-05 10:00:00,2026-01-05 10:00:00,SHOP,-1.00,x,EUR,COMPLETED,9.00\n"
+            + "Card Payment,Current,2026-01-05 10:00:00,2026-01-05 10:00:00,SHOP,-1.00,0.00,,COMPLETED,9.00\n");
         var result = _parser.Read(path);
         Assert.Empty(result.Transactions);
-        Assert.Equal([(2, "state"), (3, "product"), (4, "date"), (5, "fee")], result.Problems.Select(p => (p.Line, p.Field)));
+        Assert.Equal([(2, "state"), (3, "product"), (4, "date"), (5, "fee"), (6, "currency")], result.Problems.Select(p => (p.Line, p.Field)));
+    }
+
+    [Fact]
+    public void A_row_without_a_readable_balance_holds_the_file_back_even_at_the_end()
+    {
+        var text = File.ReadAllText(RevolutAccountSample).Replace("COMPLETED,2493.81", "COMPLETED,");
+        var file = Import(Write("no-balance.csv", text));
+        Assert.Equal(ImportStatus.Blocked, file.Status);
+        Assert.Equal("balance", Assert.Single(file.Result.Problems).Field);
+        Assert.Equal("Revolut Personal Account (EUR)", Assert.Single(file.Result.FailedChecks).Account);
     }
 }

@@ -144,7 +144,7 @@ public sealed partial class Workspace
         string? New(string? id) => id is not null && to.TryGetValue(id, out var target) ? target : id;
         bool Goes(string? id) => id is not null && to.ContainsKey(id);
 
-        foreach (var (id, a) in _assignments)
+        foreach (var (id, a) in Assignments())
         {
             if (Goes(a.Category))
                 yield return Set(Assign, id, "category", New(a.Category) ?? Assignment.Uncategorized);
