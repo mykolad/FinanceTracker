@@ -28,7 +28,8 @@ public sealed class Transaction
     public string Reference { get; init; } = "";
 
     /// <summary>The account's balance after this row, when the statement gives one.</summary>
-    public decimal? BalanceAfter { get; init; }
+    public decimal? BalanceAfter { get => _balanceAfter; init => _balanceAfter = value; }
+    private decimal? _balanceAfter;
 
     /// <summary>
     /// From a statement that leaves things out: Revolut's single-account one, which names neither the pocket
@@ -67,6 +68,13 @@ public sealed class Transaction
     {
         var copy = (Transaction)MemberwiseClone();
         copy._id = id;
+        return copy;
+    }
+
+    public Transaction WithBalance(decimal balance)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        copy._balanceAfter = balance;
         return copy;
     }
 }

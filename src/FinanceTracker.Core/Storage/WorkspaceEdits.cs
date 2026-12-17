@@ -245,8 +245,10 @@ public sealed partial class Workspace
     // --------------------------------------------------------------- imports
 
     public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions) =>
-        Commit(transactions.SelectMany(t => new[] { Set(Tx, t.Id, Doc, StoredTransaction.From(t)), Set<bool?>(Tx, t.Id, Deleted, null) })
+        Commit(transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t)), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
             .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList());
+
+    private static string KindOf(Transaction t) => t.IsBrief ? BriefTx : Tx;
 
     public UndoStep SaveFormat(string id, CsvFormat format) => Commit([Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)]);
 

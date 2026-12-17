@@ -211,6 +211,7 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     [Theory]
     [InlineData("Card Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00", "currency")]
     [InlineData("Card Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00:00,SHOP,-1.00,0.00,EUR,COMPL", "state")]
+    [InlineData("Card Payment,,2026-01-21 10:00:00,2026-01-21 10:00:00,SHOP,-1.00,0.00,EUR,COMPLETED,2492.81", "product")]
     public void A_file_cut_off_in_its_last_row_is_held_back(string lastRow, string field)
     {
         var file = Import(Write("cut-off.csv", File.ReadAllText(RevolutAccountSample).TrimEnd() + "\n" + lastRow));
@@ -298,5 +299,40 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
 
         var again = Import(Consolidated("year-again.csv", [.. january, .. later]));
         Assert.Equal((ImportStatus.Imported, 0, 5), (again.Status, again.NewRowIds.Count, again.DuplicateRows));
+    }
+
+    [Fact]
+    public void A_balance_the_consolidated_statement_left_out_is_worked_out_from_the_others()
+    {
+        var text = File.ReadAllText(RevolutSample).ReplaceLineEndings("\n").Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,");
+        Import(Write("blank.csv", text));
+        Assert.Equal(1243.81m, _workspace.Rows.Single(r => r.Tx.Description == "Spotify").Tx.BalanceAfter);
+        Import(RevolutAccountSample);
+        Assert.Equal(9, _workspace.Rows.Count);
+
+        // Where the others don't confirm it, the file is held back rather than counted twice later.
+        var unclear = Import(Write("unclear.csv", text.Replace("\"€1,254.80\"", "\"€1,255.80\"")));
+        Assert.Equal(ImportStatus.Blocked, unclear.Status);
+    }
+
+    [Fact]
+    public void Rows_of_a_single_account_are_stored_where_an_older_version_does_not_look()
+    {
+        var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        new StatementImporter(w).Import(RevolutAccountSample);
+        Assert.Empty(store.Ids("tx"));
+        Assert.Equal(7, w.Rows.Count);
+    }
+
+    [Fact]
+    public void Two_currencies_with_as_many_rows_are_settled_by_name_not_by_order()
+    {
+        Transaction In(string id, string currency) => new()
+        {
+            Id = id, Date = new DateOnly(2026, 1, 5), Bank = "SEB", Account = "SEB", Description = id, Amount = -1m, Currency = currency,
+        };
+        _workspace.AddImport(new ImportRecord("x", "x.csv", "SEB", "", "", "", 2, 2, 0, []), [In("a", "USD"), In("b", "EUR")]);
+        Assert.Equal("EUR", _workspace.BaseCurrency);
     }
 }

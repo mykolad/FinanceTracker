@@ -57,6 +57,7 @@ public sealed class RevolutAccountCsvParser : IStatementParser
             if (RevolutAccounts.FromProduct(row.At(Product), row.At(Currency)) is not { } account)
             {
                 problems.Add(new RowProblem(row.Line, "product", row.At(Product), row.Raw, "Expected Current or Savings."));
+                incomplete.Add((Bank, row.At(Currency)));
                 continue;
             }
             if (!DateTime.TryParseExact(row.At(Completed), "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var completed))

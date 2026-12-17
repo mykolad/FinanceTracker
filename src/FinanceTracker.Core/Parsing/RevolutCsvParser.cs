@@ -149,7 +149,32 @@ public sealed partial class RevolutCsvParser : IStatementParser
             checks.Add(new BalanceCheck(accountName, accountCurrency, opening, closing,
                 transactions.Where(t => t.Account == accountName).Sum(t => t.Amount)));
         }
-        return new StatementParseResult(transactions, problems, checks);
+        return new StatementParseResult(transactions, problems, WithBalances(transactions, checks));
+    }
+
+    // A row without a balance of its own gets the one that follows from the opening balance, as long as
+    // every other balance and the closing one agree. Without it the row can't be told from its copy in a
+    // single-account statement (RevolutAccounts.Pair), so where that fails the account doesn't pass.
+    private static List<BalanceCheck> WithBalances(List<Transaction> transactions, List<BalanceCheck> checks)
+    {
+        foreach (var rows in transactions.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)).ToList())
+        {
+            if (rows.All(r => r.Tx.BalanceAfter is not null))
+                continue;
+            var at = checks.FindIndex(c => (c.Account, c.Currency) == rows.Key);
+            var balance = at < 0 ? 0m : checks[at].Opening;
+            var balances = rows.Select(r => balance += r.Tx.Amount).ToList();
+            if (at >= 0 && checks[at].Passed && rows.Zip(balances).All(r => r.First.Tx.BalanceAfter is not { } stated || stated == r.Second))
+            {
+                foreach (var (row, follows) in rows.Zip(balances))
+                    transactions[row.Index] = row.Tx.WithBalance(follows);
+                continue;
+            }
+            var check = at < 0 ? new BalanceCheck(rows.Key.Account, rows.Key.Currency, 0m, 0m, 0m) : checks[at];
+            checks.RemoveAll(c => c == check);
+            checks.Add(check with { HasGap = true });
+        }
+        return checks;
     }
 
     /// <summary>

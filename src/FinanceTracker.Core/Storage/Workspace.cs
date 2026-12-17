@@ -29,6 +29,9 @@ public sealed partial class Workspace : IDisposable
         Converters = { new JsonStringEnumConverter() },
     };
 
+    // Rows of a single-account statement have a kind of their own. A version of the app that doesn't know
+    // they can stand for another row would count both.
+    private const string BriefTx = "briefTx";
     private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export";
     private const string Doc = "doc", Deleted = "deleted";
 
@@ -134,7 +137,7 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>The currency totals are in: the one most rows have.</summary>
     public string BaseCurrency =>
-        Shown().GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? "EUR";
+        Shown().GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
 
@@ -229,8 +232,8 @@ public sealed partial class Workspace : IDisposable
         var isDeleted = Read<bool?>(kind, id, Deleted) == true;
         switch (kind)
         {
-            case Tx:
-                Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(Tx, id, Doc)?.ToTransaction(id));
+            case Tx or BriefTx:
+                Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(kind, id, Doc)?.ToTransaction(id, isBrief: kind == BriefTx));
                 (_pairs, _covered) = (null, null);
                 break;
             case Assign:
@@ -307,13 +310,13 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
-        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw, bool? Brief = null)
+        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw)
     {
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
-            t.SourceFile, t.SourceLine, t.RawLine, t.IsBrief ? true : null);
+            t.SourceFile, t.SourceLine, t.RawLine);
 
-        public Transaction ToTransaction(string id) => new()
+        public Transaction ToTransaction(string id, bool isBrief) => new()
         {
             Id = id,
             Date = DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -329,7 +332,7 @@ public sealed partial class Workspace : IDisposable
             SourceFile = File,
             SourceLine = Line,
             RawLine = Raw,
-            IsBrief = Brief == true,
+            IsBrief = isBrief,
         };
 
         private static string? NullIfEmpty(string value) => value == "" ? null : value;
