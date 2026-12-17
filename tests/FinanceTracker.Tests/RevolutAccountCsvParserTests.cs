@@ -607,6 +607,10 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         var clean = Import(good);
         importer.UndoImportAnyway(files[1], [.. files, clean]);
         Assert.Equal(7m, _workspace.Rows.Single(r => r.Tx.Description == "B").Tx.BalanceAfter);
+        // With that one gone as well, the first import still knows the row as its own.
+        importer.UndoImportAnyway(clean, [.. files, clean]);
+        importer.UndoImportAnyway(files[0], [.. files, clean]);
+        Assert.Empty(_workspace.Rows);
     }
 
     [Theory]

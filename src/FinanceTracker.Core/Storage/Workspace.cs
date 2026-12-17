@@ -290,10 +290,10 @@ public sealed partial class Workspace : IDisposable
             // Where the second wrote the row as well, what was there before it was the first one's.
             to.Previous.RemoveAll(p => p.Entry == entry);
             to.Previous.Add((entry, value));
-            if (entry.Kind == Import && !from.Replaced.TryGetValue(entry, out _))
+            if (from.Replaced.TryGetValue(entry, out var before))
+                to.Replaced[entry] = before;
+            else
                 to.Replaced.Remove(entry);
-            else if (entry.Kind == Import)
-                to.Replaced[entry] = from.Replaced[entry];
             if (from.Written.TryGetValue(entry, out var stamp))
                 to.Written.TryAdd(entry, stamp);
         }
