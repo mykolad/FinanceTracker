@@ -560,6 +560,21 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     }
 
     [Fact]
+    public void A_row_stored_without_its_balance_is_still_matched_to_its_copy()
+    {
+        var full = Payment("f1", "Personal Account");
+        var brief = Payment("b1", "Personal Account", isBrief: true, balance: 10m);
+        Assert.True(Assert.Single(RevolutAccounts.Pair([brief, full])) is { IsSure: true });
+        Assert.Empty(RevolutAccounts.Added([full], [brief]));
+        Assert.Empty(RevolutAccounts.Added([brief], [full]));
+        // Another equal payment is still one more, and the one with the right balance goes first.
+        var second = Payment("b2", "Personal Account", isBrief: true, balance: 5m);
+        Assert.Equal(2, RevolutAccounts.Counted([brief, second, full]).Count);
+        Assert.Equal("f2", RevolutAccounts.Pair([brief, full, Payment("f2", "Personal Account", balance: 10m)]).Single().Full.Id);
+        Assert.Single(RevolutAccounts.Added([full], [brief, second]));
+    }
+
+    [Fact]
     public void Balances_without_a_summary_are_checked_against_each_other()
     {
         static string Statement(string second) => "Consolidated statement\n\nCurrent Accounts Transaction Statements\n\nPersonal Account (EUR)\nDate,Description,Category,Amount,Balance\n"

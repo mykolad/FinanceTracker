@@ -41,13 +41,20 @@ public static partial class RevolutAccounts
         if (!revolut.Any(t => t.IsBrief))
             return [];
         var full = revolut.Where(t => !t.IsBrief).ToLookup(Key);
-        // By id, so every PC pairs them alike.
-        return revolut.Where(t => t.IsBrief).GroupBy(Key).SelectMany(g =>
-        {
-            var (briefs, fulls) = (g.OrderBy(t => t.Id, StringComparer.Ordinal).ToList(), full[g.Key].OrderBy(t => t.Id, StringComparer.Ordinal).ToList());
-            return briefs.Zip(fulls, (brief, other) => new StatementPair(brief, other, IsSure: briefs.Count == 1 && fulls.Count == 1));
-        }).ToList();
+        var pairs = Match(revolut.Where(t => t.IsBrief).GroupBy(Key), full).ToList();
+        // A consolidated row stored without its balance is still the same payment when nothing else differs.
+        var paired = pairs.Select(p => p.Brief.Id).ToHashSet();
+        var noBalance = revolut.Where(t => !t.IsBrief && !IsPocket(t) && t.BalanceAfter is null).ToLookup(LooseKey);
+        pairs.AddRange(Match(revolut.Where(t => t.IsBrief && !IsPocket(t) && !paired.Contains(t.Id)).GroupBy(LooseKey), noBalance));
+        return pairs;
     }
+
+    // By id, so every PC pairs them alike.
+    private static IEnumerable<StatementPair> Match<TKey>(IEnumerable<IGrouping<TKey, Transaction>> brief, ILookup<TKey, Transaction> full) => brief.SelectMany(g =>
+    {
+        var (briefs, fulls) = (g.OrderBy(t => t.Id, StringComparer.Ordinal).ToList(), full[g.Key].OrderBy(t => t.Id, StringComparer.Ordinal).ToList());
+        return briefs.Zip(fulls, (b, f) => new StatementPair(b, f, IsSure: briefs.Count == 1 && fulls.Count == 1));
+    });
 
     /// <summary>The rows that count: all but those a consolidated statement has too.</summary>
     public static List<Transaction> Counted(IReadOnlyCollection<Transaction> transactions)
@@ -67,15 +74,26 @@ public static partial class RevolutAccounts
         (existing, incoming) = (existing.Where(t => t.Bank == Bank).ToList(), incoming.Where(t => t.Bank == Bank).ToList());
         var (before, after) = (Counted(existing), Counted([.. existing, .. incoming]));
         var (idsBefore, idsAfter) = (before.Select(t => t.Id).ToHashSet(), after.Select(t => t.Id).ToHashSet());
-        var replaced = before.Where(t => !idsAfter.Contains(t.Id)).CountBy(Key).ToDictionary();
-        return after.Where(t => !idsBefore.Contains(t.Id)).GroupBy(Key)
-            .SelectMany(g => g.Skip(replaced.GetValueOrDefault(g.Key))).Select(t => t.Id).Concat(others).ToList();
+        var fresh = after.Where(t => !idsBefore.Contains(t.Id)).GroupBy(LooseKey).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var old in before.Where(t => !idsAfter.Contains(t.Id)))
+        {
+            if (!fresh.TryGetValue(LooseKey(old), out var same))
+                continue;
+            var at = same.FindIndex(t => Key(t) == Key(old));
+            if (at < 0)
+                at = same.FindIndex(t => t.BalanceAfter is null);
+            if (at >= 0)
+                same.RemoveAt(at);
+        }
+        return fresh.Values.SelectMany(g => g).Select(t => t.Id).Concat(others).ToList();
     }
 
     // Both statements give an account of its own the same running balance, which tells equal payments
     // apart. For pockets the single-account one only has the balance of all together.
     private static (DateOnly, decimal, string, string, string, decimal?) Key(Transaction t) =>
         IsPocket(t) ? (t.Date, t.Amount, t.Currency, t.Description, "", null) : (t.Date, t.Amount, t.Currency, t.Description, t.Account, t.BalanceAfter);
+
+    private static (DateOnly, decimal, string, string, string, decimal?) LooseKey(Transaction t) => Key(t) with { Item6 = null };
 
     /// <summary>Whether a row is from a pocket. Every name but the bank's own two is one, as the user can call pockets anything.</summary>
     public static bool IsPocket(Transaction t) => !OwnAccounts.Any(a => t.Account == Name(a, t.Currency));

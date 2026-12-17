@@ -72,7 +72,16 @@ foreach (var file in files.OrderBy(f => f))
 
     // The same row in two files, as in overlapping exports, counts once.
     var ids = TransactionId.ForFile(result.Transactions, known.Values);
-    var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).Where(t => known.TryAdd(t.Id, t)).ToList();
+    var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).ToList();
+    // A copy from an account that adds up can have the balance that the first one was left without. It is what
+    // tells the row from an equal payment in the next file.
+    var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
+    foreach (var copy in parsed.Where(t => t.BalanceAfter is not null && !failed.Contains((t.Account, t.Currency)) && known.GetValueOrDefault(t.Id) is { BalanceAfter: null }))
+    {
+        var first = known[copy.Id];
+        transactions[transactions.IndexOf(first)] = known[copy.Id] = first.WithBalance(copy.BalanceAfter!.Value);
+    }
+    parsed = parsed.Where(t => known.TryAdd(t.Id, t)).ToList();
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
     Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
