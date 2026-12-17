@@ -97,6 +97,21 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8C6;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Split like before" />
+                        <TextBlock Text="When the merchant and the amount are the same as a transaction you split" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="SplitSwitch" Grid.Column="2" VerticalAlignment="Center" OnContent="On" OffContent="Off" Toggled="OnSplitToggled" AutomationProperties.Name="Split like before" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE77B;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Your name on bank statements" />

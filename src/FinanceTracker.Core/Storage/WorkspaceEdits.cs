@@ -14,25 +14,69 @@ public sealed partial class Workspace
     // ------------------------------------------------------------------ rows
 
     public UndoStep SetCategory(IEnumerable<string> rowIds, string? categoryId) =>
-        Commit(rowIds.Select(id => Set(Assign, id, "category", categoryId)));
+        Decide(rowIds, id => [Set(Assign, id, "category", categoryId)]);
 
-    public UndoStep SetTag(IEnumerable<string> rowIds, string? tag) =>
-        Commit(rowIds.Select(id => Set(Assign, id, "tag", tag)));
+    public UndoStep SetTag(IEnumerable<string> rowIds, string? tag)
+    {
+        var ids = rowIds.ToHashSet();
+        // The user is tagging the row as it stands, so a category it only has from past choices is
+        // kept too. It would otherwise fall back to what the rules say.
+        var learned = Rows.Where(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, IsSplit: false }).ToDictionary(r => r.Id, r => r.CategoryId);
+        return Decide(ids, id => learned.TryGetValue(id, out var category)
+            ? [Set(Assign, id, "category", category), Set(Assign, id, "tag", tag)] : [Set(Assign, id, "tag", tag)]);
+    }
 
     public UndoStep SetCategoryAndTag(IEnumerable<string> rowIds, string? categoryId, string? tag) =>
-        Commit(rowIds.SelectMany(id => new[] { Set(Assign, id, "category", categoryId), Set(Assign, id, "tag", tag) }));
+        Decide(rowIds, id => [Set(Assign, id, "category", categoryId), Set(Assign, id, "tag", tag)]);
 
-    public UndoStep MarkReviewed(IEnumerable<string> rowIds) =>
-        Commit(rowIds.Select(id => Set<bool?>(Assign, id, "reviewed", true)));
+    private UndoStep Decide(IEnumerable<string> rowIds, Func<string, IEnumerable<(Entry, string?)>> writes)
+    {
+        var now = _store.NextStamp();
+        return Commit(rowIds.SelectMany(id => writes(id).Append(Set(Assign, id, DecidedAt, now))).ToList());
+    }
+
+    public UndoStep MarkReviewed(IEnumerable<string> rowIds)
+    {
+        var ids = rowIds.ToHashSet();
+        // What past choices say about a row changes as the user makes new ones. Accepting it settles it.
+        var guessed = Rows.Where(r => ids.Contains(r.Id) && r.IsFromPastChoices).ToDictionary(r => r.Id);
+        return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? Writes(id, r.Tx.Amount, new PastChoice(r.CategoryId, r.Tag, r.Split, 1)) : [])
+            .Append(Set<bool?>(Assign, id, "reviewed", true)));
+    }
+
+    /// <summary>Does with rows what the user did with the merchant before.</summary>
+    public UndoStep Choose(IEnumerable<LedgerRow> rows, PastChoice choice)
+    {
+        var amounts = rows.ToDictionary(r => r.Id, r => r.Tx.Amount);
+        return Decide(amounts.Keys, id => Writes(id, amounts[id], choice));
+    }
+
+    private static IEnumerable<(Entry, string?)> Writes(string rowId, decimal amount, PastChoice choice)
+    {
+        if (!choice.IsSplit)
+            return [Set(Assign, rowId, "category", choice.CategoryId), Set(Assign, rowId, "tag", choice.Tag), Set<List<SplitLine>>(Assign, rowId, "split", null)];
+        if (choice.Split.Sum(l => l.Amount) != amount)
+            throw new ArgumentException("The lines must add up to the transaction.", nameof(choice));
+        return [Set(Assign, rowId, "split", choice.Split.ToList())];
+    }
 
     public UndoStep SetNotTransfer(string rowId) => Commit([Set<bool?>(Assign, rowId, "notTransfer", true)]);
 
-    /// <summary>Splits a transaction, or joins it again when <paramref name="lines"/> is null.</summary>
-    public UndoStep Split(LedgerRow row, List<SplitLine>? lines)
+    public UndoStep Split(LedgerRow row, List<SplitLine> lines)
     {
-        if (lines is not null && (lines.Count < 2 || lines.Sum(l => l.Amount) != row.Tx.Amount))
+        if (lines.Count < 2 || lines.Sum(l => l.Amount) != row.Tx.Amount)
             throw new ArgumentException("The lines must add up to the transaction.", nameof(lines));
-        return Commit([Set(Assign, row.Id, "split", lines)]);
+        return Decide([row.Id], id => [Set(Assign, id, "split", lines)]);
+    }
+
+    /// <summary>
+    /// Makes a split transaction whole again, filed as its largest line was. It has to be filed as
+    /// something: with nothing said about it, an earlier split of the same amount would split it again.
+    /// </summary>
+    public UndoStep Join(LedgerRow row)
+    {
+        var line = row.Split.MaxBy(l => Math.Abs(l.Amount)) ?? throw new ArgumentException("The transaction isn't split.", nameof(row));
+        return Decide([row.Id], id => Writes(id, row.Tx.Amount, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)));
     }
 
     public UndoStep SetSuggestions(IEnumerable<(string RowId, Suggestion Suggestion)> suggestions) =>
@@ -40,7 +84,7 @@ public sealed partial class Workspace
 
     // ----------------------------------------------------------------- rules
 
-    public UndoStep SaveRules(IEnumerable<AppRule> rules) => Commit(rules.SelectMany(Writes));
+    public UndoStep SaveRules(IEnumerable<AppRule> rules) => Commit(rules.SelectMany(Writes).ToList());
 
     public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
 
@@ -54,8 +98,10 @@ public sealed partial class Workspace
     public UndoStep Reorder(IReadOnlyList<string> ruleIds) =>
         Commit(ruleIds.Select((id, i) => Set<double?>(RuleEntry, id, "order", i)));
 
-    private static IEnumerable<(Entry, string?)> Writes(AppRule rule) =>
-        [Set(RuleEntry, rule.Id, Doc, rule), Set<double?>(RuleEntry, rule.Id, "order", rule.Order), Set<bool?>(RuleEntry, rule.Id, Deleted, null)];
+    // Saving a rule as it was isn't a new decision, so it leaves what was learned since alone.
+    private IEnumerable<(Entry, string?)> Writes(AppRule rule) => _rules.TryGetValue(rule.Id, out var saved) && saved.SameAs(rule)
+        ? [Set<bool?>(RuleEntry, rule.Id, Deleted, null)] :
+        [Set(RuleEntry, rule.Id, Doc, rule), Set(RuleEntry, rule.Id, ChangedAt, _store.NextStamp()), Set<double?>(RuleEntry, rule.Id, "order", rule.Order), Set<bool?>(RuleEntry, rule.Id, Deleted, null)];
 
     // ------------------------------------------------------------ categories
 

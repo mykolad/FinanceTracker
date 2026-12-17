@@ -11,12 +11,13 @@ public sealed record LedgerInput(
     IReadOnlyList<Transaction> Transactions,
     CategoryTree Tree,
     IReadOnlyList<AppRule> Rules,
-    IReadOnlyDictionary<string, Assignment> Assignments);
+    IReadOnlyDictionary<string, Assignment> Assignments,
+    bool SplitLikeBefore = true);
 
 /// <summary>
 /// Works out every row from the bank's data, the rules and what the user has said. Nothing it
 /// decides is stored, which is what keeps the order of precedence safe: the user's own choice,
-/// then the rules, then a suggestion. Re-running the rules can't overwrite a choice, and a
+/// then the rules, then what the user did with the merchant before, then a suggestion. Re-running the rules can't overwrite a choice, and a
 /// rule can be tried out by building the ledger with it.
 /// </summary>
 public static class LedgerBuilder
@@ -29,9 +30,73 @@ public static class LedgerBuilder
         var rows = input.Transactions
             .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules))
             .ToList();
+        ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules),
+            (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
         PairTransfers(rows);
         FindLikelyTransfers(rows, input);
         return rows;
+    }
+
+    private static readonly Dictionary<string, Assignment> NoAssignments = [];
+
+    /// <summary>
+    /// Files rows the way the user filed the same merchant before. That reaches rows no rule covers,
+    /// and rows of a merchant whose rule the user keeps correcting. What isn't consistent is only a
+    /// guess, for the user to confirm.
+    /// </summary>
+    private static void ApplyPastChoices(List<LedgerRow> rows, LedgerInput input,
+        Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule)
+    {
+        static RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
+            ? new RuleChoice(new PastChoice(row.CategoryId, row.Tag, [], 0), row.RuleId, row.RuleChangedAt) : null;
+
+        var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tagRule);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            // A rule that leaves rows Uncategorized asks for a decision each time, so there a past choice is only offered.
+            if (Habits.IsDecided(row) || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
+                continue;
+            if (habits.For(row.Tx, Choice(row), input.SplitLikeBefore) is { } habit)
+                rows[i] = Refile(row, habit, input.Tree, tagRule);
+        }
+    }
+
+    private static LedgerRow Refile(LedgerRow row, Habit habit, CategoryTree tree, Func<Transaction, string?, AppRule?> tagRule)
+    {
+        var best = Habits.Retagged(habit.Best, row.Tx, tagRule);
+        // The rule may have been meant for the merchant's other payments, so the user confirms it once.
+        if (best.IsSplit && best.Key != habit.Best.Key)
+            habit = habit with { IsCertain = false, Choices = [best, .. habit.Choices.Take(Habits.ChoicesOffered - 1)] };
+        var section = best.CategoryId is null ? null : tree.SectionOf(best.CategoryId);
+        // Never out of spending without a rule or the user's word for this very row.
+        var isOnlyOffered = habit.IsOnlyOffered || section is CategoryTree.Transfers or CategoryTree.Investments
+            || best.Split.Any(l => tree.Leaf(l.CategoryId) is { } leaf && tree.SectionOf(leaf.Id) is CategoryTree.Transfers or CategoryTree.Investments)
+            || (row.CategoryId is null && row.RuleName != "")
+            // A split has tags of its own, which would set aside the one the user gave this row.
+            || (row.IsUserTag && best.Split.Any(l => l.Tag != row.Tag));
+        var isAsTheRuleSays = row.Source is RowSource.Rule or RowSource.Learned && !best.IsSplit && best.CategoryId == row.CategoryId && best.Tag == row.Tag;
+        var keepsRow = isOnlyOffered || (isAsTheRuleSays && habit.IsCertain);
+        var filed = new LedgerRow
+        {
+            Tx = row.Tx,
+            CategoryId = keepsRow ? row.CategoryId : best.CategoryId,
+            SectionId = keepsRow ? row.SectionId : section,
+            Tag = keepsRow || row.IsUserTag ? row.Tag : best.Tag,
+            Source = keepsRow ? row.Source : habit.IsCertain ? RowSource.Learned : RowSource.Suggested,
+            Confidence = keepsRow ? row.Confidence : habit.IsCertain ? Confidence.High : Confidence.Medium,
+            Reason = keepsRow ? row.Reason : habit.Reason,
+            RuleName = keepsRow ? row.RuleName : "",
+            TagRuleName = keepsRow ? row.TagRuleName : "",
+            IsUserTag = row.IsUserTag,
+            Suggestion = row.Suggestion,
+            Split = keepsRow ? [] : best.Split,
+            PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
+            IsFromPastChoices = !keepsRow,
+        };
+        filed.Parts = filed.IsSplit ? filed.Split.Select(l => Part(filed, l, tree)).ToList()
+            : [new LedgerPart(filed, filed.CategoryId, filed.SectionId, filed.Tag, filed.Tx.Amount)];
+        return filed;
     }
 
     internal static List<CompiledRule> Compile(IEnumerable<AppRule> rules, RuleKind kind) =>
@@ -54,6 +119,7 @@ public static class LedgerBuilder
         var source = userChose ? RowSource.You : RowSource.None;
         var reason = userChose ? "You chose this category." : isLost ? "The category you chose was deleted." : "";
         var ruleName = "";
+        var (ruleId, ruleChangedAt) = ("", "");
         var confidence = Confidence.High;
 
         if (!userChose && !isLeftOpen)
@@ -64,6 +130,7 @@ public static class LedgerBuilder
                 // keeps a suggestion out: the user asked to decide these by hand.
                 categoryId = tree.Leaf(rule.CategoryId)?.Id;
                 ruleName = rule.Name;
+                (ruleId, ruleChangedAt) = (rule.Id, rule.ChangedAt);
                 reason = $"{(rule.Learned ? "Learned rule" : "Rule")} '{rule.Name}'";
                 if (categoryId is not null)
                     source = rule.Learned ? RowSource.Learned : RowSource.Rule;
@@ -77,7 +144,7 @@ public static class LedgerBuilder
 
         var sectionId = categoryId is null ? null : tree.SectionOf(categoryId);
         var split = assignment.Split is { Count: > 1 } lines && lines.Sum(l => l.Amount) == tx.Amount ? lines : [];
-        var (tag, tagRuleName) = TagFor(tx, assignment, tree, matcher, tagRules, categoryId, sectionId);
+        var (tag, tagRule) = TagFor(tx, assignment, tree, matcher, tagRules, categoryId, sectionId);
 
         var row = new LedgerRow
         {
@@ -89,7 +156,10 @@ public static class LedgerBuilder
             Confidence = confidence,
             Reason = split.Count > 0 ? "You split this transaction." : reason,
             RuleName = ruleName,
-            TagRuleName = tagRuleName,
+            TagRuleName = tagRule?.Name ?? "",
+            RuleId = ruleId,
+            RuleChangedAt = ruleChangedAt,
+            DecidedAt = assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
             IsReviewed = assignment.Reviewed,
@@ -112,16 +182,16 @@ public static class LedgerBuilder
     }
 
     /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none.</summary>
-    private static (string? Tag, string RuleName) TagFor(Transaction tx, Assignment assignment, CategoryTree tree,
+    private static (string? Tag, AppRule? Rule) TagFor(Transaction tx, Assignment assignment, CategoryTree tree,
         RuleMatcher matcher, List<CompiledRule> tagRules, string? categoryId, string? sectionId)
     {
         if (sectionId == CategoryTree.Transfers)
-            return (null, "");
+            return (null, null);
         if (assignment.Tag is { } chosen)
-            return (chosen, "");
+            return (chosen, null);
         if (tagRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, categoryId))?.Rule is { } rule)
-            return (rule.Tag, rule.Name);
-        return (categoryId is null ? null : tree.DefaultTag(categoryId), "");
+            return (rule.Tag, rule);
+        return (categoryId is null ? null : tree.DefaultTag(categoryId), null);
     }
 
     // Only rows filed as transfers may pair: two unrelated payments of the same round amount are

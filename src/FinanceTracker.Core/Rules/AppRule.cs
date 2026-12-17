@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
@@ -31,9 +32,16 @@ public sealed record AppRule
 
     public string? Tag { get; init; }
 
+    /// <summary>The <see cref="ChangedAt"/> of a rule being tried out: later than anything stored.</summary>
+    public const string JustNow = "~";
+
+    /// <summary>When it was last saved, in the store's clock: a choice the user made before then is no argument against the rule.</summary>
+    [JsonIgnore]
+    public string ChangedAt { get; init; } = "";
+
     /// <summary>Whether two rules say the same. Records compare their lists by reference, which is no use here.</summary>
     public bool SameAs(AppRule other) =>
-        this == other with { Conditions = Conditions }
+        this == other with { Conditions = Conditions, ChangedAt = ChangedAt }
         && Conditions.Count == other.Conditions.Count
         && Conditions.Zip(other.Conditions).All(p => p.First.Field == p.Second.Field && p.First.Op == p.Second.Op && p.First.Values.SequenceEqual(p.Second.Values));
 

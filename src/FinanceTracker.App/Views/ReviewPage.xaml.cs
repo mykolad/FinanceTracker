@@ -88,7 +88,12 @@ public sealed partial class ReviewPage : Page
             .ToList();
         if (isTransfers)
             wanted = PairsTogether(wanted);
+        var isGrouped = ByMerchant.IsChecked == true && !isTransfers;
+        Layout.IsGrouped = Ui.Show(isGrouped);
+        if (isGrouped)
+            wanted = MerchantsTogether(wanted);
         Show(wanted);
+        TitleGroups(isGrouped);
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
         NothingText.Text = words.Length > 0 ? "No row matches your search." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
@@ -118,6 +123,24 @@ public sealed partial class ReviewPage : Page
                 result.Add(other);
         }
         return result;
+    }
+
+    // Merchants with the most rows first; those with one row keep their place at the end.
+    private static List<LedgerRow> MerchantsTogether(List<LedgerRow> rows) =>
+        rows.GroupBy(r => Merchant.GroupKey(r.Tx)).OrderByDescending(g => g.Count()).SelectMany(g => g).ToList();
+
+    private void TitleGroups(bool isGrouped)
+    {
+        var groups = _shown.GroupBy(r => Merchant.GroupKey(r.Row.Tx)).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var row in _shown)
+        {
+            var group = groups[Merchant.GroupKey(row.Row.Tx)];
+            var currencies = group.Select(r => r.Row.Tx.Currency).Distinct().ToList();
+            row.GroupTitle = !isGrouped || group.Count == 1 || group[0] != row ? ""
+                : $"{Merchant.Stem(Merchant.Text(row.Row.Tx))} · {Ui.Rows(group.Count)}{(currencies.Count == 1 ? $" · {Money.Format(group.Sum(r => r.Row.Tx.Amount), currencies[0])}" : "")}";
+            if (!isGrouped)
+                row.IsTicked = false;
+        }
     }
 
     // Changes the list in place rather than refilling it, so the scroll position, the focus and the
@@ -198,8 +221,9 @@ public sealed partial class ReviewPage : Page
         if (categoryId is null)
             return;
         _changed.Add(row.Id);
+        var isMixed = row.Row.PastChoices.Count > 1;
         // Also when it's the category already shown: choosing it makes it the user's own.
-        Ask(row, Data.SetCategory([row.Id], categoryId));
+        Ask(row, Data.SetCategory([row.Id], categoryId), isMixed);
     }
 
     private void OnSharedClick(object sender, RoutedEventArgs e) => SetTag(RowOf(sender), Tags.Shared);
@@ -211,18 +235,75 @@ public sealed partial class ReviewPage : Page
         if (row.Row.Tag == tag)
             return;
         _changed.Add(row.Id);
-        Ask(row, Data.SetTag([row.Id], tag));
+        var isMixed = row.Row.PastChoices.Count > 1;
+        Ask(row, Data.SetTag([row.Id], tag), isMixed);
     }
 
-    private void Ask(ReviewRow row, UndoStep change)
+    private void OnChoice(object sender, RoutedEventArgs e)
+    {
+        var chip = (ChoiceChip)((FrameworkElement)sender).Tag;
+        _changed.Add(chip.Row.Id);
+        var undo = Data.Choose([chip.Row.Row], chip.Choice);
+        if (_shown.Contains(chip.Row))
+            chip.Row.Say(chip.Choice.IsSplit ? "Split as before." : $"Filed as {chip.Details}.", undo);
+        else
+            TellAbove($"'{chip.Row.Description}' is filed as {chip.Details}.", undo);
+    }
+
+    private void OnGroupCategory(object sender, RoutedEventArgs e)
+    {
+        var first = RowOf(sender);
+        CategoryPicker.Show((FrameworkElement)sender, null, new PickerOptions(), id =>
+        {
+            if (id is null)
+                return;
+            var rows = Chosen(first);
+            if (rows.Count > 0)
+                TellAbove($"{Ui.Rows(rows.Count)} filed as {Data.Tree.Path(id)}.", Data.SetCategory(rows, id));
+        });
+    }
+
+    private void OnGroupShared(object sender, RoutedEventArgs e) => TagGroup(RowOf(sender), Tags.Shared);
+
+    private void OnGroupPrivate(object sender, RoutedEventArgs e) => TagGroup(RowOf(sender), Tags.Private);
+
+    private void TagGroup(ReviewRow first, string tag)
+    {
+        var rows = Chosen(first);
+        if (rows.Count > 0)
+            TellAbove($"{Ui.Rows(rows.Count)} tagged {tag}.", Data.SetTag(rows, tag));
+    }
+
+    // The ticked rows of a merchant's group, or all of it when none is ticked. A split row keeps its lines.
+    private List<string> Chosen(ReviewRow first)
+    {
+        var key = Merchant.GroupKey(first.Row.Tx);
+        var group = _shown.Where(r => Merchant.GroupKey(r.Row.Tx) == key).ToList();
+        // Ticks first: with only a split row ticked nothing is changed, rather than everything else.
+        var rows = (group.Any(r => r.IsTicked) ? group.Where(r => r.IsTicked) : group).Where(r => !r.Row.IsSplit).ToList();
+        foreach (var row in rows)
+        {
+            _changed.Add(row.Id);
+            row.IsTicked = false;
+        }
+        return rows.Select(r => r.Id).ToList();
+    }
+
+    private void TellAbove(string text, UndoStep undo)
+    {
+        _bulk = undo;
+        BulkBar.Message = text;
+        BulkBar.IsOpen = true;
+    }
+
+    /// <param name="isMixed">The merchant has gone different ways before, so a rule for all of it would be wrong.</param>
+    private void Ask(ReviewRow row, UndoStep change, bool isMixed)
     {
         // Now a transfer, or no longer one: the row is in the other view, so its Undo goes above the list.
         if (!_shown.Contains(row))
         {
             var now = Data.Rows.First(r => r.Id == row.Id);
-            _bulk = change;
-            BulkBar.Message = $"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.";
-            BulkBar.IsOpen = true;
+            TellAbove($"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.", change);
             return;
         }
         // Nothing to remember until the row has a category.
@@ -231,7 +312,7 @@ public sealed partial class ReviewPage : Page
             row.Say($"Tagged {row.Row.Tag}.", change);
             return;
         }
-        var learnable = RuleAnalysis.FromRow(row.Row, 0, learned: true) is not null;
+        var learnable = !isMixed && RuleAnalysis.FromRow(row.Row, 0, learned: true) is not null;
         var similar = SimilarRows(row.Row);
         if (!learnable && similar.Count == 0)
         {
@@ -249,7 +330,7 @@ public sealed partial class ReviewPage : Page
     private static List<string> SimilarRows(LedgerRow row)
     {
         var key = Merchant.Key(row.Tx);
-        if (BankWording.IsGeneric(Merchant.Text(row.Tx)))
+        if (!Merchant.IsNamed(row.Tx))
             return [];
         return Data.Rows.Where(r => r.Month == row.Month && r.Id != row.Id && Merchant.Key(r.Tx) == key
                 && r.Tx.Amount < 0 == row.Tx.Amount < 0 && r is { IsUserCategory: false, IsUserTag: false, IsSplit: false }
@@ -312,9 +393,7 @@ public sealed partial class ReviewPage : Page
         _changed.Add(row.Id);
         var undo = Data.SetCategory([row.Id], CategoryTree.OwnAccounts);
         // It moves to the Transfers view, so the note goes on the bar above the list.
-        _bulk = undo;
-        BulkBar.Message = $"'{row.Description}' is filed as a transfer.";
-        BulkBar.IsOpen = true;
+        TellAbove($"'{row.Description}' is filed as a transfer.", undo);
     }
 
     private void OnNotTransfer(object sender, RoutedEventArgs e)
@@ -370,7 +449,7 @@ public sealed partial class ReviewPage : Page
     // -------------------------------------------------------------------- the foot
 
     private static List<LedgerRow> Approvable(IEnumerable<LedgerRow> rows) =>
-        rows.Where(r => r is { Source: RowSource.Suggested, Confidence: Confidence.High, IsReviewed: false }).ToList();
+        rows.Where(r => r is { Source: RowSource.Suggested, IsReviewed: false } && (r.Confidence == Confidence.High || r.IsFromPastChoices)).ToList();
 
     private void OnApprove(object sender, RoutedEventArgs e)
     {
@@ -420,6 +499,10 @@ public sealed partial class ReviewPage : Page
                 var (picker, _) = CategoryPicker.Content(_shown[0].Row.CategoryId,
                     new PickerOptions([(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Confidence.High), (CategoryTree.SeedId("Spending", "Eating out", "Takeaway"), Confidence.Low)]), () => { }, _ => { });
                 _ = Ui.ShowAsync(Ui.Dialog("Picker", picker));
+                break;
+            case "group":
+                ByMerchant.IsChecked = true;
+                StartOver();
                 break;
             case "split":
                 _ = SplitAsync(_shown[0]);

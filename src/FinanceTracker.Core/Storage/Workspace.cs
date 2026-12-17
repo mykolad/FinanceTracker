@@ -32,6 +32,10 @@ public sealed partial class Workspace : IDisposable
     private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export";
     private const string Doc = "doc", Deleted = "deleted";
 
+    // When the user last decided about a row or saved a rule. Values of their own rather than the
+    // store's stamps, so undoing an edit also puts back when the earlier one was made.
+    private const string DecidedAt = "decidedAt", ChangedAt = "changedAt";
+
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
     private readonly Dictionary<string, Assignment> _assignments = [];
@@ -55,6 +59,7 @@ public sealed partial class Workspace : IDisposable
         _store = store;
         Sync = new SyncFolder(store);
         _store.Seed(StarterData.Values());
+        DateOlderData();
         foreach (var kind in _store.Kinds)
             foreach (var id in _store.Ids(kind))
                 Reload(kind, id);
@@ -70,7 +75,7 @@ public sealed partial class Workspace : IDisposable
 
     public LedgerInput Input => _input ??= new LedgerInput(
         Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), Assignments());
+        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore);
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
@@ -142,6 +147,13 @@ public sealed partial class Workspace : IDisposable
         set => SetSetting("ownName", string.IsNullOrWhiteSpace(value) ? null : value.Trim());
     }
 
+    /// <summary>Whether a transaction is split by itself when the user split the same merchant and amount before.</summary>
+    public bool SplitsLikeBefore
+    {
+        get => GetSetting("splitLikeBefore") != "off";
+        set => SetSetting("splitLikeBefore", value ? null : "off");
+    }
+
     /// <summary>The month each PC exported first in the trial, by when it did.</summary>
     public IEnumerable<(YearMonth Month, string Stamp)> FirstExports =>
         _store.Ids(Export).Select(id => (Month: Read<string>(Export, id, "month"), Stamp: _store.StampOf(new Entry(Export, id, "month"))!))
@@ -157,8 +169,25 @@ public sealed partial class Workspace : IDisposable
     public SyncResult FinishSync(SyncJob job)
     {
         var result = Sync.Finish(job);
-        Refresh(result.Received);
+        Refresh([.. result.Received, .. DateOlderData()]);
         return result;
+    }
+
+    // Data saved before the app kept these times gets them from when it was stored. They go in with that
+    // same stamp, so every PC works out the same and no newer edit is replaced. A time that equals its own
+    // stamp was worked out here (one the user's edit set is always a little older than its stamp), and moves
+    // on when a later edit arrives from a PC that still runs the older version.
+    private IReadOnlyList<Change> DateOlderData()
+    {
+        IEnumerable<Change> Dated(string kind, string field, params string[] sources) =>
+            from id in _store.Ids(kind)
+            let known = _store.StampOf(new Entry(kind, id, field))
+            where known is null || _store.Get(new Entry(kind, id, field)) == JsonSerializer.Serialize(known, Json)
+            let stamp = sources.Select(f => _store.StampOf(new Entry(kind, id, f))).Max(StringComparer.Ordinal)
+            where stamp is not null && stamp != StateStore.SeedStamp
+            select new Change(kind, id, field, JsonSerializer.Serialize(stamp, Json), stamp);
+
+        return _store.Apply(Dated(RuleEntry, ChangedAt, Doc).Concat(Dated(Assign, DecidedAt, "category", "tag", "split", "reviewed")).ToList());
     }
 
     public string? GetLocal(string name) => _store.GetMeta("app." + name);
@@ -214,13 +243,19 @@ public sealed partial class Workspace : IDisposable
                 break;
             case RuleEntry:
                 var rule = isDeleted ? null : Read<AppRule>(RuleEntry, id, Doc);
-                Update(_rules, id, rule is null ? null : rule with { Order = Read<double?>(RuleEntry, id, "order") ?? rule.Order });
+                Update(_rules, id, rule is null ? null : rule with
+                {
+                    Order = Read<double?>(RuleEntry, id, "order") ?? rule.Order,
+                    ChangedAt = Read<string>(RuleEntry, id, ChangedAt) ?? "",
+                });
                 break;
             case Import:
                 Update(_imports, id, isDeleted ? null : Read<ImportRecord>(Import, id, Doc));
                 break;
             case Format:
                 Update(_formats, id, isDeleted ? null : Read<CsvFormat>(Format, id, Doc));
+                break;
+            case Setting:
                 break;
             default:
                 return;
@@ -239,6 +274,7 @@ public sealed partial class Workspace : IDisposable
             NotTransfer = Value<bool?>("notTransfer") == true,
             Suggestion = Value<Suggestion>("suggestion"),
             Split = Value<List<SplitLine>>("split"),
+            DecidedAt = Value<string>(DecidedAt) ?? "",
         };
     }
 

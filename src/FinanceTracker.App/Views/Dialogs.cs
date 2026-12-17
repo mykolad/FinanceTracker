@@ -252,7 +252,7 @@ internal static class RowDialogs
                 }).ToList());
                 return true;
             case ContentDialogResult.Secondary:
-                workspace.Split(row, null);
+                workspace.Join(row);
                 return true;
             default:
                 return false;

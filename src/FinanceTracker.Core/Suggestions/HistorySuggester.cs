@@ -18,7 +18,7 @@ public sealed class HistorySuggester
         _tree = tree;
         // Filed by the user or by the user's rules. A suggestion never backs up another suggestion.
         var filed = rows.Where(r => r is { CategoryId: not null, IsSplit: false, Source: RowSource.Rule or RowSource.Learned or RowSource.You }
-            && !BankWording.IsGeneric(Merchant.Text(r.Tx))).ToList();
+            && Merchant.IsNamed(r.Tx)).ToList();
         _byMerchant = filed.ToLookup(r => Merchant.Key(r.Tx));
         _byWord = filed.SelectMany(r => Words(r.Tx).Select(w => (Word: w, Row: r))).ToLookup(x => x.Word, x => x.Row);
     }
