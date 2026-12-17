@@ -120,6 +120,17 @@ public class TeachingTests
     }
 
     [Fact]
+    public void No_rule_is_made_that_would_change_rows_that_were_not_chosen()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -60m, "QUIBBLE"), On(2, 1, -4m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10) with { AmountMin = 50 }]);
+        Assert.Equal((Fuel, null), (w.Row(0).CategoryId, w.Row(1).CategoryId));
+        var (_, ruleId) = w.FileAlike(Rows(w, 1), Takeaway, null, forLater: true);
+        Assert.Null(ruleId);
+        Assert.Equal((Fuel, Takeaway), (w.Row(0).CategoryId, w.Row(1).CategoryId));
+    }
+
+    [Fact]
     public void A_merchant_that_goes_two_ways_gets_no_rule()
     {
         using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(2, 1, -60m, "QUIBBLE"));

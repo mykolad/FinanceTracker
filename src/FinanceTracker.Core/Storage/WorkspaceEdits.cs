@@ -69,8 +69,10 @@ public sealed partial class Workspace
         foreach (var merchant in rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)))
         {
             var of = merchant.First().Tx;
-            // A rule covers every amount, so a merchant the user files in more than one way doesn't get one.
-            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids) ? Teaching.ExactRule(Rows, of, Tree) : null;
+            // A rule covers every amount and every month, so there is none for a merchant the user files in more than
+            // one way, or when it would change rows that weren't chosen.
+            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids).Count == 0
+                ? Teaching.ExactRule(Rows, of, Tree) : null;
             if (rule is not null && categoryId is not null)
             {
                 writes.AddRange(Writes(rule with { CategoryId = categoryId, Order = order-- }));
