@@ -62,9 +62,11 @@ public sealed partial class ImportCard : ObservableObject
             BlockTitle = $"Balance check failed for {account}";
             var isOnlyGaps = check.Difference == 0;
             BlockText = check.HasUnreadRows && isOnlyGaps ? "Some rows of this account could not be read, so the statement isn't complete. Nothing from this file was imported."
+                : check.IsUnclear ? "Some balances are left out, and the rows could have been booked in more than one order. Without them the app can't tell which of your payments these are. Nothing from this file was imported."
                 : isOnlyGaps ? "The running balance jumps in more than one place, and the jumps cancel out. Rows are probably missing. Nothing from this file was imported."
                 : $"Rows add up to {M(check.RowSum)} but the statement says {M(check.StatedChange)} ({M(Math.Abs(check.Difference))} missing). Nothing from this file was imported.";
             ForcedText = check.HasUnreadRows && isOnlyGaps ? "Imported without the rows that could not be read. Summary shows it under Sanity checks."
+                : check.IsUnclear ? "Imported with balances left out. Summary shows it under Sanity checks."
                 : isOnlyGaps ? "Imported with gaps in the running balance. Summary shows it under Sanity checks."
                 : $"Imported with a {M(Math.Abs(check.Difference))} difference. Summary shows it under Sanity checks.";
             AroundGap = file.RowsAroundGap(check).Select(r => new GapRow(r.Row, r.Missing, check.Currency)).ToList();
@@ -241,7 +243,7 @@ public sealed partial class ImportPage : Page
         foreach (var path in paths)
         {
             // Dropped again, perhaps after a fix: the new reading replaces the old card.
-            AppServices.ImportSession.RemoveAll(f => f.Path == path && f.NewRowIds.Count == 0);
+            AppServices.ImportSession.RemoveAll(f => f.Path == path && f.StoredRowIds.Count == 0);
             AppServices.ImportSession.Add(importer.Import(path, account));
         }
         ShowNewestMonth();

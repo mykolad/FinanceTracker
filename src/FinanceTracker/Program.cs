@@ -64,7 +64,7 @@ foreach (var file in files.OrderBy(f => f))
     // add up. And without its balances the other layout's rows can't be matched to it.
     if (parser is RevolutAccountCsvParser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
     {
-        Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: rows are missing or unreadable for {string.Join(", ", result.FailedChecks.Select(c => c.Account))}");
+        Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: {string.Join(", ", result.FailedChecks.Select(c => $"{(c.IsUnclear ? "balances are missing" : "rows are missing or unreadable")} for {c.Account}"))}");
         foreach (var problem in result.Problems)
             Console.WriteLine($"     !  {problem.Message}");
         continue;

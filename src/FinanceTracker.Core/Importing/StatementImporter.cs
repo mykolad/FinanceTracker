@@ -7,7 +7,8 @@ namespace FinanceTracker.Importing;
 
 /// <summary>An account's rows that don't add up to its statement, imported because the user said so.</summary>
 /// <param name="HasUnreadRows">Rows of the account couldn't be read, whether or not the others add up.</param>
-public sealed record AcceptedDifference(string Account, string Currency, decimal Amount, bool HasUnreadRows = false);
+/// <param name="IsUnclear">The rows add up, but some of their balances are left out and can't be worked out.</param>
+public sealed record AcceptedDifference(string Account, string Currency, decimal Amount, bool HasUnreadRows = false, bool IsUnclear = false);
 
 /// <summary>One imported file, kept for the Summary's sanity checks.</summary>
 public sealed record ImportRecord(string Id, string FileName, string Bank, string ImportedAt, string From, string To,
@@ -171,7 +172,7 @@ public sealed class StatementImporter(Workspace workspace)
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
             file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
-            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows)).ToList());
+            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList());
         // The balance is what tells a row from others. One worked out since the row first came in is added to it,
         // and one that was wrong is replaced, when this file's own balances add up.
         var failed = file.Result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();

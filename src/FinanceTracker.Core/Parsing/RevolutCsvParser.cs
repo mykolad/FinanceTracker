@@ -178,7 +178,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
                 continue;
             var check = at < 0 ? new BalanceCheck(rows.Key.Account, rows.Key.Currency, 0m, 0m, 0m) : checks[at];
             checks.RemoveAll(c => c == check);
-            checks.Add(check with { HasGap = true });
+            checks.Add(check with { HasGap = true, IsUnclear = fits.Count > 1 });
         }
         return checks;
     }

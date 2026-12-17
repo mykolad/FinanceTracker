@@ -241,7 +241,8 @@ public sealed partial class Workspace : IDisposable
         foreach (var (entry, value) in writes.GroupBy(w => w.Entry).Select(g => g.Last()))
         {
             var stored = _store.Get(entry);
-            if ((keepsPlace(entry) ? Own(entry) : Current(entry)) == value)
+            // A choice that says the same as the row's other version is still written: the two can come apart again.
+            if (keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
                 continue;
             changes.Add((entry, keepsPlace(entry) && IsMarked(stored) ? Marked(value) : value));
             // A value that came from the row's other version goes back to coming from there, whatever it is by then.

@@ -50,6 +50,9 @@ public sealed record BalanceCheck(string Account, string Currency, decimal Openi
     /// <summary>A row of the account couldn't be read. The others may add up without it, and it is still missing.</summary>
     public bool HasUnreadRows { get; init; }
 
+    /// <summary>With <see cref="HasGap"/>: nothing is known to be missing, but balances are, and they can't be worked out for sure.</summary>
+    public bool IsUnclear { get; init; }
+
     public bool Passed => Difference == 0m && !HasGap && !HasUnreadRows;
 }
 

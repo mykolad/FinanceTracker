@@ -400,7 +400,7 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
 
         // All on one day and no balance to go by: either order would do, so neither is chosen.
         var unclear = new RevolutCsvParser().Read(Write("unclear.csv", Statement("\"Jan 1, 2026\",C,X,-€3.00,\n\"Jan 1, 2026\",B,X,-€2.00,\n\"Jan 1, 2026\",A,X,-€1.00,\n")));
-        Assert.True(Assert.Single(unclear.FailedChecks).HasGap);
+        Assert.True(Assert.Single(unclear.FailedChecks) is { HasGap: true, IsUnclear: true });
 
         // For a pocket that does no harm, unless no order fits.
         static string Pocket(string statement) => statement.Replace("Personal Account", "Holiday");
@@ -551,6 +551,19 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         w.SetCategory([brief], TestWorkspace.Supermarket);
         w.Undo(undo);
         Assert.Equal((TestWorkspace.Supermarket, true), (Lidl().CategoryId, Lidl().IsUserCategory));
+    }
+
+    [Fact]
+    public void A_choice_that_says_the_same_as_the_other_version_is_kept_when_the_two_come_apart()
+    {
+        TestWorkspace.Add(_workspace, Payment("", "Pockets", isBrief: true), Payment("", "Holiday"));
+        _workspace.SetTag(["r0"], "Private");
+        Assert.Equal(("r1", "Private"), (_workspace.Rows.Single().Id, _workspace.Rows.Single().Tag));
+        _workspace.SetTag(["r1"], "Private");
+        Assert.Equal("Private", _workspace.Stored("r1").Tag);
+        // Another equal one, so nothing says any more which is which.
+        _workspace.AddImport(new ImportRecord("i2", "", "Revolut", "", "", "", 1, 1, 0, []), [Payment("r2", "Bills")]);
+        Assert.Equal("Private", _workspace.Rows.Single(r => r.Id == "r1").Tag);
     }
 
     [Fact]
