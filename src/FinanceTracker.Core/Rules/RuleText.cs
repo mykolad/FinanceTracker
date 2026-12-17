@@ -59,7 +59,7 @@ public static class RuleText
         if (rule.Direction is not null)
         {
             And();
-            Token(Directions.First(d => d.Direction == rule.Direction).Label);
+            Token(Directions.FirstOrDefault(d => d.Direction == rule.Direction).Label ?? rule.Direction);
         }
         if (rule.AmountMin is not null || rule.AmountMax is not null)
         {
