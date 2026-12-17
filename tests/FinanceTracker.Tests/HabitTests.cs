@@ -399,4 +399,14 @@ public class HabitTests
         Assert.True(w.SaveRules([rule]).IsEmpty);
         Assert.Equal(Coffee, w.Row(3).CategoryId);
     }
+
+    [Fact]
+    public void Replacing_rules_keeps_one_that_is_in_the_new_set_too()
+    {
+        var (kept, dropped) = (TestWorkspace.Rule("RIVERSTOP", Fuel, -10), TestWorkspace.Rule("BOOKNOOK", Coffee, -9));
+        using var w = ThreeCoffees(kept, dropped);
+        w.ReplaceRules(RuleKind.Category, [kept]);
+        Assert.Equal([kept.Id], w.Rules.Where(r => r.Kind == RuleKind.Category).Select(r => r.Id));
+        Assert.Equal(Coffee, w.Row(3).CategoryId);
+    }
 }

@@ -99,7 +99,8 @@ public sealed partial class Workspace
         Commit(ruleIds.Select((id, i) => Set<double?>(RuleEntry, id, "order", i)));
 
     // Saving a rule as it was isn't a new decision, so it leaves what was learned since alone.
-    private IEnumerable<(Entry, string?)> Writes(AppRule rule) => _rules.TryGetValue(rule.Id, out var saved) && saved.SameAs(rule) ? [] :
+    private IEnumerable<(Entry, string?)> Writes(AppRule rule) => _rules.TryGetValue(rule.Id, out var saved) && saved.SameAs(rule)
+        ? [Set<bool?>(RuleEntry, rule.Id, Deleted, null)] :
         [Set(RuleEntry, rule.Id, Doc, rule), Set(RuleEntry, rule.Id, ChangedAt, _store.NextStamp()), Set<double?>(RuleEntry, rule.Id, "order", rule.Order), Set<bool?>(RuleEntry, rule.Id, Deleted, null)];
 
     // ------------------------------------------------------------ categories
