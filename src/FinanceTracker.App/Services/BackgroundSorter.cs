@@ -88,7 +88,7 @@ internal sealed class BackgroundSorter
                         isLoaded = true;
                     }
                     var row = merchant.First().Tx;
-                    answer = await AppServices.Model.SuggestAsync(row, workspace.Tree, history.Similar(row, 12), cancellation);
+                    answer = await AppServices.Model.SuggestAsync(row, workspace.Tree, history.Examples(row, 24), cancellation);
                     _answers[merchant.Key] = answer;
                 }
                 foreach (var (row, own) in known)

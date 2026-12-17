@@ -463,4 +463,19 @@ public class HabitTests
         w.Choose([w.Row(2)], before);
         Assert.Equal([Tags.Private, Tags.Shared], w.Row(2).Split.Select(l => l.Tag));
     }
+
+    [Fact]
+    public void A_row_that_stays_as_its_rule_says_keeps_saying_which_rule_that_is()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -75m), On(1, 2, -75m), On(2, 1, -75m));
+        var rule = TestWorkspace.Rule("RIVERSTOP", Beauty, -10);
+        w.SaveRules([rule]);
+        // A split with an investment in it is only ever offered.
+        var invest = w.Tree.LeavesUnder(CategoryTree.Investments).First().Id;
+        foreach (var i in (int[])[0, 1])
+            w.Split(w.Row(i), [new(Beauty, Tags.Private, -45m), new(invest, Tags.Private, -30m)]);
+        Assert.NotEmpty(w.Row(2).PastChoices);
+        Assert.Equal((Beauty, rule.Id), (w.Row(2).CategoryId, w.Row(2).RuleId));
+        Assert.NotEqual("", w.Row(2).RuleChangedAt);
+    }
 }
