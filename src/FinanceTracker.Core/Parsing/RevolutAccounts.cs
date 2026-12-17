@@ -72,10 +72,11 @@ public static partial class RevolutAccounts
     // Both statements give an account of its own the same running balance, which tells equal payments
     // apart. For pockets the single-account one only has the balance of all together.
     private static (DateOnly, decimal, string, string, string, decimal?) Key(Transaction t) =>
-        OwnAccounts.Any(a => t.Account == Name(a, t.Currency)) ? (t.Date, t.Amount, t.Currency, t.Description, t.Account, t.BalanceAfter)
-            : (t.Date, t.Amount, t.Currency, t.Description, "", null);
+        IsPocket(t) ? (t.Date, t.Amount, t.Currency, t.Description, "", null) : (t.Date, t.Amount, t.Currency, t.Description, t.Account, t.BalanceAfter);
 
-    // Every other name is a pocket's, and the user can call those anything.
+    /// <summary>Whether a row is from a pocket. Every name but the bank's own two is one, as the user can call pockets anything.</summary>
+    public static bool IsPocket(Transaction t) => !OwnAccounts.Any(a => t.Account == Name(a, t.Currency));
+
     private static readonly string[] OwnAccounts = ["Personal Account", "Joint Account"];
 
     [GeneratedRegex("^[A-Z]{3}$")]

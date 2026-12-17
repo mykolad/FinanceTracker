@@ -401,6 +401,12 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         // All on one day and no balance to go by: either order would do, so neither is chosen.
         var unclear = new RevolutCsvParser().Read(Write("unclear.csv", Statement("\"Jan 1, 2026\",C,X,-€3.00,\n\"Jan 1, 2026\",B,X,-€2.00,\n\"Jan 1, 2026\",A,X,-€1.00,\n")));
         Assert.True(Assert.Single(unclear.FailedChecks).HasGap);
+
+        // For a pocket that does no harm, unless no order fits.
+        static string Pocket(string statement) => statement.Replace("Personal Account", "Holiday");
+        var sameDay = "\"Jan 1, 2026\",C,X,-€3.00,\n\"Jan 1, 2026\",B,X,-€2.00,\n\"Jan 1, 2026\",A,X,-€1.00,\n";
+        Assert.Empty(new RevolutCsvParser().Read(Write("pocket.csv", Pocket(Statement(sameDay)))).FailedChecks);
+        Assert.Single(new RevolutCsvParser().Read(Write("wrong.csv", Pocket(Statement(sameDay.Replace("-€2.00,", "-€2.00,€1.00"))))).FailedChecks);
     }
 
     [Fact]

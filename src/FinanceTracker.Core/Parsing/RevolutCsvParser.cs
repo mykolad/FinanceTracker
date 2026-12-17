@@ -171,6 +171,9 @@ public sealed partial class RevolutCsvParser : IStatementParser
                     transactions[index] = transactions[index].WithBalance(balance);
                 continue;
             }
+            // A pocket's rows are matched without their balances, so there it is enough that they add up.
+            if (fits.Count > 0 && RevolutAccounts.IsPocket(rows.First().Tx))
+                continue;
             var check = at < 0 ? new BalanceCheck(rows.Key.Account, rows.Key.Currency, 0m, 0m, 0m) : checks[at];
             checks.RemoveAll(c => c == check);
             checks.Add(check with { HasGap = true });
