@@ -17,7 +17,7 @@ internal sealed class BackgroundSorter
 
     private readonly HashSet<string> _wanted = [];
     private readonly HashSet<string> _seen = [];
-    private readonly Dictionary<(string, bool), Suggestion?> _answers = [];
+    private readonly Dictionary<(ModelChoice Model, string Merchant, bool IsOut), Suggestion?> _answers = [];
     private CancellationTokenSource? _stop;
     private Task _run = Task.CompletedTask;
 
@@ -101,13 +101,15 @@ internal sealed class BackgroundSorter
                 var history = new HistorySuggester(workspace.Tree, workspace.Rows);
                 var known = merchant.Select(r => (Row: r, Suggestion: history.Suggest(r.Tx))).ToList();
                 // Rows imported in the meantime can be of a merchant that was asked about already.
-                if (!_answers.TryGetValue(merchant.Key, out var answer) && known.Any(k => k.Suggestion is not { Confidence: Confidence.High }))
+                // By the same model, that is: after a switch the new one is asked.
+                var asked = (AppServices.Model.Chosen, merchant.Key.Item1, merchant.Key.Item2);
+                if (!_answers.TryGetValue(asked, out var answer) && known.Any(k => k.Suggestion is not { Confidence: Confidence.High }))
                 {
                     // Before it: loading that stops half-way can have the model in memory already.
                     isLoaded = true;
                     var row = merchant.First().Tx;
                     answer = await AppServices.Model.SuggestAsync(row, workspace.Tree, history.Examples(row, 24), cancellation);
-                    _answers[merchant.Key] = answer;
+                    _answers[asked] = answer;
                 }
                 foreach (var (row, own) in known)
                 {

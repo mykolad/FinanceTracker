@@ -295,11 +295,15 @@ internal sealed class ModelService : ITransactionClassifier
         cancellation.ThrowIfCancellationRequested();
         // It can have been switched, deleted or turned off while this waited. Read here, as the database
         // isn't for other threads.
-        if (!IsOn)
-            throw new InvalidOperationException("AI is off, or the model isn't downloaded.");
+        const string cannotRun = "AI is off, or the model isn't downloaded.";
+        if (!IsWanted || _isDeleting)
+            throw new InvalidOperationException(cannotRun);
         var choice = Chosen;
         if (_chat is { } loaded && _found?.Choice == choice)
             return loaded;
+        // Looks at the disk, so not for every question.
+        if (!IsInstalled)
+            throw new InvalidOperationException(cannotRun);
         await UnloadNowAsync();
         if (_found?.Choice != choice)
         {
@@ -396,16 +400,16 @@ internal sealed class ModelService : ITransactionClassifier
         var hasGraphics = (!isToLoad || IsOnDisk(choice, "gpu")) && await AddGraphicsSupportAsync(_manager, cancellation);
         // However that ended: stopped isn't the same as not being able to.
         cancellation.ThrowIfCancellationRequested();
-        var catalog = await _manager.GetCatalogAsync();
-        var model = await catalog.GetModelAsync(choice.Alias)
+        var catalog = await _manager.GetCatalogAsync(cancellation);
+        var model = await catalog.GetModelAsync(choice.Alias, cancellation)
             ?? throw new InvalidOperationException("The model isn't in the catalog any more.");
         if (hasGraphics && model.Variants.FirstOrDefault(v => v.Id.Contains("generic-gpu", StringComparison.OrdinalIgnoreCase)) is { } variant)
             model.SelectVariant(variant);
-        if (isToLoad && !await model.IsCachedAsync())
+        if (isToLoad && !await model.IsCachedAsync(cancellation))
         {
             foreach (var other in model.Variants)
             {
-                if (!await other.IsCachedAsync())
+                if (!await other.IsCachedAsync(cancellation))
                     continue;
                 model.SelectVariant(other);
                 return model;
