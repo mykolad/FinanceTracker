@@ -336,4 +336,28 @@ public class HabitTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void Times_worked_out_for_older_data_do_not_depend_on_when_it_arrived()
+    {
+        static string At(int second) => $"{second * 1000L:D15}-00000-oldpc";
+        static Change Category(int second) => new("assign", "r0", "category", $"\"{(second == 1 ? Coffee : Fuel)}\"", At(second));
+        static string DecidedAt(StateStore store) => new Workspace(store).Input.Assignments["r0"].DecidedAt;
+
+        using var bitByBit = new StateStore(":memory:");
+        bitByBit.Apply([Category(1)]);
+        Assert.Equal(At(1), DecidedAt(bitByBit));
+        bitByBit.Apply([Category(3)]);
+        using var atOnce = new StateStore(":memory:");
+        atOnce.Apply([Category(1), Category(3)]);
+        Assert.Equal(At(3), DecidedAt(bitByBit));
+        Assert.Equal(At(3), DecidedAt(atOnce));
+
+        // What an edit or its undo put there stays.
+        using var w = new Workspace(bitByBit);
+        var undo = w.SetCategory(["r0"], Coffee);
+        Assert.NotEqual(At(3), w.Input.Assignments["r0"].DecidedAt);
+        w.Undo(undo);
+        Assert.Equal(At(3), DecidedAt(bitByBit));
+    }
 }

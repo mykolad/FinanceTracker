@@ -124,12 +124,15 @@ public sealed partial class Workspace : IDisposable
     }
 
     // Data saved before the app kept these times gets them from when it was stored. They go in with that
-    // same stamp, so every PC works out the same and no newer edit is replaced.
+    // same stamp, so every PC works out the same and no newer edit is replaced. A time that equals its own
+    // stamp was worked out here (one the user's edit set is always a little older than its stamp), and moves
+    // on when a later edit arrives from a PC that still runs the older version.
     private IReadOnlyList<Change> DateOlderData()
     {
         IEnumerable<Change> Dated(string kind, string field, params string[] sources) =>
             from id in _store.Ids(kind)
-            where _store.StampOf(new Entry(kind, id, field)) is null
+            let known = _store.StampOf(new Entry(kind, id, field))
+            where known is null || _store.Get(new Entry(kind, id, field)) == JsonSerializer.Serialize(known, Json)
             let stamp = sources.Select(f => _store.StampOf(new Entry(kind, id, f))).Max(StringComparer.Ordinal)
             where stamp is not null && stamp != StateStore.SeedStamp
             select new Change(kind, id, field, JsonSerializer.Serialize(stamp, Json), stamp);
