@@ -114,6 +114,14 @@ asking, or a correction today would quietly refile last spring. A rule saved aft
 the choices outranks them. Accepting a guess writes it down
 (`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
 
+**Teaching a merchant saves a rule, unless the merchant varies** (`Workspace.Teach`).
+A rule by name alone for one that is already filed two ways would undo the rows
+that went the other way, so those get a decision per row.
+
+**The model works in the background** (`BackgroundSorter`) and never holds the user
+up. It looks again at what is open before each merchant; don't hand it a fixed
+list, or it keeps asking about what the user has just filed.
+
 **Every edit goes through `Workspace.Commit`**, which makes it undoable and
 synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
 from another PC can be applied in any order, any number of times.

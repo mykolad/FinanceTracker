@@ -325,7 +325,7 @@ public sealed partial class ReviewPage : Page
             return;
         }
         var learnable = !isMixed && RuleAnalysis.FromRow(row.Row, 0, learned: true) is not null;
-        var similar = SimilarRows(row.Row);
+        var similar = Teaching.Similar(Data.Rows, row.Row, isMixed);
         if (!learnable && similar.Count == 0)
         {
             row.Say($"Filed as {Data.Tree.Path(row.Row.CategoryId)}{TagText(row.Row)}.", change);
@@ -337,18 +337,6 @@ public sealed partial class ReviewPage : Page
     }
 
     private static string TagText(LedgerRow row) => row.Tag is null ? "" : $", {row.Tag}";
-
-    // The same merchant this month, filed or tagged differently, and not by the user's own hand.
-    private static List<string> SimilarRows(LedgerRow row)
-    {
-        var key = Merchant.Key(row.Tx);
-        if (!Merchant.IsNamed(row.Tx))
-            return [];
-        return Data.Rows.Where(r => r.Month == row.Month && r.Id != row.Id && Merchant.Key(r.Tx) == key
-                && r.Tx.Amount < 0 == row.Tx.Amount < 0 && r is { IsUserCategory: false, IsUserTag: false, IsSplit: false }
-                && (r.CategoryId != row.CategoryId || r.Tag != row.Tag))
-            .Select(r => r.Id).ToList();
-    }
 
     private void OnAlways(object sender, RoutedEventArgs e)
     {
@@ -380,9 +368,8 @@ public sealed partial class ReviewPage : Page
     private void OnApplySimilar(object sender, RoutedEventArgs e)
     {
         var row = RowOf(sender);
-        var similar = row.Similar;
-        foreach (var id in similar)
-            _changed.Add(id);
+        var similar = row.Similar.Select(r => r.Id).ToList();
+        _changed.UnionWith(similar);
         var undo = row.Row.IsUserTag ? Data.SetCategoryAndTag(similar, row.Row.CategoryId, row.Row.Tag) : Data.SetCategory(similar, row.Row.CategoryId);
         row.Say($"{Ui.Rows(similar.Count)} changed to {Data.Tree.Path(row.Row.CategoryId!)}{TagText(row.Row)}.", undo);
     }

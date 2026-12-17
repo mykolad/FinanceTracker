@@ -75,6 +75,7 @@ public sealed partial class MainWindow : Window
         var type = page switch
         {
             "import" => typeof(ImportPage),
+            "teach" => typeof(TeachPage),
             "review" => typeof(ReviewPage),
             "summary" => typeof(SummaryPage),
             "history" => typeof(HistoryPage),

@@ -199,7 +199,7 @@ public sealed partial class ReviewRow : ObservableObject
 
     /// <summary>The change just made, which Undo takes back.</summary>
     internal UndoStep? LastChange { get; private set; }
-    internal IReadOnlyList<string> Similar { get; private set; } = [];
+    internal IReadOnlyList<LedgerRow> Similar { get; private set; } = [];
     internal string? NewRuleId { get; private set; }
     private bool _isAsking;
 
@@ -209,11 +209,11 @@ public sealed partial class ReviewRow : ObservableObject
     public Visibility IsDoneInfo => Ui.Show(!_isAsking && LastChange is not null);
     public Visibility CanLearn { get; private set; }
     public Visibility HasSimilar => Ui.Show(Similar.Count > 0);
-    public string SimilarLabel => $"Apply to {Similar.Count} similar {(Similar.Count == 1 ? "row" : "rows")} this month";
+    public string SimilarLabel => $"Apply to {Similar.Count:N0} similar {(Similar.Count == 1 ? "row" : "rows")}{(Similar.All(r => r.Month == Row.Month) ? " this month" : " in all months")}";
     public Visibility HasNewRule => Ui.Show(NewRuleId is not null);
     public InfoBarSeverity InfoSeverity => _isAsking ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
 
-    internal void Ask(string text, bool canLearn, IReadOnlyList<string> similar, UndoStep change)
+    internal void Ask(string text, bool canLearn, IReadOnlyList<LedgerRow> similar, UndoStep change)
     {
         (_isAsking, InfoText, CanLearn, Similar, LastChange, NewRuleId) = (true, text, Ui.Show(canLearn), similar, change, null);
         OnPropertyChanged(string.Empty);
