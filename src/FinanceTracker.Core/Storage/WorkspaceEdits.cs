@@ -51,6 +51,56 @@ public sealed partial class Workspace
         return Decide(amounts.Keys, id => Writes(id, amounts[id], choice));
     }
 
+    /// <summary>
+    /// Files rows the same way. For a whole merchant that takes a learned rule, so that rows that come in later
+    /// go the same way. Where no rule fits the merchant alone, each row gets a decision, which is learned from too.
+    /// </summary>
+    /// <param name="categoryId">Null to leave the categories as they are.</param>
+    /// <param name="tag">Null to leave the tag to the rules and the category.</param>
+    /// <param name="forLater">The rows are all of their merchants, rather than some.</param>
+    /// <returns>The category or tag rule that was made, if any.</returns>
+    public (UndoStep Undo, string? RuleId) FileAlike(IReadOnlyList<LedgerRow> rows, string? categoryId, string? tag, bool forLater)
+    {
+        var writes = new List<(Entry, string?)>();
+        var now = _store.NextStamp();
+        var (order, tagOrder) = (TopOrder(RuleKind.Category), TopOrder(RuleKind.Tag));
+        string? ruleId = null;
+        var ids = rows.Select(r => r.Id).ToHashSet();
+        foreach (var merchant in rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)))
+        {
+            var of = merchant.First().Tx;
+            // A rule covers every amount and every month, so there is none for a merchant the user files in more than
+            // one way, or when it would change rows that weren't chosen.
+            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids).Count == 0
+                ? Teaching.ExactRule(Rows, of, Tree) : null;
+            if (rule is not null && categoryId is not null)
+            {
+                writes.AddRange(Writes(rule with { CategoryId = categoryId, Order = order-- }));
+                ruleId = rule.Id;
+            }
+            if (rule is not null && tag is not null)
+            {
+                var tagRule = rule with { Id = AppRule.NewId(), Kind = RuleKind.Tag, CategoryId = null, Tag = tag, Order = tagOrder-- };
+                writes.AddRange(Writes(tagRule));
+                ruleId ??= tagRule.Id;
+            }
+            // A rule doesn't change what was said about a row itself. And where only the tag is chosen, a category from
+            // past choices is written down, as those are told apart by their tag too.
+            foreach (var row in merchant.Where(r => rule is null || r.IsUserCategory || r.IsUserTag || r.IsLeftOpen || r.IsSplit || (categoryId is null && r.IsFromPastChoices)))
+            {
+                if (categoryId is not null)
+                    writes.AddRange([Set(Assign, row.Id, "category", categoryId), Set<List<SplitLine>>(Assign, row.Id, "split", null)]);
+                // As in SetTag: a category from past choices would otherwise fall back to what the rules say.
+                else if (row is { IsFromPastChoices: true, IsSplit: false })
+                    writes.Add(Set(Assign, row.Id, "category", row.CategoryId));
+                if (tag is not null)
+                    writes.Add(Set(Assign, row.Id, "tag", tag));
+                writes.Add(Set(Assign, row.Id, DecidedAt, now));
+            }
+        }
+        return (Commit(writes), ruleId);
+    }
+
     private static IEnumerable<(Entry, string?)> Writes(string rowId, decimal amount, PastChoice choice)
     {
         if (!choice.IsSplit)
