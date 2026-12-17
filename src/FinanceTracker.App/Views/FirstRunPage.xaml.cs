@@ -100,7 +100,7 @@ public sealed partial class FirstRunPage : Page
                 Categories.ItemsSource = AppServices.Workspace.Tree.Children(CategoryTree.Spending).Select(c => new UsualTag(c)).ToList();
                 break;
             case 2:
-                AppServices.Workspace.SetDefaultTags(((IEnumerable<UsualTag>)Categories.ItemsSource).Select(c => (c.Id, c.Tag)).ToList());
+                AppServices.Workspace.SetDefaultTags(((IEnumerable<UsualTag>)Categories.ItemsSource).Select(c => (c.Id, (string?)c.Tag)).ToList());
                 break;
             default:
                 Finish();
