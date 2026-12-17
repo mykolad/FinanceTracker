@@ -84,8 +84,9 @@ public sealed partial class Workspace
                 writes.AddRange(Writes(tagRule));
                 ruleId ??= tagRule.Id;
             }
-            // A rule doesn't change what was said about a row itself.
-            foreach (var row in merchant.Where(r => rule is null || r.IsUserCategory || r.IsUserTag || r.IsLeftOpen || r.IsSplit))
+            // A rule doesn't change what was said about a row itself. And where only the tag is chosen, a category from
+            // past choices is written down, as those are told apart by their tag too.
+            foreach (var row in merchant.Where(r => rule is null || r.IsUserCategory || r.IsUserTag || r.IsLeftOpen || r.IsSplit || (categoryId is null && r.IsFromPastChoices)))
             {
                 if (categoryId is not null)
                     writes.AddRange([Set(Assign, row.Id, "category", categoryId), Set<List<SplitLine>>(Assign, row.Id, "split", null)]);

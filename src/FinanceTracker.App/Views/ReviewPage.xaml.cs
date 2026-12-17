@@ -350,16 +350,16 @@ public sealed partial class ReviewPage : Page
             TellAbove($"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.", change);
             return;
         }
-        // Nothing to remember until the row has a category.
+        // Nothing to remember until the row has a category, unless it is the tag that was chosen.
         var filed = row.Row;
-        if (filed.CategoryId is null)
+        if (filed.CategoryId is null && !isTagOnly)
         {
             row.Say($"Tagged {filed.Tag}.", change);
             return;
         }
         var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id });
         var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly);
-        var done = $"Filed as {Data.Tree.Path(filed.CategoryId)}{TagText(filed)}.";
+        var done = isTagOnly ? $"Tagged {filed.Tag}." : $"Filed as {Data.Tree.Path(filed.CategoryId!)}{TagText(filed)}.";
         if (!Merchant.IsNamed(filed.Tx) || (isMixed && similar.Count == 0))
         {
             row.Say(done, change);
@@ -367,8 +367,6 @@ public sealed partial class ReviewPage : Page
         }
         var name = Merchant.Stem(Merchant.Text(filed.Tx));
         var all = $"{(isTagOnly ? "Tag" : "File")} {Ui.Rows(similar.Count)} {(isTagOnly ? filed.Tag : "like this")}";
-        if (isTagOnly)
-            done = $"Tagged {filed.Tag}.";
         if (isMixed)
             row.Ask($"{done} '{name}' goes different ways, so only rows with a similar amount are offered.", all, similar, false, isTagOnly, change);
         else if (similar.Count > 0)

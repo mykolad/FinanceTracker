@@ -147,6 +147,21 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Tagging_a_whole_merchant_keeps_the_categories_past_choices_gave()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(1, 2, -5m, "QUIBBLE"), On(1, 3, -4.5m, "QUIBBLE"), On(1, 4, -60m, "QUIBBLE"), On(1, 5, -65m, "QUIBBLE"),
+            On(1, 6, -62m, "QUIBBLE"), On(2, 1, -4.2m, "QUIBBLE"), On(2, 2, -61m, "QUIBBLE"));
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Takeaway, Tags.Private);
+        w.SetCategoryAndTag(["r3", "r4", "r5"], Fuel, Tags.Shared);
+        var before = Enumerable.Range(0, 8).Select(i => w.Row(i).CategoryId).ToList();
+        Assert.Equal([Takeaway, Fuel], before.Skip(6));
+        Assert.True(w.Row(6).IsFromPastChoices);
+        w.FileAlike(Rows(w, 0, 1, 2, 3, 4, 5, 6, 7), null, Tags.Shared, forLater: true);
+        Assert.Equal(before, Enumerable.Range(0, 8).Select(i => w.Row(i).CategoryId));
+        Assert.All(w.Rows, r => Assert.Equal(Tags.Shared, r.Tag));
+    }
+
+    [Fact]
     public void A_merchant_that_goes_two_ways_gets_no_rule()
     {
         using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(2, 1, -60m, "QUIBBLE"));
