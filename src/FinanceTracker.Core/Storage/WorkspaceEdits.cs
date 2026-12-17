@@ -52,38 +52,44 @@ public sealed partial class Workspace
     }
 
     /// <summary>
-    /// Files all open rows of these merchants, and the ones that come in later. That takes a learned rule; a
-    /// merchant that already goes different ways gets a decision for each row instead, which is learned from by amount.
+    /// Files rows the same way. For a whole merchant that takes a learned rule, so that rows that come in later
+    /// go the same way. Where no rule fits the merchant alone, each row gets a decision, which is learned from too.
     /// </summary>
-    /// <param name="tag">Null for the tag the category usually has.</param>
-    public UndoStep Teach(IEnumerable<OpenMerchant> merchants, string categoryId, string? tag)
+    /// <param name="categoryId">Null to leave the categories as they are.</param>
+    /// <param name="tag">Null to leave the tag to the rules and the category.</param>
+    /// <param name="forLater">The rows are all of their merchants, rather than some.</param>
+    /// <returns>The category or tag rule that was made, if any.</returns>
+    public (UndoStep Undo, string? RuleId) FileAlike(IReadOnlyList<LedgerRow> rows, string? categoryId, string? tag, bool forLater)
     {
         var writes = new List<(Entry, string?)>();
         var now = _store.NextStamp();
         var (order, tagOrder) = (TopOrder(RuleKind.Category), TopOrder(RuleKind.Tag));
-        foreach (var merchant in merchants)
+        string? ruleId = null;
+        foreach (var merchant in rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)))
         {
-            var open = merchant.Rows.Select(r => r.Id).ToHashSet();
-            var settled = Rows.Where(r => !open.Contains(r.Id) && r.Tx.Amount < 0 == merchant.IsOut && Merchant.Key(r.Tx) == merchant.Key).ToList();
-            var goesOtherWays = settled.Any(r => r.IsSplit || r.CategoryId != categoryId || (tag is not null && r.Tag != tag))
-                || merchant.Rows.Any(r => r.PastChoices.Any(c => c.IsSplit || c.CategoryId != categoryId || (tag is not null && c.Tag != tag)));
-            if (goesOtherWays || RuleAnalysis.FromRow(merchant.Rows[0], order, learned: true) is not { } rule)
+            var rule = forLater ? Teaching.ExactRule(Rows, merchant.First().Tx, Tree) : null;
+            if (rule is not null && categoryId is not null)
             {
-                writes.AddRange(merchant.Rows.SelectMany(r => new[]
-                {
-                    Set(Assign, r.Id, "category", categoryId), Set(Assign, r.Id, "tag", tag), Set(Assign, r.Id, DecidedAt, now),
-                }));
-                continue;
+                writes.AddRange(Writes(rule with { CategoryId = categoryId, Order = order-- }));
+                ruleId = rule.Id;
             }
-            writes.AddRange(Writes(rule with { CategoryId = categoryId }));
-            order--;
-            if (tag is not null && tag != Tree.DefaultTag(categoryId))
+            if (rule is not null && tag is not null)
             {
-                writes.AddRange(Writes(rule with { Id = AppRule.NewId(), Kind = RuleKind.Tag, Order = tagOrder, CategoryId = null, Tag = tag }));
-                tagOrder--;
+                var tagRule = rule with { Id = AppRule.NewId(), Kind = RuleKind.Tag, CategoryId = null, Tag = tag, Order = tagOrder-- };
+                writes.AddRange(Writes(tagRule));
+                ruleId ??= tagRule.Id;
+            }
+            // A rule doesn't change what was said about a row itself.
+            foreach (var row in merchant.Where(r => rule is null || r.IsUserCategory || r.IsUserTag || r.IsLeftOpen || r.IsSplit))
+            {
+                if (categoryId is not null)
+                    writes.AddRange([Set(Assign, row.Id, "category", categoryId), Set<List<SplitLine>>(Assign, row.Id, "split", null)]);
+                if (tag is not null)
+                    writes.Add(Set(Assign, row.Id, "tag", tag));
+                writes.Add(Set(Assign, row.Id, DecidedAt, now));
             }
         }
-        return Commit(writes);
+        return (Commit(writes), ruleId);
     }
 
     private static IEnumerable<(Entry, string?)> Writes(string rowId, decimal amount, PastChoice choice)

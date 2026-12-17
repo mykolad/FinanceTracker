@@ -16,7 +16,8 @@ internal sealed class BackgroundSorter
     private static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(5);
 
     private readonly HashSet<string> _wanted = [];
-    private readonly HashSet<(string, bool)> _asked = [];
+    private readonly HashSet<string> _seen = [];
+    private readonly Dictionary<(string, bool), Suggestion?> _answers = [];
     private CancellationTokenSource? _stop;
 
     public bool IsRunning => _stop is not null;
@@ -37,7 +38,8 @@ internal sealed class BackgroundSorter
         _wanted.UnionWith(rowIds);
         if (IsRunning)
             return;
-        _asked.Clear();
+        _seen.Clear();
+        _answers.Clear();
         if (Next() is null)
             return;
         (Done, Problem) = (0, null);
@@ -54,7 +56,7 @@ internal sealed class BackgroundSorter
 
     // Under the ids they are shown with now, as a fuller statement can have come in since.
     private List<IGrouping<(string, bool), LedgerRow>> Open() =>
-        Sorter.Open(_wanted).GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)).Where(g => !_asked.Contains(g.Key)).ToList();
+        Sorter.Open(_wanted).Where(r => !_seen.Contains(r.Id)).GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)).ToList();
 
     private IGrouping<(string, bool), LedgerRow>? Next()
     {
@@ -73,12 +75,12 @@ internal sealed class BackgroundSorter
             while (Next() is { } merchant)
             {
                 cancellation.ThrowIfCancellationRequested();
-                _asked.Add(merchant.Key);
+                _seen.UnionWith(merchant.Select(r => r.Id));
                 var workspace = AppServices.Workspace;
                 var history = new HistorySuggester(workspace.Tree, workspace.Rows);
                 var known = merchant.Select(r => (Row: r, Suggestion: history.Suggest(r.Tx))).ToList();
-                Suggestion? answer = null;
-                if (known.Any(k => k.Suggestion is not { Confidence: Confidence.High }))
+                // Rows imported in the meantime can be of a merchant that was asked about already.
+                if (!_answers.TryGetValue(merchant.Key, out var answer) && known.Any(k => k.Suggestion is not { Confidence: Confidence.High }))
                 {
                     if (!isLoaded)
                     {
@@ -87,6 +89,7 @@ internal sealed class BackgroundSorter
                     }
                     var row = merchant.First().Tx;
                     answer = await AppServices.Model.SuggestAsync(row, workspace.Tree, history.Similar(row, 12), cancellation);
+                    _answers[merchant.Key] = answer;
                 }
                 foreach (var (row, own) in known)
                 {

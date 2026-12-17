@@ -315,7 +315,7 @@ public sealed partial class ImportPage : Page
         FilesView.Visibility = Foot.Visibility = Visibility.Collapsed;
         ProgressView.Visibility = Visibility.Visible;
         ShowProgress();
-        TeachButton.Focus(FocusState.Programmatic);
+        OpenReviewButton.Focus(FocusState.Programmatic);
     }
 
     // The rules are done at once. The model goes on behind whatever the user opens next.
@@ -339,7 +339,6 @@ public sealed partial class ImportPage : Page
         ResultBar.Severity = sorting.Problem is null ? InfoBarSeverity.Informational : InfoBarSeverity.Warning;
         ResultBar.Message = (sorting.Problem is { } problem ? $"The AI model couldn't run ({problem}). The rest is left for you. " : "")
             + (review == 0 ? "Nothing needs your review." : $"{Ui.Rows(review)} need{(review == 1 ? "s" : "")} your review.");
-        TeachButton.Visibility = Ui.Show(Teaching.Open(rows).Count > 0);
     }
 
     private void ShowFiles()
@@ -359,21 +358,14 @@ public sealed partial class ImportPage : Page
 
     private void OnSortingChanged(object? sender, EventArgs e) => ShowProgress();
 
-    private void OnTeach(object sender, RoutedEventArgs e)
-    {
-        EndImport();
-        App.MainWindow.Go("teach");
-    }
-
     private void OnOpenReview(object sender, RoutedEventArgs e)
     {
-        EndImport();
-        App.MainWindow.Go("review");
-    }
-
-    // This import is done with; the next one starts with an empty list.
-    private static void EndImport() =>
+        // This import is done with; the next one starts with an empty list.
         AppServices.ImportSession.RemoveAll(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
+        // After a whole year the quickest way is a merchant at a time, over all of it.
+        var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && r.NeedsReview).Select(r => r.Month).Distinct().Count();
+        App.MainWindow.Go("review", months > 1 ? ReviewPage.EveryMonthByMerchant : null);
+    }
 
 #if DEBUG
     public Task DebugStepAsync(string step)

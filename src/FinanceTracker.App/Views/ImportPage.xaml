@@ -204,8 +204,7 @@
                     <InfoBar x:Name="ResultBar" IsClosable="False" IsOpen="True" />
                     <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                         <Button x:Name="BackButton" Click="OnBack" />
-                        <Button x:Name="OpenReviewButton" Content="Open Review" Click="OnOpenReview" />
-                        <Button x:Name="TeachButton" Content="Teach by merchant" Style="{StaticResource AccentButtonStyle}" Click="OnTeach" />
+                        <Button x:Name="OpenReviewButton" Content="Open Review" Style="{StaticResource AccentButtonStyle}" Click="OnOpenReview" />
                     </StackPanel>
                 </StackPanel>
             </Border>

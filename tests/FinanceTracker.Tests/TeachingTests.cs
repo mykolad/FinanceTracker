@@ -7,69 +7,102 @@ using static FinanceTracker.Tests.TestData;
 
 namespace FinanceTracker.Tests;
 
-/// <summary>One decision for a merchant settles its rows in every month, and the ones that come in later.</summary>
+/// <summary>One change can settle a merchant's rows in every month, and the ones that come in later.</summary>
 public class TeachingTests
 {
     private static readonly string Fuel = CategoryTree.SeedId("Spending", "Transport", "Fuel");
+    private static readonly string Takeaway = TestWorkspace.Takeaway;
 
-    private static Transaction On(int month, int day, decimal amount, string merchant) => Tx(amount, merchant, date: new DateOnly(2026, month, day));
+    private static Transaction On(int month, int day, decimal amount, string merchant, string counterparty = "") =>
+        Tx(amount, merchant, counterparty, date: new DateOnly(2026, month, day));
 
-    [Fact]
-    public void Merchants_with_the_most_open_rows_come_first()
-    {
-        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(2, 1, -900m, "BOOKNOOK"), On(3, 1, -6m, "QUIBBLE 2"), On(3, 2, 6m, "QUIBBLE 2"),
-            On(1, 5, -1m, "Mobile payment"), On(1, 6, -1m, "LIDL"));
-        var open = Teaching.Open(w.Rows);
-        // LIDL is filed by a rule, and a payment that names nobody can't be taught.
-        Assert.Equal([("QUIBBLE", true, 2), ("BOOKNOOK", true, 1), ("QUIBBLE", false, 1)], open.Select(m => (m.Name, m.IsOut, m.Rows.Count)));
-    }
+    private static List<LedgerRow> Rows(Workspace w, params int[] numbers) => numbers.Select(n => w.Row(n)).ToList();
+
+    private static void ImportLater(Workspace w, params Transaction[] rows) =>
+        w.AddImport(new ImportRecord("later", "later.csv", "SEB", "", "2026-03-01", "2026-03-31", rows.Length, rows.Length, 0, []), rows.Select((r, i) => r.WithId($"later{i}")));
 
     [Fact]
-    public void Teaching_a_merchant_files_every_month_and_what_comes_later()
+    public void Filing_all_alike_covers_every_month_and_what_comes_later()
     {
-        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(2, 1, -60m, "QUIBBLE 2"));
-        var undo = w.Teach(Teaching.Open(w.Rows), TestWorkspace.Takeaway, Tags.Private);
-        Assert.Empty(Teaching.Open(w.Rows));
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(2, 1, -60m, "QUIBBLE 2"), On(2, 2, 60m, "QUIBBLE 2"));
+        w.SetCategoryAndTag(["r0"], Takeaway, Tags.Private);
+        var similar = Teaching.Similar(w.Rows, w.Row(0), isMixed: false);
+        Assert.Equal(["r1"], similar.Select(r => r.Id));
 
-        w.AddImport(new ImportRecord("later", "later.csv", "SEB", "", "2026-03-01", "2026-03-31", 1, 1, 0, []), [On(3, 1, -7m, "QUIBBLE 3").WithId("new")]);
-        Assert.All(w.Rows, r => Assert.Equal((TestWorkspace.Takeaway, Tags.Private, false), (r.CategoryId, r.Tag, r.NeedsReview)));
+        var (undo, ruleId) = w.FileAlike([w.Row(0), .. similar], Takeaway, Tags.Private, forLater: true);
+        Assert.NotNull(ruleId);
+        ImportLater(w, On(3, 1, -7m, "QUIBBLE 3"));
+        Assert.All(w.Rows.Where(r => r.Tx.Amount < 0), r => Assert.Equal((Takeaway, Tags.Private, false), (r.CategoryId, r.Tag, r.NeedsReview)));
+        Assert.Null(w.Row(2).CategoryId);
 
         w.Undo(undo);
-        Assert.Equal(3, Teaching.Open(w.Rows).Single().Rows.Count);
+        Assert.True(w.Row(1).NeedsReview);
+        Assert.False(w.Row(0).NeedsReview);
     }
 
     [Fact]
-    public void A_merchant_that_goes_different_ways_gets_no_rule_for_all_of_it()
+    public void A_merchant_the_user_files_in_two_ways_is_mixed_and_one_a_rule_files_is_not()
     {
-        using var w = TestWorkspace.With(On(1, 1, -60m, "QUIBBLE"), On(1, 2, -62m, "QUIBBLE"), On(1, 3, -61m, "QUIBBLE"), On(2, 1, -4m, "QUIBBLE"));
-        w.SetCategoryAndTag(["r0", "r1", "r2"], Fuel, Tags.Shared);
-        w.SetCategory(["r3"], null);
-        var rules = w.Rules.Count;
-        var open = new OpenMerchant("QUIBBLE", "QUIBBLE", true, [w.Row(3)], []);
-        w.Teach([open], TestWorkspace.Takeaway, Tags.Private);
-        Assert.Equal(rules, w.Rules.Count);
-        Assert.Equal(TestWorkspace.Takeaway, w.Row(3).CategoryId);
-        Assert.Equal(Fuel, w.Row(0).CategoryId);
+        using var w = TestWorkspace.With(On(1, 1, -60m, "QUIBBLE"), On(1, 2, -62m, "QUIBBLE"), On(2, 1, -4m, "QUIBBLE"), On(2, 2, -4.5m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10)]);
+        w.SetCategory(["r2"], Takeaway);
+        Assert.False(Teaching.IsMixed(w.Rows, w.Row(2).Tx, Takeaway, null, new HashSet<string> { "r2" }));
+
+        w.SetCategory(["r0"], Fuel);
+        Assert.True(Teaching.IsMixed(w.Rows, w.Row(2).Tx, Takeaway, null, new HashSet<string> { "r2" }));
+        // Only an amount like it then, and never one the user filed.
+        Assert.Equal(["r3"], Teaching.Similar(w.Rows, w.Row(2), isMixed: true).Select(r => r.Id));
+        var (_, ruleId) = w.FileAlike(Rows(w, 2, 3), Takeaway, null, forLater: false);
+        Assert.Null(ruleId);
+        Assert.Equal([Fuel, Fuel, Takeaway, Takeaway], Enumerable.Range(0, 4).Select(i => w.Row(i).CategoryId));
     }
 
     [Fact]
-    public void Similar_rows_are_looked_for_in_every_month_and_by_amount_where_the_merchant_varies()
+    public void A_rule_never_reaches_a_merchant_that_only_begins_the_same()
     {
-        using var w = TestWorkspace.With(On(1, 1, -60m, "QUIBBLE 1"), On(2, 1, -55m, "QUIBBLE 2"), On(3, 1, -4m, "QUIBBLE 3"), On(3, 2, -60m, "BOOKNOOK"), On(4, 1, -61m, "QUIBBLE"));
-        w.SetCategoryAndTag(["r4"], TestWorkspace.Takeaway, Tags.Private);
-        w.SetCategoryAndTag(["r0"], Fuel, Tags.Shared);
-        Assert.Equal(["r1", "r2"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false).Select(r => r.Id).Order());
-        // Never one the user filed, and here only an amount like it.
-        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: true).Select(r => r.Id));
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(2, 1, -5m, "QUIBBLE 2"), On(2, 1, -5m, "QUIBBLE NORTH"));
+        var (_, ruleId) = w.FileAlike(Rows(w, 0, 1), Takeaway, null, forLater: true);
+        Assert.Null(ruleId);
+        Assert.Equal((Takeaway, Takeaway, null), (w.Row(0).CategoryId, w.Row(1).CategoryId, w.Row(2).CategoryId));
+    }
+
+    [Fact]
+    public void A_merchant_written_two_ways_is_filed_all_the_same()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "card payment", "QUIBBLE"), On(2, 1, -5m, "QUIBBLE"));
+        w.FileAlike(Rows(w, 0, 1), Takeaway, Tags.Private, forLater: true);
+        Assert.All(w.Rows, r => Assert.Equal((Takeaway, Tags.Private), (r.CategoryId, r.Tag)));
+    }
+
+    [Fact]
+    public void The_chosen_tag_wins_over_a_rule_and_over_one_on_a_row()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, -5m, "QUIBBLE"), On(2, 2, -5m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", null, -10) with { Kind = Rules.RuleKind.Tag, Tag = Tags.Private }]);
+        w.SetTag(["r1"], Tags.Private);
+        var usual = w.Tree.DefaultTag(Fuel)!;
+        Assert.Equal(Tags.Shared, usual);
+        w.FileAlike(Rows(w, 0, 1, 2), Fuel, usual, forLater: true);
+        Assert.All(w.Rows, r => Assert.Equal((Fuel, usual), (r.CategoryId, r.Tag)));
+        ImportLater(w, On(3, 1, -7m, "QUIBBLE"));
+        Assert.All(w.Rows, r => Assert.Equal((Fuel, usual), (r.CategoryId, r.Tag)));
+    }
+
+    [Fact]
+    public void Only_tagging_leaves_the_categories_to_the_rules()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "LIDL"), On(2, 1, -5m, "LIDL"));
+        w.FileAlike(Rows(w, 0, 1), null, Tags.Private, forLater: true);
+        Assert.All(w.Rows, r => Assert.Equal((TestWorkspace.Supermarket, Tags.Private, false), (r.CategoryId, r.Tag, r.IsUserCategory)));
     }
 
     [Fact]
     public void Another_branch_of_a_shop_is_related_unless_the_word_means_different_things()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE NORTH"), On(1, 2, -5m, "QUIBBLE SOUTH"), On(1, 3, -5m, "BOOKNOOK"), On(1, 4, -5m, "QUIBBLE WEST"));
-        Assert.Equal([("QUIBBLE SOUTH", true), ("QUIBBLE WEST", true)],
-            Teaching.Related(w.Rows, "QUIBBLE NORTH", true, Fuel).Select(r => (r.Merchant.Name, r.IsLikely)).Order());
-        w.SetCategory(["r3"], TestWorkspace.Takeaway);
-        Assert.Equal([("QUIBBLE SOUTH", false)], Teaching.Related(w.Rows, "QUIBBLE NORTH", true, Fuel).Select(r => (r.Merchant.Name, r.IsLikely)));
+        w.SetCategory(["r0"], Fuel);
+        Assert.Equal([("QUIBBLE SOUTH", true), ("QUIBBLE WEST", true)], Teaching.Related(w.Rows, w.Row(0)).Select(r => (r.Name, r.IsLikely)));
+        w.SetCategory(["r3"], Takeaway);
+        Assert.Equal([("QUIBBLE SOUTH", false)], Teaching.Related(w.Rows, w.Row(0)).Select(r => (r.Name, r.IsLikely)));
     }
 }

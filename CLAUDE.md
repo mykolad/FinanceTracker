@@ -114,9 +114,10 @@ asking, or a correction today would quietly refile last spring. A rule saved aft
 the choices outranks them. Accepting a guess writes it down
 (`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
 
-**Teaching a merchant saves a rule, unless the merchant varies** (`Workspace.Teach`).
-A rule by name alone for one that is already filed two ways would undo the rows
-that went the other way, so those get a decision per row.
+**Filing a merchant's rows alike saves a rule only when it fits that merchant alone**
+(`Workspace.FileAlike`, `Teaching.ExactRule`). "QUIBBLE 1" would make one for
+everything that starts with QUIBBLE. Otherwise, and for a merchant the user files
+in more than one way, each row gets a decision, which is learned from as well.
 
 **The model works in the background** (`BackgroundSorter`) and never holds the user
 up. It looks again at what is open before each merchant; don't hand it a fixed

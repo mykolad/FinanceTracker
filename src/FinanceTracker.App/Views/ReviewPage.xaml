@@ -17,6 +17,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{x:Bind GroupTitle, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <HyperlinkButton Content="{x:Bind GroupMore, Mode=OneWay}" FontSize="12" Style="{StaticResource LinkStyle}" Click="OnShowGroup" Tag="{x:Bind}" Visibility="{x:Bind HasGroupMore, Mode=OneWay}" />
                             <Button Content="Set category…" FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" />
                             <Button Content="Shared" FontSize="12" Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Shared" />
                             <Button Content="Private" FontSize="12" Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Private" />
@@ -145,13 +146,13 @@
                     <InfoBar.Content>
                         <Grid>
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsAsking, Mode=OneWay}">
-                                <Button Content="Always" Style="{StaticResource AccentButtonStyle}" Click="OnAlways" Tag="{x:Bind}" Visibility="{x:Bind CanLearn, Mode=OneWay}" />
-                                <Button Content="Just this once" Click="OnJustOnce" Tag="{x:Bind}" />
-                                <HyperlinkButton Content="{x:Bind SimilarLabel, Mode=OneWay}" Click="OnApplySimilar" Tag="{x:Bind}" Visibility="{x:Bind HasSimilar, Mode=OneWay}" />
+                                <Button Content="{x:Bind AskLabel, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="OnFileAlike" Tag="{x:Bind}" />
+                                <Button Content="Just this one" Click="OnJustOnce" Tag="{x:Bind}" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsDoneInfo, Mode=OneWay}">
                                 <Button Content="Undo" Click="OnUndo" Tag="{x:Bind}" />
                                 <Button Content="Open in Rules" Click="OnOpenInRules" Tag="{x:Bind}" Visibility="{x:Bind HasNewRule, Mode=OneWay}" />
+                                <HyperlinkButton Content="{x:Bind RelatedLabel, Mode=OneWay}" Click="OnRelated" Tag="{x:Bind}" Visibility="{x:Bind HasRelated, Mode=OneWay}" />
                             </StackPanel>
                         </Grid>
                     </InfoBar.Content>
@@ -188,6 +189,7 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <ToggleButton x:Name="OnlyReview" IsChecked="True" Click="OnFilterChanged" />
                     <ToggleButton x:Name="ByMerchant" Content="Group by merchant" Click="OnFilterChanged" />
+                    <ToggleButton x:Name="AllMonths" Content="All months" Click="OnFilterChanged" />
                 </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, note, category" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
             </Grid>

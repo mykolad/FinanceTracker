@@ -187,6 +187,13 @@ public sealed partial class ReviewRow : ObservableObject
 
     public Visibility HasGroup => Ui.Show(GroupTitle != "");
 
+    /// <summary>"Show all 55" while only the first rows of the group are shown, else empty.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasGroupMore))]
+    public partial string GroupMore { get; set; } = "";
+
+    public Visibility HasGroupMore => Ui.Show(GroupMore != "");
+
     // ----------------------------------------------------------------- transfers
 
     public string PairId => Row.PairId ?? "";
@@ -200,6 +207,10 @@ public sealed partial class ReviewRow : ObservableObject
     /// <summary>The change just made, which Undo takes back.</summary>
     internal UndoStep? LastChange { get; private set; }
     internal IReadOnlyList<LedgerRow> Similar { get; private set; } = [];
+
+    /// <summary>Filing the similar rows too settles the merchant, so it holds for rows that come in later.</summary>
+    internal bool IsForLater { get; private set; }
+    internal IReadOnlyList<RelatedMerchant> Related { get; private set; } = [];
     internal string? NewRuleId { get; private set; }
     private bool _isAsking;
 
@@ -207,27 +218,27 @@ public sealed partial class ReviewRow : ObservableObject
     public Visibility HasInfo => Ui.Show(InfoText != "");
     public Visibility IsAsking => Ui.Show(_isAsking);
     public Visibility IsDoneInfo => Ui.Show(!_isAsking && LastChange is not null);
-    public Visibility CanLearn { get; private set; }
-    public Visibility HasSimilar => Ui.Show(Similar.Count > 0);
-    public string SimilarLabel => $"Apply to {Similar.Count:N0} similar {(Similar.Count == 1 ? "row" : "rows")}{(Similar.All(r => r.Month == Row.Month) ? " this month" : " in all months")}";
+    public string AskLabel { get; private set; } = "";
     public Visibility HasNewRule => Ui.Show(NewRuleId is not null);
+    public Visibility HasRelated => Ui.Show(Related.Count > 0);
+    public string RelatedLabel => Related.Count == 1 ? $"'{Related[0].Name}' too?" : $"{Related.Count:N0} similar names too?";
     public InfoBarSeverity InfoSeverity => _isAsking ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
 
-    internal void Ask(string text, bool canLearn, IReadOnlyList<LedgerRow> similar, UndoStep change)
+    internal void Ask(string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, UndoStep change)
     {
-        (_isAsking, InfoText, CanLearn, Similar, LastChange, NewRuleId) = (true, text, Ui.Show(canLearn), similar, change, null);
+        (_isAsking, InfoText, AskLabel, Similar, IsForLater, Related, LastChange, NewRuleId) = (true, text, label, similar, isForLater, [], change, null);
         OnPropertyChanged(string.Empty);
     }
 
-    internal void Say(string text, UndoStep change, string? newRuleId = null)
+    internal void Say(string text, UndoStep change, string? newRuleId = null, IReadOnlyList<RelatedMerchant>? related = null)
     {
-        (_isAsking, InfoText, Similar, LastChange, NewRuleId) = (false, text, [], change, newRuleId);
+        (_isAsking, InfoText, Similar, Related, LastChange, NewRuleId) = (false, text, [], related ?? [], change, newRuleId);
         OnPropertyChanged(string.Empty);
     }
 
     internal void ClearInfo()
     {
-        (_isAsking, InfoText, Similar, LastChange, NewRuleId) = (false, "", [], null, null);
+        (_isAsking, InfoText, Similar, Related, LastChange, NewRuleId) = (false, "", [], [], null, null);
         OnPropertyChanged(string.Empty);
     }
 }
