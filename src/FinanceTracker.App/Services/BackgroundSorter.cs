@@ -162,9 +162,10 @@ internal sealed class BackgroundSorter
 
         void Save()
         {
-            // Not for rows the user has filed since.
+            // Not for rows the user has filed since, nor into a category that was deleted while the model was thinking.
+            var tree = AppServices.Workspace.Tree;
             var open = Sorter.Open().Select(r => r.Id).ToHashSet();
-            AppServices.Workspace.SetSuggestions(found.Where(f => open.Contains(f.RowId)).ToList());
+            AppServices.Workspace.SetSuggestions(found.Where(f => open.Contains(f.RowId) && tree.Leaf(f.Suggestion.CategoryId) is not null).ToList());
             found.Clear();
         }
     }
