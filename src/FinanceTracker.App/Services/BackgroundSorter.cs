@@ -36,6 +36,9 @@ internal sealed class BackgroundSorter
     /// <summary>Adds rows to look at, and starts if it isn't running.</summary>
     public void Start(IEnumerable<string> rowIds)
     {
+        // What went wrong last time says nothing about these rows, also when there is nothing to do for them.
+        if (!IsRunning)
+            Problem = null;
         // Turned off or removed, perhaps while a run was ending.
         if (!AppServices.Model.IsOn)
         {
@@ -49,7 +52,7 @@ internal sealed class BackgroundSorter
         _answers.Clear();
         if (Next() is null)
             return;
-        (Done, Problem) = (0, null);
+        Done = 0;
         _stop = new CancellationTokenSource();
         _run = RunAsync(_stop.Token);
     }

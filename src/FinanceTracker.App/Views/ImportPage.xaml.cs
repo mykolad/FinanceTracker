@@ -309,8 +309,7 @@ public sealed partial class ImportPage : Page
         }
         var from = AppServices.ImportSession.Where(f => f.NewRowIds.Count > 0).Select(f => f.Name);
         ProgressFiles.Text = $"{_ids.Count:N0} new rows from {string.Join(" and ", from)}";
-        if (AppServices.Model.IsOn)
-            AppServices.Sorting.Start(_ids);
+        AppServices.Sorting.Start(_ids);
         ModelStep.Visibility = Ui.Show(AppServices.Sorting.IsRunning);
         FilesView.Visibility = Foot.Visibility = Visibility.Collapsed;
         ProgressView.Visibility = Visibility.Visible;
