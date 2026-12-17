@@ -361,7 +361,7 @@ public class SuggestionTests
     [Fact]
     public void The_model_is_shown_how_this_user_files_other_merchants()
     {
-        using var w = TestWorkspace.With(Tx(-1m, "BOOKNOOK"), Tx(-2m, "QUIBBLE CORNER"), Tx(-3m, "QUIBBLE PLACE"), Tx(-4m, "QUIBBLE PLACE"), Tx(-5m, "NEVER SEEN"), Tx(-6m, "BOOKNOOK CAFE"));
+        using var w = TestWorkspace.With(Tx(-1m, "BOOKNOOK"), Tx(-2m, "QUIBBLE CORNER"), Tx(-3m, "QUIBBLE PLACE"), Tx(-4m, "QUIBBLE PLACE"), Tx(-5m, "NEVER SEEN"), Tx(-6m, "BOOKNOOK SECOND"));
         Assert.Empty(new HistorySuggester(w.Tree, w.Rows).Examples(w.Row(4).Tx, 24));
 
         w.SetCategory(["r0"], TestWorkspace.Supermarket);
