@@ -315,8 +315,10 @@ public sealed partial class ReviewPage : Page
         _changed.UnionWith(ids);
         // All of a merchant that goes one way teaches the app; ticked rows are about themselves. The search and the
         // month can keep some of it out of sight, and a rule would change those unseen.
-        var others = ticked.Count > 0 ? 0 : Teaching.Others(Data.Rows, rows[0].Tx, categoryId, tag, ids).Count;
-        var forLater = ticked.Count == 0 && others == 0 && !Teaching.IsMixed(Data.Rows, rows[0].Tx, categoryId, tag, ids);
+        // Payments and refunds are in one group, and each gets a rule of its own.
+        var kinds = rows.GroupBy(r => r.Tx.Amount < 0).Select(g => g.First().Tx).ToList();
+        var others = ticked.Count > 0 ? 0 : kinds.Sum(of => Teaching.Others(Data.Rows, of, categoryId, tag, ids).Count);
+        var forLater = ticked.Count == 0 && others == 0 && !kinds.Any(of => Teaching.IsMixed(Data.Rows, of, categoryId, tag, ids));
         var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, forLater);
         TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo);
     }
