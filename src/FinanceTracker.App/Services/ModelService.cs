@@ -35,10 +35,19 @@ internal sealed class ModelService : ITransactionClassifier
     /// </summary>
     private const string GraphicsSupport = "WebGpuExecutionProvider";
 
+    // Loading, unloading and everything else that touches the fields below goes one at a time.
+    private readonly SemaphoreSlim _gate = new(1);
     private FoundryLocalManager? _manager;
-    private IModel? _model;
+    private (ModelChoice Choice, IModel Model)? _found;
+    private bool _isInMemory;
     private OpenAIChatClient? _chat;
     private (CategoryTree Tree, string Text)? _prompt;
+
+    /// <summary>A model is being downloaded or deleted. Only one of the two can go on at a time.</summary>
+    public bool IsChangingFiles { get; private set; }
+
+    /// <summary>When a download or a delete has ended, whichever page started it.</summary>
+    public event EventHandler? FilesChanged;
 
     private static string CacheFolder => Path.Combine(AppServices.DataFolder, "model", "cache");
 
@@ -69,73 +78,138 @@ internal sealed class ModelService : ITransactionClassifier
     {
         if (choice == Chosen)
             return;
-        // Written down first: until now the choice itself could be the only record of what is downloaded.
-        SetInstalled(Installed);
-        AppServices.Workspace.SetLocal("model", choice.Alias);
-        await UnloadAsync();
-        _model = null;
+        await _gate.WaitAsync();
+        try
+        {
+            await UnloadNowAsync();
+            // Written down first: until now the choice itself could be the only record of what is downloaded.
+            SetInstalled(Installed);
+            AppServices.Workspace.SetLocal("model", choice.Alias);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     /// <param name="progress">Percent, 0 to 100.</param>
-    public async Task DownloadAsync(IProgress<double> progress, CancellationToken cancellation)
+    public Task DownloadAsync(IProgress<double> progress, CancellationToken cancellation) => ChangeFilesAsync(async () =>
     {
         var choice = Chosen;
-        var model = await Task.Run(() => FindModelAsync(choice), cancellation);
+        IModel model;
+        await _gate.WaitAsync(cancellation);
+        try
+        {
+            model = await Task.Run(() => FindModelAsync(choice), cancellation);
+        }
+        finally
+        {
+            _gate.Release();
+        }
         await Task.Run(() => model.DownloadAsync(p => progress.Report(p), cancellation), cancellation);
         SetInstalled([.. Installed, choice]);
         SetOn(true);
-    }
+    });
 
-    /// <summary>Deletes every downloaded model, and what is left of a download that was stopped.</summary>
-    public async Task RemoveAllAsync()
+    /// <summary>Deletes every downloaded model, and what is left of a download that was stopped. Starts nothing for it.</summary>
+    public Task RemoveAllAsync() => ChangeFilesAsync(async () =>
     {
-        await UnloadAsync();
-        foreach (var choice in Installed)
+        await _gate.WaitAsync();
+        try
         {
-            var model = await Task.Run(() => FindModelAsync(choice));
-            await Task.Run(() => model.RemoveFromCacheAsync());
-            SetInstalled(Installed.Where(c => c != choice));
-        }
-        _model = null;
-        await Task.Run(() =>
-        {
-            if (Directory.Exists(CacheFolder))
+            await UnloadNowAsync();
+            _found = null;
+            // Before the files: a model with some of them gone can't be used, and what is left can still be deleted.
+            SetInstalled([]);
+            await Task.Run(() =>
             {
-                foreach (var folder in Directory.GetDirectories(CacheFolder))
+                foreach (var folder in ModelFolders())
                     Directory.Delete(folder, recursive: true);
-            }
-        });
+            });
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    });
+
+    private async Task ChangeFilesAsync(Func<Task> change)
+    {
+        if (IsChangingFiles)
+            throw new InvalidOperationException("A model is being downloaded or deleted already.");
+        IsChangingFiles = true;
+        try
+        {
+            await change();
+        }
+        finally
+        {
+            IsChangingFiles = false;
+            FilesChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
-    /// <summary>What the downloaded models take on the disk, in bytes.</summary>
-    public static Task<long> SpaceUsedAsync() => Task.Run(() => !Directory.Exists(CacheFolder) ? 0
-        : new DirectoryInfo(CacheFolder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length));
+    // Next to them is a small list of the models there are, which stays.
+    private static string[] ModelFolders() => Directory.Exists(CacheFolder) ? Directory.GetDirectories(CacheFolder) : [];
+
+    /// <summary>What deleting the models would free, in bytes.</summary>
+    public static Task<long> SpaceUsedAsync() => Task.Run(() =>
+        ModelFolders().Sum(f => new DirectoryInfo(f).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length)));
 
     private static void SetInstalled(IEnumerable<ModelChoice> choices) =>
         AppServices.Workspace.SetLocal("models", string.Join(',', choices.Select(c => c.Alias).Distinct()));
 
-    /// <summary>Loads the model into memory. Takes some seconds.</summary>
+    /// <summary>Loads the chosen model into memory. Takes some seconds.</summary>
     public async Task LoadAsync(CancellationToken cancellation)
     {
-        if (_chat is not null)
-            return;
-        await Task.Run(async () =>
+        // Read here: the database isn't for other threads.
+        var choice = Chosen;
+        await _gate.WaitAsync(cancellation);
+        try
         {
-            var model = _model ??= await FindModelAsync(Chosen);
-            await model.LoadAsync(cancellation);
-            var chat = await model.GetChatClientAsync(cancellation);
-            chat.Settings.Temperature = 0;
-            chat.Settings.MaxTokens = 80;
-            _chat = chat;
-        }, cancellation);
+            if (_chat is not null && _found?.Choice == choice)
+                return;
+            await UnloadNowAsync();
+            await Task.Run(async () =>
+            {
+                if (_found?.Choice != choice)
+                    _found = (choice, await FindModelAsync(choice));
+                var model = _found!.Value.Model;
+                _isInMemory = true;
+                await model.LoadAsync(cancellation);
+                var chat = await model.GetChatClientAsync(cancellation);
+                chat.Settings.Temperature = 0;
+                chat.Settings.MaxTokens = 80;
+                _chat = chat;
+            }, cancellation);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
-    /// <summary>Gives the memory back once a run is over.</summary>
+    /// <summary>Gives the memory back once a run is over, also when loading stopped half-way.</summary>
     public async Task UnloadAsync()
     {
+        await _gate.WaitAsync();
+        try
+        {
+            await UnloadNowAsync();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task UnloadNowAsync()
+    {
         _chat = null;
-        if (_model is { } model)
-            await Task.Run(() => model.UnloadAsync());
+        if (!_isInMemory || _found is not { Model: var model })
+            return;
+        await Task.Run(() => model.UnloadAsync());
+        _isInMemory = false;
     }
 
     public async Task<Suggestion?> SuggestAsync(Transaction tx, CategoryTree tree, IReadOnlyList<LedgerRow> examples, CancellationToken cancellation)

@@ -53,7 +53,8 @@ public sealed partial class FirstRunPage : Page
         FolderText.Text = _folder ?? "No folder picked";
         // With no OneDrive on this PC, the choice that works is the one that's made.
         (_folder is null ? UseThisPc : UseOneDrive).IsChecked = true;
-        ModelText.Text = $"It suggests categories for rows your rules don't cover. About {AppServices.Model.Chosen.DownloadSize}, runs on this PC, and your transactions are never sent anywhere. You can choose another model or turn it off in Settings.";
+        ModelText.Text = "It suggests categories for rows your rules don't cover. The AI runs on this PC and never sends your transactions anywhere.\n\n"
+            + $"The download is about {AppServices.Model.Chosen.DownloadSize}. Microsoft's software that runs the model also contacts Microsoft when it starts. You can choose another model or turn AI off in Settings.";
         DownloadButton.Content = $"Download model ({AppServices.Model.Chosen.DownloadSize})";
         ShowStep();
     }

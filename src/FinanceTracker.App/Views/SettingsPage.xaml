@@ -128,7 +128,7 @@
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE72E;" FontSize="18" />
                     <StackPanel Grid.Column="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
-                        <TextBlock Text="The model runs on this PC. Your transactions are never sent anywhere." TextWrapping="Wrap" />
+                        <TextBlock Text="The AI runs on this PC and never sends your transactions anywhere." TextWrapping="Wrap" />
                         <TextBlock Text="The internet is used to download a model. Microsoft's software that runs it also contacts Microsoft when it starts." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                 </Grid>
