@@ -48,11 +48,11 @@ internal static class Money
         ["EUR"] = "€", ["USD"] = "$", ["GBP"] = "£", ["PLN"] = "zł", ["SEK"] = "kr", ["NOK"] = "kr", ["DKK"] = "kr", ["CHF"] = "CHF", ["UAH"] = "₴", ["CZK"] = "Kč",
     };
 
-    public static string Format(decimal amount, string currency)
+    public static string Format(decimal amount, string currency, int decimals = 2)
     {
         var format = (NumberFormatInfo)CultureInfo.CurrentCulture.NumberFormat.Clone();
         format.CurrencySymbol = Symbols.GetValueOrDefault(currency, currency);
-        format.CurrencyDecimalDigits = 2;
+        format.CurrencyDecimalDigits = decimals;
         // A code such as CHF needs a space where a symbol doesn't: "n $" for "$n", "$ n" for "$n".
         if (format.CurrencySymbol.Length > 2)
         {
@@ -67,6 +67,9 @@ internal static class Money
 
     /// <summary>In the currency the totals are in.</summary>
     public static string Base(decimal amount) => Format(amount, AppServices.Workspace.BaseCurrency);
+
+    /// <summary>Without cents, for the scale of a chart.</summary>
+    public static string Whole(decimal amount) => Format(amount, AppServices.Workspace.BaseCurrency, decimals: 0);
 
     public static string ForBox(decimal amount) => amount.ToString("0.00", CultureInfo.CurrentCulture);
 

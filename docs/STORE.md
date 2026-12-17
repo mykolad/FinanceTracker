@@ -17,10 +17,13 @@ keeps working; a Store build adds `-p:FinanceTrackerPackage=true`.
 
 The Store build is the paid app. Every other build is never limited and has no Store code.
 
-- **What the trial does:** everything, except that Excel export works for one month. The first
-  month exported becomes that month and can be exported again as often as the user likes. The rule
-  is `FinanceTracker.Licensing.TrialAllowance`. The month is kept with the synced data, so it is
-  the same on all of the user's PCs.
+- **What the trial does:** everything, except two things. The rules are in
+  `FinanceTracker.Licensing.TrialAllowance`.
+  - Excel export works for one month. The first month exported becomes that month and can be
+    exported again as often as the user likes. The month is kept with the synced data, so it is
+    the same on all of the user's PCs.
+  - History shows the last 12 months, counted from the newest month with data, without the year
+    before to compare with. The summary of any single month stays free, however old.
 - **How the app knows:** `Services/LicenseSources/StoreLicenseSource.cs` asks the Store. If the
   Store can't be asked at all, the app counts as bought rather than hold back someone who paid.
 - **Trying it without the Store:**

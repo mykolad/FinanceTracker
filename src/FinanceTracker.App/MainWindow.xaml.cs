@@ -77,6 +77,7 @@ public sealed partial class MainWindow : Window
             "import" => typeof(ImportPage),
             "review" => typeof(ReviewPage),
             "summary" => typeof(SummaryPage),
+            "history" => typeof(HistoryPage),
             "rules" => typeof(RulesPage),
             _ => typeof(SettingsPage),
         };

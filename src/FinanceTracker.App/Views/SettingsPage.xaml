@@ -18,7 +18,7 @@
                         <StackPanel Spacing="10">
                             <StackPanel>
                                 <TextBlock Text="Trial" />
-                                <TextBlock Text="Excel export is limited to one free month." Style="{StaticResource MutedCaptionStyle}" />
+                                <TextBlock Text="Excel export is limited to one free month, and History to the last 12 months." Style="{StaticResource MutedCaptionStyle}" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="24">
                                 <StackPanel>
