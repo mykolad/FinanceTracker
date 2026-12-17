@@ -136,7 +136,7 @@ public sealed class HistoryTransaction
 }
 
 /// <summary>Many months together: how they compare, and where the money goes over time.</summary>
-public sealed partial class HistoryPage : Page
+public sealed partial class HistoryPage : Page, IKeepsViewState
 #if DEBUG
     , IDebugSteps
 #endif
@@ -177,6 +177,17 @@ public sealed partial class HistoryPage : Page
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
     private static bool MayShow(YearMonth from) => TrialAllowance.MayShowHistory(from, Data.Months[0], StoreLicense.IsPurchased);
+
+    // The range, month and view are kept while the app runs anyway; these two are per visit.
+    public object SaveViewState() => (_selected, _account);
+
+    public YearMonth ShownMonth => AppServices.Month;
+
+    public void RestoreViewState(object state)
+    {
+        (_selected, _account) = ((string?, (string, string)?))state;
+        Refresh();
+    }
 
     private void Refresh()
     {

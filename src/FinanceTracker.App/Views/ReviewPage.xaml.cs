@@ -69,10 +69,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open);
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
 
     public object SaveViewState() =>
-        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open]);
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]);
 
     public void RestoreViewState(object state)
     {
@@ -85,6 +85,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (SearchBox.Text != view.Search)
             SearchBox.Text = view.Search;
         Refresh();
+        foreach (var row in _shown.Where(r => view.Ticked.Contains(r.Id)))
+            row.IsTicked = true;
     }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Layout.Fit(e.NewSize.Width);
