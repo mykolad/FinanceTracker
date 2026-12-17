@@ -120,12 +120,18 @@ public sealed class RevolutAccountCsvParser : IStatementParser
     // the balances say which comes next.
     private static List<Transaction> InOrder(List<(DateTime Completed, Transaction Tx)> rows)
     {
+        var moments = rows.GroupBy(r => r.Completed).OrderBy(g => g.Key).Select(g => g.Select(r => r.Tx).ToList()).ToList();
+        // What the account had before the first second isn't known. Where its rows end at the balance they began
+        // with, several would do, and only what comes after says which.
+        var starts = moments[0].Count == 1 ? [] : moments[0].Select(Before).Distinct();
+        return starts.Prepend(null).Select(start => Ordered(moments, start)).FirstOrDefault(AddsUp) ?? Ordered(moments, null);
+    }
+
+    private static List<Transaction> Ordered(List<List<Transaction>> moments, decimal? start)
+    {
         var ordered = new List<Transaction>();
-        foreach (var moment in rows.GroupBy(r => r.Completed).OrderBy(g => g.Key))
-        {
-            var left = moment.Select(r => r.Tx).ToList();
-            ordered.AddRange(Chain(left, ordered.LastOrDefault()?.BalanceAfter) ?? left);
-        }
+        foreach (var moment in moments)
+            ordered.AddRange(Chain(moment, ordered.LastOrDefault()?.BalanceAfter ?? start) ?? moment);
         return ordered;
     }
 

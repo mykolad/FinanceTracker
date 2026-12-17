@@ -62,11 +62,14 @@ public static partial class RevolutAccounts
     /// </summary>
     public static List<string> Added(IReadOnlyCollection<Transaction> existing, IReadOnlyCollection<Transaction> incoming)
     {
+        // Only Revolut's rows can stand for each other.
+        var others = incoming.Where(t => t.Bank != Bank).Select(t => t.Id).Except(existing.Select(t => t.Id)).ToList();
+        (existing, incoming) = (existing.Where(t => t.Bank == Bank).ToList(), incoming.Where(t => t.Bank == Bank).ToList());
         var (before, after) = (Counted(existing), Counted([.. existing, .. incoming]));
         var (idsBefore, idsAfter) = (before.Select(t => t.Id).ToHashSet(), after.Select(t => t.Id).ToHashSet());
         var replaced = before.Where(t => !idsAfter.Contains(t.Id)).CountBy(Key).ToDictionary();
         return after.Where(t => !idsBefore.Contains(t.Id)).GroupBy(Key)
-            .SelectMany(g => g.Skip(replaced.GetValueOrDefault(g.Key))).Select(t => t.Id).ToList();
+            .SelectMany(g => g.Skip(replaced.GetValueOrDefault(g.Key))).Select(t => t.Id).Concat(others).ToList();
     }
 
     // Both statements give an account of its own the same running balance, which tells equal payments

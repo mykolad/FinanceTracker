@@ -15,8 +15,8 @@ public sealed class UndoStep
 {
     internal List<(Entry Entry, string? Value)> Previous { get; } = [];
 
-    /// <summary>Entries whose change kept their place in time, and so does taking it back.</summary>
-    internal HashSet<Entry> Amended { get; } = [];
+    /// <summary>Entries whose change kept their place in time, with the stamp it got. Taking it back keeps the place too.</summary>
+    internal Dictionary<Entry, string> Amended { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -109,8 +109,6 @@ public sealed partial class Workspace : IDisposable
     private Dictionary<string, string> Covered =>
         _covered ??= Pairs.Where(p => p.IsSure).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
 
-    private bool HasTwin(Entry entry) => entry.Kind == Assign && (Covered.ContainsKey(entry.Id) || Covered.ContainsValue(entry.Id));
-
     private IEnumerable<Transaction> Shown()
     {
         var covered = Pairs.Select(p => p.Brief.Id).ToHashSet();
@@ -130,14 +128,23 @@ public sealed partial class Workspace : IDisposable
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
 
-    // Stored for a row that stands for another when an undo takes it back to what the other one says.
-    private const string Inherited = "{\"inherited\":true}";
+    // Around the value of a row that stands for another, when an undo takes it back to what the other one says.
+    // The value inside is the row's own from before, for when the two no longer go together.
+    private const string InheritedStart = "{\"inherited\":", InheritedEnd = "}";
+
+    private static bool IsMarked(string? stored) => stored?.StartsWith(InheritedStart, StringComparison.Ordinal) == true;
+
+    private static string Marked(string? own) => InheritedStart + (own ?? "null") + InheritedEnd;
+
+    /// <summary>What is stored for an entry itself, whatever the row's other version says.</summary>
+    private string? Own(Entry entry) => _store.Get(entry) is not { } stored ? null : !IsMarked(stored) ? stored
+        : stored[InheritedStart.Length..^InheritedEnd.Length] is var own && own != "null" ? own : null;
 
     // Whether what counts for the user is stored with the version of the row that isn't shown: it is the later one.
     private bool IsInherited(Entry entry) => entry.Kind == Assign && Covered.TryGetValue(entry.Id, out var covered)
-        && (_store.Get(entry) == Inherited || string.CompareOrdinal(_store.StampOf(entry with { Id = covered }), _store.StampOf(entry)) > 0);
+        && (IsMarked(_store.Get(entry)) || string.CompareOrdinal(_store.StampOf(entry with { Id = covered }), _store.StampOf(entry)) > 0);
 
-    private string? Current(Entry entry) => _store.Get(IsInherited(entry) ? entry with { Id = Covered[entry.Id] } : entry);
+    private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Covered[entry.Id] } : entry);
 
     public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
 
@@ -212,31 +219,35 @@ public sealed partial class Workspace : IDisposable
         var changes = writes.GroupBy(w => w.Entry).Select(g => g.Last()).Where(w => Current(w.Entry) != w.Value).ToList();
         var undo = new UndoStep();
         // A value that came from the row's other version goes back to coming from there, whatever it is by then.
-        undo.Previous.AddRange(changes.Select(w => (w.Entry, IsInherited(w.Entry) ? Inherited : _store.Get(w.Entry))));
-        Save(changes, undo.Amended);
+        undo.Previous.AddRange(changes.Select(w => (w.Entry, IsInherited(w.Entry) ? Marked(Own(w.Entry)) : _store.Get(w.Entry))));
+        Refresh(_store.Write(changes));
         return undo;
     }
 
     /// <summary>
-    /// For changes to what is stored rather than to what is shown: each version of a row keeps its own value, and
-    /// the one that counted still does.
+    /// For changes to what is stored rather than to what the user chose, such as a category that was merged into
+    /// another. What was said about a row keeps its place in time, so it doesn't outrank the row's other version,
+    /// or a choice made on another PC that hasn't arrived yet.
     /// </summary>
     internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes)
     {
-        var changes = writes.GroupBy(w => w.Entry).Select(g => g.Last()).Where(w => _store.Get(w.Entry) != w.Value).ToList();
+        var changes = writes.GroupBy(w => w.Entry).Select(g => g.Last()).Where(w => Own(w.Entry) != w.Value)
+            .Select(w => (w.Entry, Value: IsMarked(_store.Get(w.Entry)) ? Marked(w.Value) : w.Value)).ToList();
         var undo = new UndoStep();
         undo.Previous.AddRange(changes.Select(w => (w.Entry, _store.Get(w.Entry))));
-        undo.Amended.UnionWith(changes.Select(w => w.Entry).Where(HasTwin));
-        Save(changes, undo.Amended);
+        var written = _store.Write(changes, changes.Select(w => w.Entry).Where(e => e.Kind == Assign).ToHashSet());
+        foreach (var change in written.Where(c => c.Kind == Assign))
+            undo.Amended[change.Entry] = change.Stamp;
+        Refresh(written);
         return undo;
     }
 
-    public void Undo(UndoStep step) => Save(step.Previous, step.Amended);
-
-    // An amended value keeps its place in time, so it doesn't outrank the row's other version, or a choice
-    // made on another PC that hasn't arrived yet.
-    private void Save(IReadOnlyList<(Entry Entry, string? Value)> writes, IReadOnlySet<Entry> amended) =>
-        Refresh(_store.Write(writes, amended));
+    public void Undo(UndoStep step)
+    {
+        // Something said about the row since then stays.
+        var writes = step.Previous.Where(p => !step.Amended.TryGetValue(p.Entry, out var stamp) || _store.StampOf(p.Entry) == stamp).ToList();
+        Refresh(_store.Write(writes, step.Amended.Keys.ToHashSet()));
+    }
 
     private void Refresh(IReadOnlyList<Change> changes)
     {
@@ -257,7 +268,7 @@ public sealed partial class Workspace : IDisposable
                 (_pairs, _covered) = (null, null);
                 break;
             case Assign:
-                Update(_assignments, id, ReadAssignment(id, _store.Get));
+                Update(_assignments, id, ReadAssignment(id, Own));
                 break;
             case Node:
                 Update(_nodes, id, isDeleted || Read<string>(Node, id, "name") is not { } name ? null

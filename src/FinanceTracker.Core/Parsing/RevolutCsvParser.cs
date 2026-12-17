@@ -159,9 +159,10 @@ public sealed partial class RevolutCsvParser : IStatementParser
     {
         foreach (var rows in transactions.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)).ToList())
         {
-            if (rows.All(r => r.Tx.BalanceAfter is not null))
-                continue;
             var at = checks.FindIndex(c => (c.Account, c.Currency) == rows.Key);
+            // Where every balance is there, they only matter for accounts whose rows are matched by them.
+            if (rows.All(r => r.Tx.BalanceAfter is not null) && (at < 0 || RevolutAccounts.IsPocket(rows.First().Tx)))
+                continue;
             // Statements run oldest first or newest first. Usually only one of the two fits the dates and balances.
             List<(Transaction Tx, int Index)>[] directions = [rows.ToList(), rows.Reverse().ToList()];
             var fits = at < 0 || !checks[at].Passed ? [] : directions.Select(d => Balances(d, checks[at].Opening)).OfType<List<(int Index, decimal Balance)>>().ToList();

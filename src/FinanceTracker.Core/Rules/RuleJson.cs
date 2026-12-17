@@ -187,7 +187,13 @@ public static class RuleJson
     // Undoing several steps at once puts back each entry's value from before the first of them.
     private static void Add(UndoStep undo, UndoStep step)
     {
-        undo.Amended.UnionWith(step.Amended);
+        foreach (var (entry, _) in step.Previous)
+        {
+            if (step.Amended.TryGetValue(entry, out var stamp))
+                undo.Amended[entry] = stamp;
+            else
+                undo.Amended.Remove(entry);
+        }
         undo.Previous.AddRange(step.Previous.Where(p => undo.Previous.All(u => u.Entry != p.Entry)).ToList());
     }
 

@@ -473,4 +473,81 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         var row = again.Rows.Single(r => r.Tx.Description == "Lidl");
         Assert.Equal((TestWorkspace.Supermarket, "Shared"), (row.CategoryId, row.Tag));
     }
+
+    [Fact]
+    public void A_payment_from_another_bank_is_never_taken_for_the_copy_of_a_pocket_payment()
+    {
+        var other = new Transaction { Id = "seb", Date = new DateOnly(2026, 1, 5), Bank = "SEB", Account = "SEB", Description = "SHOP", Amount = -5m, Currency = "EUR" };
+        Assert.Equal(["seb"], RevolutAccounts.Added([Payment("b1", "Pockets", isBrief: true)], [other, Payment("f1", "Holiday")]));
+    }
+
+    [Fact]
+    public void A_wrong_balance_in_an_account_matched_by_it_holds_the_file_back()
+    {
+        var text = File.ReadAllText(RevolutSample);
+        var wrong = text.Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"");
+        Assert.NotEqual(text, wrong);
+        Assert.Equal(ImportStatus.Blocked, Import(Write("wrong-balance.csv", wrong)).Status);
+        Assert.Equal(ImportStatus.Imported, Import(RevolutSample).Status);
+    }
+
+    [Fact]
+    public void Equal_rows_are_counted_from_the_oldest_whichever_way_a_file_runs()
+    {
+        static Transaction Coffee(int day, decimal balance) => new()
+        {
+            Date = new DateOnly(2026, 1, day), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = "COFFEE", Counterparty = "COFFEE",
+            Amount = -3m, Currency = "EUR", BalanceAfter = balance,
+        };
+        var (before, first, second) = (Coffee(4, 10m), Coffee(5, 7m), Coffee(5, 4m));
+        var early = TransactionId.ForFile([first, before]);
+        var late = TransactionId.ForFile([second, first, before]);
+        Assert.Equal(early, late.Skip(1));
+        Assert.Equal(TransactionId.ForFile([before, first, second]), late.AsEnumerable().Reverse());
+    }
+
+    [Fact]
+    public void What_follows_says_where_a_second_that_comes_back_to_its_balance_began()
+    {
+        static string Row(int second, string amount, string balance) =>
+            $"Transfer,Current,2026-01-05 10:00:0{second},2026-01-05 10:00:0{second},X,{amount},0.00,EUR,COMPLETED,{balance}\n";
+        var path = Write("first-loop.csv", Header + Row(1, "1.00", "11.00") + Row(1, "-1.00", "10.00") + Row(2, "-2.00", "9.00"));
+        var check = _parser.Read(path).BalanceChecks.Single();
+        Assert.Equal((11m, 9m, true), (check.Opening, check.Closing, check.Passed));
+    }
+
+    [Fact]
+    public void Undo_keeps_the_tag_a_row_had_of_its_own_under_the_one_it_took_over()
+    {
+        var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        LedgerRow Lidl() => w.Rows.Single(r => r.Tx.Description == "Lidl");
+        new StatementImporter(w).Import(RevolutSample);
+        var full = Lidl().Id;
+        w.SetTag([full], "Shared");
+        var flat = new StatementImporter(w).Import(RevolutAccountSample);
+        var brief = flat.Rows.Single(r => r.Description == "Lidl").Id;
+        store.Apply([new Change("assign", brief, "tag", "\"Private\"", $"{DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds():D15}-00000-other")]);
+        using var again = new Workspace(store);
+        Assert.Equal("Private", again.Rows.Single(r => r.Id == full).Tag);
+        again.Undo(again.SetTag([full], null));
+        Assert.Equal(("Private", "Shared"), (again.Rows.Single(r => r.Id == full).Tag, again.Stored(full).Tag));
+    }
+
+    [Fact]
+    public void Undoing_a_merge_leaves_a_choice_that_came_in_after_it()
+    {
+        var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, TestData.Tx(-1m, "QUIBBLE"), TestData.Tx(-2m, "BOOKNOOK"));
+        w.SetCategory(["r0", "r1"], TestWorkspace.Takeaway);
+        var chosen = store.StampOf(new Entry("assign", "r0", "category"))!;
+        var undo = w.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
+
+        // Chosen on another PC after the choice here, and before the merge. No other version of the row is known.
+        store.Apply([new Change("assign", "r0", "category", $"\"{TestWorkspace.Supermarket}\"", string.Concat(chosen.AsSpan(0, 15), "-99999-other"))]);
+        w.Undo(undo);
+        using var again = new Workspace(store);
+        Assert.Equal((TestWorkspace.Supermarket, TestWorkspace.Takeaway), (again.Row(0).CategoryId, again.Row(1).CategoryId));
+    }
 }
