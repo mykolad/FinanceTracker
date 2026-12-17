@@ -53,8 +53,9 @@ public sealed partial class FirstRunPage : Page
         FolderText.Text = _folder ?? "No folder picked";
         // With no OneDrive on this PC, the choice that works is the one that's made.
         (_folder is null ? UseThisPc : UseOneDrive).IsChecked = true;
-        ModelText.Text = $"It suggests categories for rows your rules don't cover. About {ModelService.DownloadSize}, runs on your PC, nothing is sent anywhere.";
-        DownloadButton.Content = $"Download model ({ModelService.DownloadSize})";
+        ModelText.Text = "It suggests categories for rows your rules don't cover. The AI runs on this PC and never sends your transactions anywhere.\n\n"
+            + $"The download is about {AppServices.Model.Chosen.DownloadSize}. Microsoft's software that runs the model also contacts Microsoft when it starts. You can choose another model or turn AI off in Settings.";
+        DownloadButton.Content = $"Download model ({AppServices.Model.Chosen.DownloadSize})";
         ShowStep();
     }
 
@@ -154,7 +155,7 @@ public sealed partial class FirstRunPage : Page
             await AppServices.Model.DownloadAsync(new Progress<double>(p =>
             {
                 ModelProgress.Value = p;
-                ModelProgressText.Text = $"{p:0}% of {ModelService.DownloadSize}";
+                ModelProgressText.Text = $"{p:0}% of {AppServices.Model.Chosen.DownloadSize}";
             }), _download.Token);
             (ModelBar.Severity, ModelBar.Message) = (InfoBarSeverity.Success, "Model ready");
         }

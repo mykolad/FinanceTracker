@@ -8,10 +8,15 @@ using Microsoft.UI.Xaml.Controls;
 namespace FinanceTracker.App.Views;
 
 public sealed partial class SettingsPage : Page
+#if DEBUG
+    , IDebugSteps
+#endif
 {
     private bool _isFilling;
     private UndoStep? _undoRules;
     private CancellationTokenSource? _download;
+    private string _space = "";
+    private int _spaceCount;
 
     public SettingsPage()
     {
@@ -19,10 +24,12 @@ public sealed partial class SettingsPage : Page
         Refresh();
         StoreLicense.Changed += OnLicenseChanged;
         AppServices.Sync.StatusChanged += OnSyncChanged;
+        AppServices.Model.ModelsChanged += OnModelsChanged;
         Unloaded += (_, _) =>
         {
             StoreLicense.Changed -= OnLicenseChanged;
             AppServices.Sync.StatusChanged -= OnSyncChanged;
+            AppServices.Model.ModelsChanged -= OnModelsChanged;
             _download?.Cancel();
         };
         _ = StoreLicense.RefreshAsync();
@@ -33,6 +40,8 @@ public sealed partial class SettingsPage : Page
     private void OnLicenseChanged(object? sender, EventArgs e) => Refresh();
 
     private void OnSyncChanged(object? sender, EventArgs e) => ShowSync();
+
+    private void OnModelsChanged(object? sender, EventArgs e) => FillModel();
 
     private void Refresh()
     {
@@ -109,18 +118,79 @@ public sealed partial class SettingsPage : Page
 
     private void ShowModel()
     {
+        // This page's own download shows how far it is and has the Cancel button, until it ends.
+        if (_download is not null)
+            return;
         var model = AppServices.Model;
-        ModelText.Text = model.IsInstalled ? $"Model installed · {ModelService.DownloadSize}" : "The model isn't downloaded";
-        DownloadButton.Content = $"Download ({ModelService.DownloadSize})";
+        ModelSwitch.IsOn = model.IsWanted;
+        ModelCard.Visibility = Ui.Show(model.IsWanted);
+        ModelBox.ItemsSource = ModelService.Choices.Select(c => c.Label).ToList();
+        ModelBox.SelectedIndex = ModelService.Choices.ToList().IndexOf(model.Chosen);
+        ModelText.Text = model.Chosen.Note + (model.IsInstalled ? "" : " Not downloaded yet.");
+        DownloadButton.Content = "Download";
         DownloadButton.Visibility = Ui.Show(!model.IsInstalled);
-        ModelSwitch.Visibility = RemoveModelButton.Visibility = Ui.Show(model.IsInstalled);
-        ModelSwitch.IsOn = model.IsOn;
+        // Until a download or a delete is over, the choice and the switch stay as they are.
+        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = DownloadButton.IsEnabled = !model.IsBusy;
+        _ = ShowSpaceAsync();
+    }
+
+    private async Task ShowSpaceAsync()
+    {
+        var count = ++_spaceCount;
+        // Shown once the files are settled.
+        SpaceCard.Visibility = Visibility.Collapsed;
+        if (AppServices.Model.IsChangingFiles)
+            return;
+        var names = string.Join(", ", AppServices.Model.Installed.Select(c => c.Name));
+        long? counted = null;
+        try
+        {
+            counted = await ModelService.SpaceUsedAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        if (count != _spaceCount)
+            return;
+        SpaceCard.Visibility = Ui.Show(counted != 0);
+        if (counted is not { } bytes)
+        {
+            (_space, SpaceText.Text) = ("the space they take", names == "" ? "Size unknown" : $"Size unknown · {names}");
+            return;
+        }
+        _space = bytes >= 100_000_000 ? $"{bytes / 1_000_000_000.0:0.0} GB" : $"{Math.Max(1, bytes / 1_000_000)} MB";
+        SpaceText.Text = $"{_space} · {(names == "" ? "left from a download that was stopped" : names)}";
     }
 
     private void OnModelToggled(object sender, RoutedEventArgs e)
     {
-        if (!_isFilling && AppServices.Model.IsInstalled)
-            AppServices.Model.SetOn(ModelSwitch.IsOn);
+        if (_isFilling)
+            return;
+        AppServices.Model.SetOn(ModelSwitch.IsOn);
+        ModelCard.Visibility = Ui.Show(ModelSwitch.IsOn);
+    }
+
+    private async void OnModelChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isFilling || ModelBox.SelectedIndex < 0)
+            return;
+        ModelBox.IsEnabled = DownloadButton.IsEnabled = RemoveModelButton.IsEnabled = false;
+        try
+        {
+            await AppServices.Model.ChooseAsync(ModelService.Choices[ModelBox.SelectedIndex]);
+        }
+        catch (Exception)
+        {
+            await Ui.MessageAsync("Model not changed", "The model in use couldn't be stopped. Try again after restarting FinanceTracker.");
+        }
+        FillModel();
+    }
+
+    private void FillModel()
+    {
+        _isFilling = true;
+        ShowModel();
+        _isFilling = false;
     }
 
     private void OnSplitToggled(object sender, RoutedEventArgs e)
@@ -138,6 +208,7 @@ public sealed partial class SettingsPage : Page
         }
         _download = new CancellationTokenSource();
         DownloadButton.Content = "Cancel";
+        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = false;
         ModelProgress.Visibility = Visibility.Visible;
         ModelProgress.Value = 0;
         ModelText.Text = "Downloading…";
@@ -147,7 +218,7 @@ public sealed partial class SettingsPage : Page
             await AppServices.Model.DownloadAsync(new Progress<double>(p =>
             {
                 ModelProgress.Value = p;
-                ModelText.Text = $"Downloading… {p:0}%";
+                ModelText.Text = $"Downloading… {p:0}% of {AppServices.Model.Chosen.DownloadSize}";
             }), _download.Token);
         }
         catch (OperationCanceledException)
@@ -159,26 +230,29 @@ public sealed partial class SettingsPage : Page
         }
         _download = null;
         ModelProgress.Visibility = Visibility.Collapsed;
-        _isFilling = true;
-        ShowModel();
-        _isFilling = false;
+        FillModel();
         if (problem != "")
             ModelText.Text = problem;
     }
 
     private async void OnRemoveModel(object sender, RoutedEventArgs e)
     {
-        RemoveModelButton.IsEnabled = false;
+        var dialog = Ui.Dialog("Delete downloaded models?",
+            Ui.Text($"This frees {_space}. Suggestions you already have stay. To get new ones you'd download a model again."), "Delete");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return;
+        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = DownloadButton.IsEnabled = false;
+        SpaceText.Text = "Deleting…";
         try
         {
-            await AppServices.Model.RemoveAsync();
+            await AppServices.Model.RemoveAllAsync();
         }
         catch (Exception)
         {
-            await Ui.MessageAsync("Not removed", "The model couldn't be removed. Try again after restarting FinanceTracker.");
+            await Ui.MessageAsync("Not deleted", "Not everything could be deleted. Try again after restarting FinanceTracker.");
         }
-        RemoveModelButton.IsEnabled = true;
-        ShowModel();
+        FillModel();
     }
 
     private void OnOwnNameChanged(object sender, RoutedEventArgs e) => Data.OwnName = OwnNameBox.Text;
@@ -265,4 +339,24 @@ public sealed partial class SettingsPage : Page
         Data.SetLocal("theme", theme == "windows" ? null : theme);
         App.MainWindow.ApplyTheme();
     }
+
+#if DEBUG
+    public async Task DebugStepAsync(string step)
+    {
+        if (step.StartsWith("model ", StringComparison.Ordinal))
+            ModelBox.SelectedIndex = int.Parse(step[6..]);
+        else if (step == "load")
+            await AppServices.Model.LoadAsync(default);
+        else if (step == "delete")
+            await AppServices.Model.RemoveAllAsync();
+        else if (step == "off")
+            ModelSwitch.IsOn = false;
+        else if (step == "download")
+        {
+            OnDownload(this, new RoutedEventArgs());
+            return;
+        }
+        FillModel();
+    }
+#endif
 }

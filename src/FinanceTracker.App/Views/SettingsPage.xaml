@@ -69,7 +69,7 @@
                 </Grid>
             </Border>
 
-            <TextBlock Text="Categorising" Style="{StaticResource SettingGroupStyle}" />
+            <TextBlock Text="AI" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
@@ -80,16 +80,61 @@
                     <FontIcon Glyph="&#xEA80;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="AI suggestions" />
-                        <TextBlock x:Name="ModelText" Style="{StaticResource MutedCaptionStyle}" />
+                        <TextBlock Text="For rows your rules and past choices don't cover. You confirm each one. With AI off, rules and past choices still work." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="ModelSwitch" Grid.Column="2" VerticalAlignment="Center" OnContent="On" OffContent="Off" Toggled="OnModelToggled" AutomationProperties.Name="AI suggestions" />
+                </Grid>
+            </Border>
+            <Border x:Name="ModelCard" Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE950;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Model" />
+                        <TextBlock x:Name="ModelText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                         <ProgressBar x:Name="ModelProgress" Visibility="Collapsed" Margin="0,8,0,0" AutomationProperties.Name="Model download" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                        <Button x:Name="RemoveModelButton" Content="Remove model" Click="OnRemoveModel" />
                         <Button x:Name="DownloadButton" Click="OnDownload" />
-                        <ToggleSwitch x:Name="ModelSwitch" OnContent="On" OffContent="Off – rules only" Toggled="OnModelToggled" AutomationProperties.Name="AI suggestions" />
+                        <ComboBox x:Name="ModelBox" MinWidth="220" SelectionChanged="OnModelChosen" AutomationProperties.Name="Model" />
                     </StackPanel>
                 </Grid>
             </Border>
+            <Border x:Name="SpaceCard" Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xEDA2;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Downloaded models" />
+                        <TextBlock x:Name="SpaceText" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <Button x:Name="RemoveModelButton" Grid.Column="2" Content="Delete" Click="OnRemoveModel" VerticalAlignment="Center" AutomationProperties.Name="Delete downloaded models" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE72E;" FontSize="18" />
+                    <StackPanel Grid.Column="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
+                        <TextBlock Text="The AI runs on this PC and never sends your transactions anywhere." TextWrapping="Wrap" />
+                        <TextBlock Text="The internet is used to download a model. Microsoft's software that runs it also contacts Microsoft when it starts." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock Text="Categorising" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
