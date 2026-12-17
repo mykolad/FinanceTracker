@@ -39,14 +39,19 @@ public sealed class RevolutAccountCsvParser : IStatementParser
             // the real payment. The consolidated statement leaves these out too.
             if (row.At(State) is "REVERTED" or "DECLINED" or "FAILED")
                 continue;
-            if (row.At(State) != "COMPLETED")
+            if (row.At(State) == "PENDING")
             {
                 problems.Add(new RowProblem(row.Line, "state", row.At(State), row.Raw, "Not booked yet. Import the statement again once it is."));
                 continue;
             }
-            if (!RevolutAccounts.IsCurrency(row.At(Currency)))
+            // Cut off or garbled: whose row it is may be unclear too, so it is held against the file.
+            if (row.At(State) != "COMPLETED" || !RevolutAccounts.IsCurrency(row.At(Currency)))
             {
-                problems.Add(new RowProblem(row.Line, "currency", row.At(Currency), row.Raw, "Expected a code like EUR."));
+                var isCurrency = RevolutAccounts.IsCurrency(row.At(Currency));
+                problems.Add(isCurrency ? new RowProblem(row.Line, "state", row.At(State), row.Raw, "Expected a state like COMPLETED.")
+                    : new RowProblem(row.Line, "currency", row.At(Currency), row.Raw, "Expected a code like EUR."));
+                var currency = isCurrency ? row.At(Currency) : rows.Count > 0 ? rows[0].Tx.Currency : "EUR";
+                incomplete.Add((RevolutAccounts.FromProduct(row.At(Product), currency) ?? Bank, currency));
                 continue;
             }
             if (RevolutAccounts.FromProduct(row.At(Product), row.At(Currency)) is not { } account)
@@ -72,6 +77,7 @@ public sealed class RevolutAccountCsvParser : IStatementParser
             rows.Add((completed, new Transaction
             {
                 Date = DateOnly.FromDateTime(completed),
+                BookedAt = completed,
                 Bank = Bank,
                 Account = account,
                 Description = row.At(Description),

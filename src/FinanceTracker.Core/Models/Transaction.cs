@@ -11,6 +11,9 @@ public sealed class Transaction
     private string _id = "";
 
     public required DateOnly Date { get; init; }
+    /// <summary>The exact moment, when the statement gives one. Only used to tell its rows apart, so it isn't stored.</summary>
+    public DateTime? BookedAt { get; init; }
+
     public required string Bank { get; init; }
     public required string Account { get; init; }
     public required string Description { get; init; }

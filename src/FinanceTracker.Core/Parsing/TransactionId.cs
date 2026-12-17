@@ -26,8 +26,9 @@ public static class TransactionId
                 row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
                 row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
             // An id of its own, so neither statement's version of a row ever replaces the other.
+            // The moment tells equal payments of one day apart even when they come in separate files.
             if (row.IsBrief)
-                key += "|brief";
+                key += $"|brief {row.BookedAt?.ToString("s", CultureInfo.InvariantCulture)}";
             var count = seen[key] = seen.GetValueOrDefault(key) + 1;
             ids.Add(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{key}|{count}")))[..24].ToLowerInvariant());
         }

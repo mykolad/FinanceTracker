@@ -50,10 +50,9 @@ IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new Re
 
 var transactions = new List<Transaction>();
 var seen = new HashSet<string>();
-// Revolut's single-account statements go last: a consolidated one has the same rows with more detail.
-foreach (var (file, parser) in files.Select(f => (File: f, Parser: parsers.FirstOrDefault(p => p.CanParse(f))))
-             .OrderBy(f => f.Parser is RevolutAccountCsvParser).ThenBy(f => f.File))
+foreach (var file in files.OrderBy(f => f))
 {
+    var parser = parsers.FirstOrDefault(p => p.CanParse(file));
     if (parser is null)
     {
         Console.WriteLine($"  ?  {Path.GetFileName(file)} - unrecognised format, skipped");
@@ -73,8 +72,6 @@ foreach (var (file, parser) in files.Select(f => (File: f, Parser: parsers.First
     // The same row in two files, as in overlapping exports, counts once.
     var ids = TransactionId.ForFile(result.Transactions);
     var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).Where(t => seen.Add(t.Id)).ToList();
-    var covered = RevolutAccounts.Pair(transactions.Concat(parsed)).Select(p => p.Brief.Id).ToHashSet();
-    parsed.RemoveAll(t => covered.Contains(t.Id));
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
     Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
@@ -82,6 +79,15 @@ foreach (var (file, parser) in files.Select(f => (File: f, Parser: parsers.First
         Console.WriteLine($"     !  {problem.Message}");
     foreach (var check in result.FailedChecks)
         Console.WriteLine($"     !  Balance check failed for {check.Account}: rows add up to {check.RowSum:N2} but the statement says {check.StatedChange:N2}");
+}
+
+// Revolut's two statement layouts have the same rows. Only once every file is in can each be matched
+// to exactly one other.
+var covered = RevolutAccounts.Pair(transactions).Select(p => p.Brief.Id).ToHashSet();
+if (covered.Count > 0)
+{
+    transactions.RemoveAll(t => covered.Contains(t.Id));
+    Console.WriteLine($"  =  {covered.Count} transactions are in two Revolut statements and count once");
 }
 
 if (transactions.Count == 0)

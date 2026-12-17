@@ -42,6 +42,7 @@ public sealed partial class Workspace : IDisposable
     private CategoryTree? _tree;
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
+    private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
@@ -84,14 +85,24 @@ public sealed partial class Workspace : IDisposable
             .SelectMany(p => new[] { p.Brief.Id, p.Full.Id }).Where(ids.Contains).ToHashSet();
     }
 
-    // Rows that came in from two statement layouts: the id of the one shown, and of the one it stands for.
-    // Both stay stored, so it doesn't matter which came first or on which PC.
+    /// <summary>The ids these rows are shown under, now that a fuller statement may have come in since.</summary>
+    public IReadOnlySet<string> ShownIds(IEnumerable<string> ids)
+    {
+        var shownAs = Pairs.ToDictionary(p => p.Brief.Id, p => p.Full.Id);
+        return ids.Select(id => shownAs.GetValueOrDefault(id, id)).ToHashSet();
+    }
+
+    // Rows that came in from two statement layouts. Both stay stored, so it doesn't matter which came
+    // first or on which PC.
+    private List<StatementPair> Pairs => _pairs ??= RevolutAccounts.Pair(_transactions.Values);
+
+    // Where it is certain which two are the same: the id of the row shown, and of the one it stands for.
     private Dictionary<string, string> Covered =>
-        _covered ??= RevolutAccounts.Pair(_transactions.Values).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+        _covered ??= Pairs.Where(p => p.IsSure).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
 
     private IEnumerable<Transaction> Shown()
     {
-        var covered = Covered.Values.ToHashSet();
+        var covered = Pairs.Select(p => p.Brief.Id).ToHashSet();
         return _transactions.Values.Where(t => !covered.Contains(t.Id));
     }
 
@@ -118,7 +129,7 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>The currency totals are in: the one most rows have.</summary>
     public string BaseCurrency =>
-        _transactions.Values.GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? "EUR";
+        Shown().GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? "EUR";
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
 
@@ -162,8 +173,14 @@ public sealed partial class Workspace : IDisposable
         // The last write to an entry is the one that counts.
         var final = writes.GroupBy(w => w.Entry).Select(g => g.Last()).ToList();
         var undo = new UndoStep();
-        undo.Previous.AddRange(final.Where(w => Current(w.Entry) != w.Value).Select(w => (w.Entry, Current(w.Entry))));
-        Refresh(_store.Write(final, Current));
+        var entries = final.Select(w => w.Entry).ToHashSet();
+        // A value written to the version of a row that isn't shown would be the later one, so the one shown
+        // is written again after it even when it stays the same.
+        bool IsChange((Entry Entry, string? Value) w) => Current(w.Entry) != w.Value
+            || (w.Entry.Kind == Assign && Covered.TryGetValue(w.Entry.Id, out var covered) && entries.Contains(w.Entry with { Id = covered }));
+        var changes = final.Where(IsChange).ToList();
+        undo.Previous.AddRange(changes.Select(w => (w.Entry, Current(w.Entry))));
+        Refresh(_store.Write(changes));
         return undo;
     }
 
@@ -185,7 +202,7 @@ public sealed partial class Workspace : IDisposable
         {
             case Tx:
                 Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(Tx, id, Doc)?.ToTransaction(id));
-                _covered = null;
+                (_pairs, _covered) = (null, null);
                 break;
             case Assign:
                 Update(_assignments, id, ReadAssignment(id, _store.Get));

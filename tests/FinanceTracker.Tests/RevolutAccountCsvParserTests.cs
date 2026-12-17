@@ -101,8 +101,9 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         LedgerRow Booking() => _workspace.Rows.Single(r => r.Tx.Description == "Booking.com");
     }
 
-    private static Transaction Payment(string id, string account, bool isBrief = false) => new()
+    private static Transaction Payment(string id, string account, bool isBrief = false, decimal? balance = null) => new()
     {
+        BalanceAfter = balance,
         Id = id, Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = $"Revolut {account} (EUR)", Description = "SHOP", Counterparty = "SHOP",
         Amount = -5m, Currency = "EUR", IsBrief = isBrief,
     };
@@ -117,6 +118,8 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Equal(["b1", "b2"], Covered(one, two, Payment("f1", "Holiday"), Payment("f2", "Bills")));
         // Only one pocket is known by name, so the other payment stays.
         Assert.Equal(["b1"], Covered(one, two, Payment("f1", "Holiday")));
+        // A pocket can be called anything, "Holiday Account" included.
+        Assert.Equal(["b1"], Covered(one, Payment("f1", "Holiday Account")));
         Assert.Empty(Covered(one, Payment("f1", "Personal Account"), Payment("f2", "Joint Account")));
         Assert.Empty(Covered(Payment("b3", "Personal Account", isBrief: true), Payment("f1", "Holiday")));
     }
@@ -181,5 +184,88 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Equal(ImportStatus.Blocked, file.Status);
         Assert.Equal("balance", Assert.Single(file.Result.Problems).Field);
         Assert.Equal("Revolut Personal Account (EUR)", Assert.Single(file.Result.FailedChecks).Account);
+    }
+
+    [Fact]
+    public void Equal_payments_from_one_account_are_told_apart_by_the_balance()
+    {
+        var pairs = RevolutAccounts.Pair([
+            Payment("b1", "Personal Account", true, 90m), Payment("b2", "Personal Account", true, 95m),
+            Payment("f1", "Personal Account", balance: 95m), Payment("f2", "Personal Account", balance: 90m)]);
+        Assert.Equal([("b1", "f2", true), ("b2", "f1", true)], pairs.Select(p => (p.Brief.Id, p.Full.Id, p.IsSure)).Order());
+        // From pockets it can't be told which is which.
+        Assert.All(RevolutAccounts.Pair([Payment("b1", "Pockets", true), Payment("b2", "Pockets", true), Payment("f1", "Holiday"), Payment("f2", "Bills")]),
+            p => Assert.False(p.IsSure));
+    }
+
+    [Fact]
+    public void Equal_payments_of_one_day_in_two_files_are_two()
+    {
+        Import(Write("morning.csv", Header + "Card Payment,Current,2026-01-05 08:00:00,2026-01-05 08:00:00,SHOP,-5.00,0.00,EUR,COMPLETED,95.00\n"));
+        var evening = Write("evening.csv", Header + "Card Payment,Current,2026-01-05 18:00:00,2026-01-05 18:00:00,SHOP,-5.00,0.00,EUR,COMPLETED,90.00\n");
+        Assert.Single(Import(evening).NewRowIds);
+        Assert.Empty(Import(evening).NewRowIds);
+        Assert.Equal(2, _workspace.Rows.Count);
+    }
+
+    [Theory]
+    [InlineData("Card Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00", "currency")]
+    [InlineData("Card Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00:00,SHOP,-1.00,0.00,EUR,COMPL", "state")]
+    public void A_file_cut_off_in_its_last_row_is_held_back(string lastRow, string field)
+    {
+        var file = Import(Write("cut-off.csv", File.ReadAllText(RevolutAccountSample).TrimEnd() + "\n" + lastRow));
+        Assert.Equal((ImportStatus.Blocked, field), (file.Status, Assert.Single(file.Result.Problems).Field));
+    }
+
+    [Fact]
+    public void Rows_replaced_in_the_same_import_are_found_under_their_new_ids()
+    {
+        var ids = Import(RevolutAccountSample).NewRowIds;
+        Import(RevolutSample);
+        var shown = _workspace.ShownIds(ids);
+        Assert.Equal(7, _workspace.Rows.Count(r => shown.Contains(r.Id)));
+    }
+
+    [Fact]
+    public void Importing_rows_again_in_the_other_layout_does_not_change_the_base_currency()
+    {
+        Import(RevolutSample);
+        var dollars = Enumerable.Range(1, 8).Select(i => Payment($"u{i}", "Personal Account").WithId($"u{i}"));
+        _workspace.AddImport(new ImportRecord("x", "x.csv", "Revolut", "", "", "", 8, 8, 0, []), dollars.Select(InDollars));
+        Assert.Equal("USD", _workspace.BaseCurrency);
+        Import(RevolutAccountSample);
+        Assert.Equal("USD", _workspace.BaseCurrency);
+
+        static Transaction InDollars(Transaction t) => new()
+        {
+            Id = t.Id, Date = t.Date, Bank = t.Bank, Account = "Revolut Personal Account (USD)", Description = t.Id, Amount = t.Amount, Currency = "USD",
+        };
+    }
+
+    [Fact]
+    public void Merging_a_category_reaches_the_version_of_a_row_that_is_not_shown()
+    {
+        LedgerRow Lidl() => _workspace.Rows.Single(r => r.Tx.Description == "Lidl");
+        Import(RevolutAccountSample);
+        _workspace.SetCategory([Lidl().Id], TestWorkspace.Takeaway);
+        var full = Import(RevolutSample);
+        _workspace.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
+        Assert.Equal(TestWorkspace.Restaurant, Lidl().CategoryId);
+        _workspace.Undo(full.Undo!);
+        Assert.Equal((true, TestWorkspace.Restaurant), (Lidl().Tx.IsBrief, Lidl().CategoryId));
+    }
+
+    [Fact]
+    public void Merging_the_category_of_the_hidden_version_leaves_a_later_choice_alone()
+    {
+        LedgerRow Lidl() => _workspace.Rows.Single(r => r.Tx.Description == "Lidl");
+        Import(RevolutAccountSample);
+        _workspace.SetCategory([Lidl().Id], TestWorkspace.Takeaway);
+        Import(RevolutSample);
+        _workspace.SetCategory([Lidl().Id], TestWorkspace.Supermarket);
+        var undo = _workspace.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
+        Assert.Equal(TestWorkspace.Supermarket, Lidl().CategoryId);
+        _workspace.Undo(undo);
+        Assert.Equal(TestWorkspace.Supermarket, Lidl().CategoryId);
     }
 }

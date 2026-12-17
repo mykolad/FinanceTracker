@@ -144,8 +144,18 @@ public sealed partial class Workspace
         string? New(string? id) => id is not null && to.TryGetValue(id, out var target) ? target : id;
         bool Goes(string? id) => id is not null && to.ContainsKey(id);
 
-        foreach (var (id, a) in Assignments())
+        // The versions of rows that aren't shown as well, as they come back when the other's import is undone.
+        // Those first, and then the shown ones in full, so that what is shown stays the latest.
+        var hidden = Covered.Values.Where(_assignments.ContainsKey).ToDictionary(id => id, id => _assignments[id]);
+        foreach (var (id, a) in hidden.Concat(Assignments()))
         {
+            var stands = Covered.TryGetValue(id, out var other) && hidden.ContainsKey(other);
+            if (stands)
+            {
+                yield return Set(Assign, id, "category", a.Category);
+                yield return Set(Assign, id, "suggestion", a.Suggestion);
+                yield return Set(Assign, id, "split", a.Split);
+            }
             if (Goes(a.Category))
                 yield return Set(Assign, id, "category", New(a.Category) ?? Assignment.Uncategorized);
             if (a.Suggestion is { } s && Goes(s.CategoryId))

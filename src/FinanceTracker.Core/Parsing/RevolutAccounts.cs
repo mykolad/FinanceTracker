@@ -35,22 +35,33 @@ public static partial class RevolutAccounts
     /// statement has the rows of all pockets, so when fewer pockets are known by name, what is left over
     /// is a payment from another one and stays.
     /// </summary>
-    public static List<(Transaction Brief, Transaction Full)> Pair(IEnumerable<Transaction> transactions)
+    public static List<StatementPair> Pair(IEnumerable<Transaction> transactions)
     {
         var revolut = transactions.Where(t => t.Bank == Bank).ToList();
         if (!revolut.Any(t => t.IsBrief))
             return [];
-        static (DateOnly, decimal, string, string, string) Key(Transaction t) => (t.Date, t.Amount, t.Currency, t.Description, Kind(t));
-        var full = revolut.Where(t => !t.IsBrief).GroupBy(Key).ToDictionary(g => g.Key, g => g.OrderBy(t => t.Id, StringComparer.Ordinal).ToList());
+        var full = revolut.Where(t => !t.IsBrief).ToLookup(Key);
         // By id, so every PC pairs them alike.
-        return revolut.Where(t => t.IsBrief).GroupBy(Key).Where(g => full.ContainsKey(g.Key))
-            .SelectMany(g => g.OrderBy(t => t.Id, StringComparer.Ordinal).Zip(full[g.Key])).ToList();
+        return revolut.Where(t => t.IsBrief).GroupBy(Key).SelectMany(g =>
+        {
+            var (briefs, fulls) = (g.OrderBy(t => t.Id, StringComparer.Ordinal).ToList(), full[g.Key].OrderBy(t => t.Id, StringComparer.Ordinal).ToList());
+            return briefs.Zip(fulls, (brief, other) => new StatementPair(brief, other, IsSure: briefs.Count == 1 && fulls.Count == 1));
+        }).ToList();
     }
 
-    // Any other account, such as a joint one, is not among the pockets and only matches itself.
-    private static string Kind(Transaction t) =>
-        t.Account.EndsWith($"Account ({t.Currency})", StringComparison.Ordinal) ? t.Account : Name("Pockets", t.Currency);
+    // Both statements give an account of its own the same running balance, which tells equal payments
+    // apart. For pockets the single-account one only has the balance of all together.
+    private static (DateOnly, decimal, string, string, string, decimal?) Key(Transaction t) =>
+        OwnAccounts.Any(a => t.Account == Name(a, t.Currency)) ? (t.Date, t.Amount, t.Currency, t.Description, t.Account, t.BalanceAfter)
+            : (t.Date, t.Amount, t.Currency, t.Description, "", null);
+
+    // Every other name is a pocket's, and the user can call those anything.
+    private static readonly string[] OwnAccounts = ["Personal Account", "Joint Account"];
 
     [GeneratedRegex("^[A-Z]{3}$")]
     private static partial Regex Currency();
 }
+
+/// <summary>One transaction in two statement layouts.</summary>
+/// <param name="IsSure">False when there are several equal ones, so which is which can't be told. They still count once each.</param>
+public sealed record StatementPair(Transaction Brief, Transaction Full, bool IsSure);
