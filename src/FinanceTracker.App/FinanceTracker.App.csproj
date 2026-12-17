@@ -24,6 +24,9 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NeutralLanguage>en-US</NeutralLanguage>
     <SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>
+    <!-- Warns about collection expressions ([a, b]) that would fail in a trimmed or natively compiled app.
+         This one is neither. Take it out before turning on PublishTrimmed or PublishAot. -->
+    <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -45,6 +48,8 @@
     <!-- A plain .msix, which Partner Center accepts; the .msixupload wrapper needs Visual Studio's MSBuild. -->
     <UapAppxPackageBuildMode>SideloadOnly</UapAppxPackageBuildMode>
     <AppxSymbolPackageEnabled>false</AppxSymbolPackageEnabled>
+    <!-- The tool for that symbol package comes with Visual Studio only. With any value here it isn't looked for. -->
+    <MsPdbCmfExeFullpath>not-used</MsPdbCmfExeFullpath>
     <AppxBundle>Never</AppxBundle>
     <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
     <AppxPackageDir>$(MSBuildThisFileDirectory)..\..\artifacts\store\</AppxPackageDir>
