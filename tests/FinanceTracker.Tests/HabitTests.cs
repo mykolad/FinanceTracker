@@ -234,4 +234,54 @@ public class HabitTests
         Assert.True(w.Row(20).NeedsReview);
         Assert.Equal(2, w.Row(20).PastChoices.Count);
     }
+
+    [Fact]
+    public void One_exception_does_not_unsettle_a_tag_rule()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(2, 1, -4m));
+        w.SaveRules([TagRule("RIVERSTOP", Tags.Shared)]);
+        w.SetCategoryAndTag(["r0"], Coffee, Tags.Private);
+        Assert.Equal((Coffee, Tags.Shared, true), (w.Row(2).CategoryId, w.Row(2).Tag, w.Row(2).NeedsReview));
+        Assert.Contains(w.Row(2).PastChoices, c => (c.CategoryId, c.Tag) == (Coffee, Tags.Private));
+        w.SetCategoryAndTag(["r1"], Coffee, Tags.Private);
+        Assert.Equal(Tags.Private, w.Row(2).Tag);
+    }
+
+    [Fact]
+    public void Numbered_bank_wording_is_not_a_merchant()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -4m, "Mobile payment 123"), On(1, 2, -5m, "Mobile payment 456"), On(1, 3, -6m, "Mobile payment 789"), On(2, 1, -4m, "Mobile payment 321"));
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        Assert.Null(w.Row(3).CategoryId);
+    }
+
+    [Fact]
+    public void Later_rows_never_settle_an_earlier_one()
+    {
+        // Three corrections among the twenty rows up to March: too few to unsettle the rule by itself then.
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 19).Select(d => On(1, d, -50m)), On(3, 1, -50m), .. Enumerable.Range(1, 9).Select(d => On(4, d, -50m))]);
+        w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10)]);
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        Assert.Equal((Fuel, false), (w.Row(19).CategoryId, w.Row(19).NeedsReview));
+        w.SetCategoryAndTag(Enumerable.Range(20, 9).Select(i => $"r{i}"), Coffee, Tags.Private);
+        Assert.True(w.Row(19).NeedsReview);
+    }
+
+    [Fact]
+    public void Later_rows_leave_what_was_already_learned_alone()
+    {
+        using var w = TestWorkspace.With([On(1, 1, -4m), On(1, 2, -4m), On(1, 3, -4m), On(2, 1, -4m), .. Enumerable.Range(0, 60).Select(i => On(3 + i / 28, 1 + i % 28, -4m))]);
+        w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10)]);
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        Assert.Equal((Coffee, false), (w.Row(3).CategoryId, w.Row(3).NeedsReview));
+    }
+
+    [Fact]
+    public void An_amount_halfway_between_two_choices_is_asked_about()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -10m), On(1, 2, -10m), On(1, 3, -10m), On(1, 4, -14.4m), On(1, 5, -14.4m), On(1, 6, -14.4m), On(2, 1, -12m));
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        w.SetCategoryAndTag(["r3", "r4", "r5"], Fuel, Tags.Shared);
+        Assert.True(w.Row(6).NeedsReview);
+    }
 }

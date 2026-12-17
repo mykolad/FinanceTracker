@@ -330,7 +330,7 @@ public sealed partial class ReviewPage : Page
     private static List<string> SimilarRows(LedgerRow row)
     {
         var key = Merchant.Key(row.Tx);
-        if (BankWording.IsGeneric(Merchant.Text(row.Tx)))
+        if (!Merchant.IsNamed(row.Tx))
             return [];
         return Data.Rows.Where(r => r.Month == row.Month && r.Id != row.Id && Merchant.Key(r.Tx) == key
                 && r.Tx.Amount < 0 == row.Tx.Amount < 0 && r is { IsUserCategory: false, IsUserTag: false, IsSplit: false }

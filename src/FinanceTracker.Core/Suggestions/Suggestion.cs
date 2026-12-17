@@ -42,6 +42,10 @@ public static class Merchant
     }
 
     public static string Key(Transaction tx) => Stem(Text(tx)).ToUpperInvariant();
+
+    /// <summary>Whether the text names somebody, so that two rows with the same one belong together.</summary>
+    public static bool IsNamed(Transaction tx) =>
+        Key(tx) is var key && key != "" && !BankWording.IsGeneric(key) && !BankWording.IsGeneric(Text(tx));
 }
 
 /// <summary>Wording banks use for any payment, which says nothing about who got the money.</summary>

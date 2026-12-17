@@ -118,7 +118,7 @@ public static class RuleAnalysis
     public static AppRule? FromRow(LedgerRow row, double order, bool learned)
     {
         var text = Merchant.Text(row.Tx);
-        if (text == "" || BankWording.IsGeneric(text))
+        if (!Merchant.IsNamed(row.Tx))
             return null;
         var stem = Merchant.Stem(text);
         return new AppRule
