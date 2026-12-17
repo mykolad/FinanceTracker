@@ -363,8 +363,11 @@ public sealed partial class ImportPage : Page
         // This import is done with; the next one starts with an empty list.
         AppServices.ImportSession.RemoveAll(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
         // After a whole year the quickest way is a merchant at a time, over all of it.
-        var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && r.NeedsReview).Select(r => r.Month).Distinct().Count();
-        App.MainWindow.Go("review", months > 1 ? ReviewPage.EveryMonthByMerchant : null);
+        var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && r.NeedsReview).Select(r => r.Month).Distinct().ToList();
+        // What is left to review can all be in an earlier month than the newest one.
+        if (months is [var only])
+            AppServices.Month = only;
+        App.MainWindow.Go("review", months.Count > 1 ? ReviewPage.EveryMonthByMerchant : null);
     }
 
 #if DEBUG

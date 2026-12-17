@@ -106,8 +106,9 @@ public sealed partial class ReviewPage : Page
         if (isGrouped)
             wanted = MerchantsTogether(wanted);
         _groups = wanted.GroupBy(r => Merchant.GroupKey(r.Tx)).ToDictionary(g => g.Key, g => g.ToList());
-        // A merchant can have dozens of rows, and its first few say who it is.
-        Show(!isGrouped ? wanted : _groups.Values.SelectMany(g => g.Count <= MostInGroup || _open.Contains(Merchant.GroupKey(g[0].Tx)) ? g : g.Take(ShownOfGroup)).ToList());
+        // A merchant can have dozens of rows, and its first few say who it is. One with an Undo or a question under it stays.
+        var withInfo = _shown.Where(r => r.InfoText != "").Select(r => r.Id).ToHashSet();
+        Show(!isGrouped ? wanted : _groups.Values.SelectMany(g => g.Count <= MostInGroup || _open.Contains(Merchant.GroupKey(g[0].Tx)) ? g : g.Where((r, i) => i < ShownOfGroup || withInfo.Contains(r.Id))).ToList());
         TitleGroups(isGrouped);
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
@@ -306,7 +307,8 @@ public sealed partial class ReviewPage : Page
         var key = Merchant.GroupKey(first.Row.Tx);
         var ticked = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).ToList();
         // Ticks first: with only a split row ticked nothing is changed, rather than everything else.
-        var rows = (ticked.Count > 0 ? ticked.Select(r => r.Row) : _groups[key]).Where(r => !r.IsSplit).ToList();
+        // The group can be gone by now: the AI goes on while a category is being picked.
+        var rows = (ticked.Count > 0 ? ticked.Select(r => r.Row) : _groups.GetValueOrDefault(key) ?? []).Where(r => !r.IsSplit).ToList();
         if (rows.Count == 0)
             return;
         foreach (var row in ticked)
@@ -342,7 +344,7 @@ public sealed partial class ReviewPage : Page
         // Now a transfer, or no longer one: the row is in the other view, so its Undo goes above the list.
         if (!_shown.Contains(row))
         {
-            var now = Data.Rows.First(r => r.Id == row.Id);
+            var now = Data.Rows.FirstOrDefault(r => r.Id == row.Id) ?? row.Row;
             TellAbove($"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.", change);
             return;
         }
