@@ -172,6 +172,17 @@ public sealed partial class ReviewPage : Page
             if (!isGrouped)
                 row.IsTicked = false;
         }
+        ShowTicked();
+    }
+
+    // The group's buttons apply to its ticked rows when there are any, and the header says so.
+    private void ShowTicked()
+    {
+        foreach (var group in _shown.GroupBy(r => Merchant.GroupKey(r.Row.Tx)))
+        {
+            var ticked = group.Count(r => r.IsTicked);
+            group.First().TickedText = ticked == 0 ? "" : ticked == 1 ? "Only the ticked row:" : $"Only the {ticked} ticked:";
+        }
     }
 
     // Changes the list in place rather than refilling it, so the scroll position, the focus and the
@@ -196,7 +207,11 @@ public sealed partial class ReviewPage : Page
             }
             else
             {
-                _shown.Insert(i, new ReviewRow(wanted[i], Layout));
+            {
+                var added = new ReviewRow(wanted[i], Layout);
+                added.TickChanged += (_, _) => ShowTicked();
+                _shown.Insert(i, added);
+            }
             }
         }
     }
@@ -366,13 +381,14 @@ public sealed partial class ReviewPage : Page
             return;
         }
         var name = Merchant.Stem(Merchant.Text(filed.Tx));
-        var all = $"{(isTagOnly ? "Tag" : "File")} {Ui.Rows(similar.Count)} {(isTagOnly ? filed.Tag : "like this")}";
+        var more = similar.Count == 1 ? "the other row" : $"the other {similar.Count:N0} rows";
+        var all = similar.Count == 0 ? "Yes" : $"Yes, {more} too";
         if (isMixed)
-            row.Ask($"{done} '{name}' goes different ways, so only rows with a similar amount are offered.", all, similar, false, isTagOnly, change);
+            row.Ask($"{done} '{name}' goes different ways, so only rows with a similar amount are offered. Do the same with {more}?", all, similar, false, isTagOnly, change);
         else if (similar.Count > 0)
-            row.Ask($"{done} {(isTagOnly ? $"Tag all of '{name}' {filed.Tag}" : $"File all of '{name}' like this")}, in every month and from now on?", all, similar, true, isTagOnly, change);
+            row.Ask($"{done} Do the same with {more} of '{name}', and with later ones?", all, similar, true, isTagOnly, change);
         else
-            row.Ask($"{done} Always {(isTagOnly ? $"tag '{name}' {filed.Tag}" : $"file '{name}' like this")}?", "Always", similar, true, isTagOnly, change);
+            row.Ask($"{done} Do the same with later rows of '{name}'?", "Yes, always", similar, true, isTagOnly, change);
     }
 
     private static string TagText(LedgerRow row) => row.Tag is null ? "" : $", {row.Tag}";
@@ -568,6 +584,10 @@ public sealed partial class ReviewPage : Page
                 var (picker, _) = CategoryPicker.Content(_shown[0].Row.CategoryId,
                     new PickerOptions([(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Confidence.High), (CategoryTree.SeedId("Spending", "Eating out", "Takeaway"), Confidence.Low)]), () => { }, _ => { });
                 _ = Ui.ShowAsync(Ui.Dialog("Picker", picker));
+                break;
+            case "tick":
+                _shown.Skip(1).First().IsTicked = true;
+                _shown.Skip(2).First().IsTicked = true;
                 break;
             case "group":
                 ByMerchant.IsChecked = true;

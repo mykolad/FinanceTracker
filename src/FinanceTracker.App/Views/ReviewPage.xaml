@@ -18,6 +18,7 @@
                         <TextBlock Text="{x:Bind GroupTitle, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                             <HyperlinkButton Content="{x:Bind GroupMore, Mode=OneWay}" FontSize="12" Style="{StaticResource LinkStyle}" Click="OnShowGroup" Tag="{x:Bind}" Visibility="{x:Bind HasGroupMore, Mode=OneWay}" />
+                            <TextBlock Text="{x:Bind TickedText, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                             <Button Content="Set category…" FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" />
                             <Button Content="Shared" FontSize="12" Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Shared" />
                             <Button Content="Private" FontSize="12" Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Private" />
@@ -27,7 +28,7 @@
                 <Border Style="{x:Bind RowStyle, Mode=OneWay}" Padding="12,8" ContextRequested="OnRowContextRequested" Tag="{x:Bind}">
                     <Grid ColumnSpacing="8" MinHeight="40">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="46" />
+                            <ColumnDefinition Width="{x:Bind Layout.DateWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="90" />
@@ -41,11 +42,14 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <StackPanel VerticalAlignment="Center">
-                            <CheckBox IsChecked="{x:Bind IsTicked, Mode=TwoWay}" MinWidth="0" MinHeight="0" Padding="0" Visibility="{x:Bind Layout.IsGrouped, Mode=OneWay}" AutomationProperties.Name="{x:Bind TickName}" />
-                            <TextBlock Text="{x:Bind Date}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" />
-                            <FontIcon Glyph="&#xE73E;" FontSize="11" HorizontalAlignment="Left" Foreground="{ThemeResource SystemFillColorSuccessBrush}"
-                                      Visibility="{x:Bind IsDone, Mode=OneWay}" AutomationProperties.Name="Reviewed" />
+                        <!-- The tick in front of the date, on the row's own line. -->
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <CheckBox IsChecked="{x:Bind IsTicked, Mode=TwoWay}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" Visibility="{x:Bind Layout.IsGrouped, Mode=OneWay}" AutomationProperties.Name="{x:Bind TickName}" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind Date}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" />
+                                <FontIcon Glyph="&#xE73E;" FontSize="11" HorizontalAlignment="Left" Foreground="{ThemeResource SystemFillColorSuccessBrush}"
+                                          Visibility="{x:Bind IsDone, Mode=OneWay}" AutomationProperties.Name="Reviewed" />
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
@@ -147,7 +151,7 @@
                         <Grid>
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsAsking, Mode=OneWay}">
                                 <Button Content="{x:Bind AskLabel, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="OnFileAlike" Tag="{x:Bind}" />
-                                <Button Content="Just this one" Click="OnJustOnce" Tag="{x:Bind}" />
+                                <Button Content="Only this one" Click="OnJustOnce" Tag="{x:Bind}" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsDoneInfo, Mode=OneWay}">
                                 <Button Content="Undo" Click="OnUndo" Tag="{x:Bind}" />
@@ -205,7 +209,7 @@
                 <Border Style="{StaticResource RowStyle}" Padding="12,0" Height="36">
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="46" />
+                            <ColumnDefinition Width="{x:Bind Layout.DateWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="90" />

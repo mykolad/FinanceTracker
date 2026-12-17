@@ -46,7 +46,11 @@ public sealed partial class ReviewLayout : ObservableObject
 
     /// <summary>Rows are grouped by merchant and can be ticked to set them together.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DateWidth))]
     public partial Visibility IsGrouped { get; set; } = Visibility.Collapsed;
+
+    /// <summary>Room for the tick in front of the date, in rows and in the header alike.</summary>
+    public GridLength DateWidth => new(IsGrouped == Visibility.Visible ? 72 : 46);
 
     [ObservableProperty]
     public partial GridLength AccountWidth { get; set; } = new(92);
@@ -179,6 +183,15 @@ public sealed partial class ReviewRow : ObservableObject
 
     [ObservableProperty]
     public partial bool IsTicked { get; set; }
+
+    partial void OnIsTickedChanged(bool value) => TickChanged?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>A tick was set or taken away, which changes what the group's buttons apply to.</summary>
+    public event EventHandler? TickChanged;
+
+    /// <summary>On a group's first row: "Only the 2 ticked:" when some are, as the buttons then apply to those.</summary>
+    [ObservableProperty]
+    public partial string TickedText { get; set; } = "";
 
     /// <summary>"RIVERSTOP · 5 rows · −82.10 €" on the first row of a merchant's group, else empty.</summary>
     [ObservableProperty]

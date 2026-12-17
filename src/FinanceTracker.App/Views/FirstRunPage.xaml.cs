@@ -45,7 +45,6 @@ public sealed partial class FirstRunPage : Page
 
     private int _step = 1;
     private string? _folder = SyncService.SuggestedFolder();
-    private CancellationTokenSource? _download;
 
     public FirstRunPage()
     {
@@ -145,38 +144,38 @@ public sealed partial class FirstRunPage : Page
 
     private async void OnDownload(object sender, RoutedEventArgs e)
     {
-        _download = new CancellationTokenSource();
+        var model = AppServices.Model;
         ModelBar.IsOpen = false;
         ModelButtons.Visibility = Visibility.Collapsed;
         ModelRunning.Visibility = Visibility.Visible;
-        ModelProgressText.Text = "Starting…";
-        try
-        {
-            await AppServices.Model.DownloadAsync(new Progress<double>(p =>
-            {
-                ModelProgress.Value = p;
-                ModelProgressText.Text = $"{p:0}% of {AppServices.Model.Chosen.DownloadSize}";
-            }), _download.Token);
+        ModelProgressText.Text = "Starting… You can finish now: the download goes on, and Settings shows how far it is.";
+        model.DownloadChanged += OnDownloadChanged;
+        await model.DownloadAsync();
+        model.DownloadChanged -= OnDownloadChanged;
+        ModelRunning.Visibility = Visibility.Collapsed;
+        if (model.IsInstalled)
             (ModelBar.Severity, ModelBar.Message) = (InfoBarSeverity.Success, "Model ready");
-        }
-        catch (OperationCanceledException)
+        else
         {
-            return;
-        }
-        catch (Exception)
-        {
-            (ModelBar.Severity, ModelBar.Message) = (InfoBarSeverity.Error, "The download didn't finish. Check your connection and try again, or download it later in Settings.");
+            (ModelBar.Severity, ModelBar.Message) = (InfoBarSeverity.Error, model.DownloadProblem ?? "The download was stopped. You can download the model later in Settings.");
             ModelButtons.Visibility = Visibility.Visible;
         }
-        ModelRunning.Visibility = Visibility.Collapsed;
         ModelBar.IsOpen = true;
+    }
+
+    private void OnDownloadChanged(object? sender, EventArgs e)
+    {
+        var model = AppServices.Model;
+        ModelProgress.Value = model.DownloadPercent;
+        ModelProgressText.Text = $"{model.DownloadPercent:0}% of {model.Chosen.DownloadSize}. You can finish now: the download goes on, and Settings shows how far it is.";
     }
 
     private void OnFinish(object sender, RoutedEventArgs e) => Finish();
 
     private void Finish()
     {
-        _download?.Cancel();
+        // The download, if one is going on, carries on.
+        AppServices.Model.DownloadChanged -= OnDownloadChanged;
         App.MainWindow.FinishFirstRun();
     }
 
@@ -187,6 +186,10 @@ public sealed partial class FirstRunPage : Page
             UseThisPc.IsChecked = true;
         else if (step == "next")
             OnNext(this, new RoutedEventArgs());
+        else if (step == "download")
+            OnDownload(this, new RoutedEventArgs());
+        else if (step == "finish")
+            Finish();
         await Task.Delay(300);
     }
 #endif

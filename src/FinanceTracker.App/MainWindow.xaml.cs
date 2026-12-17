@@ -1,3 +1,4 @@
+using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.App.Views;
 using Microsoft.UI.Windowing;
@@ -11,6 +12,11 @@ namespace FinanceTracker.App;
 public sealed partial class MainWindow : Window
 {
     private object? _pendingParameter;
+
+    // Where the user has been, for the mouse's back and forward buttons and Alt+Left/Right.
+    private readonly Stack<(string Page, object? Parameter)> _back = new(), _forward = new();
+    private (string Page, object? Parameter)? _current;
+    private bool _isGoingThroughHistory;
 
     public MainWindow()
     {
@@ -33,6 +39,10 @@ public sealed partial class MainWindow : Window
         {
             Go(AppServices.Workspace.Rows.Count > 0 ? "review" : "import");
         }
+        RootGrid.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerPressed), handledEventsToo: true);
+        AddKey(Windows.System.VirtualKey.Left, GoBack);
+        AddKey(Windows.System.VirtualKey.Right, GoForward);
+        Nav.BackRequested += (_, _) => GoBack();
 #if DEBUG
         DebugCapture.Start(this, RootGrid);
 #endif
@@ -70,6 +80,49 @@ public sealed partial class MainWindow : Window
             Navigate(page);
     }
 
+    private void AddKey(Windows.System.VirtualKey key, Action action)
+    {
+        var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key, Modifiers = Windows.System.VirtualKeyModifiers.Menu };
+        accelerator.Invoked += (_, args) =>
+        {
+            args.Handled = true;
+            action();
+        };
+        RootGrid.KeyboardAccelerators.Add(accelerator);
+    }
+
+    private void OnPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        var point = e.GetCurrentPoint(RootGrid).Properties;
+        if (point.IsXButton1Pressed)
+            GoBack();
+        else if (point.IsXButton2Pressed)
+            GoForward();
+    }
+
+    public void GoBack() => GoThroughHistory(_back, _forward);
+
+    public void GoForward() => GoThroughHistory(_forward, _back);
+
+    private void GoThroughHistory(Stack<(string Page, object? Parameter)> from, Stack<(string Page, object? Parameter)> to)
+    {
+        // Not during the first start, and not while a dialog is open.
+        if (Nav.Visibility != Visibility.Visible || Ui.IsDialogOpen || from.Count == 0)
+            return;
+        if (_current is { } current)
+            to.Push(current);
+        var (page, parameter) = from.Pop();
+        _isGoingThroughHistory = true;
+        try
+        {
+            Go(page, parameter);
+        }
+        finally
+        {
+            _isGoingThroughHistory = false;
+        }
+    }
+
     private void Navigate(string page)
     {
         var type = page switch
@@ -83,6 +136,14 @@ public sealed partial class MainWindow : Window
         };
         var parameter = _pendingParameter;
         _pendingParameter = null;
+        if (!_isGoingThroughHistory)
+        {
+            if (_current is { } current)
+                _back.Push(current);
+            _forward.Clear();
+        }
+        _current = (page, parameter);
+        Nav.IsBackEnabled = _back.Count > 0;
         PageFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
     }
 

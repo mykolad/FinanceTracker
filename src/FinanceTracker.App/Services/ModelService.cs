@@ -133,8 +133,59 @@ internal sealed class ModelService : ITransactionClassifier
         }
     }
 
+    // The download belongs to the app, not to a page: leaving the first start or Settings doesn't stop it.
+    private CancellationTokenSource? _downloading;
+    private Task? _download;
+
+    public bool IsDownloading => _download is not null;
+
+    /// <summary>How far the download is, 0 to 100.</summary>
+    public double DownloadPercent { get; private set; }
+
+    /// <summary>Why the last download didn't finish, or null.</summary>
+    public string? DownloadProblem { get; private set; }
+
+    /// <summary>As the download goes on, and when it ends.</summary>
+    public event EventHandler? DownloadChanged;
+
+    public void CancelDownload() => _downloading?.Cancel();
+
+    /// <summary>Starts downloading the chosen model, or joins the download that is going on. Never throws.</summary>
+    public Task DownloadAsync()
+    {
+        if (_download is { } running)
+            return running;
+        _downloading = new CancellationTokenSource();
+        (DownloadPercent, DownloadProblem) = (0, null);
+        return _download = RunDownloadAsync(_downloading.Token);
+    }
+
+    private async Task RunDownloadAsync(CancellationToken cancellation)
+    {
+        try
+        {
+            await DownloadFilesAsync(new Progress<double>(p =>
+            {
+                DownloadPercent = p;
+                DownloadChanged?.Invoke(this, EventArgs.Empty);
+            }), cancellation);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+            DownloadProblem = "The download didn't finish. Check your connection and try again.";
+        }
+        finally
+        {
+            (_download, _downloading) = (null, null);
+            DownloadChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     /// <param name="progress">Percent, 0 to 100.</param>
-    public Task DownloadAsync(IProgress<double> progress, CancellationToken cancellation) => ChangeFilesAsync(async () =>
+    private Task DownloadFilesAsync(IProgress<double> progress, CancellationToken cancellation) => ChangeFilesAsync(async () =>
     {
         var choice = Chosen;
         IModel model;
