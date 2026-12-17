@@ -85,10 +85,18 @@ public sealed class StatementImporter(Workspace workspace)
     }
 
     /// <summary>Takes an "Import anyway" back.</summary>
-    public void UndoImportAnyway(ImportedFile file)
+    /// <param name="session">The other files imported with it. What they have too stays, and is theirs from now on.</param>
+    public void UndoImportAnyway(ImportedFile file, IEnumerable<ImportedFile>? session = null)
     {
+        var stored = file.StoredRowIds.ToHashSet();
+        var kept = new HashSet<string>();
+        foreach (var other in (session ?? []).Where(f => f != file && f.Undo is not null))
+        {
+            var shared = other.Rows.Select(r => r.Id).Where(id => stored.Contains(id) && kept.Add(id)).ToList();
+            other.StoredRowIds = [.. other.StoredRowIds, .. shared];
+        }
         if (file.Undo is { } undo)
-            workspace.Undo(undo);
+            workspace.Undo(undo, kept);
         (file.Undo, file.WasForced, file.Status, file.NewRowIds, file.StoredRowIds) = (null, false, ImportStatus.Blocked, [], []);
     }
 

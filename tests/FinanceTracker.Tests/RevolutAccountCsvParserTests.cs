@@ -407,6 +407,11 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         var sameDay = "\"Jan 1, 2026\",C,X,-€3.00,\n\"Jan 1, 2026\",B,X,-€2.00,\n\"Jan 1, 2026\",A,X,-€1.00,\n";
         Assert.Empty(new RevolutCsvParser().Read(Write("pocket.csv", Pocket(Statement(sameDay)))).FailedChecks);
         Assert.Single(new RevolutCsvParser().Read(Write("wrong.csv", Pocket(Statement(sameDay.Replace("-€2.00,", "-€2.00,€1.00"))))).FailedChecks);
+        // One missing in the middle shows in the balances as well as in the total. One at the end only in the total.
+        var middle = "\"Jan 3, 2026\",C,X,-€1.00,€4.00\n\"Jan 1, 2026\",A,X,-€1.00,€9.00\n";
+        Assert.True(Assert.Single(new RevolutCsvParser().Read(Write("middle.csv", Pocket(Statement(middle)))).FailedChecks).HasGap);
+        var end = "\"Jan 2, 2026\",B,X,-€1.00,€8.00\n\"Jan 1, 2026\",A,X,-€1.00,€9.00\n";
+        Assert.False(Assert.Single(new RevolutCsvParser().Read(Write("end.csv", Pocket(Statement(end)))).FailedChecks).HasGap);
         // Two rows missing that cancel out: the total is right and the balances are not.
         var gap = "\"Jan 2, 2026\",B,X,-€3.00,€74.00\n\"Jan 1, 2026\",A,X,-€3.00,€97.00\n";
         Assert.True(Assert.Single(new RevolutCsvParser().Read(Write("gap.csv", Pocket(Statement(gap)))).FailedChecks).HasGap);
@@ -557,6 +562,20 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Equal((id, 7m), (_workspace.Rows.Single(r => r.Tx.Description == "B").Id, _workspace.Rows.Single(r => r.Tx.Description == "B").Tx.BalanceAfter));
         importer.ImportAnyway(Import(Write("bad-again.csv", Statement("€5.00"))));
         Assert.Equal(7m, _workspace.Transaction(id)!.BalanceAfter);
+        Assert.Equal(2, _workspace.Rows.Count);
+    }
+
+    [Fact]
+    public void Taking_an_import_back_leaves_what_another_file_has_too()
+    {
+        var importer = new StatementImporter(_workspace);
+        var wrong = Import(Write("wrong.csv", File.ReadAllText(RevolutSample).Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"")));
+        importer.ImportAnyway(wrong);
+        var rows = _workspace.Rows.Count;
+        var clean = Import(RevolutSample);
+        Assert.Empty(clean.StoredRowIds);
+        importer.UndoImportAnyway(wrong, [wrong, clean]);
+        Assert.Equal((rows, rows), (_workspace.Rows.Count, clean.StoredRowIds.Count));
     }
 
     [Fact]
@@ -583,9 +602,22 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Empty(Import(right).NewRowIds);
         Assert.Equal(ids, _workspace.Rows.Select(r => r.Id).Order());
         Assert.Equal([85m, 90m, 95m], _workspace.Rows.Select(r => r.Tx.BalanceAfter!.Value).Order());
-        // And stays the same row the next time.
+        // And stays the same row the next time, also when the wrong file comes back.
         Assert.Empty(Import(right).NewRowIds);
-        Assert.Equal(3, _workspace.Rows.Count);
+        importer.ImportAnyway(Import(Write("typo-again.csv", Header + Row(1, "95.00") + Row(2, "99.00") + Row(3, "85.00"))));
+        Assert.Equal(ids, _workspace.Rows.Select(r => r.Id).Order());
+        Assert.Equal([85m, 90m, 95m], _workspace.Rows.Select(r => r.Tx.BalanceAfter!.Value).Order());
+
+        // The id it keeps was made with the old balance, and isn't given to a payment that has that one.
+        var both = TransactionId.ForFile([Flat(99m), Flat(90m)], _workspace.Transactions);
+        Assert.Equal(2, both.Distinct().Count());
+        Assert.Contains(both[1], ids);
+
+        static Transaction Flat(decimal balance) => new()
+        {
+            Date = new DateOnly(2026, 1, 5), BookedAt = new DateTime(2026, 1, 5, 10, 0, 2), Bank = "Revolut", Account = "Revolut Personal Account (EUR)",
+            Description = "SHOP", Counterparty = "SHOP", Amount = -5m, Currency = "EUR", BalanceAfter = balance, IsBrief = true,
+        };
     }
 
     [Fact]

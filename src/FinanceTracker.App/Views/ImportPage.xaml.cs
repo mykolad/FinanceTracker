@@ -169,7 +169,7 @@ public sealed partial class ImportCard : ObservableObject
 
     public void UndoImportAnyway()
     {
-        new StatementImporter(AppServices.Workspace).UndoImportAnyway(_file);
+        new StatementImporter(AppServices.Workspace).UndoImportAnyway(_file, AppServices.ImportSession);
         _page.Refresh();
     }
 
@@ -220,13 +220,22 @@ public sealed partial class ImportPage : Page
         SessionPanel.Visibility = Ui.Show(session.Count > 0);
         SessionTitle.Text = $"This import · {(session.Count == 1 ? "1 file" : $"{session.Count} files")}";
 
-        var fresh = session.Sum(f => f.NewRowIds.Count);
-        var from = session.Count(f => f.NewRowIds.Count > 0);
+        var (added, sources) = NewInSession();
+        var (fresh, from) = (added.Count, sources.Count);
         var blocked = session.Where(f => f.Status is ImportStatus.Blocked or ImportStatus.NeedsAccount).Select(f => f.Name).ToList();
         Foot.Visibility = Ui.Show(session.Count > 0);
         FootText.Text = (fresh == 0 ? "No new rows." : $"{fresh:N0} new {(fresh == 1 ? "row" : "rows")} from {(from == 1 ? "1 file" : $"{from} files")}.")
             + (blocked.Count > 0 ? $" {string.Join(", ", blocked)} {(blocked.Count == 1 ? "is" : "are")} not imported." : "");
         SortButton.Content = fresh == 0 ? "See Review" : $"Categorise {fresh:N0} new {(fresh == 1 ? "row" : "rows")}";
+    }
+
+    // The rows the user has because of these files, and which of them brought them in. Looking back, as a file that
+    // was taken back or came later changes what the others added.
+    private static (IReadOnlySet<string> Ids, List<ImportedFile> From) NewInSession()
+    {
+        var session = AppServices.ImportSession;
+        var ids = AppServices.Workspace.AddedBy(session.SelectMany(f => f.StoredRowIds));
+        return (ids, session.Where(f => f.StoredRowIds.Any(ids.Contains)).ToList());
     }
 
     internal void ReadAgain(ImportedFile file, string account)
@@ -308,8 +317,7 @@ public sealed partial class ImportPage : Page
 
     private async Task SortAsync()
     {
-        var session = AppServices.ImportSession;
-        var ids = AppServices.Workspace.AddedBy(session.SelectMany(f => f.StoredRowIds));
+        var (ids, sources) = NewInSession();
         if (ids.Count == 0)
         {
             App.MainWindow.Go("review");
@@ -322,7 +330,7 @@ public sealed partial class ImportPage : Page
 
         FilesView.Visibility = Foot.Visibility = Visibility.Collapsed;
         ProgressView.Visibility = Visibility.Visible;
-        ProgressFiles.Text = $"{ids.Count:N0} new rows from {string.Join(" and ", session.Where(f => f.NewRowIds.Count > 0).Select(f => f.Name))}";
+        ProgressFiles.Text = $"{ids.Count:N0} new rows from {string.Join(" and ", sources.Select(f => f.Name))}";
         RulesLine.Text = $"Your rules{(byChoices ? " and past choices" : "")} sorted {Ui.Rows(sorted)}";
         ModelStep.Visibility = Ui.Show(open.Count > 0);
         ShowRunning(true);

@@ -258,13 +258,14 @@ public sealed partial class Workspace : IDisposable
         return undo;
     }
 
-    public void Undo(UndoStep step)
+    /// <param name="keepRows">Bank rows to leave, as another import has them too.</param>
+    public void Undo(UndoStep step, IReadOnlySet<string>? keepRows = null)
     {
         // Something said about the row since then stays.
         // So does a bank row that another import has brought in again, with a balance that was put right.
         bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx && step.Written.TryGetValue(entry, out stamp)))
             || _store.StampOf(entry) == stamp;
-        var writes = step.Previous.Where(p => IsOurs(p.Entry))
+        var writes = step.Previous.Where(p => IsOurs(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         Refresh(_store.Write(writes, step.Amended.Keys.ToHashSet()));
     }

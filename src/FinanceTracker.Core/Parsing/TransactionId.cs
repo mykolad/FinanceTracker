@@ -25,10 +25,10 @@ public static class TransactionId
         var storedById = (stored ?? []).ToDictionary(t => t.Id);
         var accounts = rows.Select(t => t.Account).ToHashSet();
         var storedByKey = (stored ?? []).Where(t => accounts.Contains(t.Account)).ToLookup(Key);
-        // A brief row's key has the balance in it, so one whose balance can be wrong is looked up without it,
-        // unless a row of this file has that very balance.
+        // A brief row's key has the balance in it, so where one of the two balances can be wrong it is looked up
+        // without it, unless a row of this file has that very balance.
         var keys = rows.Where(t => t.IsBrief).Select(Key).ToHashSet();
-        var doubtful = (stored ?? []).Where(t => t is { IsBrief: true, IsDoubtful: true, BookedAt: not null } && accounts.Contains(t.Account) && !keys.Contains(Key(t))).ToLookup(KeyWithoutBalance);
+        var withoutBalance = (stored ?? []).Where(t => t is { IsBrief: true, BookedAt: not null } && accounts.Contains(t.Account) && !keys.Contains(Key(t))).ToLookup(KeyWithoutBalance);
         var corrected = new HashSet<string>();
         var ids = new string[rows.Count];
         foreach (var account in rows.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)))
@@ -43,21 +43,23 @@ public static class TransactionId
                 {
                     var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{equal.Key}|{count}")))[..24].ToLowerInvariant();
                     var taken = storedById.GetValueOrDefault(id);
-                    known.Add((id, taken));
+                    // A brief row whose balance was put right keeps its id, and isn't the one the id was made from any more.
+                    if (taken is null || !taken.IsBrief || taken.BookedAt is null || Key(taken) == equal.Key)
+                        known.Add((id, taken));
                     free += taken is null ? 1 : 0;
                 }
                 // Those behind a gap, where the import of one before them was undone.
                 known.AddRange(storedByKey[equal.Key].Where(t => known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 if (open[0].Tx.IsBrief)
-                    known.AddRange(doubtful[KeyWithoutBalance(open[0].Tx)].Where(t => !corrected.Contains(t.Id) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
+                    known.AddRange(withoutBalance[KeyWithoutBalance(open[0].Tx)].Where(t => (t.IsDoubtful || open[0].Tx.IsDoubtful) && !corrected.Contains(t.Id) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 // On its first and last day a file can have only some of the payments. In between it has them all,
-                // so there a stored one with another balance is the same payment, corrected since. So is one from an
-                // account that didn't add up, when this one does: the last day begins with the same payments in every file.
+                // so there a stored one with another balance is the same payment, corrected since. So is one where
+                // either account didn't add up: the last day begins with the same payments in every file.
                 var date = open[0].Tx.Date;
                 var hasWholeDay = date != first && date != last;
 
                 Assign((row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
-                Assign((row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || (other.IsDoubtful && !row.IsDoubtful)));
+                Assign((row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || other.IsDoubtful || row.IsDoubtful));
                 Assign((_, other) => other is null);
 
                 void Assign(Func<Transaction, Transaction?, bool> isSame)
