@@ -97,5 +97,8 @@ public class HistoryTests
         Assert.Equal([true, true, false, false, false], ranges.Select(r => TrialAllowance.MayShowHistory(r.From, M(2026, 4), isFullVersion: false)));
         Assert.All(ranges, r => Assert.True(TrialAllowance.MayShowHistory(r.From, M(2026, 4), isFullVersion: true)));
         Assert.Empty(HistoryRange.For([]));
+
+        // Each bar of "All time" opens its year, also one without data.
+        Assert.Equal(["Last 12 months", "2026", "2025", "2024", "All time"], HistoryRange.For([M(2024, 1), M(2026, 1)]).Select(r => r.Name));
     }
 }

@@ -147,7 +147,8 @@ public sealed record HistoryRange(string Name, YearMonth From, YearMonth To)
         var (oldest, newest) = (monthsWithData.Min(), monthsWithData.Max());
         var ranges = new List<HistoryRange> { new("Last 12 months", newest.Add(-11), newest) };
         // Up to the newest month: the rest of this year isn't missing, it just hasn't happened.
-        ranges.AddRange(monthsWithData.Select(m => m.Year).Distinct().OrderDescending()
+        // A year without data is there too, as it has a bar among the years.
+        ranges.AddRange(Enumerable.Range(oldest.Year, newest.Year - oldest.Year + 1).Reverse()
             .Select(y => new HistoryRange($"{y}", new YearMonth(y, 1), y == newest.Year ? newest : new YearMonth(y, 12))));
         if (oldest.Year != newest.Year)
             ranges.Add(new("All time", oldest, newest));

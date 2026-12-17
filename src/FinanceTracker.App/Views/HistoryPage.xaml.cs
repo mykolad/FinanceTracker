@@ -186,11 +186,17 @@ public sealed partial class HistoryPage : Page
         {
             var year = $"{p.From.Year}";
             var figures = p.MonthsWithData == 0 ? "no data"
-                : line is not null ? $"{Money.Base(split[i].Total)} spent"
-                : $"{Money.Base(p.Income)} in, {Money.Base(split[i].Total)} spent, {Money.Base(p.Net)} net";
+                : line is not null ? Spent(split[i])
+                : $"{Money.Base(p.Income)} in, {Spent(split[i])}, {Money.Base(p.Net)} net";
             return new ChartColumn(history.IsByYear ? year : p.From.Name[..3], !history.IsByYear && (i == 0 || p.From.Month == 1) ? year : "",
                 $"{(history.IsByYear ? year : p.From.Label)}: {figures}", line is null ? p.Income : null, split[i], p.MonthsWithData > 0, () => Open(p));
         }).ToList());
+    }
+
+    private static string Spent(SpendingSplit split)
+    {
+        var parts = new[] { ("Shared", split.Shared), ("Private", split.Private), ("not tagged", split.Untagged) }.Where(p => p.Item2 != 0).ToList();
+        return $"{Money.Base(split.Total)} spent" + (parts.Count == 0 ? "" : $" ({string.Join(", ", parts.Select(p => $"{Money.Base(p.Item2)} {p.Item1}"))})");
     }
 
     // A month opens its summary, a year shows its months.
@@ -265,7 +271,7 @@ public sealed partial class HistoryPage : Page
     private void OnAllSpending(object sender, RoutedEventArgs e) => Select(null);
 
     private void OnNotIncluded(object sender, RoutedEventArgs e) =>
-        App.MainWindow.Go("review", new ReviewRequest(_history!.Uncategorized.Concat(_history.OtherCurrency).Select(r => r.Id).Distinct().ToList(), "Not included in History"));
+        App.MainWindow.Go("review", new ReviewRequest(_history!.Uncategorized.Concat(_history.OtherCurrency).Select(r => r.Id).Distinct().ToList(), "Not included in History", IsAnyMonth: true));
 
     private void OnImport(object sender, RoutedEventArgs e) => App.MainWindow.Go("import");
 
@@ -276,6 +282,8 @@ public sealed partial class HistoryPage : Page
             Ranges.SelectedIndex = _ranges.ToList().FindIndex(r => r.Name == step[6..]);
         else if (step == "open" && _history is { SpendingByCategory: [var first, ..] })
             Select(first.Id);
+        else if (step == "excluded")
+            OnNotIncluded(this, new RoutedEventArgs());
         else if (step == "bottom")
             Body.ChangeView(null, 10000, null, true);
         else if (step == "shared")
