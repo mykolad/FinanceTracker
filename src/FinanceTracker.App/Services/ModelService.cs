@@ -160,22 +160,31 @@ internal sealed class ModelService : ITransactionClassifier
         var kept = new List<string>();
         Exception? problem = null;
         Directory.CreateDirectory(DeletedFolder);
-        foreach (var maker in MakerFolders())
+        // Listed before anything moves, so what can't be read stops it while every model is still whole.
+        var makers = MakerFolders();
+        foreach (var model in makers.SelectMany(Directory.GetDirectories).ToList())
         {
-            foreach (var model in Directory.GetDirectories(maker))
+            try
             {
-                try
-                {
-                    Directory.Move(model, Path.Combine(DeletedFolder, Guid.NewGuid().ToString("N")));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    kept.Add(Path.GetFileName(model));
-                    problem = ex;
-                }
+                Directory.Move(model, Path.Combine(DeletedFolder, Guid.NewGuid().ToString("N")));
             }
-            if (Directory.GetDirectories(maker).Length == 0)
-                Directory.Delete(maker, recursive: true);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                kept.Add(Path.GetFileName(model));
+                problem = ex;
+            }
+        }
+        foreach (var maker in makers)
+        {
+            try
+            {
+                if (Directory.GetDirectories(maker).Length == 0)
+                    Directory.Delete(maker, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                problem ??= ex;
+            }
         }
         return (kept, problem);
     }
@@ -248,8 +257,20 @@ internal sealed class ModelService : ITransactionClassifier
 
     public async Task<Suggestion?> SuggestAsync(Transaction tx, CategoryTree tree, IReadOnlyList<LedgerRow> examples, CancellationToken cancellation)
     {
-        if (_chat is not { } chat)
-            return null;
+        // Unloading waits for the answer, or it would take the model away from under it.
+        await _gate.WaitAsync(cancellation);
+        try
+        {
+            return _chat is { } chat ? await AskAsync(chat, tx, tree, examples, cancellation) : null;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<Suggestion?> AskAsync(OpenAIChatClient chat, Transaction tx, CategoryTree tree, IReadOnlyList<LedgerRow> examples, CancellationToken cancellation)
+    {
         if (_prompt?.Tree != tree)
             _prompt = (tree, ModelPrompt.System(tree));
         var messages = new[]
