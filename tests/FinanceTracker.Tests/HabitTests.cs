@@ -1,3 +1,4 @@
+using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
 using FinanceTracker.Models;
 using FinanceTracker.Rules;
@@ -408,5 +409,43 @@ public class HabitTests
         w.ReplaceRules(RuleKind.Category, [kept]);
         Assert.Equal([kept.Id], w.Rules.Where(r => r.Kind == RuleKind.Category).Select(r => r.Id));
         Assert.Equal(Coffee, w.Row(3).CategoryId);
+    }
+
+    [Fact]
+    public void A_later_choice_alone_does_not_file_an_earlier_row_without_a_rule()
+    {
+        using var w = TestWorkspace.With(
+            On(1, 1, -10m, "RIVERSTOP 1 ALPHA"), On(1, 2, -10m, "RIVERSTOP 1 ALPHA"), On(1, 3, -10m, "RIVERSTOP 1 ALPHA"),
+            On(1, 4, -60m, "RIVERSTOP 1 ALPHA"), On(1, 5, -60m, "RIVERSTOP 1 ALPHA"), On(1, 6, -60m, "RIVERSTOP 1 ALPHA"),
+            On(1, 7, -1m, "BOOKNOOK"), On(2, 1, -10m, "RIVERSTOP 2"), On(3, 1, -10m, "RIVERSTOP 2"));
+        w.SaveRules([TestWorkspace.Rule("ALPHA", Coffee, -10) with { AmountMax = 20 }, TestWorkspace.Rule("ALPHA", Fuel, -9)]);
+        w.SetCategory(["r6", "r8"], Coffee);
+        Assert.Equal((Coffee, true), (w.Row(7).CategoryId, w.Row(7).NeedsReview));
+    }
+
+    [Fact]
+    public void Corrections_of_another_tag_rule_do_not_count()
+    {
+        AppRule Coffees(string tag, decimal? min, decimal? max) => TagRule("RIVERSTOP", tag) with { Conditions = [new() { Values = ["RIVERSTOP"] }, new() { Field = RuleFields.Category, Values = [Coffee] }], AmountMin = min, AmountMax = max };
+        using var w = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -4.5m), On(1, 3, -6m), On(1, 4, -60m), On(1, 5, -61m), On(2, 1, -6m));
+        w.SaveRules([Coffees(Tags.Private, null, 5) with { Order = -10 }, Coffees(Tags.Shared, 5, null) with { Order = -9 }, TagRule("RIVERSTOP", Tags.Shared) with { Order = -8 }]);
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        w.SetCategoryAndTag(["r3", "r4"], Fuel, Tags.Private);
+        Assert.Equal((Coffee, Tags.Shared), (w.Row(5).CategoryId, w.Row(5).Tag));
+    }
+
+    [Fact]
+    public void Corrections_of_small_amounts_do_not_refile_large_ones_unasked()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(1, 3, -4.5m), On(2, 1, -60m), On(2, 2, -4m));
+        w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10)]);
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        Assert.Equal((true, false), (w.Row(3).NeedsReview, w.Row(4).NeedsReview));
+
+        // With a rule of their own for small amounts, they say nothing about the one for large amounts.
+        using var two = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(1, 3, -4.5m), On(2, 1, -60m));
+        two.SaveRules([TestWorkspace.Rule("RIVERSTOP", TestWorkspace.Takeaway, -10) with { AmountMax = 20 }, TestWorkspace.Rule("RIVERSTOP", Fuel, -9)]);
+        two.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        Assert.Equal((Fuel, false), (two.Row(3).CategoryId, two.Row(3).NeedsReview));
     }
 }

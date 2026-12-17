@@ -47,16 +47,17 @@ public static class LedgerBuilder
     private static void ApplyPastChoices(List<LedgerRow> rows, LedgerInput input,
         Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule)
     {
-        static PastChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned ? new PastChoice(row.CategoryId, row.Tag, [], 0) : null;
+        static RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
+            ? new RuleChoice(new PastChoice(row.CategoryId, row.Tag, [], 0), row.RuleId, row.RuleChangedAt) : null;
 
-        var habits = new Habits(rows, row => byRules(row.Tx) is var ruled && Choice(ruled) is { } choice ? (choice, ruled.RuleChangedAt) : null, tagRule);
+        var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tagRule);
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
             // A rule that leaves rows Uncategorized asks for a decision each time, so there a past choice is only offered.
             if (Habits.IsDecided(row) || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
                 continue;
-            if (habits.For(row.Tx, Choice(row), row.RuleChangedAt, input.SplitLikeBefore) is { } habit)
+            if (habits.For(row.Tx, Choice(row), input.SplitLikeBefore) is { } habit)
                 rows[i] = Refile(row, habit, input.Tree, tagRule);
         }
     }
@@ -115,7 +116,7 @@ public static class LedgerBuilder
         var source = userChose ? RowSource.You : RowSource.None;
         var reason = userChose ? "You chose this category." : isLost ? "The category you chose was deleted." : "";
         var ruleName = "";
-        var ruleChangedAt = "";
+        var (ruleId, ruleChangedAt) = ("", "");
         var confidence = Confidence.High;
 
         if (!userChose && !isLeftOpen)
@@ -126,7 +127,7 @@ public static class LedgerBuilder
                 // keeps a suggestion out: the user asked to decide these by hand.
                 categoryId = tree.Leaf(rule.CategoryId)?.Id;
                 ruleName = rule.Name;
-                ruleChangedAt = rule.ChangedAt;
+                (ruleId, ruleChangedAt) = (rule.Id, rule.ChangedAt);
                 reason = $"{(rule.Learned ? "Learned rule" : "Rule")} '{rule.Name}'";
                 if (categoryId is not null)
                     source = rule.Learned ? RowSource.Learned : RowSource.Rule;
@@ -153,6 +154,7 @@ public static class LedgerBuilder
             Reason = split.Count > 0 ? "You split this transaction." : reason,
             RuleName = ruleName,
             TagRuleName = tagRule?.Name ?? "",
+            RuleId = ruleId,
             RuleChangedAt = ruleChangedAt,
             DecidedAt = assignment.DecidedAt,
             IsUserCategory = userChose,
