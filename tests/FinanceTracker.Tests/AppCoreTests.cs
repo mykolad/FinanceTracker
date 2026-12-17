@@ -559,6 +559,151 @@ public class SyncTests : IDisposable
     }
 
     [Fact]
+    public void Two_PCs_with_a_copy_of_the_same_database_still_get_each_others_changes()
+    {
+        var (first, second) = (Path.Combine(_folder, "first.db"), Path.Combine(_folder, "second.db"));
+        var shared = Path.Combine(_folder, "shared");
+        using (var w = new Workspace(new StateStore(first)))
+        {
+            TestWorkspace.Add(w, Tx(-10m, "SHOP"), Tx(-20m, "OTHER"));
+            w.Sync.Connect(shared);
+            Sync(w);
+        }
+        File.Copy(first, second);
+        using var a = new Workspace(new StateStore(first));
+        using var b = new Workspace(new StateStore(second));
+        a.SetCategory(["r0"], TestWorkspace.Supermarket);
+        b.SetCategory(["r1"], TestWorkspace.Takeaway);
+        Sync(a); Sync(b); Sync(a);
+        foreach (var w in new[] { a, b })
+            Assert.Equal((TestWorkspace.Supermarket, TestWorkspace.Takeaway), (w.Row(0).CategoryId, w.Row(1).CategoryId));
+    }
+
+    [Fact]
+    public void Edits_made_at_the_same_moment_on_two_copies_end_up_the_same()
+    {
+        var (first, second) = (Path.Combine(_folder, "first.db"), Path.Combine(_folder, "second.db"));
+        var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z");
+        using (var w = new Workspace(new StateStore(first, () => clock)))
+        {
+            TestWorkspace.Add(w, Tx(-10m, "SHOP"));
+            w.Sync.Connect(Path.Combine(_folder, "shared"));
+            Sync(w);
+        }
+        File.Copy(first, second);
+        clock = clock.AddMinutes(1);
+        using var a = new Workspace(new StateStore(first, () => clock));
+        using var b = new Workspace(new StateStore(second, () => clock));
+        a.SetCategory(["r0"], TestWorkspace.Supermarket);
+        b.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Sync(a); Sync(b); Sync(a);
+        Assert.Equal(a.Row(0).CategoryId, b.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void A_condition_added_by_a_newer_version_makes_it_another_rule()
+    {
+        static AppRule Read(string json) => System.Text.Json.JsonSerializer.Deserialize<AppRule>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        var known = Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"]}]}""");
+        var inCondition = Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"],"new":{"a":[1]}}]}""");
+        var inRule = Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"]}],"new":1}""");
+        Assert.True(inCondition.SameAs(Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"],"new":{"a":[1]}}]}""")));
+        Assert.False(inCondition.SameAs(Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"],"new":{"a":[2]}}]}""")));
+        Assert.False(known.SameAs(inCondition));
+        Assert.False(inCondition.SameAs(known));
+        Assert.False(inRule.SameAs(known));
+
+        // Saving the rule as it was before the condition arrived doesn't take the condition away.
+        var store = new StateStore(":memory:");
+        store.Apply([new Change("rule", "a", "doc", """{"id":"a","conditions":[{"field":"text","op":"is","values":["X"]}],"new":1}""", $"{1000:D15}-00000-newer")]);
+        using var w = new Workspace(store);
+        w.SaveRules([known with { Name = "Renamed" }]);
+        Assert.True(w.Rules.Single(r => r.Id == "a").NeedsNewerApp);
+    }
+
+    [Theory]
+    [InlineData("", "\"new\":1")]
+    [InlineData("\"new\":1", "\"new\":2")]
+    [InlineData("", "\"amountMin\":{\"a\":1}")]
+    public void Undo_does_not_take_away_what_a_newer_version_added_to_a_rule(string before, string after)
+    {
+        static string With(string doc, string added) => added == "" ? doc : $"{doc[..^1]},{added}}}";
+        var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        w.SaveRules([TestWorkspace.Rule("SHOP", TestWorkspace.Takeaway, 0) with { Id = "a" }]);
+        var entry = new Entry("rule", "a", "doc");
+        void Arrives(string doc, int seconds) =>
+            store.Apply([new Change("rule", "a", "doc", doc, $"{DateTimeOffset.UtcNow.AddSeconds(seconds).ToUnixTimeMilliseconds():D15}-00000-newer")]);
+        Arrives(With(store.Get(entry)!, before), 5);
+        using var merged = new Workspace(store);
+        var undo = merged.MergeInto(TestWorkspace.Takeaway, TestWorkspace.Restaurant);
+        var known = store.Get(entry)!;
+        var newer = With(before == "" ? known : known.Replace(before, after), before == "" ? after : "");
+        Arrives(newer, 10);
+        using var again = new Workspace(store);
+        again.Undo(undo);
+        Assert.Equal(newer, store.Get(entry));
+        Assert.NotNull(again.Tree.Leaf(TestWorkspace.Takeaway));
+    }
+
+    [Fact]
+    public void A_backup_put_back_catches_up_with_what_this_PC_had_sent()
+    {
+        var (path, backup) = (Path.Combine(_folder, "data.db"), Path.Combine(_folder, "backup.db"));
+        using (var w = new Workspace(new StateStore(path)))
+        {
+            TestWorkspace.Add(w, Tx(-10m, "SHOP"));
+            w.Sync.Connect(Path.Combine(_folder, "shared"));
+            Sync(w);
+        }
+        File.Copy(path, backup);
+        var store = new StateStore(path);
+        using (var w = new Workspace(store))
+        {
+            w.SetCategory(["r0"], TestWorkspace.Takeaway);
+            Sync(w);
+            // Nothing of its own is read back while it remembers sending it.
+            Assert.Equal(2, store.AppliedFiles().Count);
+        }
+        using var restored = new Workspace(new StateStore(backup));
+        Assert.Null(restored.Row(0).CategoryId);
+        Sync(restored);
+        Assert.Equal(TestWorkspace.Takeaway, restored.Row(0).CategoryId);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"containsAny","values":["SHOP"]}],"accounts":["A"]}""")]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"containsAny","values":["SHOP"],"caseSensitive":true}]}""")]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"endsWith","values":["SHOP"]}]}""")]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"weekday","op":"is","values":["SHOP"]}]}""")]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"containsAny","values":["SHOP"]}],"direction":"between"}""")]
+    public void A_rule_this_version_does_not_fully_know_sorts_nothing_and_stays_whole(string json)
+    {
+        var doc = json.Replace("ID", "rule1").Replace("CAT", TestWorkspace.Takeaway);
+        var store = new StateStore(":memory:");
+        store.Apply([new Change("rule", "rule1", "doc", doc, $"{1000:D15}-00000-newer")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-10m, "SHOP"));
+
+        var rule = w.Rules.Single(r => r.Id == "rule1");
+        Assert.True(rule.NeedsNewerApp);
+        Assert.NotEqual(TestWorkspace.Takeaway, w.Row(0).CategoryId);
+        // The list still shows it.
+        Assert.NotEmpty(RuleText.Sentence(rule, w.Tree, m => $"{m}"));
+
+        // Deleting the category it files under writes the rule again, with everything in it.
+        w.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
+        var kept = System.Text.Json.Nodes.JsonNode.Parse(store.Get(new Entry("rule", "rule1", "doc"))!)!.AsObject();
+        var before = System.Text.Json.Nodes.JsonNode.Parse(doc.Replace(TestWorkspace.Takeaway, TestWorkspace.Restaurant))!.AsObject();
+        foreach (var (name, value) in before)
+            Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(value, kept[name]), $"{name}: {kept[name]}");
+
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "export")).FullName;
+        RuleJson.Export(w, folder);
+        Assert.DoesNotContain("\"New\"", File.ReadAllText(Path.Combine(folder, "rules.json")));
+    }
+
+    [Fact]
     public void Data_is_still_there_after_a_restart()
     {
         var path = Path.Combine(_folder, "data.db");

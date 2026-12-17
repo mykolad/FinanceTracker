@@ -15,6 +15,10 @@ public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting)
 /// so two PCs writing one file would leave two copies nobody can merge. Instead each PC has its own
 /// subfolder of numbered change files. A file is written once by one PC and never touched again, so
 /// no file ever has two writers.
+///
+/// Two PCs can still share a subfolder, when the database was copied or a disk cloned, and one PC can be
+/// behind its own, when a backup was put back. So a PC also reads what it doesn't remember writing in its
+/// own subfolder, and no two files ever get the same name.
 /// </summary>
 public sealed class SyncFolder(StateStore store)
 {
@@ -67,6 +71,8 @@ public sealed class SyncFolder(StateStore store)
             received.AddRange(store.Apply(changes, name));
         if (job.IsSent)
             store.RemoveFromOutbox(job.LastNumber);
+        if (job.SentFile is { } sent)
+            store.Apply([], sent);
         return new SyncResult(received, job.Waiting);
     }
 }
@@ -84,6 +90,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     internal string Folder => folder;
     internal long LastNumber => lastNumber;
     internal bool IsSent { get; private set; }
+
+    /// <summary>The file this run wrote, which needn't be read back.</summary>
+    internal string? SentFile { get; private set; }
     internal List<(string Name, List<Change> Changes)> Files { get; } = [];
     internal string? Waiting { get; private set; }
 
@@ -116,7 +125,6 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private void Receive()
     {
         var files = Directory.EnumerateDirectories(folder, DevicePrefix + "*")
-            .Where(d => Path.GetFileName(d) != ownName)
             .SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl"))
             .Order(StringComparer.Ordinal).ToList();
         foreach (var file in files)
@@ -154,7 +162,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             return;
         var own = Directory.CreateDirectory(Path.Combine(folder, ownName)).FullName;
         var number = Directory.EnumerateFiles(own, "*.jsonl")
-            .Select(f => int.TryParse(Path.GetFileNameWithoutExtension(f), CultureInfo.InvariantCulture, out var n) ? n : 0)
+            .Select(f => int.TryParse(Path.GetFileNameWithoutExtension(f).Split('-')[0], CultureInfo.InvariantCulture, out var n) ? n : 0)
             .DefaultIfEmpty(0).Max() + 1;
 
         // Written under a name nobody reads and then renamed, so a half-written file is never picked
@@ -163,9 +171,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         foreach (var change in outbox)
             text.Append(JsonSerializer.Serialize(change, Json)).Append('\n');
         text.Append(JsonSerializer.Serialize(new EndMark(outbox.Count), Json)).Append('\n');
-        var path = Path.Combine(own, number.ToString("D6", CultureInfo.InvariantCulture) + ".jsonl");
+        var name = $"{number.ToString("D6", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}.jsonl";
+        var path = Path.Combine(own, name);
         File.WriteAllText(path + ".tmp", text.ToString(), new UTF8Encoding(false));
         File.Move(path + ".tmp", path, overwrite: false);
+        SentFile = $"{ownName}/{name}";
     }
 
     private sealed record EndMark(int? End);

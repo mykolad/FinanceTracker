@@ -192,16 +192,18 @@ public static class RuleJson
     public static void Export(Workspace workspace, string folder)
     {
         var tree = workspace.Tree;
+        // The files have no place for a condition this version doesn't know, and without it a rule matches too much.
+        var known = workspace.Rules.Where(r => !r.NeedsNewerApp).ToList();
         (string Category, string Subcategory) Names(string leaf) => (tree.Find(tree.Find(leaf)!.ParentId)!.Name, tree.Find(leaf)!.Name);
 
-        var rules = LedgerBuilder.InOrder(workspace.Rules, RuleKind.Category).Select(r =>
+        var rules = LedgerBuilder.InOrder(known, RuleKind.Category).Select(r =>
         {
             var (category, subcategory) = tree.Leaf(r.CategoryId) is { } leaf ? Names(leaf.Id)
                 : (Categorizer.UncategorizedCategory, Categorizer.UncategorizedSubcategory);
             return Fill(new Rule { Category = category, Subcategory = subcategory }, r);
         }).ToList();
 
-        var tagRules = LedgerBuilder.InOrder(workspace.Rules, RuleKind.Tag).SelectMany(r =>
+        var tagRules = LedgerBuilder.InOrder(known, RuleKind.Tag).SelectMany(r =>
         {
             var when = r.Conditions.FirstOrDefault(c => c.Field == RuleFields.Category);
             if (when is null)

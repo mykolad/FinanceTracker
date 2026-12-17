@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using FinanceTracker.Models;
 
@@ -35,6 +36,10 @@ public sealed record RuleCondition
     public string Field { get; init; } = RuleFields.Text;
     public string Op { get; init; } = RuleOps.ContainsAny;
     public List<string> Values { get; init; } = [];
+
+    /// <summary>What a newer version of the app added to the condition. Kept, so it isn't lost here.</summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; init; }
 }
 
 public static class RuleFields
