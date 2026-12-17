@@ -3,6 +3,7 @@ using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
+using FinanceTracker.Suggestions;
 using FinanceTracker.Models;
 using FinanceTracker.Parsing;
 using Microsoft.UI.Xaml;
@@ -202,14 +203,14 @@ public sealed partial class ImportPage : Page
     , IDebugSteps
 #endif
 {
-    private CancellationTokenSource? _sorting;
+    private HashSet<string> _ids = [];
 
     public ImportPage()
     {
         InitializeComponent();
         Refresh();
-        // Leaving the page stops the model; what it had done so far is kept.
-        Unloaded += (_, _) => _sorting?.Cancel();
+        AppServices.Sorting.Changed += OnSortingChanged;
+        Unloaded += (_, _) => AppServices.Sorting.Changed -= OnSortingChanged;
     }
 
     internal void Refresh()
@@ -317,82 +318,47 @@ public sealed partial class ImportPage : Page
 
     private void OnAccountFocus(object sender, RoutedEventArgs e) => ((AutoSuggestBox)sender).IsSuggestionListOpen = true;
 
-    private async void OnSort(object sender, RoutedEventArgs e) => await SortAsync();
+    private void OnSort(object sender, RoutedEventArgs e) => Sort();
 
-    private async Task SortAsync()
+    private void Sort()
     {
         var (ids, sources) = NewInSession();
-        if (ids.Count == 0)
+        _ids = ids.ToHashSet();
+        if (_ids.Count == 0)
         {
             App.MainWindow.Go("review");
             return;
         }
-        var workspace = AppServices.Workspace;
-        var open = AppServices.Model.IsOn ? Sorter.Open(ids) : [];
-        var sorted = workspace.Rows.Count(r => ids.Contains(r.Id) && r.Source is RowSource.Rule or RowSource.Learned);
-        var byChoices = workspace.Rows.Any(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, Source: RowSource.Learned });
-
+        ProgressFiles.Text = $"{_ids.Count:N0} new rows from {string.Join(" and ", sources.Select(f => f.Name))}";
+        AppServices.Sorting.Start(_ids);
+        ModelStep.Visibility = Ui.Show(AppServices.Sorting.IsRunning);
         FilesView.Visibility = Foot.Visibility = Visibility.Collapsed;
         ProgressView.Visibility = Visibility.Visible;
-        ProgressFiles.Text = $"{ids.Count:N0} new rows from {string.Join(" and ", sources.Select(f => f.Name))}";
-        RulesLine.Text = $"Your rules{(byChoices ? " and past choices" : "")} sorted {Ui.Rows(sorted)}";
-        ModelStep.Visibility = Ui.Show(open.Count > 0);
-        ShowRunning(true);
-        ResultBar.Visibility = Visibility.Collapsed;
-
-        var problem = "";
-        if (open.Count > 0)
-        {
-            ModelBar.Maximum = open.Count;
-            ModelBar.Value = 0;
-            ModelLine.Text = $"AI is sorting the remaining {open.Count:N0}…";
-            ModelCount.Text = $"0 of {Ui.Rows(open.Count)}";
-            _sorting = new CancellationTokenSource();
-            var progress = new Progress<SortProgress>(p =>
-            {
-                ModelBar.Value = p.Done;
-                ModelCount.Text = $"{p.Done:N0} of {Ui.Rows(p.Total)}";
-            });
-            try
-            {
-                await Sorter.RunAsync(open, progress, _sorting.Token);
-                ModelLine.Text = $"AI sorted the remaining {Ui.Rows(open.Count)}";
-            }
-            catch (OperationCanceledException)
-            {
-                ShowFiles();
-                return;
-            }
-            catch (Exception ex)
-            {
-                // The model not starting must never stand between the user and their rows.
-                problem = $"The AI model couldn't run ({ex.Message}). The rest is left for you to review.";
-                ModelLine.Text = "AI sorting stopped";
-            }
-            finally
-            {
-                _sorting = null;
-            }
-        }
-
-        ShowRunning(false);
-        ProgressHeading.Text = $"All {ids.Count:N0} rows sorted";
-        var review = workspace.Rows.Count(r => ids.Contains(r.Id) && r.NeedsReview);
-        ResultBar.Visibility = Visibility.Visible;
-        ResultBar.Severity = problem == "" ? InfoBarSeverity.Informational : InfoBarSeverity.Warning;
-        ResultBar.Message = (problem == "" ? "" : problem + " ")
-            + (review == 0 ? "Nothing needs your review." : $"{Ui.Rows(review)} need{(review == 1 ? "s" : "")} your review.");
+        ShowProgress();
         OpenReviewButton.Focus(FocusState.Programmatic);
+    }
 
-        void ShowRunning(bool isRunning)
-        {
-            if (isRunning)
-                ProgressHeading.Text = $"Categorising {ids.Count:N0} new rows…";
-            ModelRing.Visibility = Ui.Show(isRunning);
-            ModelTick.Visibility = Ui.Show(!isRunning);
-            BackButton.Content = isRunning ? "Cancel" : "Back to Import";
-            OpenReviewButton.IsEnabled = !isRunning;
-        }
+    // The rules are done at once. The model goes on behind whatever the user opens next.
+    private void ShowProgress()
+    {
+        if (ProgressView.Visibility != Visibility.Visible)
+            return;
+        var sorting = AppServices.Sorting;
+        var rows = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id)).ToList();
+        RulesLine.Text = $"Your rules and past choices sorted {Ui.Rows(rows.Count(r => r.Source is RowSource.Rule or RowSource.Learned))}";
+        ProgressHeading.Text = sorting.IsRunning ? $"Categorising {_ids.Count:N0} new rows…" : $"All {_ids.Count:N0} rows sorted";
+        ModelRing.Visibility = Ui.Show(sorting.IsRunning);
+        ModelTick.Visibility = Ui.Show(!sorting.IsRunning);
+        ModelBar.Maximum = Math.Max(1, sorting.Done + sorting.Left);
+        ModelBar.Value = sorting.Done;
+        ModelLine.Text = sorting.IsRunning ? "AI is looking at the rest. You can start without waiting." : sorting.Problem is null ? "AI has looked at the rest" : "AI sorting stopped";
+        ModelCount.Text = $"{sorting.Done:N0} of {(sorting.Done + sorting.Left == 1 ? "1 merchant" : $"{sorting.Done + sorting.Left:N0} merchants")}";
+        BackButton.Content = sorting.IsRunning ? "Stop AI" : "Back to Import";
+
+        var review = rows.Count(r => r.NeedsReview);
+        ResultBar.Severity = sorting.Problem is null ? InfoBarSeverity.Informational : InfoBarSeverity.Warning;
+        ResultBar.Message = (sorting.Problem is { } problem ? $"The AI model couldn't run ({problem}). The rest is left for you. " : "")
+            + (review == 0 ? "Nothing needs your review." : $"{Ui.Rows(review)} need{(review == 1 ? "s" : "")} your review.");
     }
 
     private void ShowFiles()
@@ -404,26 +370,33 @@ public sealed partial class ImportPage : Page
 
     private void OnBack(object sender, RoutedEventArgs e)
     {
-        if (_sorting is { } sorting)
-            sorting.Cancel();
+        if (AppServices.Sorting.IsRunning)
+            AppServices.Sorting.Stop();
         else
             ShowFiles();
     }
+
+    private void OnSortingChanged(object? sender, EventArgs e) => ShowProgress();
 
     private void OnOpenReview(object sender, RoutedEventArgs e)
     {
         // This import is done with; the next one starts with an empty list.
         AppServices.ImportSession.RemoveAll(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
-        App.MainWindow.Go("review");
+        // After a whole year the quickest way is a merchant at a time, over all of it.
+        var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && r.NeedsReview).Select(r => r.Month).Distinct().ToList();
+        // What is left to review can all be in an earlier month than the newest one.
+        if (months is [var only])
+            AppServices.Month = only;
+        App.MainWindow.Go("review", months.Count > 1 ? ReviewPage.EveryMonthByMerchant : null);
     }
 
 #if DEBUG
-    public async Task DebugStepAsync(string step)
+    public Task DebugStepAsync(string step)
     {
         if (step.StartsWith("add ", StringComparison.Ordinal))
             Add(Directory.GetFiles(step[4..], "*.csv").Order());
         else if (step == "sort")
-            await SortAsync();
+            Sort();
         else if (step == "rows")
             foreach (var card in (IEnumerable<ImportCard>)Files.ItemsSource)
                 card.ToggleRows();
@@ -433,6 +406,7 @@ public sealed partial class ImportPage : Page
             _ = FormatDialog.ShowAsync(AppServices.ImportSession.First(f => f.Status == ImportStatus.Unrecognised).Path);
         else if (step == "open")
             OnOpenReview(this, new RoutedEventArgs());
+        return Task.CompletedTask;
     }
 #endif
 }

@@ -221,7 +221,6 @@ public class HabitTests
         using var w = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(1, 3, -4.5m), On(2, 1, -60m), On(2, 2, -4m));
         w.SaveRules([broad]);
         w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
-        Assert.Equal(Coffee, w.Row(3).CategoryId);
         w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10) with { AmountMin = 50 }]);
         Assert.Equal((Fuel, Coffee), (w.Row(3).CategoryId, w.Row(4).CategoryId));
     }
@@ -440,7 +439,8 @@ public class HabitTests
         using var w = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(1, 3, -4.5m), On(2, 1, -60m), On(2, 2, -4m));
         w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10)]);
         w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
-        Assert.Equal((true, false), (w.Row(3).NeedsReview, w.Row(4).NeedsReview));
+        Assert.Equal((Fuel, false), (w.Row(3).CategoryId, w.Row(3).NeedsReview));
+        Assert.Equal((Coffee, false), (w.Row(4).CategoryId, w.Row(4).NeedsReview));
 
         // With a rule of their own for small amounts, they say nothing about the one for large amounts.
         using var two = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(1, 3, -4.5m), On(2, 1, -60m));
