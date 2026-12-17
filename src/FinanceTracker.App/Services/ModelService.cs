@@ -51,11 +51,20 @@ internal sealed class ModelService : ITransactionClassifier
 
     public async Task RemoveAsync()
     {
-        await AppServices.Sorting.StopAsync();
-        await UnloadAsync();
-        var model = await Task.Run(FindModelAsync);
-        await Task.Run(() => model.RemoveFromCacheAsync());
+        // First, so nothing new starts with it while it goes.
         AppServices.Workspace.SetLocal("model", null);
+        try
+        {
+            await AppServices.Sorting.StopAsync();
+            await UnloadAsync();
+            var model = await Task.Run(FindModelAsync);
+            await Task.Run(() => model.RemoveFromCacheAsync());
+        }
+        catch (Exception)
+        {
+            AppServices.Workspace.SetLocal("model", Alias);
+            throw;
+        }
     }
 
     /// <summary>Loads the model into memory. Takes some seconds.</summary>

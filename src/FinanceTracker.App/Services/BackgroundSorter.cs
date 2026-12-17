@@ -36,6 +36,12 @@ internal sealed class BackgroundSorter
     /// <summary>Adds rows to look at, and starts if it isn't running.</summary>
     public void Start(IEnumerable<string> rowIds)
     {
+        // Turned off or removed, perhaps while a run was ending.
+        if (!AppServices.Model.IsOn)
+        {
+            _wanted.Clear();
+            return;
+        }
         _wanted.UnionWith(rowIds);
         if (IsRunning)
             return;
@@ -56,10 +62,14 @@ internal sealed class BackgroundSorter
     }
 
     /// <summary>Stops, and waits until the model is out of memory.</summary>
-    public Task StopAsync()
+    public async Task StopAsync()
     {
-        Stop();
-        return _run;
+        // A run that ends can start another for rows that came in meanwhile.
+        while (IsRunning)
+        {
+            Stop();
+            await _run;
+        }
     }
 
     // Under the ids they are shown with now, as a fuller statement can have come in since.
