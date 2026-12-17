@@ -14,6 +14,9 @@ namespace FinanceTracker.Storage;
 public sealed class UndoStep
 {
     internal List<(Entry Entry, string? Value)> Previous { get; } = [];
+
+    /// <summary>What was written to rules, to tell whether another version of the app has changed them since.</summary>
+    internal Dictionary<Entry, string?> RuleDocs { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -153,6 +156,8 @@ public sealed partial class Workspace : IDisposable
         var final = writes.GroupBy(w => w.Entry).Select(g => g.Last()).ToList();
         var undo = new UndoStep();
         undo.Previous.AddRange(final.Where(w => _store.Get(w.Entry) != w.Value).Select(w => (w.Entry, _store.Get(w.Entry))));
+        foreach (var (entry, value) in final.Where(c => c.Entry is { Kind: RuleEntry, Field: Doc }))
+            undo.RuleDocs[entry] = value;
         Refresh(_store.Write(final));
         return undo;
     }
@@ -160,7 +165,7 @@ public sealed partial class Workspace : IDisposable
     // A rule that a newer version of the app has added something to since stays as it is. Without what this version
     // doesn't know, the rule would be a broader one, and would run.
     public void Undo(UndoStep step) => Commit(step.Previous.Where(p => !(p.Entry is { Kind: RuleEntry, Field: Doc }
-        && _rules.TryGetValue(p.Entry.Id, out var rule) && rule.NeedsNewerApp && Parse<AppRule>(p.Value)?.NeedsNewerApp != true)));
+        && _store.Get(p.Entry) is { } stored && stored != step.RuleDocs.GetValueOrDefault(p.Entry) && Parse<AppRule>(stored) is not { NeedsNewerApp: false })));
 
     private void Refresh(IReadOnlyList<Change> changes)
     {

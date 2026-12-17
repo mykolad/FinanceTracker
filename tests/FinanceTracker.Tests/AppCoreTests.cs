@@ -621,19 +621,28 @@ public class SyncTests : IDisposable
         Assert.True(w.Rules.Single(r => r.Id == "a").NeedsNewerApp);
     }
 
-    [Fact]
-    public void Undo_does_not_take_away_what_a_newer_version_added_to_a_rule()
+    [Theory]
+    [InlineData("", "\"new\":1")]
+    [InlineData("\"new\":1", "\"new\":2")]
+    [InlineData("", "\"amountMin\":{\"a\":1}")]
+    public void Undo_does_not_take_away_what_a_newer_version_added_to_a_rule(string before, string after)
     {
+        static string With(string doc, string added) => added == "" ? doc : $"{doc[..^1]},{added}}}";
         var store = new StateStore(":memory:");
         using var w = new Workspace(store);
         w.SaveRules([TestWorkspace.Rule("SHOP", TestWorkspace.Takeaway, 0) with { Id = "a" }]);
-        var undo = w.MergeInto(TestWorkspace.Takeaway, TestWorkspace.Restaurant);
-        var doc = store.Get(new Entry("rule", "a", "doc"))!;
-        store.Apply([new Change("rule", "a", "doc", doc[..^1] + ",\"new\":1}", $"{DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds():D15}-00000-newer")]);
+        var entry = new Entry("rule", "a", "doc");
+        void Arrives(string doc, int seconds) =>
+            store.Apply([new Change("rule", "a", "doc", doc, $"{DateTimeOffset.UtcNow.AddSeconds(seconds).ToUnixTimeMilliseconds():D15}-00000-newer")]);
+        Arrives(With(store.Get(entry)!, before), 5);
+        using var merged = new Workspace(store);
+        var undo = merged.MergeInto(TestWorkspace.Takeaway, TestWorkspace.Restaurant);
+        var known = store.Get(entry)!;
+        var newer = With(before == "" ? known : known.Replace(before, after), before == "" ? after : "");
+        Arrives(newer, 10);
         using var again = new Workspace(store);
-        Assert.True(again.Rules.Single(r => r.Id == "a").NeedsNewerApp);
         again.Undo(undo);
-        Assert.True(again.Rules.Single(r => r.Id == "a").NeedsNewerApp);
+        Assert.Equal(newer, store.Get(entry));
         Assert.NotNull(again.Tree.Leaf(TestWorkspace.Takeaway));
     }
 
