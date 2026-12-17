@@ -87,11 +87,11 @@ public sealed class HistoryAccount
 {
     private readonly Action _click;
 
-    internal HistoryAccount(AccountLine line, Action click)
+    internal HistoryAccount(AccountLine line, string baseCurrency, Action click)
     {
         _click = click;
         string M(decimal amount) => Money.Format(amount, line.Currency);
-        Name = Label(line.Account, line.Currency);
+        Name = Label(line.Account, line.Currency, baseCurrency);
         Count = $"{line.Transactions:N0}";
         (In, Out, Change) = (M(line.In), M(line.Out), M(line.Change));
         ChangeStyle = Ui.Style(line.Change > 0 ? "IncomingAmountStyle" : "AmountStyle");
@@ -99,8 +99,8 @@ public sealed class HistoryAccount
     }
 
     /// <summary>With the currency when it isn't the usual one: an account can have several, and three of them are written "kr".</summary>
-    internal static string Label(string account, string currency) =>
-        currency == AppServices.Workspace.BaseCurrency || account.EndsWith($"({currency})", StringComparison.Ordinal) ? account : $"{account} ({currency})";
+    internal static string Label(string account, string currency, string baseCurrency) =>
+        currency == baseCurrency || account.EndsWith($"({currency})", StringComparison.Ordinal) ? account : $"{account} ({currency})";
 
     public string Name { get; }
     public string Count { get; }
@@ -116,13 +116,14 @@ public sealed class HistoryAccount
 public sealed class HistoryTransaction
 {
     private readonly LedgerRow _row;
+    private readonly string _baseCurrency;
 
-    internal HistoryTransaction(LedgerRow row) => _row = row;
+    internal HistoryTransaction(LedgerRow row, string baseCurrency) => (_row, _baseCurrency) = (row, baseCurrency);
 
     public string Date => $"{Ui.ShortDate(_row.Tx.Date)} {_row.Tx.Date.Year % 100:D2}";
     public string Description => _row.Tx.Description;
     public string Category => _row.IsSplit ? $"Split: {string.Join(", ", _row.Split.Select(l => Name(l.CategoryId)).Distinct())}" : Name(_row.CategoryId);
-    public string Account => HistoryAccount.Label(_row.Tx.Account, _row.Tx.Currency);
+    public string Account => HistoryAccount.Label(_row.Tx.Account, _row.Tx.Currency, _baseCurrency);
     public string Amount => Money.Format(_row.Tx.Amount, _row.Tx.Currency);
     public Style AmountStyle => Ui.Style(_row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
     public string Spoken => $"{Date}, {Description}, {Category}, {Account}, {Amount}";
@@ -288,7 +289,8 @@ public sealed partial class HistoryPage : Page
 
     private void ShowAccounts()
     {
-        AccountLines.ItemsSource = _history!.Accounts(Picked, Data.BaseCurrency).Select(a => new HistoryAccount(a, () =>
+        var currency = Data.BaseCurrency;
+        AccountLines.ItemsSource = _history!.Accounts(Picked, currency).Select(a => new HistoryAccount(a, currency, () =>
         {
             // All that moved on it, as in the figures that were clicked.
             (_account, _view, _tag, _selected) = ((a.Account, a.Currency), "transactions", null, null);
@@ -303,9 +305,11 @@ public sealed partial class HistoryPage : Page
         var leaves = _selected is { } id ? Data.Tree.LeavesUnder(id).Select(l => l.Id).ToHashSet() : null;
         var rows = _history!.RowsIn(Picked).Where(r => (_account is not { } a || (r.Tx.Account, r.Tx.Currency) == a)
             && ((leaves is null && _tag is null) || r.Parts.Any(p => (leaves is null || (p.CategoryId is { } c && leaves.Contains(c))) && (_tag is null || p.Tag == _tag)))).ToList();
-        FilterText.Text = string.Join(" · ", new[] { _selected is { } s ? _history.Find(s)?.Name : null, _account is { } of ? HistoryAccount.Label(of.Name, of.Currency) : null, _tag, Count(rows.Count) }.Where(t => t is not null));
+        // Finding it goes through every transaction, so once rather than for each row.
+        var currency = Data.BaseCurrency;
+        FilterText.Text = string.Join(" · ", new[] { _selected is { } s ? _history.Find(s)?.Name : null, _account is { } of ? HistoryAccount.Label(of.Name, of.Currency, currency) : null, _tag, Count(rows.Count) }.Where(t => t is not null));
         ClearFilter.Visibility = Ui.Show(_selected is not null || _account is not null);
-        TransactionLines.ItemsSource = rows.Select(r => new HistoryTransaction(r)).ToList();
+        TransactionLines.ItemsSource = rows.Select(r => new HistoryTransaction(r, currency)).ToList();
     }
 
     private static string Count(int transactions) => transactions == 1 ? "1 transaction" : $"{transactions:N0} transactions";
