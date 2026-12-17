@@ -159,6 +159,11 @@ holds the two together. A month with no rows has no data, which is not the same 
 zero: it is left out of averages, and a year is compared with the one before only
 over the months both have.
 
+**History's Accounts view is the exception: it counts every row**, transfers,
+uncategorized and other currencies too, whatever the Shared/Private choice, or an
+account's change wouldn't match the bank's. It shows no balance, as the app only
+knows what was imported.
+
 Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
 (use it whenever you try something out), `FINANCETRACKER_SIMULATE_TRIAL=1` acts
 as an unbought copy, and in Debug builds `FINANCETRACKER_CAPTURE` runs a list of
