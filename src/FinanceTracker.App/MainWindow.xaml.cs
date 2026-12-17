@@ -14,9 +14,19 @@ public sealed partial class MainWindow : Window
     private object? _pendingParameter;
 
     // Where the user has been, for the mouse's back and forward buttons and Alt+Left/Right.
-    private readonly Stack<(string Page, object? Parameter)> _back = new(), _forward = new();
-    private (string Page, object? Parameter)? _current;
-    private bool _isGoingThroughHistory;
+    private sealed class Visit(string page, object? parameter)
+    {
+        public string Page { get; } = page;
+        public object? Parameter { get; } = parameter;
+
+        /// <summary>How the page was left, and the month it showed: it is shown that way again.</summary>
+        public object? State { get; set; }
+        public Ledger.YearMonth? Month { get; set; }
+    }
+
+    private readonly Stack<Visit> _back = new(), _forward = new();
+    private Visit? _current;
+    private Visit? _returningTo;
 
     public MainWindow()
     {
@@ -104,23 +114,34 @@ public sealed partial class MainWindow : Window
 
     public void GoForward() => GoThroughHistory(_forward, _back);
 
-    private void GoThroughHistory(Stack<(string Page, object? Parameter)> from, Stack<(string Page, object? Parameter)> to)
+    private void GoThroughHistory(Stack<Visit> from, Stack<Visit> to)
     {
         // Not during the first start, and not while a dialog is open.
         if (Nav.Visibility != Visibility.Visible || Ui.IsDialogOpen || from.Count == 0)
             return;
+        Remember();
         if (_current is { } current)
             to.Push(current);
-        var (page, parameter) = from.Pop();
-        _isGoingThroughHistory = true;
+        var visit = _returningTo = from.Pop();
+        if (visit.Month is { } month)
+            AppServices.Month = month;
         try
         {
-            Go(page, parameter);
+            Go(visit.Page, visit.Parameter);
         }
         finally
         {
-            _isGoingThroughHistory = false;
+            _returningTo = null;
         }
+    }
+
+    // Writes down how the page being left looks, before another one takes its place.
+    private void Remember()
+    {
+        if (_current is not { } current)
+            return;
+        current.State = PageFrame.Content is IKeepsViewState page ? page.SaveViewState() : null;
+        current.Month = AppServices.Month;
     }
 
     private void Navigate(string page)
@@ -136,15 +157,18 @@ public sealed partial class MainWindow : Window
         };
         var parameter = _pendingParameter;
         _pendingParameter = null;
-        if (!_isGoingThroughHistory)
+        if (_returningTo is null)
         {
+            Remember();
             if (_current is { } current)
                 _back.Push(current);
             _forward.Clear();
         }
-        _current = (page, parameter);
+        _current = _returningTo ?? new Visit(page, parameter);
         Nav.IsBackEnabled = _back.Count > 0;
         PageFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
+        if (_returningTo?.State is { } state && PageFrame.Content is IKeepsViewState restored)
+            restored.RestoreViewState(state);
     }
 
     public void ApplyTheme()

@@ -19,7 +19,7 @@ namespace FinanceTracker.App.Views;
 /// <param name="IsAnyMonth">Whether they can be from any month, rather than the one being looked at.</param>
 internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false);
 
-public sealed partial class ReviewPage : Page
+public sealed partial class ReviewPage : Page, IKeepsViewState
 #if DEBUG
     , IDebugSteps
 #endif
@@ -68,6 +68,24 @@ public sealed partial class ReviewPage : Page
     }
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
+
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open);
+
+    public object SaveViewState() =>
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open]);
+
+    public void RestoreViewState(object state)
+    {
+        var view = (ViewState)state;
+        _request = view.Request;
+        (TransfersView.IsChecked, TransactionsView.IsChecked) = (view.IsTransfers, !view.IsTransfers);
+        (OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked) = (view.OnlyReview, view.ByMerchant, view.AllMonths);
+        _open.UnionWith(view.Open);
+        // Setting the text runs the search, which shows the list.
+        if (SearchBox.Text != view.Search)
+            SearchBox.Text = view.Search;
+        Refresh();
+    }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Layout.Fit(e.NewSize.Width);
 
@@ -584,6 +602,9 @@ public sealed partial class ReviewPage : Page
                 var (picker, _) = CategoryPicker.Content(_shown[0].Row.CategoryId,
                     new PickerOptions([(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Confidence.High), (CategoryTree.SeedId("Spending", "Eating out", "Takeaway"), Confidence.Low)]), () => { }, _ => { });
                 _ = Ui.ShowAsync(Ui.Dialog("Picker", picker));
+                break;
+            case "search":
+                SearchBox.Text = step[7..];
                 break;
             case "tick":
                 _shown.Skip(1).First().IsTicked = true;
