@@ -560,6 +560,35 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     }
 
     [Fact]
+    public void Taking_an_import_back_leaves_the_rows_a_later_one_put_right()
+    {
+        var importer = new StatementImporter(_workspace);
+        var wrong = Import(Write("wrong.csv", File.ReadAllText(RevolutSample).Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"")));
+        importer.ImportAnyway(wrong);
+        Import(RevolutSample);
+        importer.UndoImportAnyway(wrong);
+        Assert.Contains(_workspace.Rows, r => r.Tx is { Description: "Spotify", BalanceAfter: 1243.81m });
+    }
+
+    [Fact]
+    public void A_wrong_balance_in_a_single_account_statement_is_put_right_under_the_same_id()
+    {
+        static string Row(int second, string balance) => $"Card Payment,Current,2026-01-05 10:00:0{second},2026-01-05 10:00:0{second},SHOP,-5.00,0.00,EUR,COMPLETED,{balance}\n";
+        var importer = new StatementImporter(_workspace);
+        var wrong = Import(Write("typo.csv", Header + Row(1, "95.00") + Row(2, "99.00") + Row(3, "85.00")));
+        Assert.Equal(ImportStatus.Blocked, wrong.Status);
+        importer.ImportAnyway(wrong);
+        var ids = _workspace.Rows.Select(r => r.Id).Order().ToList();
+        var right = Write("right.csv", Header + Row(1, "95.00") + Row(2, "90.00") + Row(3, "85.00"));
+        Assert.Empty(Import(right).NewRowIds);
+        Assert.Equal(ids, _workspace.Rows.Select(r => r.Id).Order());
+        Assert.Equal([85m, 90m, 95m], _workspace.Rows.Select(r => r.Tx.BalanceAfter!.Value).Order());
+        // And stays the same row the next time.
+        Assert.Empty(Import(right).NewRowIds);
+        Assert.Equal(3, _workspace.Rows.Count);
+    }
+
+    [Fact]
     public void A_row_stored_without_its_balance_is_still_matched_to_its_copy()
     {
         var full = Payment("f1", "Personal Account");
@@ -581,6 +610,10 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
             + $"\"Jan 2, 2026\",B,X,-€2.00,{second}\n\"Jan 1, 2026\",A,X,-€1.00,€9.00\n";
         Assert.Empty(new RevolutCsvParser().Read(Write("fits.csv", Statement("€7.00"))).FailedChecks);
         Assert.True(Assert.Single(new RevolutCsvParser().Read(Write("jumps.csv", Statement("€6.00"))).FailedChecks).HasGap);
+        // A blank one follows from any other.
+        var blank = new RevolutCsvParser().Read(Write("blank.csv", Statement("€7.00").Replace("€9.00", "")));
+        Assert.Empty(blank.FailedChecks);
+        Assert.Equal([7m, 9m], blank.Transactions.Select(t => t.BalanceAfter));
     }
 
     [Fact]

@@ -261,7 +261,10 @@ public sealed partial class Workspace : IDisposable
     public void Undo(UndoStep step)
     {
         // Something said about the row since then stays.
-        var writes = step.Previous.Where(p => !step.Amended.TryGetValue(p.Entry, out var stamp) || _store.StampOf(p.Entry) == stamp)
+        // So does a bank row that another import has brought in again, with a balance that was put right.
+        bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx && step.Written.TryGetValue(entry, out stamp)))
+            || _store.StampOf(entry) == stamp;
+        var writes = step.Previous.Where(p => IsOurs(p.Entry))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         Refresh(_store.Write(writes, step.Amended.Keys.ToHashSet()));
     }
@@ -358,11 +361,12 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
-        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw)
+        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw,
+        string? BookedAt = null, bool? Doubtful = null)
     {
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
-            t.SourceFile, t.SourceLine, t.RawLine);
+            t.SourceFile, t.SourceLine, t.RawLine, t.BookedAt?.ToString("s", CultureInfo.InvariantCulture), t.IsDoubtful ? true : null);
 
         public Transaction ToTransaction(string id, bool isBrief) => new()
         {
@@ -381,6 +385,8 @@ public sealed partial class Workspace : IDisposable
             SourceLine = Line,
             RawLine = Raw,
             IsBrief = isBrief,
+            BookedAt = BookedAt is null ? null : DateTime.ParseExact(BookedAt, "s", CultureInfo.InvariantCulture),
+            IsDoubtful = Doubtful == true,
         };
 
         private static string? NullIfEmpty(string value) => value == "" ? null : value;

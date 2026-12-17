@@ -160,13 +160,20 @@ public sealed partial class RevolutCsvParser : IStatementParser
         foreach (var rows in transactions.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)).ToList())
         {
             var at = checks.FindIndex(c => (c.Account, c.Currency) == rows.Key);
+            var hasAny = rows.Any(r => r.Tx.BalanceAfter is not null);
             var hasAll = rows.All(r => r.Tx.BalanceAfter is not null);
             // The account has failed already, and a pocket's rows aren't matched by them.
             if (hasAll && at >= 0 && RevolutAccounts.IsPocket(rows.First().Tx) && !checks[at].Passed)
                 continue;
             // Without a summary the balances can still be checked against each other.
-            var canCheck = at >= 0 ? checks[at].Passed : hasAll;
-            decimal Opening(List<(Transaction Tx, int Index)> oldestFirst) => at >= 0 ? checks[at].Opening : oldestFirst[0].Tx.BalanceAfter!.Value - oldestFirst[0].Tx.Amount;
+            var canCheck = at >= 0 ? checks[at].Passed : hasAny;
+            decimal Opening(List<(Transaction Tx, int Index)> oldestFirst)
+            {
+                if (at >= 0)
+                    return checks[at].Opening;
+                var first = oldestFirst.FindIndex(r => r.Tx.BalanceAfter is not null);
+                return oldestFirst[first].Tx.BalanceAfter!.Value - oldestFirst.Take(first + 1).Sum(r => r.Tx.Amount);
+            }
             // Statements run oldest first or newest first. Usually only one of the two fits the dates and balances.
             List<(Transaction Tx, int Index)>[] directions = [rows.ToList(), rows.Reverse().ToList()];
             var fits = !canCheck ? [] : directions.Select(d => Balances(d, Opening(d))).OfType<List<(int Index, decimal Balance)>>().ToList();

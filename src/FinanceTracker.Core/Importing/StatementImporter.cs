@@ -116,7 +116,8 @@ public sealed class StatementImporter(Workspace workspace)
             }
 
             var result = parser.Read(path);
-            var rows = WithIds(result.Transactions);
+            var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
+            var rows = WithIds(result.Transactions.Select(t => failed.Contains((t.Account, t.Currency)) ? t.AsDoubtful() : t).ToList());
             // Right bank, but not one row in it: more likely a changed layout than an empty month.
             if (rows.Count == 0 && result.Problems.Count == 0 && !result.FailedChecks.Any())
                 return Unrecognised(path, ImportStatus.Unrecognised);
@@ -151,8 +152,7 @@ public sealed class StatementImporter(Workspace workspace)
 
     private List<Transaction> WithIds(IReadOnlyList<Transaction> rows)
     {
-        var doubtful = workspace.Imports.SelectMany(i => i.Differences.Select(d => (i.FileName, d.Account, d.Currency))).ToHashSet();
-        var ids = TransactionId.ForFile(rows, workspace.Transactions, t => doubtful.Contains((t.SourceFile, t.Account, t.Currency)));
+        var ids = TransactionId.ForFile(rows, workspace.Transactions);
         return rows.Select((t, i) => t.WithId(ids[i])).ToList();
     }
 
@@ -176,9 +176,8 @@ public sealed class StatementImporter(Workspace workspace)
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList());
         // The balance is what tells a row from others. When this file's own balances add up, one worked out since
         // the row first came in is added to it, and one that was wrong is replaced.
-        var failed = file.Result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
-        var completed = file.Rows.Where(r => r.BalanceAfter is not null && workspace.Transaction(r.Id) is { } known
-            && known.BalanceAfter != r.BalanceAfter && !failed.Contains((r.Account, r.Currency)));
+        var completed = file.Rows.Where(r => r is { BalanceAfter: not null, IsDoubtful: false } && workspace.Transaction(r.Id) is { } known
+            && (known.BalanceAfter != r.BalanceAfter || known.IsDoubtful));
         file.Undo = workspace.AddImport(record, fresh.Concat(completed));
     }
 }

@@ -20,13 +20,16 @@ public static class TransactionId
     /// balance that says which is which. Otherwise they are counted from the oldest.
     /// </summary>
     /// <param name="stored">The rows that have an id already.</param>
-    /// <param name="isDoubtful">Whether a stored row came from a statement that didn't add up, so its balance can be wrong.</param>
-    public static List<string> ForFile(IReadOnlyList<Transaction> rows, IReadOnlyCollection<Transaction>? stored = null, Func<Transaction, bool>? isDoubtful = null)
+    public static List<string> ForFile(IReadOnlyList<Transaction> rows, IReadOnlyCollection<Transaction>? stored = null)
     {
         var storedById = (stored ?? []).ToDictionary(t => t.Id);
         var accounts = rows.Select(t => t.Account).ToHashSet();
-        // A brief row's moment isn't stored, but its key has the balance in it, so there the ids are enough.
-        var storedByKey = (stored ?? []).Where(t => !t.IsBrief && accounts.Contains(t.Account)).ToLookup(Key);
+        var storedByKey = (stored ?? []).Where(t => accounts.Contains(t.Account)).ToLookup(Key);
+        // A brief row's key has the balance in it, so one whose balance can be wrong is looked up without it,
+        // unless a row of this file has that very balance.
+        var keys = rows.Where(t => t.IsBrief).Select(Key).ToHashSet();
+        var doubtful = (stored ?? []).Where(t => t is { IsBrief: true, IsDoubtful: true, BookedAt: not null } && accounts.Contains(t.Account) && !keys.Contains(Key(t))).ToLookup(KeyWithoutBalance);
+        var corrected = new HashSet<string>();
         var ids = new string[rows.Count];
         foreach (var account in rows.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)))
         {
@@ -45,14 +48,16 @@ public static class TransactionId
                 }
                 // Those behind a gap, where the import of one before them was undone.
                 known.AddRange(storedByKey[equal.Key].Where(t => known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
+                if (open[0].Tx.IsBrief)
+                    known.AddRange(doubtful[KeyWithoutBalance(open[0].Tx)].Where(t => !corrected.Contains(t.Id) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 // On its first and last day a file can have only some of the payments. In between it has them all,
-                // so there a stored one with another balance is the same payment, corrected since. So is one from a
-                // statement that was imported although it didn't add up.
+                // so there a stored one with another balance is the same payment, corrected since. So is one from an
+                // account that didn't add up, when this one does: the last day begins with the same payments in every file.
                 var date = open[0].Tx.Date;
                 var hasWholeDay = date != first && date != last;
 
                 Assign((row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
-                Assign((row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || isDoubtful?.Invoke(other) == true));
+                Assign((row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || (other.IsDoubtful && !row.IsDoubtful)));
                 Assign((_, other) => other is null);
 
                 void Assign(Func<Transaction, Transaction?, bool> isSame)
@@ -63,6 +68,7 @@ public static class TransactionId
                         if (at < 0)
                             continue;
                         ids[row.Index] = known[at].Id;
+                        corrected.Add(known[at].Id);
                         known.RemoveAt(at);
                         open.Remove(row);
                     }
@@ -81,4 +87,6 @@ public static class TransactionId
         // The moment and the balance tell equal payments of one day apart even when they come in separate files.
         return !row.IsBrief ? key : key + string.Create(CultureInfo.InvariantCulture, $"|brief {row.BookedAt:s} {row.BalanceAfter:0.00####}");
     }
+
+    private static (string, DateTime?, decimal, string, string) KeyWithoutBalance(Transaction row) => (row.Account, row.BookedAt, row.Amount, row.Currency, row.Description);
 }

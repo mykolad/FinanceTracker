@@ -11,7 +11,7 @@ public sealed class Transaction
     private string _id = "";
 
     public required DateOnly Date { get; init; }
-    /// <summary>The exact moment, when the statement gives one. Only used to tell its rows apart, so it isn't stored.</summary>
+    /// <summary>The exact moment, when the statement gives one. Only used to tell its rows apart.</summary>
     public DateTime? BookedAt { get; init; }
 
     public required string Bank { get; init; }
@@ -30,6 +30,10 @@ public sealed class Transaction
     /// <summary>The account's balance after this row, when the statement gives one.</summary>
     public decimal? BalanceAfter { get => _balanceAfter; init => _balanceAfter = value; }
     private decimal? _balanceAfter;
+
+    /// <summary>From an account that didn't add up and was imported anyway, so the balance can be wrong.</summary>
+    public bool IsDoubtful { get => _isDoubtful; init => _isDoubtful = value; }
+    private bool _isDoubtful;
 
     /// <summary>
     /// From a statement that leaves things out: Revolut's single-account one, which names neither the pocket
@@ -68,6 +72,13 @@ public sealed class Transaction
     {
         var copy = (Transaction)MemberwiseClone();
         copy._id = id;
+        return copy;
+    }
+
+    public Transaction AsDoubtful()
+    {
+        var copy = (Transaction)MemberwiseClone();
+        copy._isDoubtful = true;
         return copy;
     }
 
