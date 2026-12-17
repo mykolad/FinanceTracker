@@ -91,8 +91,7 @@ public static class RuleAnalysis
         && tree.SectionOf(leaf.Id) is CategoryTree.Transfers or CategoryTree.Investments
         && string.IsNullOrEmpty(rule.Regex)
         && !rule.Conditions.Any(c => c.Field == RuleFields.Counterparty && !c.Values.All(BankWording.IsGeneric))
-        && rule.Conditions.Any(c => c.Field is RuleFields.Text or RuleFields.Description && c.Values.Any(v => v.Trim().Equals("mobile payment", StringComparison.OrdinalIgnoreCase)
-            || (c.Values.Count == 1 && BankWording.IsGeneric(v))));
+        && rule.Conditions.Any(c => c.Field is RuleFields.Text or RuleFields.Description && c.Values.Any(BankWording.IsGeneric));
 
     /// <summary>The condition "Add your name" adds. Banks write a name either way round.</summary>
     public static RuleCondition OwnNameCondition(string name)

@@ -74,7 +74,7 @@ public sealed partial class ReviewRow : ObservableObject
     public Style RowStyle => Ui.Style(Row.LikelyTransfer is not null && Row.NeedsReview ? "NoticeRowStyle"
         : Row.CategoryId is null && !Row.IsSplit ? "CautionRowStyle" : "RowStyle");
 
-    public Visibility IsDone => Ui.Show(Row.IsReviewed || Row.IsUserCategory || Row.IsSplit);
+    public Visibility IsDone => Ui.Show((Row.IsReviewed || Row.IsUserCategory || Row.IsSplit) && !Row.NeedsReview);
 
     public string CategoryPath => Row.IsSplit
         ? string.Join(Environment.NewLine, Row.Split.Select(l => $"{Money.Format(l.Amount, Row.Tx.Currency)}  {(Tree.Leaf(l.CategoryId) is { } leaf ? Tree.Path(leaf.Id) : Categorizer.UncategorizedCategory)}"))

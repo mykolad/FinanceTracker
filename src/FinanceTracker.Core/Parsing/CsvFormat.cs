@@ -137,7 +137,7 @@ public sealed class CsvFormatParser(CsvFormat format) : IStatementParser
         rows.GroupBy(r => (r.Account, r.Currency)).Where(g => BalanceGap.Find(g.ToList()) is not null).Select(g =>
         {
             var sum = g.Sum(r => r.Amount);
-            return new BalanceCheck(g.Key.Account, g.Key.Currency, 0m, sum + BalanceGap.TotalMissing(g.ToList()), sum);
+            return new BalanceCheck(g.Key.Account, g.Key.Currency, 0m, sum + BalanceGap.TotalMissing(g.ToList()), sum) { HasGap = true };
         }).ToList();
 
     private static string Optional(DelimitedRecord row, int? column) => column is { } c ? row.At(c) : "";

@@ -50,7 +50,7 @@ public static class BankWording
     private static readonly HashSet<string> Generic = new(StringComparer.OrdinalIgnoreCase)
     {
         "mobile payment", "mobiilimakse", "payment", "transfer", "bank transfer", "instant payment", "makse", "ülekanne",
-        "välkmakse", "maksekorraldus", "payment order", "money transfer", "sent from revolut", "money added", "top up", "top-up",
+        "välkmakse", "maksekorraldus", "payment order", "money transfer", "sent from revolut",
     };
 
     public static bool IsGeneric(string text) => Generic.Contains(text.Trim());

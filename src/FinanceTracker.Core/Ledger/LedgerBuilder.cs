@@ -95,7 +95,7 @@ public static class LedgerBuilder
             IsReviewed = assignment.Reviewed,
             Suggestion = assignment.Suggestion,
             Split = split,
-            LostCategory = isLost,
+            LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
         };
         row.Parts = split.Count == 0

@@ -81,7 +81,9 @@ internal static class CategoryPicker
                 list.Items.Add(Item(entry.Id, entry.Label, entry.Id == currentId && currentId is not null, null, 20));
             }
             add.Visibility = isSearching && list.Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            add.Content = $"No category matches. Add “{search.Text.Trim()}”…";
+            // From inside a dialog a second one can't open, so there the picker only says so.
+            add.IsEnabled = !Ui.IsDialogOpen;
+            add.Content = Ui.IsDialogOpen ? "No category matches." : $"No category matches. Add “{search.Text.Trim()}”…";
         }
 
         search.TextChanged += (_, _) => Fill();

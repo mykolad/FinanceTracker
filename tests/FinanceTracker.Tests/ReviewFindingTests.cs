@@ -82,6 +82,49 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void Gaps_that_cancel_out_still_fail()
+    {
+        var path = Write("cancel.csv", "d;t;a;c;b\n01.11.2026;X;-10;EUR;90\n02.11.2026;X;-20;EUR;65\n03.11.2026;X;-30;EUR;40\n");
+        var check = Assert.Single(Format().Read(path).FailedChecks);
+        Assert.Equal(0m, check.Difference);
+    }
+
+    [Fact]
+    public void Two_rows_newest_first_are_read_by_their_dates()
+    {
+        var path = Write("newest.csv", "d;t;a;c;b\n03.11.2026;X;-20;EUR;70\n02.11.2026;X;-10;EUR;95\n");
+        Assert.Equal(-5m, Assert.Single(Format().Read(path).FailedChecks).Difference);
+    }
+
+    [Fact]
+    public void A_payment_to_Revolut_does_not_make_a_file_a_Revolut_statement()
+    {
+        var path = Write("other.csv", "d;t;a;c;b\n01.11.2026;Revolut top up;-10;EUR;90\n");
+        Assert.False(new RevolutCsvParser().CanParse(path));
+        Assert.True(new RevolutCsvParser().CanParse(RevolutSample));
+    }
+
+    [Fact]
+    public void A_split_line_without_a_category_asks_for_review()
+    {
+        using var w = TestWorkspace.With(Tx(-30m, "LIDL"));
+        w.Split(w.Row(0), [new(TestWorkspace.Supermarket, Tags.Shared, -10m), new("deleted-elsewhere", Tags.Shared, -20m)]);
+        Assert.True(w.Row(0) is { NeedsReview: true, LostCategory: true });
+        w.Split(w.Row(0), [new(TestWorkspace.Supermarket, Tags.Shared, -10m), new(TestWorkspace.Takeaway, Tags.Shared, -20m)]);
+        Assert.False(w.Row(0).NeedsReview);
+        w.DeleteNode(TestWorkspace.Takeaway, null, true);
+        Assert.True(w.Row(0) is { NeedsReview: true, LostCategory: false });
+    }
+
+    [Fact]
+    public void Any_generic_word_among_several_asks_for_the_users_name()
+    {
+        using var w = TestWorkspace.With();
+        Assert.True(RuleAnalysis.NeedsOwnName(TestWorkspace.Rule("payment, bank transfer", CategoryTree.OwnAccounts), w.Tree));
+        Assert.DoesNotContain(w.Rules, r => RuleAnalysis.NeedsOwnName(r, w.Tree));
+    }
+
+    [Fact]
     public void A_statement_cut_off_before_an_account_fails_that_accounts_check()
     {
         var whole = File.ReadAllText(RevolutSample);

@@ -41,7 +41,10 @@ public sealed record BalanceCheck(string Account, string Currency, decimal Openi
     /// <summary>What the rows are short of: stated change minus the rows.</summary>
     public decimal Difference => StatedChange - RowSum;
 
-    public bool Passed => Difference == 0m;
+    /// <summary>The running balance jumps somewhere. Missing payments in and out can cancel in the total and still be missing.</summary>
+    public bool HasGap { get; init; }
+
+    public bool Passed => Difference == 0m && !HasGap;
 }
 
 /// <summary>Where a running balance stops adding up, to show the rows around a gap.</summary>
@@ -69,7 +72,9 @@ public static class BalanceGap
             return [];
         var oldestFirst = Steps(rows, (previous, row) => row.BalanceAfter!.Value - previous.BalanceAfter!.Value - row.Amount);
         var newestFirst = Steps(rows, (previous, row) => previous.BalanceAfter!.Value - row.BalanceAfter!.Value - previous.Amount);
-        return oldestFirst.Count(s => s == 0) >= newestFirst.Count(s => s == 0) ? oldestFirst : newestFirst;
+        var (oldest, newest) = (oldestFirst.Count(s => s == 0), newestFirst.Count(s => s == 0));
+        // With few rows both can fit equally badly; the dates then say which way it runs.
+        return oldest > newest || (oldest == newest && rows[0].Date <= rows[^1].Date) ? oldestFirst : newestFirst;
     }
 
     private static List<decimal> Steps(IReadOnlyList<Transaction> rows, Func<Transaction, Transaction, decimal> gap) =>

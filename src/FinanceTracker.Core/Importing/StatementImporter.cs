@@ -97,7 +97,7 @@ public sealed class StatementImporter(Workspace workspace)
             var ids = TransactionId.ForFile(result.Transactions);
             var rows = result.Transactions.Select((t, i) => t.WithId(ids[i])).ToList();
             // Right bank, but not one row in it: more likely a changed layout than an empty month.
-            if (rows.Count == 0 && result.Problems.Count == 0)
+            if (rows.Count == 0 && result.Problems.Count == 0 && !result.FailedChecks.Any())
                 return Unrecognised(path, ImportStatus.Unrecognised);
             return new ImportedFile
             {

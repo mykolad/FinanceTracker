@@ -71,8 +71,10 @@ public sealed class LedgerRow
     public string? LikelyTransfer { get; internal set; }
 
     public bool NeedsReview =>
-        !IsReviewed && !IsUserCategory && !IsSplit
-        && (CategoryId is null || IsOneSided || (Source == RowSource.Suggested && Confidence != Confidence.High));
+        !IsReviewed && (IsSplit
+            // A line can lose its category later, and would then be in no total.
+            ? Parts.Any(p => p.CategoryId is null)
+            : !IsUserCategory && (CategoryId is null || IsOneSided || (Source == RowSource.Suggested && Confidence != Confidence.High)));
 
     public YearMonth Month => YearMonth.Of(Tx.Date);
 

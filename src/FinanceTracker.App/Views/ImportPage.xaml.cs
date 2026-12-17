@@ -59,8 +59,11 @@ public sealed partial class ImportCard : ObservableObject
             var account = check.Account.Replace($"{file.Bank} ", "");
             string M(decimal amount) => Money.Format(amount, check.Currency);
             BlockTitle = $"Balance check failed for {account}";
-            BlockText = $"Rows add up to {M(check.RowSum)} but the statement says {M(check.StatedChange)} ({M(Math.Abs(check.Difference))} missing). Nothing from this file was imported.";
-            ForcedText = $"Imported with a {M(Math.Abs(check.Difference))} difference. Summary shows it under Sanity checks.";
+            var isOnlyGaps = check.Difference == 0;
+            BlockText = isOnlyGaps ? "The running balance jumps in more than one place, and the jumps cancel out. Rows are probably missing. Nothing from this file was imported."
+                : $"Rows add up to {M(check.RowSum)} but the statement says {M(check.StatedChange)} ({M(Math.Abs(check.Difference))} missing). Nothing from this file was imported.";
+            ForcedText = isOnlyGaps ? "Imported with gaps in the running balance. Summary shows it under Sanity checks."
+                : $"Imported with a {M(Math.Abs(check.Difference))} difference. Summary shows it under Sanity checks.";
             AroundGap = file.RowsAroundGap(check).Select(r => new GapRow(r.Row, r.Missing, check.Currency)).ToList();
         }
         var problems = file.Result.Problems;

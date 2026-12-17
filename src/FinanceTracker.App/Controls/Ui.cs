@@ -43,6 +43,8 @@ internal static class Ui
 
     private static ContentDialog? _open;
 
+    public static bool IsDialogOpen => _open is not null;
+
     /// <summary>Shows a dialog, or returns None when one is already open: WinUI can show only one.</summary>
     public static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
     {

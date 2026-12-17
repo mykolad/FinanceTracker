@@ -20,8 +20,11 @@ public sealed partial class RevolutCsvParser : IStatementParser
 
     public bool CanParse(string path)
     {
-        var head = File.ReadLines(path).Take(40);
-        return head.Any(l => l.Contains("Revolut", StringComparison.OrdinalIgnoreCase));
+        // The report's own headings. The bank's name alone proves nothing: another bank's statement
+        // can hold a payment to Revolut.
+        static string FirstCell(string line) => line.TrimStart('\uFEFF').Split(',')[0].Trim().Trim('"');
+        return File.ReadLines(path).Take(40).Select(FirstCell).Any(c => c is "Consolidated statement" or "Current Accounts Summaries")
+            || File.ReadLines(path).Select(FirstCell).Any(c => c == TxSection);
     }
 
     public StatementParseResult Read(string path)
