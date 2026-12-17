@@ -193,7 +193,9 @@ public sealed partial class ReviewPage : Page
 
     private void OnFilterChanged(object sender, RoutedEventArgs e)
     {
-        _request = null;
+        // Rows from any month stay the ones looked at until a month is picked: without them this would be another month.
+        if (_request is { IsAnyMonth: false })
+            _request = null;
         StartOver();
     }
 
