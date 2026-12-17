@@ -91,6 +91,9 @@ public sealed partial class Workspace : IDisposable
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
+    /// <summary>Every stored bank row, also those that aren't shown because another stands for them.</summary>
+    public IReadOnlyCollection<Transaction> Transactions => _transactions.Values;
+
     public Transaction? Transaction(string id) => _transactions.GetValueOrDefault(id);
 
     /// <summary>The rows the user will have more of once these come in.</summary>

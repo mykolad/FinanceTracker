@@ -151,7 +151,8 @@ public sealed class StatementImporter(Workspace workspace)
 
     private List<Transaction> WithIds(IReadOnlyList<Transaction> rows)
     {
-        var ids = TransactionId.ForFile(rows, workspace.Transaction);
+        var doubtful = workspace.Imports.SelectMany(i => i.Differences.Select(d => (i.FileName, d.Account, d.Currency))).ToHashSet();
+        var ids = TransactionId.ForFile(rows, workspace.Transactions, t => doubtful.Contains((t.SourceFile, t.Account, t.Currency)));
         return rows.Select((t, i) => t.WithId(ids[i])).ToList();
     }
 
@@ -173,11 +174,11 @@ public sealed class StatementImporter(Workspace workspace)
             file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList());
-        // The balance is what tells a row from others. One worked out since the row first came in is added to it,
-        // and one that was wrong is replaced, when this file's own balances add up.
+        // The balance is what tells a row from others. When this file's own balances add up, one worked out since
+        // the row first came in is added to it, and one that was wrong is replaced.
         var failed = file.Result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
         var completed = file.Rows.Where(r => r.BalanceAfter is not null && workspace.Transaction(r.Id) is { } known
-            && known.BalanceAfter != r.BalanceAfter && (known.BalanceAfter is null || !failed.Contains((r.Account, r.Currency))));
+            && known.BalanceAfter != r.BalanceAfter && !failed.Contains((r.Account, r.Currency)));
         file.Undo = workspace.AddImport(record, fresh.Concat(completed));
     }
 }

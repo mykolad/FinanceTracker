@@ -519,10 +519,16 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         };
         // One day, newest first, so no date says so. And an account of its own ahead of it, the other way round.
         var (first, second, other) = (Coffee(7m, "A"), Coffee(4m, "A"), Coffee(7m, "B"));
-        var stored = new Dictionary<string, Transaction> { [TransactionId.ForFile([first])[0]] = first };
-        var ids = TransactionId.ForFile([other, second, first], stored.GetValueOrDefault);
-        Assert.Equal(stored.Keys.Single(), ids[2]);
+        var stored = first.WithId(TransactionId.ForFile([first])[0]);
+        var ids = TransactionId.ForFile([other, second, first], [stored]);
+        Assert.Equal(stored.Id, ids[2]);
         Assert.Equal(3, ids.Distinct().Count());
+
+        // Two more than are stored, and one left behind a gap by an undone import.
+        var both = new[] { first, second }.Zip(TransactionId.ForFile([first, second]), (t, id) => t.WithId(id)).ToList();
+        var more = TransactionId.ForFile([Coffee(1m, "A"), Coffee(-2m, "A")], both);
+        Assert.Equal(4, more.Concat(both.Select(t => t.Id)).Distinct().Count());
+        Assert.Equal([both[1].Id], TransactionId.ForFile([second], [both[1]]));
     }
 
     [Fact]
@@ -536,6 +542,30 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Empty(Import(RevolutAccountSample).NewRowIds);
         Assert.Equal(rows, _workspace.Rows.Count);
         Assert.Equal(1243.81m, _workspace.Rows.Single(r => r.Tx.Description == "Spotify").Tx.BalanceAfter);
+    }
+
+    [Fact]
+    public void A_wrong_balance_on_the_last_day_is_put_right_too_and_a_wrong_one_never_fills_a_gap()
+    {
+        static string Statement(string last) => "Consolidated statement\n\nBalance summary\nProduct,Opening balance,Money out,Money in,Closing balance\n"
+            + "Personal Account (EUR),€10.00,,,€7.00\n\nCurrent Accounts Transaction Statements\n\nPersonal Account (EUR)\nDate,Description,Category,Amount,Balance\n"
+            + $"\"Jan 1, 2026\",A,X,-€1.00,€9.00\n\"Jan 2, 2026\",B,X,-€2.00,{last}\n";
+        var importer = new StatementImporter(_workspace);
+        importer.ImportAnyway(Import(Write("bad.csv", Statement("€5.00"))));
+        var id = _workspace.Rows.Single(r => r.Tx.Description == "B").Id;
+        Assert.Empty(Import(Write("good.csv", Statement("€7.00"))).NewRowIds);
+        Assert.Equal((id, 7m), (_workspace.Rows.Single(r => r.Tx.Description == "B").Id, _workspace.Rows.Single(r => r.Tx.Description == "B").Tx.BalanceAfter));
+        importer.ImportAnyway(Import(Write("bad-again.csv", Statement("€5.00"))));
+        Assert.Equal(7m, _workspace.Transaction(id)!.BalanceAfter);
+    }
+
+    [Fact]
+    public void Balances_without_a_summary_are_checked_against_each_other()
+    {
+        static string Statement(string second) => "Consolidated statement\n\nCurrent Accounts Transaction Statements\n\nPersonal Account (EUR)\nDate,Description,Category,Amount,Balance\n"
+            + $"\"Jan 2, 2026\",B,X,-€2.00,{second}\n\"Jan 1, 2026\",A,X,-€1.00,€9.00\n";
+        Assert.Empty(new RevolutCsvParser().Read(Write("fits.csv", Statement("€7.00"))).FailedChecks);
+        Assert.True(Assert.Single(new RevolutCsvParser().Read(Write("jumps.csv", Statement("€6.00"))).FailedChecks).HasGap);
     }
 
     [Fact]

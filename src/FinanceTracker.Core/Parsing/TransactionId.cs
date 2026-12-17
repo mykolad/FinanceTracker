@@ -19,9 +19,14 @@ public static class TransactionId
     /// Counting alone isn't enough when exports hold different parts of a day, so where rows have a running
     /// balance that says which is which. Otherwise they are counted from the oldest.
     /// </summary>
-    /// <param name="stored">The row that has an id already, or null.</param>
-    public static List<string> ForFile(IReadOnlyList<Transaction> rows, Func<string, Transaction?>? stored = null)
+    /// <param name="stored">The rows that have an id already.</param>
+    /// <param name="isDoubtful">Whether a stored row came from a statement that didn't add up, so its balance can be wrong.</param>
+    public static List<string> ForFile(IReadOnlyList<Transaction> rows, IReadOnlyCollection<Transaction>? stored = null, Func<Transaction, bool>? isDoubtful = null)
     {
+        var storedById = (stored ?? []).ToDictionary(t => t.Id);
+        var accounts = rows.Select(t => t.Account).ToHashSet();
+        // A brief row's moment isn't stored, but its key has the balance in it, so there the ids are enough.
+        var storedByKey = (stored ?? []).Where(t => !t.IsBrief && accounts.Contains(t.Account)).ToLookup(Key);
         var ids = new string[rows.Count];
         foreach (var account in rows.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)))
         {
@@ -30,18 +35,24 @@ public static class TransactionId
             {
                 var open = equal.ToList();
                 var known = new List<(string Id, Transaction? Tx)>();
-                for (var count = 1; count <= open.Count || known[^1].Tx is not null; count++)
+                // As many free ones as there are rows, whatever is stored already.
+                for (int count = 1, free = 0; free < open.Count; count++)
                 {
                     var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{equal.Key}|{count}")))[..24].ToLowerInvariant();
-                    known.Add((id, stored?.Invoke(id)));
+                    var taken = storedById.GetValueOrDefault(id);
+                    known.Add((id, taken));
+                    free += taken is null ? 1 : 0;
                 }
+                // Those behind a gap, where the import of one before them was undone.
+                known.AddRange(storedByKey[equal.Key].Where(t => known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 // On its first and last day a file can have only some of the payments. In between it has them all,
-                // so there a stored one with another balance is the same payment, corrected since.
+                // so there a stored one with another balance is the same payment, corrected since. So is one from a
+                // statement that was imported although it didn't add up.
                 var date = open[0].Tx.Date;
                 var hasWholeDay = date != first && date != last;
 
                 Assign((row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
-                Assign((row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null));
+                Assign((row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || isDoubtful?.Invoke(other) == true));
                 Assign((_, other) => other is null);
 
                 void Assign(Func<Transaction, Transaction?, bool> isSame)

@@ -71,7 +71,7 @@ foreach (var file in files.OrderBy(f => f))
     }
 
     // The same row in two files, as in overlapping exports, counts once.
-    var ids = TransactionId.ForFile(result.Transactions, known.GetValueOrDefault);
+    var ids = TransactionId.ForFile(result.Transactions, known.Values);
     var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).Where(t => known.TryAdd(t.Id, t)).ToList();
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
