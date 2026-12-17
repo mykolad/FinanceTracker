@@ -94,6 +94,8 @@ public sealed class StatementImporter(Workspace workspace)
         {
             var shared = other.Rows.Select(r => r.Id).Where(id => stored.Contains(id) && kept.Add(id)).ToList();
             other.StoredRowIds = [.. other.StoredRowIds, .. shared];
+            if (file.Undo is not null)
+                Workspace.HandOver(file.Undo, other.Undo!, shared.ToHashSet());
         }
         if (file.Undo is { } undo)
             workspace.Undo(undo, kept);

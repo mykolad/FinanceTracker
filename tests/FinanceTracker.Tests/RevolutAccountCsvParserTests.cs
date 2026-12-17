@@ -211,6 +211,7 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     [Theory]
     [InlineData("Card Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00", "currency")]
     [InlineData("Card Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00:00,SHOP,-1.00,0.00,EUR,COMPL", "state")]
+    [InlineData(",,,,", "currency")]
     [InlineData("Card Payment,,2026-01-21 10:00:00,2026-01-21 10:00:00,SHOP,-1.00,0.00,EUR,COMPLETED,2492.81", "product")]
     public void A_file_cut_off_in_its_last_row_is_held_back(string lastRow, string field)
     {
@@ -576,6 +577,21 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Empty(clean.StoredRowIds);
         importer.UndoImportAnyway(wrong, [wrong, clean]);
         Assert.Equal((rows, rows), (_workspace.Rows.Count, clean.StoredRowIds.Count));
+    }
+
+    [Fact]
+    public void Rows_of_two_imports_go_when_both_are_taken_back()
+    {
+        var importer = new StatementImporter(_workspace);
+        var text = File.ReadAllText(RevolutSample).Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"");
+        var (first, second) = (Import(Write("one.csv", text)), Import(Write("two.csv", text)));
+        importer.ImportAnyway(first);
+        importer.ImportAnyway(second);
+        var rows = _workspace.Rows.Count;
+        importer.UndoImportAnyway(first, [first, second]);
+        Assert.Equal(rows, _workspace.Rows.Count);
+        importer.UndoImportAnyway(second, [first, second]);
+        Assert.Empty(_workspace.Rows);
     }
 
     [Fact]

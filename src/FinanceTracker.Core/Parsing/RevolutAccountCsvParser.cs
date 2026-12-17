@@ -33,7 +33,7 @@ public sealed class RevolutAccountCsvParser : IStatementParser
         // start or end of the file, but the statement isn't complete.
         var incomplete = new HashSet<(string Account, string Currency)>();
 
-        foreach (var row in DelimitedReader.ReadRecords(path, ',').Where(r => r.Fields.Any(f => f != "")).Skip(1))
+        foreach (var row in DelimitedReader.ReadRecords(path, ',').Where(r => !string.IsNullOrWhiteSpace(r.Raw)).Skip(1))
         {
             // Held and let go again, or never taken: a charging station checks the balance this way before
             // the real payment. The consolidated statement leaves these out too.

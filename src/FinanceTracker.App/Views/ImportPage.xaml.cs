@@ -235,7 +235,10 @@ public sealed partial class ImportPage : Page
     {
         var session = AppServices.ImportSession;
         var ids = AppServices.Workspace.AddedBy(session.SelectMany(f => f.StoredRowIds));
-        return (ids, session.Where(f => f.StoredRowIds.Any(ids.Contains)).ToList());
+        // A file can also add a row by taking the place of one that was there, which then shows on its own.
+        var stored = session.SelectMany(f => f.StoredRowIds).ToHashSet();
+        var hasOthers = !ids.All(stored.Contains);
+        return (ids, session.Where(f => f.StoredRowIds.Any(ids.Contains) || (hasOthers && f.NewRowIds.Count > 0)).ToList());
     }
 
     internal void ReadAgain(ImportedFile file, string account)

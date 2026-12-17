@@ -258,6 +258,22 @@ public sealed partial class Workspace : IDisposable
         return undo;
     }
 
+    /// <summary>
+    /// Makes the second import the one that takes these rows away when it is undone, as it has them too and the
+    /// first is about to be undone.
+    /// </summary>
+    internal static void HandOver(UndoStep from, UndoStep to, IReadOnlySet<string> rowIds)
+    {
+        foreach (var (entry, value) in from.Previous.Where(p => p.Entry.Kind is Tx or BriefTx && rowIds.Contains(p.Entry.Id)))
+        {
+            // Where the second wrote the row as well, what was there before it was the first one's.
+            to.Previous.RemoveAll(p => p.Entry == entry);
+            to.Previous.Add((entry, value));
+            if (from.Written.TryGetValue(entry, out var stamp))
+                to.Written.TryAdd(entry, stamp);
+        }
+    }
+
     /// <param name="keepRows">Bank rows to leave, as another import has them too.</param>
     public void Undo(UndoStep step, IReadOnlySet<string>? keepRows = null)
     {
