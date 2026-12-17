@@ -89,9 +89,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Layout.Fit(e.NewSize.Width);
 
+    public YearMonth ShownMonth { get; private set; }
+
     private void Refresh()
     {
-        var month = AppServices.Month;
+        var month = ShownMonth = AppServices.Month;
         var only = _request?.RowIds.ToHashSet();
         var isAnyMonth = IsAnyMonth;
         var rows = RowsInView();

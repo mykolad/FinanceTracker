@@ -140,8 +140,9 @@ public sealed partial class MainWindow : Window
     {
         if (_current is not { } current)
             return;
-        current.State = PageFrame.Content is IKeepsViewState page ? page.SaveViewState() : null;
-        current.Month = AppServices.Month;
+        var page = PageFrame.Content as IKeepsViewState;
+        current.State = page?.SaveViewState();
+        current.Month = page?.ShownMonth ?? current.Month;
     }
 
     private void Navigate(string page)
@@ -164,7 +165,7 @@ public sealed partial class MainWindow : Window
                 _back.Push(current);
             _forward.Clear();
         }
-        _current = _returningTo ?? new Visit(page, parameter);
+        _current = _returningTo ?? new Visit(page, parameter) { Month = AppServices.Month };
         Nav.IsBackEnabled = _back.Count > 0;
         PageFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
         if (_returningTo?.State is { } state && PageFrame.Content is IKeepsViewState restored)

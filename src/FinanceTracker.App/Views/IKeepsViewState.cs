@@ -8,6 +8,9 @@ internal interface IKeepsViewState
 {
     object SaveViewState();
 
+    /// <summary>The month the page shows now. The app's month can have moved on already as the page is left.</summary>
+    Ledger.YearMonth ShownMonth { get; }
+
     /// <param name="state">What <see cref="SaveViewState"/> gave, after the page has been opened again.</param>
     void RestoreViewState(object state);
 }

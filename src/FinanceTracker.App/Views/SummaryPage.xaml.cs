@@ -156,9 +156,11 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Refresh();
     }
 
+    public YearMonth ShownMonth { get; private set; }
+
     private void Refresh()
     {
-        var month = AppServices.Month;
+        var month = ShownMonth = AppServices.Month;
         var months = Data.Months;
         var hasData = months.Contains(month);
         Empty.Visibility = Ui.Show(!hasData);

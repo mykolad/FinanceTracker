@@ -169,6 +169,8 @@ internal sealed class ModelService : ITransactionClassifier
                 DownloadPercent = p;
                 DownloadChanged?.Invoke(this, EventArgs.Empty);
             }), cancellation);
+            // Rows imported while it downloaded were left for it: the model looks at them now.
+            AppServices.Sorting.Start(Sorter.Open().Select(r => r.Id));
         }
         catch (OperationCanceledException)
         {
