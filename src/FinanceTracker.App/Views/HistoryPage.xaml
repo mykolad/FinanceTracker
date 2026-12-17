@@ -39,6 +39,46 @@
                 </Grid>
             </Button>
         </DataTemplate>
+
+        <DataTemplate x:Key="AccountTemplate" x:DataType="views:HistoryAccount">
+            <Button Click="{x:Bind Click}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="16,8"
+                    AutomationProperties.Name="{x:Bind Spoken}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="130" />
+                        <ColumnDefinition Width="130" />
+                        <ColumnDefinition Width="130" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Count}" Style="{StaticResource MutedFigureStyle}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind In}" Style="{StaticResource FigureStyle}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Out}" Style="{StaticResource FigureStyle}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{x:Bind Change}" Style="{x:Bind ChangeStyle}" VerticalAlignment="Center" />
+                </Grid>
+            </Button>
+        </DataTemplate>
+
+        <DataTemplate x:Key="TransactionTemplate" x:DataType="views:HistoryTransaction">
+            <Button Click="{x:Bind Click}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="16,6"
+                    AutomationProperties.Name="{x:Bind Spoken}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="90" />
+                        <ColumnDefinition Width="4*" />
+                        <ColumnDefinition Width="4*" />
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="120" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind Date}" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Description}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind Category}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Account}" Style="{StaticResource MutedTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{x:Bind Amount}" Style="{x:Bind AmountStyle}" VerticalAlignment="Center" />
+                </Grid>
+            </Button>
+        </DataTemplate>
     </Page.Resources>
 
     <Grid>
@@ -112,26 +152,87 @@
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="CategoryCard" Style="{StaticResource CardStyle}">
+                <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <TextBlock Text="Spending by category" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="16,14,16,10" />
-                        <Border Style="{StaticResource RowStyle}" Padding="16,6">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="5*" />
-                                    <ColumnDefinition Width="5*" />
-                                    <ColumnDefinition Width="110" />
-                                    <ColumnDefinition Width="110" />
-                                    <ColumnDefinition Width="140" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="Category" Style="{StaticResource ColumnHeadStyle}" />
-                                <TextBlock x:Name="TrendHead" Grid.Column="1" Style="{StaticResource ColumnHeadStyle}" />
-                                <TextBlock Grid.Column="2" Text="Per month" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="3" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                                <TextBlock x:Name="ChangeHead" Grid.Column="4" Text="Than a year before" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                            </Grid>
-                        </Border>
-                        <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource LineTemplate}" Padding="0,0,0,8" />
+                        <Grid Margin="16,12,16,8">
+                            <Border Style="{StaticResource SegmentTrackStyle}" HorizontalAlignment="Left">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="CategoriesView" Content="Categories" GroupName="HistoryView" Style="{StaticResource SegmentStyle}" Click="OnView" />
+                                    <RadioButton x:Name="AccountsView" Content="Accounts" GroupName="HistoryView" Style="{StaticResource SegmentStyle}" Click="OnView" />
+                                    <RadioButton x:Name="TransactionsView" Content="Transactions" GroupName="HistoryView" Style="{StaticResource SegmentStyle}" Click="OnView" />
+                                </StackPanel>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
+                                <TextBlock x:Name="PickedText" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                                <HyperlinkButton x:Name="OpenPicked" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnOpenPicked" />
+                                <HyperlinkButton x:Name="ClearPicked" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnClearPicked" />
+                            </StackPanel>
+                        </Grid>
+
+                        <StackPanel x:Name="CategoryTable">
+                            <Border Style="{StaticResource RowStyle}" Padding="16,6">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="5*" />
+                                        <ColumnDefinition Width="5*" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="140" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Category" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock x:Name="TrendHead" Grid.Column="1" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock x:Name="AverageHead" Grid.Column="2" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="3" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                    <TextBlock x:Name="ChangeHead" Grid.Column="4" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                </Grid>
+                            </Border>
+                            <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource LineTemplate}" Padding="0,0,0,8" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="AccountTable">
+                            <Border Style="{StaticResource RowStyle}" Padding="16,6">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="130" />
+                                        <ColumnDefinition Width="130" />
+                                        <ColumnDefinition Width="130" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Account" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock Grid.Column="1" Text="Transactions" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="2" Text="Money in" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="3" Text="Money out" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                    <TextBlock Grid.Column="4" Text="Change" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                </Grid>
+                            </Border>
+                            <ItemsControl x:Name="AccountLines" ItemTemplate="{StaticResource AccountTemplate}" />
+                            <TextBlock x:Name="AccountNote" Style="{StaticResource MutedCaptionStyle}" Margin="16,8,16,12" TextWrapping="Wrap" />
+                        </StackPanel>
+
+                        <StackPanel x:Name="TransactionTable">
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="16,0,16,8">
+                                <TextBlock x:Name="FilterText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                                <HyperlinkButton x:Name="ClearFilter" Content="Show all" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnClearFilter" />
+                            </StackPanel>
+                            <Border Style="{StaticResource RowStyle}" Padding="16,6">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="90" />
+                                        <ColumnDefinition Width="4*" />
+                                        <ColumnDefinition Width="4*" />
+                                        <ColumnDefinition Width="3*" />
+                                        <ColumnDefinition Width="120" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Date" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock Grid.Column="1" Text="Description" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock Grid.Column="2" Text="Category" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock Grid.Column="3" Text="Account" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock Grid.Column="4" Text="Amount" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                </Grid>
+                            </Border>
+                            <ItemsRepeater x:Name="TransactionLines" ItemTemplate="{StaticResource TransactionTemplate}" Margin="0,0,0,8" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </StackPanel>

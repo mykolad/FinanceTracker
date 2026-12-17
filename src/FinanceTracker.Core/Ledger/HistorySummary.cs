@@ -30,6 +30,13 @@ public sealed record HistoryLine(string Id, string Name, IReadOnlyList<SpendingS
 /// <param name="Income">How much more came in now than then, and so on for the others.</param>
 public sealed record YearBefore(int Months, decimal Income, decimal Spending, decimal Investments, decimal Net);
 
+/// <summary>What moved on an account, transfers and everything else included, in the account's own currency.</summary>
+/// <param name="Out">Negative.</param>
+public sealed record AccountLine(string Account, string Currency, int Transactions, decimal In, decimal Out)
+{
+    public decimal Change => In + Out;
+}
+
 /// <summary>
 /// Many months together. What counts is the same as in <see cref="MonthSummary"/>: no transfers, and
 /// nothing uncategorized or in another currency, which are counted apart.
@@ -44,7 +51,9 @@ public sealed class HistorySummary
     public required IReadOnlyList<HistoryPeriod> Periods { get; init; }
     public required IReadOnlyList<HistoryLine> SpendingByCategory { get; init; }
     public required YearBefore? Before { get; init; }
-    public required int Transactions { get; init; }
+
+    /// <summary>Every transaction in the range, counted in the totals or not, newest first.</summary>
+    public required IReadOnlyList<LedgerRow> Rows { get; init; }
     public required IReadOnlyList<LedgerRow> Uncategorized { get; init; }
     public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }
 
@@ -59,6 +68,19 @@ public sealed class HistorySummary
 
     /// <summary>Over the months there is data for, so a month that wasn't imported doesn't pull it down.</summary>
     public decimal PerMonth(decimal total) => MonthsWithData == 0 ? 0 : total / MonthsWithData;
+
+    /// <summary>What a period would have at the average of the whole range.</summary>
+    public decimal Average(decimal total, HistoryPeriod period) => PerMonth(total) * period.MonthsWithData;
+
+    /// <param name="period">One of the periods, or null for the whole range.</param>
+    public IReadOnlyList<LedgerRow> RowsIn(HistoryPeriod? period) => period is null ? Rows
+        : Rows.Where(r => r.Month.CompareTo(period.From) >= 0 && r.Month.CompareTo(period.To) <= 0).ToList();
+
+    /// <summary>The accounts with transactions in a period, those in the base currency first and then by how much moved.</summary>
+    public IReadOnlyList<AccountLine> Accounts(HistoryPeriod? period, string baseCurrency) =>
+        RowsIn(period).GroupBy(r => (r.Tx.Account, r.Tx.Currency)).Select(g => new AccountLine(g.Key.Account, g.Key.Currency, g.Count(),
+                g.Where(r => r.Tx.Amount > 0).Sum(r => r.Tx.Amount), g.Where(r => r.Tx.Amount < 0).Sum(r => r.Tx.Amount)))
+            .OrderBy(a => a.Currency != baseCurrency).ThenBy(a => a.Currency, StringComparer.Ordinal).ThenByDescending(a => a.In - a.Out).ThenBy(a => a.Account, StringComparer.Ordinal).ToList();
 
     public HistoryLine? Find(string id) => SpendingByCategory.SelectMany(c => c.Children.Prepend(c)).FirstOrDefault(l => l.Id == id);
 
@@ -98,7 +120,7 @@ public sealed class HistorySummary
             Periods = periods,
             SpendingByCategory = Lines(tree, CategoryTree.Spending, partsIn, compared.Count == 0 ? null : (now, then)),
             Before = compared.Count == 0 ? null : new YearBefore(compared.Count, income, spending, investments, income + spending + investments),
-            Transactions = rows.Count,
+            Rows = rows,
             Uncategorized = rows.Where(r => r.Tx.Currency == currency && r.Parts.Any(p => p.CategoryId is null)).ToList(),
             OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer).ToList(),
         };
