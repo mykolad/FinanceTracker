@@ -167,6 +167,18 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void An_imported_category_goes_to_the_section_the_file_has_it_in()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "LIDL"));
+        var result = ImportJson(w, """{ "categories": { "Investments": { "Groceries": ["Supermarket"] } } }""");
+
+        Assert.Equal(CategoryTree.Investments, w.Row(0).SectionId);
+        Assert.Equal("Groceries was moved from Spending to Investments, where the file has it.", Assert.Single(result.Problems));
+        w.Undo(result.Undo!);
+        Assert.Equal(CategoryTree.Spending, w.Row(0).SectionId);
+    }
+
+    [Fact]
     public void It_depends_survives_the_JSON_files()
     {
         using var w = TestWorkspace.With(Tx(-10m, "LIDL"), Tx(-10m, "PIZZA"));

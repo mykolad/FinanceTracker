@@ -5,7 +5,7 @@ using FinanceTracker.Storage;
 
 namespace FinanceTracker.Rules;
 
-/// <param name="Problems">What was left out and why, for the user.</param>
+/// <param name="Problems">What was left out or changed besides the rules, and why, for the user.</param>
 public sealed record JsonImport(int CategoriesAdded, int CategoryRules, int TagRules, IReadOnlyList<string> Problems, UndoStep? Undo);
 
 /// <summary>
@@ -154,8 +154,17 @@ public static class RuleJson
             }
             foreach (var (name, subcategories) in categories.Where(c => c.Key != Categorizer.UncategorizedCategory))
             {
-                var category = workspace.Tree.Sections.SelectMany(s => workspace.Tree.Children(s.Id))
-                    .FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Id;
+                var existing = workspace.Tree.Sections.SelectMany(s => workspace.Tree.Children(s.Id))
+                    .Where(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(c => c.ParentId == section.Id).FirstOrDefault();
+                var category = existing?.Id;
+                if (existing is not null && existing.ParentId != section.Id)
+                {
+                    // The section decides which total a payment counts in, so the file's has to hold:
+                    // its rules were written for it.
+                    problems.Add($"{existing.Name} was moved from {workspace.Tree.Path(existing.ParentId!)} to {section.Name}, where the file has it.");
+                    Add(undo, workspace.MoveNode(existing.Id, section.Id, int.MaxValue));
+                }
                 if (category is null)
                 {
                     (var step, category) = workspace.AddNode(section.Id, name);
