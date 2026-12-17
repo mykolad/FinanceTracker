@@ -37,10 +37,11 @@ public static class Teaching
     /// Rows like one the user just filed, in any month, that are filed otherwise and not by the user's own hand.
     /// </summary>
     /// <param name="isMixed">The merchant goes different ways, so only amounts like this one are alike.</param>
-    public static IReadOnlyList<LedgerRow> Similar(IReadOnlyList<LedgerRow> rows, LedgerRow filed, bool isMixed) =>
+    /// <param name="isTagOnly">Only the tag was chosen, so rows of any category are alike that have another one.</param>
+    public static IReadOnlyList<LedgerRow> Similar(IReadOnlyList<LedgerRow> rows, LedgerRow filed, bool isMixed, bool isTagOnly = false) =>
         !Merchant.IsNamed(filed.Tx) ? [] : rows.Where(r => r.Id != filed.Id && IsSameMerchant(r.Tx, filed.Tx)
-            && r is { IsUserCategory: false, IsUserTag: false, IsTransfer: false } && (!r.IsLeftOpen || r.LostCategory) && (!r.IsSplit || r.IsFromPastChoices)
-            && (r.IsSplit || r.NeedsReview || r.CategoryId != filed.CategoryId || r.Tag != filed.Tag)
+            && r is { IsUserTag: false, IsTransfer: false } && (isTagOnly || !r.IsUserCategory) && (!r.IsLeftOpen || r.LostCategory) && (!r.IsSplit || r.IsFromPastChoices)
+            && (isTagOnly ? !r.IsSplit && r.Tag != filed.Tag : r.IsSplit || r.NeedsReview || r.CategoryId != filed.CategoryId || r.Tag != filed.Tag)
             && (!isMixed || (r.Tx.Currency == filed.Tx.Currency && IsAlike(r.Tx.Amount, filed.Tx.Amount)))).ToList();
 
     /// <summary>

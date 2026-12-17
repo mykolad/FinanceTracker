@@ -271,7 +271,9 @@ public sealed partial class ReviewPage : Page
         if (row.Row.Tag == tag)
             return;
         _changed.Add(row.Id);
-        Ask(row, Data.SetTag([row.Id], tag));
+        // A category the user chose before, perhaps a moment ago, is part of how they file the merchant.
+        var isTagOnly = !row.Row.IsUserCategory;
+        Ask(row, Data.SetTag([row.Id], tag), isTagOnly);
     }
 
     private void OnChoice(object sender, RoutedEventArgs e)
@@ -339,7 +341,7 @@ public sealed partial class ReviewPage : Page
     }
 
     // What was just done to one row can usually be done to all of the merchant, and the app learns it from that.
-    private void Ask(ReviewRow row, UndoStep change)
+    private void Ask(ReviewRow row, UndoStep change, bool isTagOnly = false)
     {
         // Now a transfer, or no longer one: the row is in the other view, so its Undo goes above the list.
         if (!_shown.Contains(row))
@@ -355,8 +357,8 @@ public sealed partial class ReviewPage : Page
             row.Say($"Tagged {filed.Tag}.", change);
             return;
         }
-        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id });
-        var similar = Teaching.Similar(Data.Rows, filed, isMixed);
+        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id });
+        var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly);
         var done = $"Filed as {Data.Tree.Path(filed.CategoryId)}{TagText(filed)}.";
         if (!Merchant.IsNamed(filed.Tx) || (isMixed && similar.Count == 0))
         {
@@ -364,12 +366,15 @@ public sealed partial class ReviewPage : Page
             return;
         }
         var name = Merchant.Stem(Merchant.Text(filed.Tx));
+        var all = $"{(isTagOnly ? "Tag" : "File")} {Ui.Rows(similar.Count)} {(isTagOnly ? filed.Tag : "like this")}";
+        if (isTagOnly)
+            done = $"Tagged {filed.Tag}.";
         if (isMixed)
-            row.Ask($"{done} '{name}' goes different ways, so only rows with a similar amount are offered.", $"File {Ui.Rows(similar.Count)} like this", similar, false, change);
+            row.Ask($"{done} '{name}' goes different ways, so only rows with a similar amount are offered.", all, similar, false, isTagOnly, change);
         else if (similar.Count > 0)
-            row.Ask($"{done} File all of '{name}' like this, in every month and from now on?", $"File {Ui.Rows(similar.Count)} like this", similar, true, change);
+            row.Ask($"{done} {(isTagOnly ? $"Tag all of '{name}' {filed.Tag}" : $"File all of '{name}' like this")}, in every month and from now on?", all, similar, true, isTagOnly, change);
         else
-            row.Ask($"{done} Always file '{name}' like this?", "Always", similar, true, change);
+            row.Ask($"{done} Always {(isTagOnly ? $"tag '{name}' {filed.Tag}" : $"file '{name}' like this")}?", "Always", similar, true, isTagOnly, change);
     }
 
     private static string TagText(LedgerRow row) => row.Tag is null ? "" : $", {row.Tag}";
@@ -379,23 +384,24 @@ public sealed partial class ReviewPage : Page
         var row = RowOf(sender);
         var filed = row.Row;
         // The rows as they are now: since they were offered, the user can have filed some of them by hand.
-        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id });
+        var isTagOnly = row.IsTagOnly;
+        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id });
         var offered = row.Similar.Select(r => r.Id).ToHashSet();
-        var similar = Teaching.Similar(Data.Rows, filed, isMixed).Where(r => offered.Contains(r.Id)).ToList();
+        var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly).Where(r => offered.Contains(r.Id)).ToList();
         _changed.UnionWith(similar.Select(r => r.Id));
         // They join the row in its group, which would otherwise show only the newest, without this row and its Undo.
         _open.Add(Merchant.GroupKey(filed.Tx));
-        // A category that came from a rule stays the rule's when only the tag was changed.
-        var categoryId = filed.IsUserCategory || similar.Any(r => r.CategoryId != filed.CategoryId) ? filed.CategoryId : null;
+        // When only the tag was changed, every row keeps its own category.
+        var categoryId = isTagOnly ? null : filed.CategoryId;
         var (undo, ruleId) = Data.FileAlike([filed, .. similar], categoryId, filed.IsUserTag ? filed.Tag : null, row.IsForLater && !isMixed);
         var name = Merchant.Stem(Merchant.Text(filed.Tx));
         var done = string.Join(" ", new[]
         {
-            similar.Count == 0 ? "" : $"{Ui.Rows(similar.Count)} of '{name}' filed the same way.",
-            ruleId is null ? "" : similar.Count == 0 ? $"Later ones of '{name}' will be filed like this." : "Later ones will be too.",
+            similar.Count == 0 ? "" : $"{Ui.Rows(similar.Count)} of '{name}' {(isTagOnly ? $"tagged {filed.Tag}" : "filed the same way")}.",
+            ruleId is null ? "" : similar.Count == 0 ? $"Later ones of '{name}' will be {(isTagOnly ? $"tagged {filed.Tag}" : "filed like this")}." : "Later ones will be too.",
         }.Where(t => t != ""));
         row.Say(done != "" ? done : "No rule was made, because it would also catch other merchants. Later ones go by what you chose here.",
-            undo, ruleId, row.IsForLater && !isMixed ? Teaching.Related(Data.Rows, filed) : []);
+            undo, ruleId, row.IsForLater && !isMixed && !isTagOnly ? Teaching.Related(Data.Rows, filed) : []);
     }
 
     private async void OnRelated(object sender, RoutedEventArgs e)

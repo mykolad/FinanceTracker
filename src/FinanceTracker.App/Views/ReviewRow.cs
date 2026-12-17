@@ -210,6 +210,9 @@ public sealed partial class ReviewRow : ObservableObject
 
     /// <summary>Filing the similar rows too settles the merchant, so it holds for rows that come in later.</summary>
     internal bool IsForLater { get; private set; }
+
+    /// <summary>The question is about the tag, as that is all the user chose.</summary>
+    internal bool IsTagOnly { get; private set; }
     internal IReadOnlyList<RelatedMerchant> Related { get; private set; } = [];
     internal string? NewRuleId { get; private set; }
     private bool _isAsking;
@@ -224,9 +227,9 @@ public sealed partial class ReviewRow : ObservableObject
     public string RelatedLabel => Related.Count == 1 ? $"'{Related[0].Name}' too?" : $"{Related.Count:N0} similar names too?";
     public InfoBarSeverity InfoSeverity => _isAsking ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
 
-    internal void Ask(string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, UndoStep change)
+    internal void Ask(string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, bool isTagOnly, UndoStep change)
     {
-        (_isAsking, InfoText, AskLabel, Similar, IsForLater, Related, LastChange, NewRuleId) = (true, text, label, similar, isForLater, [], change, null);
+        (_isAsking, InfoText, AskLabel, Similar, IsForLater, IsTagOnly, Related, LastChange, NewRuleId) = (true, text, label, similar, isForLater, isTagOnly, [], change, null);
         OnPropertyChanged(string.Empty);
     }
 

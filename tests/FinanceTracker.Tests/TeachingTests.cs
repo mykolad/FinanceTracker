@@ -131,6 +131,22 @@ public class TeachingTests
     }
 
     [Fact]
+    public void A_tag_alone_goes_to_rows_of_every_category_and_leaves_the_categories()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -60m, "QUIBBLE"), On(2, 1, -4m, "QUIBBLE"), On(2, 2, -61m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10) with { AmountMin = 50 }, TestWorkspace.Rule("QUIBBLE", Takeaway, -9)]);
+        Assert.Equal([Fuel, Takeaway, Fuel], Enumerable.Range(0, 3).Select(i => w.Row(i).CategoryId));
+        var tag = w.Row(0).Tag == Tags.Shared ? Tags.Private : Tags.Shared;
+        w.SetTag(["r0"], tag);
+        var similar = Teaching.Similar(w.Rows, w.Row(0), isMixed: false, isTagOnly: true);
+        Assert.Equal(w.Rows.Count(r => r.Tag != tag), similar.Count);
+        Assert.Contains(similar, r => r.Id == "r2");
+        w.FileAlike([w.Row(0), .. similar], null, tag, forLater: true);
+        Assert.Equal([Fuel, Takeaway, Fuel], Enumerable.Range(0, 3).Select(i => w.Row(i).CategoryId));
+        Assert.All(w.Rows, r => Assert.Equal(tag, r.Tag));
+    }
+
+    [Fact]
     public void A_merchant_that_goes_two_ways_gets_no_rule()
     {
         using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(2, 1, -60m, "QUIBBLE"));
