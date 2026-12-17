@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using FinanceTracker.Categorization;
@@ -32,6 +33,22 @@ public sealed record AppRule
 
     public string? Tag { get; init; }
 
+    /// <summary>
+    /// What a newer version of the app, on another PC, put in the rule that this one doesn't know. Kept and
+    /// written back, so the rule is whole again after an update.
+    /// </summary>
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement>? Unknown { get; init; }
+
+    /// <summary>
+    /// The rule asks for something this version can't check. Run without that, it would match more than the
+    /// user meant, so it is left out until the app is updated.
+    /// </summary>
+    [JsonIgnore]
+    public bool NeedsNewerApp => Unknown is { Count: > 0 } || !Enum.IsDefined(Kind) || Direction is not (null or "in" or "out")
+        || Conditions.Any(c => c.Unknown is { Count: > 0 } || !RuleText.Ops.Any(o => o.Op == c.Op)
+            || (c.Field != RuleFields.Category && !RuleText.Fields.Any(f => f.Field == c.Field)));
+
     /// <summary>The <see cref="ChangedAt"/> of a rule being tried out: later than anything stored.</summary>
     public const string JustNow = "~";
 
@@ -41,7 +58,7 @@ public sealed record AppRule
 
     /// <summary>Whether two rules say the same. Records compare their lists by reference, which is no use here.</summary>
     public bool SameAs(AppRule other) =>
-        this == other with { Conditions = Conditions, ChangedAt = ChangedAt }
+        this == other with { Conditions = Conditions, ChangedAt = ChangedAt, Unknown = Unknown }
         && Conditions.Count == other.Conditions.Count
         && Conditions.Zip(other.Conditions).All(p => p.First.Field == p.Second.Field && p.First.Op == p.Second.Op && p.First.Values.SequenceEqual(p.Second.Values));
 
@@ -87,7 +104,7 @@ public sealed class CompiledRule : RuleBase
         AmountMax = rule.AmountMax;
         _categories = rule.Conditions.Where(c => c.Field == RuleFields.Category).Select(c => c.Values.ToHashSet()).ToList();
         // A rule that can't run must not match everything or stop the rest from running.
-        _isUsable = rule.HasConditions && AppRule.RegexProblem(rule.Regex) is null;
+        _isUsable = !rule.NeedsNewerApp && rule.HasConditions && AppRule.RegexProblem(rule.Regex) is null;
     }
 
     /// <param name="leafId">The subcategory the row was filed under, for tag rules.</param>

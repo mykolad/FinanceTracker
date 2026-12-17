@@ -439,6 +439,81 @@ public class SyncTests : IDisposable
     }
 
     [Fact]
+    public void Two_PCs_with_a_copy_of_the_same_database_still_get_each_others_changes()
+    {
+        var (first, second) = (Path.Combine(_folder, "first.db"), Path.Combine(_folder, "second.db"));
+        var shared = Path.Combine(_folder, "shared");
+        using (var w = new Workspace(new StateStore(first)))
+        {
+            TestWorkspace.Add(w, Tx(-10m, "SHOP"), Tx(-20m, "OTHER"));
+            w.Sync.Connect(shared);
+            Sync(w);
+        }
+        File.Copy(first, second);
+        using var a = new Workspace(new StateStore(first));
+        using var b = new Workspace(new StateStore(second));
+        a.SetCategory(["r0"], TestWorkspace.Supermarket);
+        b.SetCategory(["r1"], TestWorkspace.Takeaway);
+        Sync(a); Sync(b); Sync(a);
+        foreach (var w in new[] { a, b })
+            Assert.Equal((TestWorkspace.Supermarket, TestWorkspace.Takeaway), (w.Row(0).CategoryId, w.Row(1).CategoryId));
+    }
+
+    [Fact]
+    public void A_backup_put_back_catches_up_with_what_this_PC_had_sent()
+    {
+        var (path, backup) = (Path.Combine(_folder, "data.db"), Path.Combine(_folder, "backup.db"));
+        using (var w = new Workspace(new StateStore(path)))
+        {
+            TestWorkspace.Add(w, Tx(-10m, "SHOP"));
+            w.Sync.Connect(Path.Combine(_folder, "shared"));
+            Sync(w);
+        }
+        File.Copy(path, backup);
+        var store = new StateStore(path);
+        using (var w = new Workspace(store))
+        {
+            w.SetCategory(["r0"], TestWorkspace.Takeaway);
+            Sync(w);
+            // Nothing of its own is read back while it remembers sending it.
+            Assert.Equal(2, store.AppliedFiles().Count);
+        }
+        using var restored = new Workspace(new StateStore(backup));
+        Assert.Null(restored.Row(0).CategoryId);
+        Sync(restored);
+        Assert.Equal(TestWorkspace.Takeaway, restored.Row(0).CategoryId);
+    }
+
+    [Theory]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"containsAny","values":["SHOP"]}],"accounts":["A"]}""")]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"containsAny","values":["SHOP"],"caseSensitive":true}]}""")]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"text","op":"endsWith","values":["SHOP"]}]}""")]
+    [InlineData("""{"id":"ID","name":"New","categoryId":"CAT","conditions":[{"field":"weekday","op":"is","values":["SHOP"]}]}""")]
+    public void A_rule_this_version_does_not_fully_know_sorts_nothing_and_stays_whole(string json)
+    {
+        var doc = json.Replace("ID", "rule1").Replace("CAT", TestWorkspace.Takeaway);
+        var store = new StateStore(":memory:");
+        store.Apply([new Change("rule", "rule1", "doc", doc, $"{1000:D15}-00000-newer")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-10m, "SHOP"));
+
+        var rule = w.Rules.Single(r => r.Id == "rule1");
+        Assert.True(rule.NeedsNewerApp);
+        Assert.NotEqual(TestWorkspace.Takeaway, w.Row(0).CategoryId);
+
+        // Deleting the category it files under writes the rule again, with everything in it.
+        w.DeleteNode(TestWorkspace.Takeaway, TestWorkspace.Restaurant, keepRules: true);
+        var kept = System.Text.Json.Nodes.JsonNode.Parse(store.Get(new Entry("rule", "rule1", "doc"))!)!.AsObject();
+        var before = System.Text.Json.Nodes.JsonNode.Parse(doc.Replace(TestWorkspace.Takeaway, TestWorkspace.Restaurant))!.AsObject();
+        foreach (var (name, value) in before)
+            Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(value, kept[name]), $"{name}: {kept[name]}");
+
+        var folder = Directory.CreateDirectory(Path.Combine(_folder, "export")).FullName;
+        RuleJson.Export(w, folder);
+        Assert.DoesNotContain("\"New\"", File.ReadAllText(Path.Combine(folder, "rules.json")));
+    }
+
+    [Fact]
     public void Data_is_still_there_after_a_restart()
     {
         var path = Path.Combine(_folder, "data.db");

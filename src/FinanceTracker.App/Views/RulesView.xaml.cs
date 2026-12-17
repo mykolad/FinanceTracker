@@ -26,6 +26,7 @@ public sealed class RuleCard
         Sentence = RuleText.Sentence(rule, tree, Money.Base);
         Matches = stats is null ? "" : $"Matches {Ui.Rows(stats.Applies)}";
         (Badge, BadgeStyle) = isNew ? ("New · not saved", Ui.Style("PillStyle"))
+            : rule.NeedsNewerApp ? ("Update needed", Ui.Style("CautionPillStyle"))
             : stats is { NeverApplies: true } ? ("Never applies", Ui.Style("CautionPillStyle"))
             : RuleAnalysis.NeedsOwnName(rule, tree) ? ("Check wording", Ui.Style("CautionPillStyle"))
             : rule.Learned ? ("Learned", Ui.Style("PillStyle")) : ("", Ui.Style("PillStyle"));
@@ -344,6 +345,8 @@ public sealed partial class RulesView : UserControl
 
     private string? Problem(AppRule rule)
     {
+        if (rule.NeedsNewerApp)
+            return "A newer version of the app made this rule. Update the app on this PC to use or change it. Until then it sorts nothing here.";
         if (AppRule.RegexProblem(rule.Regex) is { } regex)
             return regex;
         if ((FromBox.Text != "" && rule.AmountMin is null) || (ToBox.Text != "" && rule.AmountMax is null))
