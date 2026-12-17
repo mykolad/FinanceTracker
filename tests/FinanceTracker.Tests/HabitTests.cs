@@ -448,4 +448,19 @@ public class HabitTests
         two.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
         Assert.Equal((Fuel, false), (two.Row(3).CategoryId, two.Row(3).NeedsReview));
     }
+
+    [Fact]
+    public void A_later_tag_rule_reaches_the_lines_of_a_learned_split_but_not_of_the_users_own()
+    {
+        using var w = TwoSplits();
+        w.SaveRules([TagRule("RIVERSTOP", Tags.Shared)]);
+        Assert.Equal([Tags.Private, Tags.Shared], w.Row(0).Split.Select(l => l.Tag));
+        Assert.Equal([Tags.Shared, Tags.Shared], w.Row(2).Split.Select(l => l.Tag));
+        // Asked about, with the split as it was next to it, and not again once the user has answered.
+        Assert.True(w.Row(2).NeedsReview);
+        var before = w.Row(2).PastChoices[1];
+        Assert.Equal([Tags.Private, Tags.Shared], before.Split.Select(l => l.Tag));
+        w.Choose([w.Row(2)], before);
+        Assert.Equal([Tags.Private, Tags.Shared], w.Row(2).Split.Select(l => l.Tag));
+    }
 }

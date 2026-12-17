@@ -65,6 +65,9 @@ public static class LedgerBuilder
     private static LedgerRow Refile(LedgerRow row, Habit habit, CategoryTree tree, Func<Transaction, string?, AppRule?> tagRule)
     {
         var best = Habits.Retagged(habit.Best, row.Tx, tagRule);
+        // The rule may have been meant for the merchant's other payments, so the user confirms it once.
+        if (best.IsSplit && best.Key != habit.Best.Key)
+            habit = habit with { IsCertain = false, Choices = [best, .. habit.Choices.Take(Habits.ChoicesOffered - 1)] };
         var section = best.CategoryId is null ? null : tree.SectionOf(best.CategoryId);
         // Never out of spending without a rule or the user's word for this very row.
         var isOnlyOffered = habit.IsOnlyOffered || section is CategoryTree.Transfers or CategoryTree.Investments

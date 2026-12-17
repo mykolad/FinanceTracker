@@ -39,7 +39,7 @@ internal sealed record Habit(IReadOnlyList<PastChoice> Choices, bool IsCertain, 
 /// </summary>
 internal sealed class Habits
 {
-    private const int ChoicesOffered = 3;
+    internal const int ChoicesOffered = 3;
 
     /// <summary>How often a merchant has to have gone the same way before the app stops asking.</summary>
     private const int TimesToBeCertain = 3;
@@ -73,7 +73,9 @@ internal sealed class Habits
             var isDecided = IsDecided(row);
             if (!isDecided && !(row.Source is RowSource.Rule or RowSource.Learned && reviewed.Contains(row.Month)))
                 continue;
-            var choice = Retagged(new PastChoice(row.IsSplit ? null : row.CategoryId, row.IsSplit ? null : row.Tag, row.Split, 1) { DecidedAt = row.DecidedAt }, row.Tx, tagRule);
+            // A split is remembered as it was made, and offered next to what a later tag rule makes of it.
+            var choice = row.IsSplit ? new PastChoice(null, null, row.Split, 1) { DecidedAt = row.DecidedAt }
+                : Retagged(new PastChoice(row.CategoryId, row.Tag, [], 1) { DecidedAt = row.DecidedAt }, row.Tx, tagRule);
             var rule = isDecided ? ruleChoice(row) : null;
             // The category rule came later, so it is the user's newer word on the category.
             if (rule is not null && IsOverruled(choice, rule))
@@ -91,9 +93,14 @@ internal sealed class Habits
     /// A choice with the tag a later tag rule gives it. Category and tag are decided by different rules, so
     /// a newer one of either kind overrules only its own half of what the user once chose.
     /// </summary>
-    internal static PastChoice Retagged(PastChoice choice, Transaction tx, Func<Transaction, string?, AppRule?> tagRule) =>
-        !choice.IsSplit && tagRule(tx, choice.CategoryId) is { } rule && string.CompareOrdinal(rule.ChangedAt, choice.DecidedAt) > 0
-            ? choice with { Tag = rule.Tag } : choice;
+    internal static PastChoice Retagged(PastChoice choice, Transaction tx, Func<Transaction, string?, AppRule?> tagRule)
+    {
+        return choice.IsSplit ? choice with { Split = choice.Split.Select(l => l with { Tag = TagNow(l.CategoryId, l.Tag) }).ToList() }
+            : choice with { Tag = TagNow(choice.CategoryId, choice.Tag) };
+
+        string? TagNow(string? categoryId, string? tag) =>
+            tagRule(tx, categoryId) is { } rule && string.CompareOrdinal(rule.ChangedAt, choice.DecidedAt) > 0 ? rule.Tag : tag;
+    }
 
     private static bool IsOverruled(PastChoice choice, RuleChoice rule) =>
         choice.CategoryId != rule.Choice.CategoryId && string.CompareOrdinal(rule.ChangedAt, choice.DecidedAt) > 0;
