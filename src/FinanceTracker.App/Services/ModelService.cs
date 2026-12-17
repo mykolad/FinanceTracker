@@ -7,15 +7,27 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FinanceTracker.App.Services;
 
+/// <summary>A model the user can choose.</summary>
+/// <param name="Alias">Its name in Foundry Local's catalog.</param>
+/// <param name="DownloadSize">For a graphics card, as the catalog has it.</param>
+internal sealed record ModelChoice(string Alias, string Name, string DownloadSize, string Note)
+{
+    public string Label => $"{Name} · {DownloadSize}";
+}
+
 /// <summary>
 /// The AI model, run on this PC by Foundry Local. Nothing of it is started until the user has
-/// downloaded the model, so an app used with rules only never touches the network for it.
+/// downloaded a model, so an app used with rules only never touches the network for it.
 /// </summary>
 internal sealed class ModelService : ITransactionClassifier
 {
-    /// <summary>The model's name in Foundry Local's catalog, and its size there.</summary>
-    private const string Alias = "phi-3.5-mini";
-    public const string DownloadSize = "2.2 GB";
+    /// <summary>The models that did well enough on a real month, the recommended one first (see ModelPrompt).</summary>
+    public static readonly IReadOnlyList<ModelChoice> Choices =
+    [
+        new("phi-3.5-mini", "Phi-3.5-mini", "2.2 GB", "Recommended: as good as the larger ones in our tests, with the smallest download."),
+        new("phi-4-mini", "Phi-4-mini", "3.8 GB", "Answers for almost every merchant, so more of its suggestions are wrong."),
+        new("qwen2.5-7b", "Qwen2.5-7B", "5.3 GB", "As good as Phi-3.5-mini in our tests, but slower and larger."),
+    ];
 
     /// <summary>
     /// Runs the model on any maker's graphics card, for a 27 MB download. NVIDIA's own is about three
@@ -28,29 +40,79 @@ internal sealed class ModelService : ITransactionClassifier
     private OpenAIChatClient? _chat;
     private (CategoryTree Tree, string Text)? _prompt;
 
-    /// <summary>Downloaded on this PC. Remembered, so finding out doesn't start anything.</summary>
-    public bool IsInstalled => AppServices.Workspace.GetLocal("model") == Alias;
+    private static string CacheFolder => Path.Combine(AppServices.DataFolder, "model", "cache");
 
-    public bool IsOn => IsInstalled && AppServices.Workspace.GetLocal("suggestions") != "off";
+    /// <summary>The model to use, downloaded or not.</summary>
+    public ModelChoice Chosen => Choices.FirstOrDefault(c => c.Alias == AppServices.Workspace.GetLocal("model")) ?? Choices[0];
+
+    /// <summary>Downloaded on this PC. Remembered, so finding out doesn't start anything.</summary>
+    public IReadOnlyList<ModelChoice> Installed
+    {
+        get
+        {
+            // Before there was a choice, the one model being downloaded was remembered as the model.
+            var aliases = (AppServices.Workspace.GetLocal("models") ?? AppServices.Workspace.GetLocal("model") ?? "").Split(',');
+            return Choices.Where(c => aliases.Contains(c.Alias)).ToList();
+        }
+    }
+
+    public bool IsInstalled => Installed.Contains(Chosen);
+
+    /// <summary>Whether the user wants suggestions from a model at all.</summary>
+    public bool IsWanted => AppServices.Workspace.GetLocal("suggestions") != "off";
+
+    public bool IsOn => IsWanted && IsInstalled;
 
     public void SetOn(bool isOn) => AppServices.Workspace.SetLocal("suggestions", isOn ? null : "off");
+
+    public async Task ChooseAsync(ModelChoice choice)
+    {
+        if (choice == Chosen)
+            return;
+        // Written down first: until now the choice itself could be the only record of what is downloaded.
+        SetInstalled(Installed);
+        AppServices.Workspace.SetLocal("model", choice.Alias);
+        await UnloadAsync();
+        _model = null;
+    }
 
     /// <param name="progress">Percent, 0 to 100.</param>
     public async Task DownloadAsync(IProgress<double> progress, CancellationToken cancellation)
     {
-        var model = await Task.Run(FindModelAsync, cancellation);
+        var choice = Chosen;
+        var model = await Task.Run(() => FindModelAsync(choice), cancellation);
         await Task.Run(() => model.DownloadAsync(p => progress.Report(p), cancellation), cancellation);
-        AppServices.Workspace.SetLocal("model", Alias);
+        SetInstalled([.. Installed, choice]);
         SetOn(true);
     }
 
-    public async Task RemoveAsync()
+    /// <summary>Deletes every downloaded model, and what is left of a download that was stopped.</summary>
+    public async Task RemoveAllAsync()
     {
         await UnloadAsync();
-        var model = await Task.Run(FindModelAsync);
-        await Task.Run(() => model.RemoveFromCacheAsync());
-        AppServices.Workspace.SetLocal("model", null);
+        foreach (var choice in Installed)
+        {
+            var model = await Task.Run(() => FindModelAsync(choice));
+            await Task.Run(() => model.RemoveFromCacheAsync());
+            SetInstalled(Installed.Where(c => c != choice));
+        }
+        _model = null;
+        await Task.Run(() =>
+        {
+            if (Directory.Exists(CacheFolder))
+            {
+                foreach (var folder in Directory.GetDirectories(CacheFolder))
+                    Directory.Delete(folder, recursive: true);
+            }
+        });
     }
+
+    /// <summary>What the downloaded models take on the disk, in bytes.</summary>
+    public static Task<long> SpaceUsedAsync() => Task.Run(() => !Directory.Exists(CacheFolder) ? 0
+        : new DirectoryInfo(CacheFolder).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length));
+
+    private static void SetInstalled(IEnumerable<ModelChoice> choices) =>
+        AppServices.Workspace.SetLocal("models", string.Join(',', choices.Select(c => c.Alias).Distinct()));
 
     /// <summary>Loads the model into memory. Takes some seconds.</summary>
     public async Task LoadAsync(CancellationToken cancellation)
@@ -59,7 +121,7 @@ internal sealed class ModelService : ITransactionClassifier
             return;
         await Task.Run(async () =>
         {
-            var model = await FindModelAsync();
+            var model = _model ??= await FindModelAsync(Chosen);
             await model.LoadAsync(cancellation);
             var chat = await model.GetChatClientAsync(cancellation);
             chat.Settings.Temperature = 0;
@@ -91,10 +153,8 @@ internal sealed class ModelService : ITransactionClassifier
         return ModelPrompt.Parse(answer.Choices?.FirstOrDefault()?.Message.Content, tx, tree);
     }
 
-    private async Task<IModel> FindModelAsync()
+    private async Task<IModel> FindModelAsync(ModelChoice choice)
     {
-        if (_model is not null)
-            return _model;
         if (_manager is null)
         {
             // Everything it writes stays in the app's own folder.
@@ -103,7 +163,7 @@ internal sealed class ModelService : ITransactionClassifier
             {
                 AppName = "FinanceTracker",
                 AppDataDir = folder,
-                ModelCacheDir = Path.Combine(folder, "cache"),
+                ModelCacheDir = CacheFolder,
                 LogsDir = Path.Combine(folder, "logs"),
                 LogLevel = Microsoft.AI.Foundry.Local.LogLevel.Warning,
             }, NullLogger.Instance);
@@ -111,11 +171,11 @@ internal sealed class ModelService : ITransactionClassifier
         }
         var hasGraphics = await AddGraphicsSupportAsync(_manager);
         var catalog = await _manager.GetCatalogAsync();
-        var model = await catalog.GetModelAsync(Alias)
+        var model = await catalog.GetModelAsync(choice.Alias)
             ?? throw new InvalidOperationException("The model isn't in the catalog any more.");
         if (hasGraphics && model.Variants.FirstOrDefault(v => v.Id.Contains("generic-gpu", StringComparison.OrdinalIgnoreCase)) is { } variant)
             model.SelectVariant(variant);
-        return _model = model;
+        return model;
     }
 
     // Needed at every start; after the first time it is already on the PC.

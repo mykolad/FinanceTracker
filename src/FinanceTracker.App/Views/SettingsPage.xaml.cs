@@ -8,6 +8,9 @@ using Microsoft.UI.Xaml.Controls;
 namespace FinanceTracker.App.Views;
 
 public sealed partial class SettingsPage : Page
+#if DEBUG
+    , IDebugSteps
+#endif
 {
     private bool _isFilling;
     private UndoStep? _undoRules;
@@ -110,17 +113,46 @@ public sealed partial class SettingsPage : Page
     private void ShowModel()
     {
         var model = AppServices.Model;
-        ModelText.Text = model.IsInstalled ? $"Model installed · {ModelService.DownloadSize}" : "The model isn't downloaded";
-        DownloadButton.Content = $"Download ({ModelService.DownloadSize})";
+        ModelSwitch.IsOn = model.IsWanted;
+        ModelCard.Visibility = Ui.Show(model.IsWanted);
+        ModelBox.ItemsSource = ModelService.Choices.Select(c => c.Label).ToList();
+        ModelBox.SelectedIndex = ModelService.Choices.ToList().IndexOf(model.Chosen);
+        ModelText.Text = model.Chosen.Note + (model.IsInstalled ? "" : " Not downloaded yet.");
+        DownloadButton.Content = "Download";
         DownloadButton.Visibility = Ui.Show(!model.IsInstalled);
-        ModelSwitch.Visibility = RemoveModelButton.Visibility = Ui.Show(model.IsInstalled);
-        ModelSwitch.IsOn = model.IsOn;
+        _ = ShowSpaceAsync();
+    }
+
+    private async Task ShowSpaceAsync()
+    {
+        var names = string.Join(", ", AppServices.Model.Installed.Select(c => c.Name));
+        var bytes = await ModelService.SpaceUsedAsync();
+        // A list of models of a few kilobytes stays behind.
+        SpaceCard.Visibility = Ui.Show(bytes > 10_000_000);
+        SpaceText.Text = $"{bytes / 1_000_000_000.0:0.0} GB{(names == "" ? "" : $" · {names}")}";
     }
 
     private void OnModelToggled(object sender, RoutedEventArgs e)
     {
-        if (!_isFilling && AppServices.Model.IsInstalled)
-            AppServices.Model.SetOn(ModelSwitch.IsOn);
+        if (_isFilling)
+            return;
+        AppServices.Model.SetOn(ModelSwitch.IsOn);
+        ModelCard.Visibility = Ui.Show(ModelSwitch.IsOn);
+    }
+
+    private async void OnModelChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isFilling || ModelBox.SelectedIndex < 0)
+            return;
+        await AppServices.Model.ChooseAsync(ModelService.Choices[ModelBox.SelectedIndex]);
+        FillModel();
+    }
+
+    private void FillModel()
+    {
+        _isFilling = true;
+        ShowModel();
+        _isFilling = false;
     }
 
     private void OnSplitToggled(object sender, RoutedEventArgs e)
@@ -138,6 +170,8 @@ public sealed partial class SettingsPage : Page
         }
         _download = new CancellationTokenSource();
         DownloadButton.Content = "Cancel";
+        // Until it is done or stopped, the choice and the switch stay as they are.
+        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = false;
         ModelProgress.Visibility = Visibility.Visible;
         ModelProgress.Value = 0;
         ModelText.Text = "Downloading…";
@@ -147,7 +181,7 @@ public sealed partial class SettingsPage : Page
             await AppServices.Model.DownloadAsync(new Progress<double>(p =>
             {
                 ModelProgress.Value = p;
-                ModelText.Text = $"Downloading… {p:0}%";
+                ModelText.Text = $"Downloading… {p:0}% of {AppServices.Model.Chosen.DownloadSize}";
             }), _download.Token);
         }
         catch (OperationCanceledException)
@@ -159,26 +193,30 @@ public sealed partial class SettingsPage : Page
         }
         _download = null;
         ModelProgress.Visibility = Visibility.Collapsed;
-        _isFilling = true;
-        ShowModel();
-        _isFilling = false;
+        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = true;
+        FillModel();
         if (problem != "")
             ModelText.Text = problem;
     }
 
     private async void OnRemoveModel(object sender, RoutedEventArgs e)
     {
+        var dialog = Ui.Dialog("Delete downloaded models?",
+            Ui.Text($"This frees {SpaceText.Text.Split(" · ")[0]}. Suggestions you already have stay. To get new ones you'd download a model again."), "Delete");
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return;
         RemoveModelButton.IsEnabled = false;
+        SpaceText.Text = "Deleting…";
         try
         {
-            await AppServices.Model.RemoveAsync();
+            await AppServices.Model.RemoveAllAsync();
         }
         catch (Exception)
         {
-            await Ui.MessageAsync("Not removed", "The model couldn't be removed. Try again after restarting FinanceTracker.");
+            await Ui.MessageAsync("Not deleted", "Not everything could be deleted. Try again after restarting FinanceTracker.");
         }
         RemoveModelButton.IsEnabled = true;
-        ShowModel();
+        FillModel();
     }
 
     private void OnOwnNameChanged(object sender, RoutedEventArgs e) => Data.OwnName = OwnNameBox.Text;
@@ -265,4 +303,19 @@ public sealed partial class SettingsPage : Page
         Data.SetLocal("theme", theme == "windows" ? null : theme);
         App.MainWindow.ApplyTheme();
     }
+
+#if DEBUG
+    public async Task DebugStepAsync(string step)
+    {
+        if (step.StartsWith("model ", StringComparison.Ordinal))
+            ModelBox.SelectedIndex = int.Parse(step[6..]);
+        else if (step == "load")
+            await AppServices.Model.LoadAsync(default);
+        else if (step == "delete")
+            await AppServices.Model.RemoveAllAsync();
+        else if (step == "off")
+            ModelSwitch.IsOn = false;
+        FillModel();
+    }
+#endif
 }
