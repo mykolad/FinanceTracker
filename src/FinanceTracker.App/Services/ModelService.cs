@@ -51,6 +51,8 @@ internal sealed class ModelService : ITransactionClassifier
 
     private static string CacheFolder => Path.Combine(AppServices.DataFolder, "model", "cache");
 
+    private static string DeletedFolder => Path.Combine(AppServices.DataFolder, "model", "deleted");
+
     /// <summary>The model to use, downloaded or not.</summary>
     public ModelChoice Chosen => Choices.FirstOrDefault(c => c.Alias == AppServices.Workspace.GetLocal("model")) ?? Choices[0];
 
@@ -76,11 +78,11 @@ internal sealed class ModelService : ITransactionClassifier
 
     public async Task ChooseAsync(ModelChoice choice)
     {
-        if (choice == Chosen)
-            return;
         await _gate.WaitAsync();
         try
         {
+            if (choice == Chosen)
+                return;
             await UnloadNowAsync();
             // Written down first: until now the choice itself could be the only record of what is downloaded.
             SetInstalled(Installed);
@@ -119,13 +121,15 @@ internal sealed class ModelService : ITransactionClassifier
         {
             await UnloadNowAsync();
             _found = null;
-            // Before the files: a model with some of them gone can't be used, and what is left can still be deleted.
-            SetInstalled([]);
+            var (kept, problem) = await Task.Run(SetAside);
+            SetInstalled(Installed.Where(c => kept.Any(k => k.StartsWith(c.Alias, StringComparison.OrdinalIgnoreCase))));
             await Task.Run(() =>
             {
-                foreach (var folder in ModelFolders())
-                    Directory.Delete(folder, recursive: true);
+                if (Directory.Exists(DeletedFolder))
+                    Directory.Delete(DeletedFolder, recursive: true);
             });
+            if (problem is not null)
+                throw problem;
         }
         finally
         {
@@ -149,12 +153,39 @@ internal sealed class ModelService : ITransactionClassifier
         }
     }
 
-    // Next to them is a small list of the models there are, which stays.
-    private static string[] ModelFolders() => Directory.Exists(CacheFolder) ? Directory.GetDirectories(CacheFolder) : [];
+    // A model is moved out of the way whole before it is deleted. One that is in use can't be moved, and so stays
+    // whole and usable.
+    private static (List<string> Kept, Exception? Problem) SetAside()
+    {
+        var kept = new List<string>();
+        Exception? problem = null;
+        Directory.CreateDirectory(DeletedFolder);
+        foreach (var maker in MakerFolders())
+        {
+            foreach (var model in Directory.GetDirectories(maker))
+            {
+                try
+                {
+                    Directory.Move(model, Path.Combine(DeletedFolder, Guid.NewGuid().ToString("N")));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    kept.Add(Path.GetFileName(model));
+                    problem = ex;
+                }
+            }
+            if (Directory.GetDirectories(maker).Length == 0)
+                Directory.Delete(maker, recursive: true);
+        }
+        return (kept, problem);
+    }
+
+    // The models are in a folder for each maker. Next to those is a small list of the models there are, which stays.
+    private static string[] MakerFolders() => Directory.Exists(CacheFolder) ? Directory.GetDirectories(CacheFolder) : [];
 
     /// <summary>What deleting the models would free, in bytes.</summary>
     public static Task<long> SpaceUsedAsync() => Task.Run(() =>
-        ModelFolders().Sum(f => new DirectoryInfo(f).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length)));
+        MakerFolders().Append(DeletedFolder).Where(Directory.Exists).Sum(f => new DirectoryInfo(f).EnumerateFiles("*", SearchOption.AllDirectories).Sum(file => file.Length)));
 
     private static void SetInstalled(IEnumerable<ModelChoice> choices) =>
         AppServices.Workspace.SetLocal("models", string.Join(',', choices.Select(c => c.Alias).Distinct()));
@@ -162,11 +193,14 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>Loads the chosen model into memory. Takes some seconds.</summary>
     public async Task LoadAsync(CancellationToken cancellation)
     {
-        // Read here: the database isn't for other threads.
-        var choice = Chosen;
         await _gate.WaitAsync(cancellation);
         try
         {
+            // It can have been switched, deleted or turned off while this waited. Read here, as the database
+            // isn't for other threads.
+            if (!IsOn)
+                throw new InvalidOperationException("AI is off, or the model isn't downloaded.");
+            var choice = Chosen;
             if (_chat is not null && _found?.Choice == choice)
                 return;
             await UnloadNowAsync();

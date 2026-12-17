@@ -16,6 +16,7 @@ public sealed partial class SettingsPage : Page
     private UndoStep? _undoRules;
     private CancellationTokenSource? _download;
     private string _space = "";
+    private int _spaceCount;
 
     public SettingsPage()
     {
@@ -117,6 +118,9 @@ public sealed partial class SettingsPage : Page
 
     private void ShowModel()
     {
+        // This page's own download shows how far it is and has the Cancel button, until it ends.
+        if (_download is not null)
+            return;
         var model = AppServices.Model;
         ModelSwitch.IsOn = model.IsWanted;
         ModelCard.Visibility = Ui.Show(model.IsWanted);
@@ -132,9 +136,28 @@ public sealed partial class SettingsPage : Page
 
     private async Task ShowSpaceAsync()
     {
+        var count = ++_spaceCount;
+        // Shown once the files are settled.
+        SpaceCard.Visibility = Visibility.Collapsed;
+        if (AppServices.Model.IsChangingFiles)
+            return;
         var names = string.Join(", ", AppServices.Model.Installed.Select(c => c.Name));
-        var bytes = await ModelService.SpaceUsedAsync();
-        SpaceCard.Visibility = Ui.Show(bytes > 0);
+        long? counted = null;
+        try
+        {
+            counted = await ModelService.SpaceUsedAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+        if (count != _spaceCount)
+            return;
+        SpaceCard.Visibility = Ui.Show(counted != 0);
+        if (counted is not { } bytes)
+        {
+            (_space, SpaceText.Text) = ("the space they take", names == "" ? "Size unknown" : $"Size unknown · {names}");
+            return;
+        }
         _space = bytes >= 100_000_000 ? $"{bytes / 1_000_000_000.0:0.0} GB" : $"{Math.Max(1, bytes / 1_000_000)} MB";
         SpaceText.Text = $"{_space} · {(names == "" ? "left from a download that was stopped" : names)}";
     }
