@@ -3,8 +3,9 @@ using FinanceTracker.Ledger;
 namespace FinanceTracker.Licensing;
 
 /// <summary>
-/// What the trial may export: one month, as often as the user likes. The first month ever exported
-/// becomes that month, on whichever of the user's PCs that was, and nothing moves it afterwards.
+/// What the trial may do. It may export one month, as often as the user likes: the first month ever
+/// exported becomes that month, on whichever of the user's PCs that was, and nothing moves it afterwards.
+/// History goes back twelve months. The summary of any single month is free.
 /// </summary>
 public static class TrialAllowance
 {
@@ -14,4 +15,9 @@ public static class TrialAllowance
 
     public static bool MayExport(YearMonth month, YearMonth? freeMonth, bool isFullVersion) =>
         isFullVersion || freeMonth is null || freeMonth == month;
+
+    /// <param name="from">The oldest month the history would show or compare with.</param>
+    /// <param name="newest">The newest month there is data for.</param>
+    public static bool MayShowHistory(YearMonth from, YearMonth newest, bool isFullVersion) =>
+        isFullVersion || from.CompareTo(newest.Add(-11)) >= 0;
 }

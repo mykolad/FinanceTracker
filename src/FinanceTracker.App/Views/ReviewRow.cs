@@ -86,7 +86,8 @@ public sealed partial class ReviewRow : ObservableObject
 
     // ---------------------------------------------------------- the bank's data
 
-    public string Date => Ui.ShortDate(Row.Tx.Date);
+    /// <summary>With the year when that isn't the one being looked at.</summary>
+    public string Date => Ui.ShortDate(Row.Tx.Date) + (Row.Tx.Date.Year == AppServices.Month.Year ? "" : $"\n{Row.Tx.Date.Year}");
     public string Description => Row.Tx.Description;
     public string Account => Row.Tx.Account;
     public string Amount => Money.Format(Row.Tx.Amount, Row.Tx.Currency);
@@ -94,7 +95,7 @@ public sealed partial class ReviewRow : ObservableObject
     /// <summary>Room for the description, less the pair's label next to it.</summary>
     public double NameWidth(double width) => Row.PairId is null ? width : width - 72;
 
-    public string TickName => $"Select {Description}, {Date}";
+    public string TickName => $"Select {Description}, {Date.Replace('\n', ' ')}";
     public string MoreName => $"More actions for {Description}";
 
     public string SecondLine(bool isNarrow)
