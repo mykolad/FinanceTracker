@@ -8,12 +8,27 @@ using Microsoft.UI.Xaml.Shapes;
 namespace FinanceTracker.App.Controls;
 
 /// <summary>A column of the chart: money in, when there is any to show, next to money spent.</summary>
-internal sealed record ChartColumn(string Label, string SubLabel, string Spoken, decimal? Income, SpendingSplit Spending, bool HasData, Action Open);
+internal sealed record ChartColumn(string Label, string SubLabel, string Spoken, decimal? Income, SpendingSplit Spending, bool HasData, Action Pick);
 
-/// <summary>Bars over time. Each column is a button, so the keyboard and Narrator reach every figure.</summary>
+/// <summary>
+/// Bars over time. Each column is a button, so the keyboard and Narrator reach every figure. One of them can be
+/// picked, which fades the others.
+/// </summary>
 public sealed partial class HistoryChart : UserControl
 {
     private const double PlotHeight = 190;
+    private IReadOnlyList<(Button Button, ChartColumn Column)> _columns = [];
+
+    /// <param name="picked">The picked column's number, or null when none is.</param>
+    internal void Pick(int? picked)
+    {
+        for (var i = 0; i < _columns.Count; i++)
+        {
+            var (button, column) = _columns[i];
+            button.Opacity = picked is null || picked == i ? 1 : 0.35;
+            AutomationProperties.SetName(button, picked == i ? $"{column.Spoken}, picked" : column.Spoken);
+        }
+    }
 
     internal void Show(IReadOnlyList<ChartColumn> columns)
     {
@@ -45,9 +60,9 @@ public sealed partial class HistoryChart : UserControl
         var bars = new Grid();
         Grid.SetColumn(bars, 1);
         root.Children.Add(bars);
-        foreach (var column in columns)
+        _columns = columns.Select(c => (Column(c, top), c)).ToList();
+        foreach (var (button, _) in _columns)
         {
-            var button = Column(column, top);
             Grid.SetColumn(button, bars.ColumnDefinitions.Count);
             bars.ColumnDefinitions.Add(new ColumnDefinition());
             bars.Children.Add(button);
@@ -80,10 +95,10 @@ public sealed partial class HistoryChart : UserControl
         var button = new Button
         {
             Style = Ui.Style("ChartColumnStyle"),
+            IsEnabled = column.HasData,
             Content = new StackPanel { Children = { plot, Label(column.Label, 6), Label(column.SubLabel, 0) } },
         };
-        button.Click += (_, _) => column.Open();
-        AutomationProperties.SetName(button, column.Spoken);
+        button.Click += (_, _) => column.Pick();
         ToolTipService.SetToolTip(button, column.Spoken);
         return button;
     }

@@ -41,6 +41,33 @@ public class HistoryTests
     }
 
     [Fact]
+    public void An_account_has_all_that_moved_on_it_in_its_own_currency()
+    {
+        static Transaction At(int month, decimal amount, string account, string currency = "EUR") =>
+            new() { Date = new DateOnly(2026, month, 10), Account = account, Amount = amount, Currency = currency, Description = "QUIBBLE", Bank = "B" };
+        using var w = TestWorkspace.With(At(1, -10m, "Card"), At(1, 100m, "Card"), At(1, -50m, "Card"), At(1, 50m, "Savings"), At(2, -7m, "Card"), At(2, -900m, "Card", "USD"));
+        // Neither uncategorized nor transfers are left out: the change has to match the bank's.
+        w.SetCategory(["r2", "r3"], w.Tree.LeavesUnder(CategoryTree.Transfers).First().Id);
+        var history = HistorySummary.For(w, M(2026, 1), M(2026, 2));
+
+        Assert.Equal([new AccountLine("Card", "EUR", 4, 100m, -67m), new AccountLine("Savings", "EUR", 1, 50m, 0m), new AccountLine("Card", "USD", 1, 0m, -900m)], history.Accounts(null, "EUR"));
+        Assert.Equal([new AccountLine("Card", "EUR", 3, 100m, -60m), new AccountLine("Savings", "EUR", 1, 50m, 0m)], history.Accounts(history.Periods[0], "EUR"));
+        Assert.Equal(40m, history.Accounts(history.Periods[0], "EUR")[0].Change);
+        Assert.Equal(["r5", "r4"], history.RowsIn(history.Periods[1]).Select(r => r.Id).OrderDescending());
+        Assert.Equal((6, 4), (history.RowsIn(null).Count, history.RowsIn(history.Periods[0]).Count));
+    }
+
+    [Fact]
+    public void A_period_is_compared_with_the_average_of_as_many_months()
+    {
+        using var w = TestWorkspace.With(On(2024, 1, -10m), On(2024, 2, -30m), On(2026, 2, -80m));
+        w.SetCategoryAndTag(["r0", "r1", "r2"], TestWorkspace.Supermarket, Tags.Shared);
+        var history = HistorySummary.For(w, M(2024, 1), M(2026, 2));
+        Assert.True(history.IsByYear);
+        Assert.Equal((-80m, -40m), (history.Average(history.Spending, history.Periods[0]), history.Average(history.Spending, history.Periods[2])));
+    }
+
+    [Fact]
     public void Only_shared_or_private_can_be_looked_at()
     {
         using var w = TestWorkspace.With(On(2026, 1, -10m), On(2026, 1, -5m));
