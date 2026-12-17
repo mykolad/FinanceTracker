@@ -69,11 +69,28 @@ internal sealed class ModelService : ITransactionClassifier
         {
             // Before there was a choice, the one model being downloaded was remembered as the model.
             var aliases = (AppServices.Workspace.GetLocal("models") ?? AppServices.Workspace.GetLocal("model") ?? "").Split(',');
-            return Choices.Where(c => aliases.Contains(c.Alias)).ToList();
+            var marked = Choices.Where(c => aliases.Contains(c.Alias)).ToList();
+            // The app can have been closed half-way through deleting one, or its files deleted by hand.
+            return marked.Count == 0 ? marked : marked.Where(c => IsOnDisk(c)).ToList();
         }
     }
 
     public bool IsInstalled => Installed.Contains(Chosen);
+
+    // Foundry's folders begin with the model's name, and say which hardware the version is for.
+    private static bool IsOnDisk(ModelChoice choice, string hardware = "")
+    {
+        try
+        {
+            return MakerFolders().SelectMany(Directory.GetDirectories).Select(f => Path.GetFileName(f)!)
+                .Any(f => f.StartsWith(choice.Alias, StringComparison.OrdinalIgnoreCase) && f.Contains(hardware, StringComparison.OrdinalIgnoreCase));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Nothing says that it's gone.
+            return true;
+        }
+    }
 
     /// <summary>Whether the user wants suggestions from a model at all.</summary>
     public bool IsWanted => AppServices.Workspace.GetLocal("suggestions") != "off";
@@ -234,31 +251,36 @@ internal sealed class ModelService : ITransactionClassifier
         await _gate.WaitAsync(cancellation);
         try
         {
-            // It can have been switched, deleted or turned off while this waited. Read here, as the database
-            // isn't for other threads.
-            if (!IsOn)
-                throw new InvalidOperationException("AI is off, or the model isn't downloaded.");
-            var choice = Chosen;
-            if (_chat is not null && _found?.Choice == choice)
-                return;
-            await UnloadNowAsync();
-            await Task.Run(async () =>
-            {
-                if (_found?.Choice != choice)
-                    _found = (choice, await FindModelAsync(choice, isToLoad: true));
-                var model = _found!.Value.Model;
-                _isInMemory = true;
-                await model.LoadAsync(cancellation);
-                var chat = await model.GetChatClientAsync(cancellation);
-                chat.Settings.Temperature = 0;
-                chat.Settings.MaxTokens = 80;
-                _chat = chat;
-            }, cancellation);
+            await LoadNowAsync(cancellation);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    private async Task<OpenAIChatClient> LoadNowAsync(CancellationToken cancellation)
+    {
+        // It can have been switched, deleted or turned off while this waited. Read here, as the database
+        // isn't for other threads.
+        if (!IsOn)
+            throw new InvalidOperationException("AI is off, or the model isn't downloaded.");
+        var choice = Chosen;
+        if (_chat is { } loaded && _found?.Choice == choice)
+            return loaded;
+        await UnloadNowAsync();
+        return await Task.Run(async () =>
+        {
+            if (_found?.Choice != choice)
+                _found = (choice, await FindModelAsync(choice, isToLoad: true));
+            var model = _found!.Value.Model;
+            _isInMemory = true;
+            await model.LoadAsync(cancellation);
+            var chat = await model.GetChatClientAsync(cancellation);
+            chat.Settings.Temperature = 0;
+            chat.Settings.MaxTokens = 80;
+            return _chat = chat;
+        }, cancellation);
     }
 
     /// <summary>Gives the memory back once a run is over, also when loading stopped half-way.</summary>
@@ -284,13 +306,13 @@ internal sealed class ModelService : ITransactionClassifier
         _isInMemory = false;
     }
 
+    /// <summary>Asks the chosen model, loading it first if it isn't. A switch in Settings waits until the answer is there.</summary>
     public async Task<Suggestion?> SuggestAsync(Transaction tx, CategoryTree tree, IReadOnlyList<LedgerRow> examples, CancellationToken cancellation)
     {
-        // Unloading waits for the answer, or it would take the model away from under it.
         await _gate.WaitAsync(cancellation);
         try
         {
-            return _chat is { } chat ? await AskAsync(chat, tx, tree, examples, cancellation) : null;
+            return await AskAsync(await LoadNowAsync(cancellation), tx, tree, examples, cancellation);
         }
         finally
         {
@@ -328,7 +350,8 @@ internal sealed class ModelService : ITransactionClassifier
             }, NullLogger.Instance);
             _manager = FoundryLocalManager.Instance;
         }
-        var hasGraphics = await AddGraphicsSupportAsync(_manager);
+        // That can be a download, so a model that is there for the processor only is used as it is.
+        var hasGraphics = (!isToLoad || IsOnDisk(choice, "gpu")) && await AddGraphicsSupportAsync(_manager);
         var catalog = await _manager.GetCatalogAsync();
         var model = await catalog.GetModelAsync(choice.Alias)
             ?? throw new InvalidOperationException("The model isn't in the catalog any more.");

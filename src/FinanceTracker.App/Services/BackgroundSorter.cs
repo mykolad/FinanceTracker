@@ -105,8 +105,6 @@ internal sealed class BackgroundSorter
                 {
                     // Before it: loading that stops half-way can have the model in memory already.
                     isLoaded = true;
-                    // Does nothing while the chosen model is loaded. After a switch in Settings it loads the new one.
-                    await AppServices.Model.LoadAsync(cancellation);
                     var row = merchant.First().Tx;
                     answer = await AppServices.Model.SuggestAsync(row, workspace.Tree, history.Examples(row, 24), cancellation);
                     _answers[merchant.Key] = answer;
