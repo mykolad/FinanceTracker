@@ -12,6 +12,7 @@ internal static class TestData
 
     public static string SebSample => Fixture("seb-sample.csv");
     public static string RevolutSample => Fixture("revolut-sample.csv");
+    public static string RevolutAccountSample => Fixture("revolut-account-sample.csv");
 
     public static string ExampleConfig(string name) => Path.Combine(BaseDir, "Config", $"{name}.example.json");
 

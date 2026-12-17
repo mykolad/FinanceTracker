@@ -1,0 +1,9 @@
+Type,Product,Started Date,Completed Date,Description,Amount,Fee,Currency,State,Balance
+Card Payment,Current,2026-01-01 18:02:11,2026-01-02 09:10:00,Lidl,-45.20,0.00,EUR,COMPLETED,954.80
+Transfer,Current,2026-01-03 08:00:00,2026-01-03 08:00:00,To pocket EUR Holiday,-200.00,0.00,EUR,COMPLETED,754.80
+Transfer,Savings,2026-01-03 08:00:00,2026-01-03 08:00:00,To pocket EUR Holiday,200.00,0.00,EUR,COMPLETED,200.00
+Topup,Current,2026-01-05 10:30:00,2026-01-05 10:30:02,Top up by *0000,500.00,0.00,EUR,COMPLETED,1254.80
+Card Payment,Current,2026-01-08 12:00:00,,Circle K,-100.00,0.00,EUR,REVERTED,
+Card Payment,Current,2026-01-09 20:15:00,2026-01-10 07:00:00,Spotify,-10.80,0.19,EUR,COMPLETED,1243.81
+Card Payment,Savings,2026-01-14 21:00:00,2026-01-15 06:30:00,Booking.com,-80.00,0.00,EUR,COMPLETED,120.00
+Transfer,Current,2026-01-20 09:00:00,2026-01-20 09:00:00,Payment from Example Employer,1250.00,0.00,EUR,COMPLETED,2493.81

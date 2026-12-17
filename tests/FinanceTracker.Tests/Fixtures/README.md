@@ -12,4 +12,8 @@ chains. **Never replace these with, or paste rows from, a real export.**
   ignored. The `Balance summary` figures are the reconciliation target:
   each account's transactions sum to closing minus opening.
 
+- `revolut-account-sample.csv` - the single-account layout with the same euro
+  transactions as `revolut-sample.csv`, pocket included, so importing both must
+  add nothing. One has its fee listed apart, and a cancelled hold is extra.
+
 `.gitattributes` marks `*.csv` as `-text`, so the bytes stay as written.
