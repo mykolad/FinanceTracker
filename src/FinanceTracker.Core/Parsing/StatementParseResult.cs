@@ -64,18 +64,19 @@ public static class BalanceGap
     /// amount missing there; null when every step adds up. Statements run oldest first or newest
     /// first, so the direction that fits more steps is used.
     /// </summary>
-    public static (int Index, decimal Missing)? Find(IReadOnlyList<Transaction> rows)
+    /// <param name="isOldestFirst">The rows are known to run that way, however badly it fits.</param>
+    public static (int Index, decimal Missing)? Find(IReadOnlyList<Transaction> rows, bool isOldestFirst = false)
     {
-        var steps = Steps(rows);
+        var steps = Steps(rows, isOldestFirst);
         var index = steps.FindIndex(s => s != 0);
         return index < 0 ? null : (index + 1, steps[index]);
     }
 
     /// <summary>What is missing over all the gaps together.</summary>
-    public static decimal TotalMissing(IReadOnlyList<Transaction> rows) => Steps(rows).Sum();
+    public static decimal TotalMissing(IReadOnlyList<Transaction> rows) => Steps(rows, isOldestFirst: false).Sum();
 
     // How far each balance is from following the one before it. Empty when there are no balances to go by.
-    private static List<decimal> Steps(IReadOnlyList<Transaction> rows)
+    private static List<decimal> Steps(IReadOnlyList<Transaction> rows, bool isOldestFirst)
     {
         if (rows.Count < 2 || rows.Any(r => r.BalanceAfter is null))
             return [];
@@ -83,7 +84,7 @@ public static class BalanceGap
         var newestFirst = Steps(rows, (previous, row) => previous.BalanceAfter!.Value - row.BalanceAfter!.Value - previous.Amount);
         var (oldest, newest) = (oldestFirst.Count(s => s == 0), newestFirst.Count(s => s == 0));
         // With few rows both can fit equally badly; the dates then say which way it runs.
-        return oldest > newest || (oldest == newest && rows[0].Date <= rows[^1].Date) ? oldestFirst : newestFirst;
+        return isOldestFirst || oldest > newest || (oldest == newest && rows[0].Date <= rows[^1].Date) ? oldestFirst : newestFirst;
     }
 
     private static List<decimal> Steps(IReadOnlyList<Transaction> rows, Func<Transaction, Transaction, decimal> gap) =>

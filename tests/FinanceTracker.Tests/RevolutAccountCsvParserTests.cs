@@ -689,6 +689,25 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     }
 
     [Fact]
+    public void A_file_without_one_readable_row_stays_blocked()
+    {
+        var file = Import(Write("none.csv", Header + "Card Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00:00,SHOP,x,0.00,EUR,COMPLETED,1.00\n"));
+        new StatementImporter(_workspace).ImportAnyway(file);
+        Assert.Equal((ImportStatus.Blocked, false, 0), (file.Status, file.WasForced, _workspace.Imports.Count));
+    }
+
+    [Fact]
+    public void A_gap_is_shown_in_the_order_the_rows_were_booked_in()
+    {
+        static string Row(int second, string amount, string balance) =>
+            $"Transfer,Current,2026-01-05 10:00:0{second},2026-01-05 10:00:0{second},X,{amount},0.00,EUR,COMPLETED,{balance}\n";
+        // Read the other way round, these balances would fit.
+        var file = Import(Write("gap-order.csv", Header + Row(1, "-5.00", "10.00") + Row(2, "-5.00", "15.00")));
+        Assert.Equal(ImportStatus.Blocked, file.Status);
+        Assert.Contains(file.RowsAroundGap(file.Result.FailedChecks.Single()), r => r.Missing is not null);
+    }
+
+    [Fact]
     public void Balances_without_a_summary_are_checked_against_each_other()
     {
         static string Statement(string second) => "Consolidated statement\n\nCurrent Accounts Transaction Statements\n\nPersonal Account (EUR)\nDate,Description,Category,Amount,Balance\n"

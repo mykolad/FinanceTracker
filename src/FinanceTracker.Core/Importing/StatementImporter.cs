@@ -52,7 +52,7 @@ public sealed class ImportedFile
     public IReadOnlyList<(Transaction? Row, decimal? Missing)> RowsAroundGap(BalanceCheck check, int around = 3)
     {
         var rows = (check.Rows ?? Rows.Where(r => r.Account == check.Account && r.Currency == check.Currency)).ToList();
-        if (BalanceGap.Find(rows) is not { } gap)
+        if (BalanceGap.Find(rows, isOldestFirst: check.Rows is not null) is not { } gap)
             return rows.TakeLast(around * 2).Select(r => ((Transaction?)r, (decimal?)null)).ToList();
         var start = Math.Max(0, gap.Index - around);
         return rows[start..gap.Index].Select(r => ((Transaction?)r, (decimal?)null))
@@ -79,6 +79,9 @@ public sealed class StatementImporter(Workspace workspace)
     /// <summary>"Import anyway": the rows come in, and the Summary keeps showing the difference.</summary>
     public void ImportAnyway(ImportedFile file)
     {
+        // Nothing to bring in, and so nothing the Summary could warn about.
+        if (file.Rows.Count == 0)
+            return;
         file.WasForced = true;
         file.Status = ImportStatus.ImportedWithWarnings;
         Store(file);

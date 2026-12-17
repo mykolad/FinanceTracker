@@ -125,6 +125,7 @@ public sealed partial class ImportCard : ObservableObject
         _ => "PillStyle",
     });
 
+    public Visibility HasRows => Ui.Show(_file.Rows.Count > 0);
     public Visibility IsBlocked => Ui.Show(_file.Status == ImportStatus.Blocked);
     public string BlockTitle { get; } = "";
     public string BlockText { get; } = "";
