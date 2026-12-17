@@ -46,12 +46,15 @@ if (files.Length == 0)
     return 1;
 }
 
-IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser()];
+IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser()];
 
 var transactions = new List<Transaction>();
-foreach (var file in files.OrderBy(f => f))
+var seen = new HashSet<string>();
+// Revolut's single-account statements go last: they can't name a pocket, and where another
+// file has the same rows with the name, that one should be kept.
+foreach (var (file, parser) in files.Select(f => (File: f, Parser: parsers.FirstOrDefault(p => p.CanParse(f))))
+             .OrderBy(f => f.Parser is RevolutAccountCsvParser).ThenBy(f => f.File))
 {
-    var parser = parsers.FirstOrDefault(p => p.CanParse(file));
     if (parser is null)
     {
         Console.WriteLine($"  ?  {Path.GetFileName(file)} - unrecognised format, skipped");
@@ -59,9 +62,12 @@ foreach (var file in files.OrderBy(f => f))
     }
 
     var result = parser.Read(file);
-    var parsed = result.Transactions;
+    // The same row in two files, as in overlapping exports, counts once.
+    var ids = TransactionId.ForFile(result.Transactions);
+    var parsed = result.Transactions.Where((_, i) => seen.Add(ids[i])).ToList();
     transactions.AddRange(parsed);
-    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank})");
+    var repeated = result.Transactions.Count - parsed.Count;
+    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
     foreach (var problem in result.Problems)
         Console.WriteLine($"     !  {problem.Message}");
     foreach (var check in result.FailedChecks)

@@ -215,6 +215,13 @@ separate `D/C` column. One file may hold several accounts.
 per account/pocket, then fund/investment sections. `RevolutCsvParser` is a state
 machine that only imports the `Current Accounts Transaction Statements` section.
 
+**Revolut, single account** — a flat table (`RevolutAccountCsvParser`). It holds the
+same transactions, so both layouts must give a row the same `TransactionId`: booked
+on the completed date, amount minus fee, `REVERTED` rows skipped. On a real month
+all 263 rows matched that way. It lumps every pocket under `Savings`, so the id
+leaves the pocket's name out (`RevolutAccounts.ForId`); naming the pocket in the id
+again would count every pocket row twice.
+
 ## Transfers
 
 Money between the user's own accounts is the `Transfer` category — the whole of

@@ -16,7 +16,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
 {
     private const string TxSection = "Current Accounts Transaction Statements";
 
-    public string Bank => "Revolut";
+    public string Bank => RevolutAccounts.Bank;
 
     public bool CanParse(string path)
     {
@@ -123,7 +123,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
             {
                 Date = date,
                 Bank = Bank,
-                Account = AccountName(account, currency),
+                Account = RevolutAccounts.Name(account, currency),
                 Description = row.At(1),
                 Counterparty = row.At(1),
                 Amount = amount.Value,
@@ -145,16 +145,12 @@ public sealed partial class RevolutCsvParser : IStatementParser
             if (stated is not ({ } opening, { } closing) || AccountHeading().Match(key) is not { Success: true } named)
                 continue;
             var (name, accountCurrency) = (named.Groups[1].Value.Trim(), named.Groups[2].Value);
-            var accountName = AccountName(name, accountCurrency);
+            var accountName = RevolutAccounts.Name(name, accountCurrency);
             checks.Add(new BalanceCheck(accountName, accountCurrency, opening, closing,
                 transactions.Where(t => t.Account == accountName).Sum(t => t.Amount)));
         }
         return new StatementParseResult(transactions, problems, checks);
     }
-
-    // Currency stays in the name: "Personal Account" exists per currency, and merging EUR
-    // with USD would silently add up amounts that are not comparable.
-    private static string AccountName(string account, string currency) => $"Revolut {account} ({currency})";
 
     /// <summary>
     /// The balances stated ahead of the transactions, in either layout Revolut uses: a block per

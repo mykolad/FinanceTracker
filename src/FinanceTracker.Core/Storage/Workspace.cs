@@ -75,6 +75,8 @@ public sealed partial class Workspace : IDisposable
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
+    public Transaction? Transaction(string id) => _transactions.GetValueOrDefault(id);
+
     public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
 
     /// <summary>The currency totals are in: the one most rows have.</summary>

@@ -92,7 +92,7 @@ public sealed class StatementImporter(Workspace workspace)
         try
         {
             // The built-in formats first: a described format must not take over a bank the app knows.
-            IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), .. workspace.Formats.Values.Select(f => new CsvFormatParser(f, account))];
+            IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), .. workspace.Formats.Values.Select(f => new CsvFormatParser(f, account))];
             var parser = parsers.FirstOrDefault(p => p.CanParse(path));
             if (parser is null)
                 return Unrecognised(path, ImportStatus.Unrecognised);
@@ -160,6 +160,10 @@ public sealed class StatementImporter(Workspace workspace)
             file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
             file.Rows.Count, fresh.Count, file.Result.Problems.Count,
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference))).ToList());
-        file.Undo = workspace.AddImport(record, fresh);
+        // Rows that came from the statement of a single account say which pocket they belong to once the
+        // consolidated statement does.
+        var named = file.Rows.Where(r => workspace.Transaction(r.Id) is { Bank: RevolutAccounts.Bank } known
+            && known.Account == RevolutAccounts.Pockets(known.Currency) && r.Account != known.Account);
+        file.Undo = workspace.AddImport(record, fresh.Concat(named));
     }
 }
