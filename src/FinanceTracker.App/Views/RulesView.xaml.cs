@@ -451,10 +451,10 @@ public sealed partial class RulesView : UserControl
     {
         if (_draft is not { } rule || Problem(rule) is not null)
             return;
-        var before = Data.Rows.ToDictionary(r => r.Id, r => (r.CategoryId, r.Tag));
+        var before = Data.Rows.ToDictionary(r => r.Id);
         (_isNew, _isDirty) = (false, false);
         _undo = Data.SaveRules([rule]);
-        var changed = Data.Rows.Count(r => before[r.Id] != (r.CategoryId, r.Tag));
+        var changed = Data.Rows.Count(r => !before[r.Id].IsFiledLike(r));
         DeleteButton.Visibility = Visibility.Visible;
         SavedBar.Message = $"Saved. {Ui.Rows(changed)} updated.";
         SavedBar.IsOpen = true;

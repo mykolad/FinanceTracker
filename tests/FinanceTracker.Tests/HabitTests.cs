@@ -360,4 +360,43 @@ public class HabitTests
         w.Undo(undo);
         Assert.Equal(At(3), DecidedAt(bitByBit));
     }
+
+    private static Workspace TwoSplits()
+    {
+        var w = TestWorkspace.With(On(1, 1, -75m), On(1, 2, -75m), On(2, 1, -75m));
+        foreach (var i in (int[])[0, 1])
+            w.Split(w.Row(i), [new(Beauty, Tags.Private, -45m), new(Beauty, Tags.Shared, -30m)]);
+        return w;
+    }
+
+    [Fact]
+    public void A_split_never_sets_aside_the_tag_the_user_gave_the_row()
+    {
+        using var w = TwoSplits();
+        Assert.Equal((true, false), (w.Row(2).IsSplit, w.Row(2).NeedsReview));
+        w.SetTag(["r2"], Tags.Shared);
+        Assert.Equal((false, Tags.Shared, true), (w.Row(2).IsSplit, w.Row(2).Tag, w.Row(2).NeedsReview));
+        Assert.Contains(w.Row(2).PastChoices, c => c.IsSplit);
+    }
+
+    [Fact]
+    public void A_preview_counts_rows_that_stop_being_split()
+    {
+        using var w = TwoSplits();
+        var rule = TestWorkspace.Rule("RIVERSTOP", null, -10);
+        var preview = RuleAnalysis.Preview(w.Input, w.Rows, [.. w.Rules, rule], rule.Id);
+        var before = w.Rows.ToDictionary(r => r.Id);
+        w.SaveRules([rule]);
+        Assert.Equal((false, 1), (w.Row(2).IsSplit, preview.ChangedRows));
+        Assert.Equal(1, w.Rows.Count(r => !r.IsFiledLike(before[r.Id])));
+    }
+
+    [Fact]
+    public void Saving_a_rule_unchanged_leaves_what_was_learned()
+    {
+        var rule = TestWorkspace.Rule("RIVERSTOP", Fuel, -10);
+        using var w = ThreeCoffees(rule);
+        Assert.True(w.SaveRules([rule]).IsEmpty);
+        Assert.Equal(Coffee, w.Row(3).CategoryId);
+    }
 }

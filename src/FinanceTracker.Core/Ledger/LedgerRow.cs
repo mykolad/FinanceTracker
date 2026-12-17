@@ -65,6 +65,9 @@ public sealed class LedgerRow
 
     /// <summary>Filed by the user's past choices. Not stored, so accepting such a row has to write down what it says.</summary>
     public bool IsFromPastChoices { get; init; }
+    /// <summary>Whether it counts the same in every total: category, tag and split.</summary>
+    public bool IsFiledLike(LedgerRow other) => CategoryId == other.CategoryId && Tag == other.Tag && Split.SequenceEqual(other.Split);
+
     public bool IsSplit => Split.Count > 0;
 
     /// <summary>The category the user chose no longer exists, such as one deleted on another PC.</summary>

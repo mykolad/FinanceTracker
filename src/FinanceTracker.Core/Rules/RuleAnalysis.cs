@@ -76,9 +76,10 @@ public static class RuleAnalysis
             if (rule.Matches(matcher, after[i].Tx, input.Tree, after[i].CategoryId))
                 matches.Add((before[i], after[i]));
             var isChanged = edited.Kind == RuleKind.Category ? before[i].CategoryId != after[i].CategoryId : before[i].Tag != after[i].Tag;
+            isChanged |= !before[i].Split.SequenceEqual(after[i].Split);
             if (!isChanged)
                 continue;
-            var from = edited.Kind == RuleKind.Tag ? before[i].Tag ?? "untagged" : CategoryName(input.Tree, before[i].CategoryId);
+            var from = before[i].IsSplit ? "Split" : edited.Kind == RuleKind.Tag ? before[i].Tag ?? "untagged" : CategoryName(input.Tree, before[i].CategoryId);
             changes[from] = changes.GetValueOrDefault(from) + 1;
         }
         return new RulePreview(stats, matches, changes.Values.Sum(),

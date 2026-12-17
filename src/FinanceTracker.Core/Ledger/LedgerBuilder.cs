@@ -68,7 +68,9 @@ public static class LedgerBuilder
         // Never out of spending without a rule or the user's word for this very row.
         var isOnlyOffered = habit.IsOnlyOffered || section is CategoryTree.Transfers or CategoryTree.Investments
             || best.Split.Any(l => tree.Leaf(l.CategoryId) is { } leaf && tree.SectionOf(leaf.Id) is CategoryTree.Transfers or CategoryTree.Investments)
-            || (row.CategoryId is null && row.RuleName != "");
+            || (row.CategoryId is null && row.RuleName != "")
+            // A split has tags of its own, which would set aside the one the user gave this row.
+            || (row.IsUserTag && best.Split.Any(l => l.Tag != row.Tag));
         var isAsTheRuleSays = row.Source is RowSource.Rule or RowSource.Learned && !best.IsSplit && best.CategoryId == row.CategoryId && best.Tag == row.Tag;
         var keepsRow = isOnlyOffered || (isAsTheRuleSays && habit.IsCertain);
         var filed = new LedgerRow
