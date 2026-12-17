@@ -38,8 +38,8 @@
     <WindowsPackageType>MSIX</WindowsPackageType>
     <!-- Customers' PCs needn't have .NET installed: the package carries the runtime too. -->
     <SelfContained>true</SelfContained>
-    <!-- The Windows App SDK runtime isn't carried: the Store installs its framework package with the app. -->
-    <WindowsAppSDKSelfContained>false</WindowsAppSDKSelfContained>
+    <!-- The Windows App SDK is carried too, as in every other build. Left to the Store, its Windows ML
+         clashes with the copy Foundry Local needs, and the package doesn't build. -->
     <EnableMsixTooling>true</EnableMsixTooling>
     <GenerateAppxPackageOnBuild>true</GenerateAppxPackageOnBuild>
     <!-- A plain .msix, which Partner Center accepts; the .msixupload wrapper needs Visual Studio's MSBuild. -->
@@ -76,12 +76,6 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
-  </ItemGroup>
-
-  <!-- The Store package leaves the Windows App SDK to the Store, so it takes Windows ML from there too,
-       rather than from the separate package Foundry Local brings in. -->
-  <ItemGroup Condition="'$(FinanceTrackerPackage)' == 'true'">
-    <PackageReference Include="Microsoft.WindowsAppSDK.ML" Version="2.7.0" />
   </ItemGroup>
 
   <ItemGroup>
