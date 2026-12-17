@@ -71,7 +71,7 @@ internal sealed class Habits
             var rule = isDecided ? ruleChoice(row) : null;
             var goesAgainst = rule is { } r && r.Choice.Key != choice.Key;
             // The category rule came later, so it is the user's newer word on the category.
-            if (goesAgainst && rule!.Value.Choice.CategoryId != choice.CategoryId && string.CompareOrdinal(rule.Value.ChangedAt, row.DecidedAt) > 0)
+            if (goesAgainst && IsOverruled(choice, rule!.Value.Choice, rule.Value.ChangedAt))
                 continue;
             var key = Key(row.Tx);
             if (!_byMerchant.TryGetValue(key, out var list))
@@ -88,20 +88,27 @@ internal sealed class Habits
         !choice.IsSplit && tagRule(tx, choice.CategoryId) is { } rule && string.CompareOrdinal(rule.ChangedAt, choice.DecidedAt) > 0
             ? choice with { Tag = rule.Tag } : choice;
 
+    private static bool IsOverruled(PastChoice choice, PastChoice byRule, string ruleChangedAt) =>
+        choice.CategoryId != byRule.CategoryId && string.CompareOrdinal(ruleChangedAt, choice.DecidedAt) > 0;
+
     /// <summary>The user said what this row is, rather than leaving it to the rules.</summary>
     public static bool IsDecided(LedgerRow row) =>
         row.IsSplit || row.IsUserCategory || (row.CategoryId is not null && (row.IsReviewed || (row.IsUserTag && row.Source != RowSource.Suggested)));
 
-    private static bool HasMerchant(Transaction tx) => !BankWording.IsGeneric(Merchant.Text(tx));
+    private static bool HasMerchant(Transaction tx) => Merchant.Key(tx) != "" && !BankWording.IsGeneric(Merchant.Text(tx));
 
     private static (string, bool, string) Key(Transaction tx) => (Merchant.Key(tx), tx.Amount < 0, tx.Currency);
 
     /// <param name="byRule">What the rules say about the row, or null.</param>
+    /// <param name="ruleChangedAt">When that rule was last saved.</param>
     /// <param name="splitByItself">Whether a repeated split may be applied, rather than only offered.</param>
-    public Habit? For(Transaction tx, PastChoice? byRule, bool splitByItself)
+    public Habit? For(Transaction tx, PastChoice? byRule, string ruleChangedAt, bool splitByItself)
     {
         if (!HasMerchant(tx) || !_byMerchant.TryGetValue(Key(tx), out var all))
             return null;
+        // This row's rule may be another one than those the past rows had, and newer than what was decided there.
+        if (byRule is not null)
+            all = all.Where(o => !o.IsDecision || !IsOverruled(o.Choice, byRule, ruleChangedAt)).ToList();
         var amount = Math.Abs(tx.Amount);
         // Only what came before may file a row without asking. Otherwise a choice made today could
         // quietly refile last spring.
@@ -172,24 +179,35 @@ internal sealed class Habits
         var best = nearest[0].Choice;
         var alike = seen.Where(o => o.Choice.Key == best.Key).ToList();
         var isCertain = nearest.Count == TimesToBeCertain && right * 10 >= seen.Count * 9
-            && nearest.All(o => o.Choice.Key == best.Key && Ratio(o.Amount, amount) <= AlikeRatio);
+            && nearest.All(o => o.Choice.Key == best.Key && Ratio(o.Amount, amount) <= AlikeRatio)
+            && seen.All(o => o.Choice.Key == best.Key || nearest.All(n => n.Amount != o.Amount));
         var (from, to) = (alike.Min(o => o.Amount), alike.Max(o => o.Amount));
         return new Habit(Ranked(seen, best), isCertain,
             $"You chose this {Times(alike.Count)} for amounts {(from == to ? $"of {from:0.00}" : $"from {from:0.00} to {to:0.00}")} {currency}.");
     }
 
-    // How many past rows the closest other one would have got right. In order of amount the closest is
-    // always a neighbour, which keeps this quick for a merchant with years of rows.
+    // How many past rows the closest other amount would have got right. In order of amount the closest is
+    // always a neighbour, which keeps this quick for a merchant with years of rows. The same amount filed
+    // different ways counts for a choice only when most of the others there agree with it.
     private static int CountPredictable(List<Observation> seen)
     {
-        var sorted = seen.OrderBy(o => o.Amount).ThenBy(o => o.Date).ToList();
+        var groups = seen.GroupBy(o => o.Amount).OrderBy(g => g.Key)
+            .Select(g => (Amount: g.Key, Counts: g.GroupBy(o => o.Choice.Key).ToDictionary(c => c.Key, c => c.Count()))).ToList();
+        bool AllAre(int at, string choice) => groups[at].Counts.Count == 1 && groups[at].Counts.ContainsKey(choice);
+
         var right = 0;
-        for (var i = 0; i < sorted.Count; i++)
+        for (var i = 0; i < groups.Count; i++)
         {
-            var (below, above) = (i > 0 ? sorted[i - 1] : null, i < sorted.Count - 1 ? sorted[i + 1] : null);
-            var closest = below is null ? above! : above is null ? below
-                : Ratio(below.Amount, sorted[i].Amount) < Ratio(above.Amount, sorted[i].Amount) ? below : above;
-            if (closest.Choice.Key == sorted[i].Choice.Key)
+            var (amount, counts) = groups[i];
+            if (counts.Values.Sum() > 1)
+            {
+                right += counts.Where(c => counts.All(o => o.Key == c.Key || o.Value < c.Value - 1)).Sum(c => c.Value > 1 ? c.Value : 0);
+                continue;
+            }
+            var choice = counts.Keys.First();
+            var below = i > 0 ? Ratio(groups[i - 1].Amount, amount) : decimal.MaxValue;
+            var above = i < groups.Count - 1 ? Ratio(groups[i + 1].Amount, amount) : decimal.MaxValue;
+            if ((i == 0 || below > above || AllAre(i - 1, choice)) && (i == groups.Count - 1 || above > below || AllAre(i + 1, choice)))
                 right++;
         }
         return right;

@@ -166,7 +166,9 @@ public sealed partial class ReviewRow : ObservableObject
                 return [];
             var offered = Row.PastChoices.Count > 0 ? Row.PastChoices
                 : Row.Source == RowSource.Suggested ? [new PastChoice(Row.CategoryId, Row.Tag, [], 0)] : [];
-            return offered.Select((c, i) => new ChoiceChip(this, c, isFiled: i == 0 && Row.Source == RowSource.Suggested)).ToList();
+            // A past choice that is only offered comes first without being what the row is filed as.
+            var isFirstFiled = Row.Source == RowSource.Suggested && (Row.IsFromPastChoices || Row.PastChoices.Count == 0);
+            return offered.Select((c, i) => new ChoiceChip(this, c, isFiled: i == 0 && isFirstFiled)).ToList();
         }
     }
 

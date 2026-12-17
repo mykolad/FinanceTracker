@@ -203,4 +203,35 @@ public class HabitTests
         LedgerBuilder.Build(w.Input);
         Assert.True(time.Elapsed < TimeSpan.FromSeconds(3), $"{time.Elapsed}");
     }
+
+    [Fact]
+    public void Rows_without_any_text_teach_nothing()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -4m, ""), On(1, 2, -5m, ""), On(1, 3, -4.5m, ""), On(2, 1, -4m, ""));
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        Assert.Null(w.Row(3).CategoryId);
+        Assert.Empty(w.Row(3).PastChoices);
+    }
+
+    [Fact]
+    public void A_new_rule_for_large_amounts_is_not_overruled_by_older_small_ones()
+    {
+        var broad = TestWorkspace.Rule("RIVERSTOP", Fuel);
+        using var w = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(1, 3, -4.5m), On(2, 1, -60m), On(2, 2, -4m));
+        w.SaveRules([broad]);
+        w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
+        Assert.Equal(Coffee, w.Row(3).CategoryId);
+        w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10) with { AmountMin = 50 }]);
+        Assert.Equal((Fuel, Coffee), (w.Row(3).CategoryId, w.Row(4).CategoryId));
+    }
+
+    [Fact]
+    public void The_same_amount_filed_two_ways_is_always_asked_about()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 20).Select(d => On(1, d, -50m)), On(2, 1, -50m)]);
+        w.SetCategoryAndTag(Enumerable.Range(0, 10).Select(i => $"r{i}"), Coffee, Tags.Private);
+        w.SetCategoryAndTag(Enumerable.Range(10, 10).Select(i => $"r{i}"), Fuel, Tags.Shared);
+        Assert.True(w.Row(20).NeedsReview);
+        Assert.Equal(2, w.Row(20).PastChoices.Count);
+    }
 }
