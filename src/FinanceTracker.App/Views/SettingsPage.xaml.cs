@@ -130,7 +130,7 @@ public sealed partial class SettingsPage : Page
         DownloadButton.Content = "Download";
         DownloadButton.Visibility = Ui.Show(!model.IsInstalled);
         // Until a download or a delete is over, the choice and the switch stay as they are.
-        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = DownloadButton.IsEnabled = !model.IsChangingFiles;
+        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = DownloadButton.IsEnabled = !model.IsBusy;
         _ = ShowSpaceAsync();
     }
 
@@ -174,6 +174,7 @@ public sealed partial class SettingsPage : Page
     {
         if (_isFilling || ModelBox.SelectedIndex < 0)
             return;
+        ModelBox.IsEnabled = DownloadButton.IsEnabled = RemoveModelButton.IsEnabled = false;
         try
         {
             await AppServices.Model.ChooseAsync(ModelService.Choices[ModelBox.SelectedIndex]);

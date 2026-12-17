@@ -46,6 +46,12 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>A model is being downloaded or deleted. Only one of the two can go on at a time.</summary>
     public bool IsChangingFiles { get; private set; }
 
+    // Switches that were asked for and haven't ended.
+    private int _switches;
+
+    /// <summary>Something is under way that the choice of model, downloading and deleting have to wait for.</summary>
+    public bool IsBusy => IsChangingFiles || _switches > 0;
+
     /// <summary>When a download, a delete or a switch has ended, whichever page started it.</summary>
     public event EventHandler? ModelsChanged;
 
@@ -83,6 +89,7 @@ internal sealed class ModelService : ITransactionClassifier
 
     public async Task ChooseAsync(ModelChoice choice)
     {
+        _switches++;
         await _gate.WaitAsync();
         try
         {
@@ -96,8 +103,9 @@ internal sealed class ModelService : ITransactionClassifier
         finally
         {
             _gate.Release();
+            _switches--;
+            ModelsChanged?.Invoke(this, EventArgs.Empty);
         }
-        ModelsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <param name="progress">Percent, 0 to 100.</param>
@@ -169,6 +177,9 @@ internal sealed class ModelService : ITransactionClassifier
         Directory.CreateDirectory(DeletedFolder);
         // Listed before anything moves, so what can't be read stops it while every model is still whole.
         var makers = MakerFolders();
+        // A link can lead out of the app's own folder, to models or anything else that isn't its to delete.
+        if (makers.Append(CacheFolder).Any(f => Directory.Exists(f) && File.GetAttributes(f).HasFlag(FileAttributes.ReparsePoint)))
+            throw new IOException("The folder with the models is a link to another one.");
         foreach (var model in makers.SelectMany(Directory.GetDirectories).ToList())
         {
             try
