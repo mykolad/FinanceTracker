@@ -389,6 +389,13 @@ public class SuggestionTests
         // The one that looks alike comes first.
         Assert.Equal("BOOKNOOK", history.Examples(w.Row(5).Tx, 24)[0].Tx.Description);
 
+        // A rule the app comes with files LIDL, and that says nothing about this user. Their own rule does.
+        using var fresh = TestWorkspace.With(Tx(-1m, "LIDL"), Tx(-2m, "QUIBBLE"), Tx(-3m, "NEVER SEEN"));
+        Assert.Equal(TestWorkspace.Supermarket, fresh.Row(0).CategoryId);
+        Assert.Empty(new HistorySuggester(fresh.Tree, fresh.Rows).Examples(fresh.Row(2).Tx, 24));
+        fresh.SaveRules([TestWorkspace.Rule("QUIBBLE", TestWorkspace.Takeaway, -10)]);
+        Assert.Equal("QUIBBLE", Assert.Single(new HistorySuggester(fresh.Tree, fresh.Rows).Examples(fresh.Row(2).Tx, 24)).Tx.Description);
+
         var question = ModelPrompt.User(w.Row(4).Tx, w.Tree, history.Examples(w.Row(4).Tx, 24));
         Assert.Contains("\"BOOKNOOK\", money out, 1.00 EUR => Groceries > Supermarket", question);
     }

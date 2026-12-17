@@ -34,7 +34,7 @@ public static partial class ModelPrompt
         lasteaed, kool, huvikool, päiväkoti, koulu = kids' education; mänguasjad, lelut = toys; toidukaup, market, kauppa, selver, rimi, prisma, k-, s-market = supermarket
         resto, ravintola, kohvik, kahvila, grill, bistro = restaurant; pitsa, kebab, burger, wolt = takeaway; tankla, neste, circle k, alexela, abc, huoltoasema = fuel; parkla, parkimine, pysäköinti, park = parking; liising = car lease
         elekter, energia, sähkö = electricity; gaas = gas; vesi, veevärk = water; jäätmed, prügi, keskkonnateenused = waste; haldus, ühistu, remont, korteriühistu = home maintenance; aiand, lilled = garden or flowers; ehitus, mööbel, rauta = furniture and DIY; valve, turva = security
-        kindlustus, vakuutus = insurance; intress = loan interest; põhiosa, laen = loan principal; kuutasu, teenustasu = bank fee; pilet, lippu = tickets; kino = cinema; hotell, hotelli, majutus, camping = accommodation; laev, line = ferry
+        kindlustus, vakuutus = insurance; intress = loan interest; laen = loan; põhiosa = loan principal; kuutasu = monthly fee; teenustasu = service fee; pilet, lippu = tickets; kino = cinema; hotell, hotelli, majutus, camping = accommodation; laev, line = ferry
         """;
 
     public static string System(CategoryTree tree)
