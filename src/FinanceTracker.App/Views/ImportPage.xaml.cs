@@ -62,18 +62,23 @@ public sealed partial class ImportCard : ObservableObject
             string M(decimal amount) => Money.Format(amount, check.Currency);
             BlockTitle = $"Balance check failed for {account}";
             var isOnlyGaps = check.Difference == 0;
-            BlockText = isOnlyGaps ? "The running balance jumps in more than one place, and the jumps cancel out. Rows are probably missing. Nothing from this file was imported."
+            BlockText = check.HasUnreadRows && isOnlyGaps ? "Some rows of this account could not be read, so the statement isn't complete. Nothing from this file was imported."
+                : check.IsUnclear ? "Some balances are left out, and the rows could have been booked in more than one order. Without them the app can't tell which of your payments these are. Nothing from this file was imported."
+                : isOnlyGaps ? "The running balance jumps, so rows are probably missing. Nothing from this file was imported."
                 : $"Rows add up to {M(check.RowSum)} but the statement says {M(check.StatedChange)} ({M(Math.Abs(check.Difference))} missing). Nothing from this file was imported.";
-            ForcedText = isOnlyGaps ? "Imported with gaps in the running balance. Summary shows it under Sanity checks."
+            ForcedText = check.HasUnreadRows && isOnlyGaps ? "Imported without the rows that could not be read. Summary shows it under Sanity checks."
+                : check.IsUnclear ? "Imported with balances left out. Summary shows it under Sanity checks."
+                : isOnlyGaps ? "Imported with gaps in the running balance. Summary shows it under Sanity checks."
                 : $"Imported with a {M(Math.Abs(check.Difference))} difference. Summary shows it under Sanity checks.";
             AroundGap = file.RowsAroundGap(check).Select(r => new GapRow(r.Row, r.Missing, check.Currency)).ToList();
         }
         var problems = file.Result.Problems;
-        WarningText = string.Join(" ", new[]
+        WarningText = problems.Count switch
         {
-            file.DuplicateRows == 0 ? "" : $"{Ui.Rows(file.DuplicateRows)} {(file.DuplicateRows == 1 ? "was" : "were")} already imported and {(file.DuplicateRows == 1 ? "was" : "were")} skipped.",
-            problems.Count switch { 0 => "", 1 => problems[0].Message, _ => $"{Ui.Rows(problems.Count)} could not be read and were skipped." },
-        }.Where(t => t != ""));
+            0 => "",
+            1 => problems[0].Message,
+            _ => $"{Ui.Rows(problems.Count)} could not be read and were skipped.",
+        };
         Problems = problems.Take(ProblemsListed).Select(p => new ProblemLine(p)).ToList();
     }
 
@@ -96,7 +101,10 @@ public sealed partial class ImportCard : ObservableObject
                 : from == to ? $"{Ui.ShortDate(to)} {to.Year}" : $"{from.Day}–{Ui.ShortDate(to)} {to.Year}";
             var accounts = _file.Accounts.Select(a => a.Replace($"{_file.Bank} ", "")).ToList();
             var named = accounts.Count <= 3 ? string.Join(", ", accounts) : $"{string.Join(", ", accounts.Take(2))} and {accounts.Count - 2} more";
-            var fresh = _file.DuplicateRows > 0 ? $", {_file.NewRowIds.Count:N0} new" : "";
+            var isImported = _file.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings;
+            var fresh = !isImported || _file.DuplicateRows == 0 ? ""
+                : _file.NewRowIds.Count == 0 ? ", all already imported"
+                : $": {_file.NewRowIds.Count:N0} new, {_file.DuplicateRows:N0} already imported";
             return $"{_file.Bank} {named} · {range} · {Ui.Rows(_file.Rows.Count)}{fresh}";
         }
     }
@@ -118,6 +126,7 @@ public sealed partial class ImportCard : ObservableObject
         _ => "PillStyle",
     });
 
+    public Visibility HasRows => Ui.Show(_file.Rows.Count > 0);
     public Visibility IsBlocked => Ui.Show(_file.Status == ImportStatus.Blocked);
     public string BlockTitle { get; } = "";
     public string BlockText { get; } = "";
@@ -128,7 +137,7 @@ public sealed partial class ImportCard : ObservableObject
     public Visibility WasForced => Ui.Show(_file.WasForced);
     public string ForcedText { get; } = "";
 
-    public Visibility HasWarning => Ui.Show(WarningText != "" && _file.Status != ImportStatus.Blocked);
+    public Visibility HasWarning => Ui.Show(WarningText != "");
     public string WarningText { get; }
     public IReadOnlyList<ProblemLine> Problems { get; }
     public Visibility HasProblems => Ui.Show(Problems.Count > 0);
@@ -162,7 +171,7 @@ public sealed partial class ImportCard : ObservableObject
 
     public void UndoImportAnyway()
     {
-        new StatementImporter(AppServices.Workspace).UndoImportAnyway(_file);
+        new StatementImporter(AppServices.Workspace).UndoImportAnyway(_file, AppServices.ImportSession);
         _page.Refresh();
     }
 
@@ -213,13 +222,25 @@ public sealed partial class ImportPage : Page
         SessionPanel.Visibility = Ui.Show(session.Count > 0);
         SessionTitle.Text = $"This import · {(session.Count == 1 ? "1 file" : $"{session.Count} files")}";
 
-        var fresh = session.Sum(f => f.NewRowIds.Count);
-        var from = session.Count(f => f.NewRowIds.Count > 0);
+        var (added, sources) = NewInSession();
+        var (fresh, from) = (added.Count, sources.Count);
         var blocked = session.Where(f => f.Status is ImportStatus.Blocked or ImportStatus.NeedsAccount).Select(f => f.Name).ToList();
         Foot.Visibility = Ui.Show(session.Count > 0);
         FootText.Text = (fresh == 0 ? "No new rows." : $"{fresh:N0} new {(fresh == 1 ? "row" : "rows")} from {(from == 1 ? "1 file" : $"{from} files")}.")
             + (blocked.Count > 0 ? $" {string.Join(", ", blocked)} {(blocked.Count == 1 ? "is" : "are")} not imported." : "");
         SortButton.Content = fresh == 0 ? "See Review" : $"Categorise {fresh:N0} new {(fresh == 1 ? "row" : "rows")}";
+    }
+
+    // The rows the user has because of these files, and which of them brought them in. Looking back, as a file that
+    // was taken back or came later changes what the others added.
+    private static (IReadOnlySet<string> Ids, List<ImportedFile> From) NewInSession()
+    {
+        var session = AppServices.ImportSession;
+        var ids = AppServices.Workspace.AddedBy(session.SelectMany(f => f.StoredRowIds));
+        // A file can also add a row by taking the place of one that was there, which then shows on its own.
+        var stored = session.SelectMany(f => f.StoredRowIds).ToHashSet();
+        var hasOthers = !ids.All(stored.Contains);
+        return (ids, session.Where(f => f.StoredRowIds.Any(ids.Contains) || (hasOthers && f.NewRowIds.Count > 0)).ToList());
     }
 
     internal void ReadAgain(ImportedFile file, string account)
@@ -236,7 +257,7 @@ public sealed partial class ImportPage : Page
         foreach (var path in paths)
         {
             // Dropped again, perhaps after a fix: the new reading replaces the old card.
-            AppServices.ImportSession.RemoveAll(f => f.Path == path && f.NewRowIds.Count == 0);
+            AppServices.ImportSession.RemoveAll(f => f.Path == path && f.StoredRowIds.Count == 0);
             AppServices.ImportSession.Add(importer.Import(path, account));
         }
         ShowNewestMonth();
@@ -301,14 +322,14 @@ public sealed partial class ImportPage : Page
 
     private void Sort()
     {
-        _ids = AppServices.ImportSession.SelectMany(f => f.NewRowIds).ToHashSet();
+        var (ids, sources) = NewInSession();
+        _ids = ids.ToHashSet();
         if (_ids.Count == 0)
         {
             App.MainWindow.Go("review");
             return;
         }
-        var from = AppServices.ImportSession.Where(f => f.NewRowIds.Count > 0).Select(f => f.Name);
-        ProgressFiles.Text = $"{_ids.Count:N0} new rows from {string.Join(" and ", from)}";
+        ProgressFiles.Text = $"{_ids.Count:N0} new rows from {string.Join(" and ", sources.Select(f => f.Name))}";
         AppServices.Sorting.Start(_ids);
         ModelStep.Visibility = Ui.Show(AppServices.Sorting.IsRunning);
         FilesView.Visibility = Foot.Visibility = Visibility.Collapsed;

@@ -217,7 +217,9 @@ public sealed partial class SummaryPage : Page
         if (s.UntaggedSpending.Count > 0)
             yield return new SanityCheck($"{Ui.Rows(s.UntaggedSpending.Count)} of spending neither Shared nor Private", false, Ids(s.UntaggedSpending));
         foreach (var d in s.AcceptedDifferences)
-            yield return new SanityCheck(d.Amount == 0 ? $"{d.FileName} was imported with gaps in the running balance of {d.Account}"
+            yield return new SanityCheck(d is { Amount: 0, HasUnreadRows: true } ? $"{d.FileName} was imported without rows of {d.Account} that could not be read"
+                : d.IsUnclear ? $"{d.FileName} was imported without some balances of {d.Account}"
+                : d.Amount == 0 ? $"{d.FileName} was imported with gaps in the running balance of {d.Account}"
                 : $"{d.FileName} was imported with a {Money.Format(d.Amount, d.Currency)} difference in {d.Account}", false);
     }
 

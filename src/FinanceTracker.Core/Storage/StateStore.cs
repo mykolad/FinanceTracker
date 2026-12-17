@@ -92,11 +92,15 @@ public sealed class StateStore : IDisposable
 
     public IEnumerable<string> Kinds => _fields.Keys.Select(k => k.Kind).Distinct().ToList();
 
-    /// <summary>Saves edits made on this PC, all or nothing, and returns the ones that changed something.</summary>
-    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes)
+    /// <summary>Saves edits made on this PC, all or nothing, and returns them with their stamps.</summary>
+    /// <param name="amended">
+    /// Entries to correct without making them newer: just after the value they replace, so that everything that
+    /// was later than that still is.
+    /// </param>
+    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlySet<Entry>? amended = null)
     {
-        var changes = writes.Where(w => Get(w.Entry) != w.Value)
-            .Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value, NextStamp())).ToList();
+        var changes = writes.Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value,
+            amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{NextStamp()[..21]}{_writer}" : NextStamp())).ToList();
         Save(changes, toOutbox: GetMeta("syncFolder") is not null);
         return changes;
     }

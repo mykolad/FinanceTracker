@@ -6,7 +6,9 @@ using FinanceTracker.Storage;
 namespace FinanceTracker.Importing;
 
 /// <summary>An account's rows that don't add up to its statement, imported because the user said so.</summary>
-public sealed record AcceptedDifference(string Account, string Currency, decimal Amount);
+/// <param name="HasUnreadRows">Rows of the account couldn't be read, whether or not the others add up.</param>
+/// <param name="IsUnclear">The rows add up, but some of their balances are left out and can't be worked out.</param>
+public sealed record AcceptedDifference(string Account, string Currency, decimal Amount, bool HasUnreadRows = false, bool IsUnclear = false);
 
 /// <summary>One imported file, kept for the Summary's sanity checks.</summary>
 public sealed record ImportRecord(string Id, string FileName, string Bank, string ImportedAt, string From, string To,
@@ -24,9 +26,12 @@ public sealed class ImportedFile
     public StatementParseResult Result { get; init; } = new([], [], []);
 
     /// <summary>The file's rows with their ids, in file order.</summary>
-    public IReadOnlyList<Transaction> Rows { get; init; } = [];
+    public IReadOnlyList<Transaction> Rows { get; internal set; } = [];
     public int DuplicateRows { get; internal set; }
     public IReadOnlyList<string> NewRowIds { get; internal set; } = [];
+
+    /// <summary>The rows this file brought in, also those another statement had already.</summary>
+    public IReadOnlyList<string> StoredRowIds { get; internal set; } = [];
 
     /// <summary>For a file that doesn't say whose it is: the accounts it could be, likeliest first.</summary>
     public IReadOnlyList<string> AccountChoices { get; init; } = [];
@@ -46,8 +51,8 @@ public sealed class ImportedFile
     /// <summary>The rows either side of where an account's running balance jumps, for "Show rows".</summary>
     public IReadOnlyList<(Transaction? Row, decimal? Missing)> RowsAroundGap(BalanceCheck check, int around = 3)
     {
-        var rows = Rows.Where(r => r.Account == check.Account && r.Currency == check.Currency).ToList();
-        if (BalanceGap.Find(rows) is not { } gap)
+        var rows = (check.Rows ?? Rows.Where(r => r.Account == check.Account && r.Currency == check.Currency)).ToList();
+        if (BalanceGap.Find(rows, isOldestFirst: check.Rows is not null) is not { } gap)
             return rows.TakeLast(around * 2).Select(r => ((Transaction?)r, (decimal?)null)).ToList();
         var start = Math.Max(0, gap.Index - around);
         return rows[start..gap.Index].Select(r => ((Transaction?)r, (decimal?)null))
@@ -74,17 +79,35 @@ public sealed class StatementImporter(Workspace workspace)
     /// <summary>"Import anyway": the rows come in, and the Summary keeps showing the difference.</summary>
     public void ImportAnyway(ImportedFile file)
     {
+        // Nothing to bring in, and so nothing the Summary could warn about.
+        if (file.Rows.Count == 0)
+            return;
         file.WasForced = true;
         file.Status = ImportStatus.ImportedWithWarnings;
         Store(file);
     }
 
     /// <summary>Takes an "Import anyway" back.</summary>
-    public void UndoImportAnyway(ImportedFile file)
+    /// <param name="session">The other files imported with it. What they have too stays, and is theirs from now on.</param>
+    public void UndoImportAnyway(ImportedFile file, IEnumerable<ImportedFile>? session = null)
     {
+        var stored = file.StoredRowIds.ToHashSet();
+        var corrected = (file.Undo?.BankRows ?? []).Where(id => !stored.Contains(id)).ToHashSet();
+        var kept = new HashSet<string>();
+        var others = (session ?? []).Where(f => f != file && f.Undo is not null).ToList();
+        foreach (var other in others)
+        {
+            var shared = other.Rows.Select(r => r.Id).Where(id => stored.Contains(id) && kept.Add(id)).ToList();
+            other.StoredRowIds = [.. other.StoredRowIds, .. shared];
+            // A balance this file put right stays right when the other one says the same.
+            shared.AddRange(other.Rows.Where(r => corrected.Contains(r.Id) && !r.IsDoubtful && workspace.Transaction(r.Id)?.BalanceAfter == r.BalanceAfter)
+                .Select(r => r.Id).Where(kept.Add));
+            if (file.Undo is not null)
+                Workspace.HandOver(file.Undo, other.Undo!, shared.ToHashSet());
+        }
         if (file.Undo is { } undo)
-            workspace.Undo(undo);
-        (file.Undo, file.WasForced, file.Status, file.NewRowIds) = (null, false, ImportStatus.Blocked, []);
+            workspace.Undo(undo, kept, others.Select(f => f.Undo!).ToList());
+        (file.Undo, file.WasForced, file.Status, file.NewRowIds, file.StoredRowIds) = (null, false, ImportStatus.Blocked, [], []);
     }
 
     public ImportedFile Read(string path, string? account = null)
@@ -92,7 +115,7 @@ public sealed class StatementImporter(Workspace workspace)
         try
         {
             // The built-in formats first: a described format must not take over a bank the app knows.
-            IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), .. workspace.Formats.Values.Select(f => new CsvFormatParser(f, account))];
+            IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), .. workspace.Formats.Values.Select(f => new CsvFormatParser(f, account))];
             var parser = parsers.FirstOrDefault(p => p.CanParse(path));
             if (parser is null)
                 return Unrecognised(path, ImportStatus.Unrecognised);
@@ -111,8 +134,8 @@ public sealed class StatementImporter(Workspace workspace)
             }
 
             var result = parser.Read(path);
-            var ids = TransactionId.ForFile(result.Transactions);
-            var rows = result.Transactions.Select((t, i) => t.WithId(ids[i])).ToList();
+            var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
+            var rows = WithIds(result.Transactions.Select(t => failed.Contains((t.Account, t.Currency)) ? t.AsDoubtful() : t).ToList());
             // Right bank, but not one row in it: more likely a changed layout than an empty month.
             if (rows.Count == 0 && result.Problems.Count == 0 && !result.FailedChecks.Any())
                 return Unrecognised(path, ImportStatus.Unrecognised);
@@ -145,21 +168,34 @@ public sealed class StatementImporter(Workspace workspace)
         };
     }
 
+    private List<Transaction> WithIds(IReadOnlyList<Transaction> rows)
+    {
+        var ids = TransactionId.ForFile(rows, workspace.Transactions);
+        return rows.Select((t, i) => t.WithId(ids[i])).ToList();
+    }
+
     private void Store(ImportedFile file)
     {
+        // Other files can have come in since this one was read.
+        file.Rows = WithIds(file.Rows);
         var fresh = file.Rows.Where(r => !workspace.HasTransaction(r.Id)).ToList();
-        file.DuplicateRows = file.Rows.Count - fresh.Count;
-        if (file.DuplicateRows > 0)
-            file.Status = ImportStatus.ImportedWithWarnings;
-        file.NewRowIds = fresh.Select(r => r.Id).ToList();
+        // All are stored, but a row the user already has from another statement isn't new to them.
+        file.NewRowIds = workspace.Added(fresh);
+        file.StoredRowIds = fresh.Select(r => r.Id).ToList();
+        // Nothing to warn about: a statement of the whole year is imported again every month.
+        file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count;
         if (file.Rows.Count == 0)
             return;
         var record = new ImportRecord(
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
             file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
-            file.Rows.Count, fresh.Count, file.Result.Problems.Count,
-            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference))).ToList());
-        file.Undo = workspace.AddImport(record, fresh);
+            file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
+            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList());
+        // The balance is what tells a row from others. When this file's own balances add up, one worked out since
+        // the row first came in is added to it, and one that was wrong is replaced.
+        var completed = file.Rows.Where(r => r is { BalanceAfter: not null, IsDoubtful: false } && workspace.Transaction(r.Id) is { } known
+            && (known.BalanceAfter != r.BalanceAfter || known.IsDoubtful));
+        file.Undo = workspace.AddImport(record, fresh.Concat(completed));
     }
 }
