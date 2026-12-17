@@ -594,9 +594,19 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         foreach (var file in files)
             importer.ImportAnyway(file);
         Assert.Equal(7m, _workspace.Rows.Single(r => r.Tx.Description == "B").Tx.BalanceAfter);
+        // Its balances follow from each other, so nothing is known to be missing.
+        Assert.False(Assert.Single(files[1].Result.FailedChecks).HasGap);
         foreach (var file in laterFirst ? files.Reverse() : files)
             importer.UndoImportAnyway(file, files);
         Assert.Empty(_workspace.Rows);
+
+        // With a good file after them, the balance stays right.
+        var good = Write("good.csv", Statement("€7.00", "$9.00"));
+        importer.ImportAnyway(files[0]);
+        importer.ImportAnyway(files[1]);
+        var clean = Import(good);
+        importer.UndoImportAnyway(files[1], [.. files, clean]);
+        Assert.Equal(7m, _workspace.Rows.Single(r => r.Tx.Description == "B").Tx.BalanceAfter);
     }
 
     [Fact]

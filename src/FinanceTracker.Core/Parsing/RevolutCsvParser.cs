@@ -162,11 +162,11 @@ public sealed partial class RevolutCsvParser : IStatementParser
             var at = checks.FindIndex(c => (c.Account, c.Currency) == rows.Key);
             var hasAny = rows.Any(r => r.Tx.BalanceAfter is not null);
             var hasAll = rows.All(r => r.Tx.BalanceAfter is not null);
-            // A pocket that doesn't add up has failed already, and its rows aren't matched by their balances. What is
-            // still worth knowing is whether those jump, so they are checked against each other.
-            var isFailedPocket = hasAll && at >= 0 && RevolutAccounts.IsPocket(rows.First().Tx) && !checks[at].Passed;
+            // An account that doesn't add up to its summary has failed already. What is still worth knowing is whether
+            // its balances jump, so they are checked against each other.
+            var hasFailed = hasAll && at >= 0 && !checks[at].Passed;
             // The same goes for an account without a summary.
-            var isOnItsOwn = at < 0 || isFailedPocket;
+            var isOnItsOwn = at < 0 || hasFailed;
             var canCheck = isOnItsOwn ? hasAny : checks[at].Passed;
             decimal Opening(List<(Transaction Tx, int Index)> oldestFirst)
             {

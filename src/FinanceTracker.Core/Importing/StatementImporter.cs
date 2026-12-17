@@ -89,12 +89,16 @@ public sealed class StatementImporter(Workspace workspace)
     public void UndoImportAnyway(ImportedFile file, IEnumerable<ImportedFile>? session = null)
     {
         var stored = file.StoredRowIds.ToHashSet();
+        var corrected = (file.Undo?.BankRows ?? []).Where(id => !stored.Contains(id)).ToHashSet();
         var kept = new HashSet<string>();
         var others = (session ?? []).Where(f => f != file && f.Undo is not null).ToList();
         foreach (var other in others)
         {
             var shared = other.Rows.Select(r => r.Id).Where(id => stored.Contains(id) && kept.Add(id)).ToList();
             other.StoredRowIds = [.. other.StoredRowIds, .. shared];
+            // A balance this file put right stays right when the other one says the same.
+            shared.AddRange(other.Rows.Where(r => corrected.Contains(r.Id) && !r.IsDoubtful && workspace.Transaction(r.Id)?.BalanceAfter == r.BalanceAfter)
+                .Select(r => r.Id).Where(kept.Add));
             if (file.Undo is not null)
                 Workspace.HandOver(file.Undo, other.Undo!, shared.ToHashSet());
         }

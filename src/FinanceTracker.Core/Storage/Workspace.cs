@@ -24,6 +24,9 @@ public sealed class UndoStep
     /// <summary>What was written to the fields of rows.</summary>
     internal Dictionary<Entry, string?> Values { get; } = [];
 
+    /// <summary>The bank rows it wrote, new ones and ones it put right.</summary>
+    internal IEnumerable<string> BankRows => Written.Keys.Where(e => e.Kind is "tx" or "briefTx").Select(e => e.Id).Distinct();
+
     /// <summary>The stamps those entries had before, where they had one.</summary>
     internal Dictionary<Entry, string> Replaced { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
