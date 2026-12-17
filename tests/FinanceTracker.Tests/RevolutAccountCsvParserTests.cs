@@ -609,8 +609,10 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Equal(7m, _workspace.Rows.Single(r => r.Tx.Description == "B").Tx.BalanceAfter);
     }
 
-    [Fact]
-    public void Rows_of_two_imports_go_when_both_are_taken_back()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Rows_of_two_imports_go_when_both_are_taken_back(bool laterFirst)
     {
         var importer = new StatementImporter(_workspace);
         var text = File.ReadAllText(RevolutSample).Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"");
@@ -618,10 +620,15 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         importer.ImportAnyway(first);
         importer.ImportAnyway(second);
         var rows = _workspace.Rows.Count;
+        if (laterFirst)
+            (first, second) = (second, first);
         importer.UndoImportAnyway(first, [first, second]);
         Assert.Equal(rows, _workspace.Rows.Count);
+        // The Summary goes on saying that it didn't add up, for as long as the rows are there.
+        Assert.Single(_workspace.Imports);
         importer.UndoImportAnyway(second, [first, second]);
         Assert.Empty(_workspace.Rows);
+        Assert.Empty(_workspace.Imports);
     }
 
     [Fact]

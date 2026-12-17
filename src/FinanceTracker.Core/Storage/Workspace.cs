@@ -277,7 +277,10 @@ public sealed partial class Workspace : IDisposable
     /// </summary>
     internal static void HandOver(UndoStep from, UndoStep to, IReadOnlySet<string> rowIds)
     {
-        foreach (var (entry, value) in from.Previous.Where(p => p.Entry.Kind is Tx or BriefTx && rowIds.Contains(p.Entry.Id)))
+        // The same file imported twice has one record, which is the later import's.
+        bool IsShared(Entry entry) => entry.Kind is Tx or BriefTx ? rowIds.Contains(entry.Id)
+            : entry.Kind == Import && to.Written.TryGetValue(entry, out var later) && from.Written.TryGetValue(entry, out var sooner) && string.CompareOrdinal(later, sooner) > 0;
+        foreach (var (entry, value) in from.Previous.Where(p => IsShared(p.Entry)))
         {
             // Where the second wrote the row as well, what was there before it was the first one's.
             to.Previous.RemoveAll(p => p.Entry == entry);
@@ -293,7 +296,7 @@ public sealed partial class Workspace : IDisposable
     {
         // Something said about the row since then stays.
         // So does a bank row that another import has brought in again, with a balance that was put right.
-        bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx && step.Written.TryGetValue(entry, out stamp)))
+        bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx or Import && step.Written.TryGetValue(entry, out stamp)))
             || _store.StampOf(entry) == stamp;
         // Or a field of a row that says something else by now, such as a tag from another PC. By value, as undoing a
         // later edit brings this one's back under a new stamp.
@@ -305,7 +308,7 @@ public sealed partial class Workspace : IDisposable
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
-        foreach (var change in written.Where(c => c.Kind is Tx or BriefTx))
+        foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
         {
             foreach (var other in earlier ?? [])
             {
