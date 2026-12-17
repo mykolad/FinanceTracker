@@ -60,7 +60,12 @@ public sealed record AppRule
     public bool SameAs(AppRule other) =>
         this == other with { Conditions = Conditions, ChangedAt = ChangedAt, Unknown = Unknown }
         && Conditions.Count == other.Conditions.Count
-        && Conditions.Zip(other.Conditions).All(p => p.First.Field == p.Second.Field && p.First.Op == p.Second.Op && p.First.Values.SequenceEqual(p.Second.Values));
+        && Conditions.Zip(other.Conditions).All(p => p.First.Field == p.Second.Field && p.First.Op == p.Second.Op && p.First.Values.SequenceEqual(p.Second.Values)
+            && HasSame(p.First.Unknown, p.Second.Unknown))
+        && HasSame(Unknown, other.Unknown);
+
+    private static bool HasSame(Dictionary<string, JsonElement>? a, Dictionary<string, JsonElement>? b) =>
+        (a?.Count ?? 0) == (b?.Count ?? 0) && (a is null || a.All(x => b!.TryGetValue(x.Key, out var y) && JsonElement.DeepEquals(x.Value, y)));
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..12];
 

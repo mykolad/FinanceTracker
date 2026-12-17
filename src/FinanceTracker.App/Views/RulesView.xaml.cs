@@ -329,6 +329,12 @@ public sealed partial class RulesView : UserControl
     {
         if (_isFilling || _draft is null)
             return;
+        // The controls can't show all of such a rule, so a draft built from them would be missing a part.
+        if (_draft.NeedsNewerApp)
+        {
+            _previewTimer.Start();
+            return;
+        }
         // Filling a text box reports its change after the filling is over.
         var rule = FromControls();
         if (RuleText.Sentence(rule, Data.Tree, Money.Base).SequenceEqual(RuleText.Sentence(_draft, Data.Tree, Money.Base)) && rule.Name == _draft.Name)

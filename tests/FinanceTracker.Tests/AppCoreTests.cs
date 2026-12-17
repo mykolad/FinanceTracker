@@ -460,6 +460,48 @@ public class SyncTests : IDisposable
     }
 
     [Fact]
+    public void Edits_made_at_the_same_moment_on_two_copies_end_up_the_same()
+    {
+        var (first, second) = (Path.Combine(_folder, "first.db"), Path.Combine(_folder, "second.db"));
+        var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z");
+        using (var w = new Workspace(new StateStore(first, () => clock)))
+        {
+            TestWorkspace.Add(w, Tx(-10m, "SHOP"));
+            w.Sync.Connect(Path.Combine(_folder, "shared"));
+            Sync(w);
+        }
+        File.Copy(first, second);
+        clock = clock.AddMinutes(1);
+        using var a = new Workspace(new StateStore(first, () => clock));
+        using var b = new Workspace(new StateStore(second, () => clock));
+        a.SetCategory(["r0"], TestWorkspace.Supermarket);
+        b.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Sync(a); Sync(b); Sync(a);
+        Assert.Equal(a.Row(0).CategoryId, b.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void A_condition_added_by_a_newer_version_makes_it_another_rule()
+    {
+        static AppRule Read(string json) => System.Text.Json.JsonSerializer.Deserialize<AppRule>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        var known = Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"]}]}""");
+        var inCondition = Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"],"new":{"a":[1]}}]}""");
+        var inRule = Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"]}],"new":1}""");
+        Assert.True(inCondition.SameAs(Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"],"new":{"a":[1]}}]}""")));
+        Assert.False(inCondition.SameAs(Read("""{"id":"a","conditions":[{"field":"text","op":"is","values":["X"],"new":{"a":[2]}}]}""")));
+        Assert.False(known.SameAs(inCondition));
+        Assert.False(inCondition.SameAs(known));
+        Assert.False(inRule.SameAs(known));
+
+        // Saving the rule as it was before the condition arrived doesn't take the condition away.
+        var store = new StateStore(":memory:");
+        store.Apply([new Change("rule", "a", "doc", """{"id":"a","conditions":[{"field":"text","op":"is","values":["X"]}],"new":1}""", $"{1000:D15}-00000-newer")]);
+        using var w = new Workspace(store);
+        w.SaveRules([known with { Name = "Renamed" }]);
+        Assert.True(w.Rules.Single(r => r.Id == "a").NeedsNewerApp);
+    }
+
+    [Fact]
     public void A_backup_put_back_catches_up_with_what_this_PC_had_sent()
     {
         var (path, backup) = (Path.Combine(_folder, "data.db"), Path.Combine(_folder, "backup.db"));
