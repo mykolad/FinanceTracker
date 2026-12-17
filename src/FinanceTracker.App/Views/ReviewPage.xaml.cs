@@ -313,10 +313,12 @@ public sealed partial class ReviewPage : Page
             row.IsTicked = false;
         var ids = rows.Select(r => r.Id).ToHashSet();
         _changed.UnionWith(ids);
-        // All of a merchant that goes one way teaches the app; ticked rows are about themselves.
-        var forLater = ticked.Count == 0 && !Teaching.IsMixed(Data.Rows, rows[0].Tx, categoryId, tag, ids);
+        // All of a merchant that goes one way teaches the app; ticked rows are about themselves. The search and the
+        // month can keep some of it out of sight, and a rule would change those unseen.
+        var others = ticked.Count > 0 ? 0 : Teaching.Others(Data.Rows, rows[0].Tx, categoryId, tag, ids).Count;
+        var forLater = ticked.Count == 0 && others == 0 && !Teaching.IsMixed(Data.Rows, rows[0].Tx, categoryId, tag, ids);
         var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, forLater);
-        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is null ? "" : " Later ones will be too.")}", undo);
+        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo);
     }
 
     private void OnShowGroup(object sender, RoutedEventArgs e)

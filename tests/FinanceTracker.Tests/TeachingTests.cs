@@ -108,6 +108,18 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Rows_out_of_sight_that_a_rule_would_change_are_found()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(2, 1, -60m, "QUIBBLE"), On(2, 2, -70m, "QUIBBLE"), On(2, 3, 5m, "QUIBBLE"), On(2, 4, -5m, "BOOKNOOK"));
+        w.SetCategory(["r2"], Takeaway);
+        var chosen = new HashSet<string> { "r0" };
+        Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen).Select(r => r.Id));
+        w.SetCategory(["r1"], Fuel);
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen));
+        Assert.NotEmpty(Teaching.Others(w.Rows, w.Row(0).Tx, null, "Other", chosen));
+    }
+
+    [Fact]
     public void A_merchant_that_goes_two_ways_gets_no_rule()
     {
         using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(2, 1, -60m, "QUIBBLE"));

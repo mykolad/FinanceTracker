@@ -26,6 +26,14 @@ public static class Teaching
             && (r.IsSplit ? !r.IsFromPastChoices : (categoryId is not null && r.CategoryId != categoryId) || (tag is not null && r.Tag != tag)));
 
     /// <summary>
+    /// The merchant's rows that aren't among the ones being filed and that a rule for all of it would change.
+    /// </summary>
+    /// <param name="categoryId">Null when the category isn't part of the choice, and the same for the tag.</param>
+    public static IReadOnlyList<LedgerRow> Others(IReadOnlyList<LedgerRow> rows, Transaction of, string? categoryId, string? tag, IReadOnlySet<string> chosen) =>
+        rows.Where(r => !chosen.Contains(r.Id) && IsSameMerchant(r.Tx, of) && (!r.IsSplit || r.IsFromPastChoices)
+            && ((categoryId is not null && !r.IsUserCategory && !r.IsLeftOpen && r.CategoryId != categoryId) || (tag is not null && !r.IsUserTag && r.Tag != tag))).ToList();
+
+    /// <summary>
     /// Rows like one the user just filed, in any month, that are filed otherwise and not by the user's own hand.
     /// </summary>
     /// <param name="isMixed">The merchant goes different ways, so only amounts like this one are alike.</param>

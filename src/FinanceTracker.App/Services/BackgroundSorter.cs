@@ -19,6 +19,7 @@ internal sealed class BackgroundSorter
     private readonly HashSet<string> _seen = [];
     private readonly Dictionary<(string, bool), Suggestion?> _answers = [];
     private CancellationTokenSource? _stop;
+    private Task _run = Task.CompletedTask;
 
     public bool IsRunning => _stop is not null;
 
@@ -44,7 +45,7 @@ internal sealed class BackgroundSorter
             return;
         (Done, Problem) = (0, null);
         _stop = new CancellationTokenSource();
-        _ = RunAsync(_stop.Token);
+        _run = RunAsync(_stop.Token);
     }
 
     /// <summary>Stops after the merchant being looked at. What was found is kept.</summary>
@@ -52,6 +53,13 @@ internal sealed class BackgroundSorter
     {
         _wanted.Clear();
         _stop?.Cancel();
+    }
+
+    /// <summary>Stops, and waits until the model is out of memory.</summary>
+    public Task StopAsync()
+    {
+        Stop();
+        return _run;
     }
 
     // Under the ids they are shown with now, as a fuller statement can have come in since.
