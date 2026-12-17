@@ -47,12 +47,16 @@ public static class LedgerBuilder
         var assignment = input.Assignments.GetValueOrDefault(tx.Id, Assignment.None);
         var categoryId = tree.Leaf(assignment.Category)?.Id;
         var userChose = categoryId is not null;
+        // A choice still stands when its category is gone, or when it was to leave the row
+        // Uncategorized: a rule filling in would replace the user's decision without a word.
+        var isLeftOpen = assignment.Category is not null && !userChose;
+        var isLost = isLeftOpen && assignment.Category != Assignment.Uncategorized;
         var source = userChose ? RowSource.You : RowSource.None;
-        var reason = userChose ? "You chose this category." : "";
+        var reason = userChose ? "You chose this category." : isLost ? "The category you chose was deleted." : "";
         var ruleName = "";
         var confidence = Confidence.High;
 
-        if (!userChose)
+        if (!userChose && !isLeftOpen)
         {
             if (categoryRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, null))?.Rule is { } rule)
             {
@@ -91,7 +95,8 @@ public static class LedgerBuilder
             IsReviewed = assignment.Reviewed,
             Suggestion = assignment.Suggestion,
             Split = split,
-            LostCategory = assignment.Category is not null && categoryId is null,
+            LostCategory = isLost,
+            IsLeftOpen = isLeftOpen,
         };
         row.Parts = split.Count == 0
             ? [new LedgerPart(row, categoryId, sectionId, tag, tx.Amount)]

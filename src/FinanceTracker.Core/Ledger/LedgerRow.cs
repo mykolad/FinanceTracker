@@ -14,6 +14,9 @@ public sealed record Assignment
 {
     public static readonly Assignment None = new();
 
+    /// <summary>The category of a row the user wants Uncategorized, which is not the same as having said nothing.</summary>
+    public const string Uncategorized = "-";
+
     public string? Category { get; init; }
     public string? Tag { get; init; }
     public bool Reviewed { get; init; }
@@ -53,6 +56,9 @@ public sealed class LedgerRow
 
     /// <summary>The category the user chose no longer exists, such as one deleted on another PC.</summary>
     public bool LostCategory { get; init; }
+
+    /// <summary>The user decided about this row and it ended up Uncategorized, so no rule or suggestion may step in.</summary>
+    public bool IsLeftOpen { get; init; }
 
     public bool IsTransfer => SectionId == CategoryTree.Transfers && !IsSplit;
 

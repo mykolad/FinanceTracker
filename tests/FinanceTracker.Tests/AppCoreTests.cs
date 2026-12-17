@@ -133,7 +133,7 @@ public class ImportTests : IDisposable
         Assert.Equal((-1204.10m, -1214.10m, -10m), (check.RowSum, check.StatedChange, check.Difference));
         Assert.Empty(_workspace.Rows);
 
-        var around = file.RowsAroundGap(check.Account);
+        var around = file.RowsAroundGap(check);
         Assert.Equal(-10m, around.Single(r => r.Row is null).Missing);
         Assert.Equal("StreamPlus", around[^1].Row!.Description);
 

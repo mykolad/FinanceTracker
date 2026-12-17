@@ -74,7 +74,7 @@ public sealed partial class Workspace
 
     public UndoStep SetDefaultTag(string id, string? tag) => Commit([Set(Node, id, "tag", tag)]);
 
-    public UndoStep SetDefaultTags(IEnumerable<(string Id, string Tag)> tags) => Commit(tags.Select(t => Set(Node, t.Id, "tag", t.Tag)));
+    public UndoStep SetDefaultTags(IEnumerable<(string Id, string? Tag)> tags) => Commit(tags.Select(t => Set(Node, t.Id, "tag", t.Tag)));
 
     /// <summary>Puts a node under another parent of the same level, at a position among its children.</summary>
     public UndoStep MoveNode(string id, string parentId, int index)
@@ -147,7 +147,7 @@ public sealed partial class Workspace
         foreach (var (id, a) in _assignments)
         {
             if (Goes(a.Category))
-                yield return Set(Assign, id, "category", New(a.Category));
+                yield return Set(Assign, id, "category", New(a.Category) ?? Assignment.Uncategorized);
             if (a.Suggestion is { } s && Goes(s.CategoryId))
                 yield return Set(Assign, id, "suggestion", New(s.CategoryId) is { } target ? s with { CategoryId = target } : null);
             if (a.Split is { } split && split.Any(l => Goes(l.CategoryId)))
@@ -178,8 +178,7 @@ public sealed partial class Workspace
         {
             foreach (var row in Rows.Where(r => !r.IsUserCategory && r.Source is RowSource.Rule or RowSource.Learned && Goes(r.CategoryId)))
             {
-                if (New(row.CategoryId) is { } target)
-                    yield return Set(Assign, row.Id, "category", target);
+                yield return Set(Assign, row.Id, "category", New(row.CategoryId) ?? Assignment.Uncategorized);
             }
         }
     }

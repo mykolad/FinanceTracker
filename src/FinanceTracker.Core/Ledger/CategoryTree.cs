@@ -115,15 +115,23 @@ public sealed class CategoryTree
             ? $"'{name.Trim()}' already exists." : null;
     }
 
+    /// <summary>
+    /// Categories that share a name, which two PCs can each add before they sync. Neither the report
+    /// nor the JSON files can tell them apart, so nothing is exported until one is renamed or merged.
+    /// </summary>
+    public string? NameCollision =>
+        FixedSections.SelectMany(s => Children(s.Id)).GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+            .Where(g => g.Count() > 1).Select(g => string.Join(" and ", g.Select(c => Path(c.Id)))).FirstOrDefault();
+
     /// <summary>The tree in the form the Excel writer and the JSON files use, with Uncategorized added.</summary>
     public CategoriesConfig ToConfig()
     {
+        if (NameCollision is { } collision)
+            throw new InvalidOperationException($"Two categories have the same name: {collision}.");
         var config = new CategoriesConfig();
-        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var section in FixedSections)
         {
-            // Two PCs can each add a category of the same name; the report can only hold one.
-            config.Categories[section.Name] = Children(section.Id).Where(c => used.Add(c.Name))
+            config.Categories[section.Name] = Children(section.Id)
                 .ToDictionary(c => c.Name, c => Children(c.Id).Select(s => s.Name).Distinct().ToList());
         }
         config.Categories[Categorizer.SpendingSection][Categorizer.UncategorizedCategory] = [Categorizer.UncategorizedSubcategory];

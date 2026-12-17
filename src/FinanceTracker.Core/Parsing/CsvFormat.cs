@@ -132,13 +132,13 @@ public sealed class CsvFormatParser(CsvFormat format) : IStatementParser
     }
 
     // A flat table states no opening balance, but a running balance that jumps still shows a missing row.
-    private static List<BalanceCheck> BalanceChecks(List<Transaction> rows)
-    {
-        if (BalanceGap.Find(rows) is not { } gap)
-            return [];
-        var sum = rows.Sum(r => r.Amount);
-        return [new BalanceCheck(rows[0].Account, rows[0].Currency, 0m, sum + gap.Missing, sum)];
-    }
+    // Each currency has a balance of its own.
+    private static List<BalanceCheck> BalanceChecks(List<Transaction> rows) =>
+        rows.GroupBy(r => (r.Account, r.Currency)).Where(g => BalanceGap.Find(g.ToList()) is not null).Select(g =>
+        {
+            var sum = g.Sum(r => r.Amount);
+            return new BalanceCheck(g.Key.Account, g.Key.Currency, 0m, sum + BalanceGap.TotalMissing(g.ToList()), sum);
+        }).ToList();
 
     private static string Optional(DelimitedRecord row, int? column) => column is { } c ? row.At(c) : "";
 

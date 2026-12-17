@@ -76,8 +76,8 @@ public static class RuleText
             Plain("…");
         if (rule.Kind == RuleKind.Tag)
         {
-            Plain(" → tag ");
-            Token(rule.Tag ?? "");
+            Plain(rule.Tag is null ? " → leave " : " → tag ");
+            Token(rule.Tag ?? "untagged");
         }
         else if (tree.Leaf(rule.CategoryId) is { } leaf)
         {

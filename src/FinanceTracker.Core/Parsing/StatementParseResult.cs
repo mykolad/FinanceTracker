@@ -54,13 +54,22 @@ public static class BalanceGap
     /// </summary>
     public static (int Index, decimal Missing)? Find(IReadOnlyList<Transaction> rows)
     {
-        if (rows.Count < 2 || rows.Any(r => r.BalanceAfter is null))
-            return null;
-        var oldestFirst = Steps(rows, (previous, row) => row.BalanceAfter!.Value - previous.BalanceAfter!.Value - row.Amount);
-        var newestFirst = Steps(rows, (previous, row) => previous.BalanceAfter!.Value - row.BalanceAfter!.Value - previous.Amount);
-        var steps = oldestFirst.Count(s => s == 0) >= newestFirst.Count(s => s == 0) ? oldestFirst : newestFirst;
+        var steps = Steps(rows);
         var index = steps.FindIndex(s => s != 0);
         return index < 0 ? null : (index + 1, steps[index]);
+    }
+
+    /// <summary>What is missing over all the gaps together.</summary>
+    public static decimal TotalMissing(IReadOnlyList<Transaction> rows) => Steps(rows).Sum();
+
+    // How far each balance is from following the one before it. Empty when there are no balances to go by.
+    private static List<decimal> Steps(IReadOnlyList<Transaction> rows)
+    {
+        if (rows.Count < 2 || rows.Any(r => r.BalanceAfter is null))
+            return [];
+        var oldestFirst = Steps(rows, (previous, row) => row.BalanceAfter!.Value - previous.BalanceAfter!.Value - row.Amount);
+        var newestFirst = Steps(rows, (previous, row) => previous.BalanceAfter!.Value - row.BalanceAfter!.Value - previous.Amount);
+        return oldestFirst.Count(s => s == 0) >= newestFirst.Count(s => s == 0) ? oldestFirst : newestFirst;
     }
 
     private static List<decimal> Steps(IReadOnlyList<Transaction> rows, Func<Transaction, Transaction, decimal> gap) =>

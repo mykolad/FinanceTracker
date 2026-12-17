@@ -14,7 +14,11 @@ internal static class AppServices
         Environment.GetEnvironmentVariable("FINANCETRACKER_DATA_FOLDER") is { Length: > 0 } folder ? folder
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FinanceTracker"))).FullName;
 
-    public static Workspace Workspace { get; } = new(new StateStore(Path.Combine(DataFolder, "data.db")));
+    // Opened on first use, not with this class: a second launch reads DataFolder to find the running
+    // app, and must not touch its database.
+    private static readonly Lazy<Workspace> OpenWorkspace = new(() => new Workspace(new StateStore(Path.Combine(DataFolder, "data.db"))));
+
+    public static Workspace Workspace => OpenWorkspace.Value;
 
     public static SyncService Sync { get; } = new();
 

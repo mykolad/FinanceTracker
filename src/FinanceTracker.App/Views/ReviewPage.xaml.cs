@@ -216,6 +216,15 @@ public sealed partial class ReviewPage : Page
 
     private void Ask(ReviewRow row, UndoStep change)
     {
+        // Now a transfer, or no longer one: the row is in the other view, so its Undo goes above the list.
+        if (!_shown.Contains(row))
+        {
+            var now = Data.Rows.First(r => r.Id == row.Id);
+            _bulk = change;
+            BulkBar.Message = $"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.";
+            BulkBar.IsOpen = true;
+            return;
+        }
         // Nothing to remember until the row has a category.
         if (row.Row.CategoryId is null)
         {

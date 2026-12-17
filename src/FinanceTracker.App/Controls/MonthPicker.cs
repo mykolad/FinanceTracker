@@ -19,7 +19,12 @@ public sealed partial class MonthPicker : UserControl
         _label.Click += (_, _) => ShowMonths();
         Content = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Left, Children = { previous, _label, next } };
         Show();
+        // Until the user picks one the month is the newest there is, and a sync can bring a newer one.
+        Loaded += (_, _) => AppServices.Workspace.Changed += OnDataChanged;
+        Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
     }
+
+    private void OnDataChanged(object? sender, EventArgs e) => Show();
 
     public event EventHandler? Changed;
 

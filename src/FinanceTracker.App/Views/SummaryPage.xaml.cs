@@ -11,15 +11,14 @@ namespace FinanceTracker.App.Views;
 /// <summary>One of the four figures at the top, against the month before.</summary>
 public sealed class Kpi
 {
-    public Kpi(string label, decimal value, decimal? previous, string previousMonth)
+    /// <param name="isOutflow">Money going out, where a larger negative figure is more, not less.</param>
+    public Kpi(string label, decimal value, decimal? previous, string previousMonth, bool isOutflow = false)
     {
         Label = label;
         Value = Money.Base(value);
         ValueStyle = Ui.Style(value > 0 ? "IncomingKpiStyle" : "KpiStyle");
         if (previous is not { } before)
             return;
-        // Spending is negative, and "more" is about how much was spent, not about the number line.
-        var isOutflow = value < 0 || (value == 0 && before < 0);
         var change = isOutflow ? before - value : value - before;
         Change = change == 0 ? $"Same as {previousMonth}" : $"{Money.Base(Math.Abs(change))} {(change > 0 ? "more" : "less")} than {previousMonth}";
         ChangeGlyph = change > 0 ? "" : "";
@@ -174,8 +173,8 @@ public sealed partial class SummaryPage : Page
         Kpis.ItemsSource = new[]
         {
             new Kpi("Income", s.Income, p?.Income, previousMonth.Name),
-            new Kpi("Spending", s.Spending, p?.Spending, previousMonth.Name),
-            new Kpi("Investments", s.Investments, p?.Investments, previousMonth.Name),
+            new Kpi("Spending", s.Spending, p?.Spending, previousMonth.Name, isOutflow: true),
+            new Kpi("Investments", s.Investments, p?.Investments, previousMonth.Name, isOutflow: true),
             new Kpi("Net (excl. transfers)", s.Net, p?.Net, previousMonth.Name),
         };
         ShowSplit(s.SpendingByCategory);

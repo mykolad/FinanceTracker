@@ -89,8 +89,8 @@ public static partial class ModelPrompt
     private static string? Find(CategoryTree tree, string name)
     {
         bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
-        if (tree.Leaves.FirstOrDefault(l => Same(Name(tree, l.Id), name)) is { } exact)
-            return exact.Id;
+        if (tree.Leaves.Where(l => Same(Name(tree, l.Id), name)).ToList() is { Count: > 0 } exact)
+            return exact.Count == 1 ? exact[0].Id : null;
         return tree.Leaves.Where(l => Same(l.Name, name)).ToList() is [var only] ? only.Id : null;
     }
 

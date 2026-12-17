@@ -13,6 +13,11 @@ internal static class ExportDialog
 {
     public static async Task RunAsync(YearMonth month)
     {
+        if (AppServices.Workspace.Tree.NameCollision is { } collision)
+        {
+            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one under Rules › Categories, then export again.");
+            return;
+        }
         // Read again first: it may have been bought, or refunded, since the app started.
         await StoreLicense.RefreshAsync();
         if (StoreLicense.IsPurchased)

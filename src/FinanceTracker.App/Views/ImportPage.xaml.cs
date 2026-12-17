@@ -61,7 +61,7 @@ public sealed partial class ImportCard : ObservableObject
             BlockTitle = $"Balance check failed for {account}";
             BlockText = $"Rows add up to {M(check.RowSum)} but the statement says {M(check.StatedChange)} ({M(Math.Abs(check.Difference))} missing). Nothing from this file was imported.";
             ForcedText = $"Imported with a {M(Math.Abs(check.Difference))} difference. Summary shows it under Sanity checks.";
-            AroundGap = file.RowsAroundGap(check.Account).Select(r => new GapRow(r.Row, r.Missing, check.Currency)).ToList();
+            AroundGap = file.RowsAroundGap(check).Select(r => new GapRow(r.Row, r.Missing, check.Currency)).ToList();
         }
         var problems = file.Result.Problems;
         WarningText = string.Join(" ", new[]

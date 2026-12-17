@@ -30,7 +30,6 @@ public sealed partial class RevolutCsvParser : IStatementParser
         var transactions = new List<Transaction>();
         var problems = new List<RowProblem>();
         var balances = new Dictionary<string, (decimal? Opening, decimal? Closing)>();
-        var accounts = new List<(string Name, string Currency)>();
 
         var inTxSection = false;
         var account = "";
@@ -38,6 +37,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
         var inTable = false;
         var inBalanceTable = false;
         var summaryAccount = "";
+        var isCurrentAccounts = true;
         var sourceFile = Path.GetFileName(path);
 
         foreach (var record in rows)
@@ -65,6 +65,14 @@ public sealed partial class RevolutCsvParser : IStatementParser
 
             if (!inTxSection)
             {
+                // Funds and investments have summaries of their own, and their rows aren't imported.
+                if (c0.EndsWith(" Summaries", StringComparison.Ordinal))
+                {
+                    isCurrentAccounts = c0 == "Current Accounts Summaries";
+                    (summaryAccount, inBalanceTable) = ("", false);
+                }
+                if (!isCurrentAccounts)
+                    continue;
                 ReadBalances(row, isHeading ? c0 : null, balances, ref summaryAccount, ref inBalanceTable);
                 continue;
             }
@@ -74,7 +82,6 @@ public sealed partial class RevolutCsvParser : IStatementParser
             {
                 account = heading.Groups[1].Value.Trim();
                 currency = heading.Groups[2].Value;
-                accounts.Add((account, currency));
                 inTable = false;
                 continue;
             }
@@ -127,11 +134,14 @@ public sealed partial class RevolutCsvParser : IStatementParser
             });
         }
 
+        // Every account the summary names, not only those with a table further down: a file cut off
+        // between two tables has to fail the check of the account that is missing.
         var checks = new List<BalanceCheck>();
-        foreach (var (name, accountCurrency) in accounts.Distinct())
+        foreach (var (key, stated) in balances)
         {
-            if (balances.GetValueOrDefault($"{name} ({accountCurrency})") is not ({ } opening, { } closing))
+            if (stated is not ({ } opening, { } closing) || AccountHeading().Match(key) is not { Success: true } named)
                 continue;
+            var (name, accountCurrency) = (named.Groups[1].Value.Trim(), named.Groups[2].Value);
             var accountName = AccountName(name, accountCurrency);
             checks.Add(new BalanceCheck(accountName, accountCurrency, opening, closing,
                 transactions.Where(t => t.Account == accountName).Sum(t => t.Amount)));

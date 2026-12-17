@@ -164,7 +164,11 @@ public sealed partial class RulesView : UserControl
         }
         else if (!_isDirty && !_isNew)
         {
-            _draft = Data.Rules.First(r => r.Id == _draft.Id);
+            // Changed elsewhere, such as on another PC: the boxes have to show it too, or the next
+            // edit would write the old conditions back.
+            var stored = Data.Rules.First(r => r.Id == _draft.Id);
+            if (!stored.SameAs(_draft))
+                Start(stored, isNew: false);
         }
         _stats = RuleAnalysis.Analyse(Data.Rows, Data.Tree, Data.Rules, Kind);
         CategoryKind.Content = $"Category rules ({Data.Rules.Count(r => r.Kind == RuleKind.Category)})";
@@ -310,7 +314,7 @@ public sealed partial class RulesView : UserControl
             AmountMin = Money.TryParse(FromBox.Text, out var min) ? Math.Abs(min) : null,
             AmountMax = Money.TryParse(ToBox.Text, out var max) ? Math.Abs(max) : null,
             CategoryId = _draft.Kind == RuleKind.Category ? FileAs.SelectedId : null,
-            Tag = _draft.Kind == RuleKind.Tag ? TagShared.IsChecked == true ? Tags.Shared : Tags.Private : null,
+            Tag = TagShared.IsChecked == true ? Tags.Shared : TagPrivate.IsChecked == true ? Tags.Private : null,
         };
     }
 
@@ -327,7 +331,11 @@ public sealed partial class RulesView : UserControl
         // Filling a text box reports its change after the filling is over.
         var rule = FromControls();
         if (RuleText.Sentence(rule, Data.Tree, Money.Base).SequenceEqual(RuleText.Sentence(_draft, Data.Tree, Money.Base)) && rule.Name == _draft.Name)
+        {
+            // An amount that can't be read leaves the sentence as it was, and still has to be pointed out.
+            _previewTimer.Start();
             return;
+        }
         _draft = rule;
         _isDirty = true;
         SavedBar.IsOpen = false;
@@ -441,7 +449,7 @@ public sealed partial class RulesView : UserControl
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        if (_draft is not { } rule)
+        if (_draft is not { } rule || Problem(rule) is not null)
             return;
         var before = Data.Rows.ToDictionary(r => r.Id, r => (r.CategoryId, r.Tag));
         (_isNew, _isDirty) = (false, false);

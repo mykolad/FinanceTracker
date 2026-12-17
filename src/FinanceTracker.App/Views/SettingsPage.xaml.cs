@@ -198,6 +198,11 @@ public sealed partial class SettingsPage : Page
 
     private async void OnExportRules(object sender, RoutedEventArgs e)
     {
+        if (Data.Tree.NameCollision is { } collision)
+        {
+            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one under Rules › Categories, then export again.");
+            return;
+        }
         if (await Pickers.FolderAsync() is not { } folder)
             return;
         var existing = new[] { "rules.json", "tags.json", "categories.json" }.Where(f => File.Exists(Path.Combine(folder, f))).ToList();

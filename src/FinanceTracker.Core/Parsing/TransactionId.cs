@@ -24,7 +24,7 @@ public static class TransactionId
         {
             var key = string.Join('|', row.Bank, row.Account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
-                row.Reference == "" ? row.Description : "");
+                row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
             var count = seen[key] = seen.GetValueOrDefault(key) + 1;
             ids.Add(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{key}|{count}")))[..24].ToLowerInvariant());
         }

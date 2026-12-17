@@ -92,18 +92,19 @@ public static class RuleJson
             else
                 categoryRules.Add(ToAppRule(rule, AppRule.NewId(), categoryRules.Count, target));
         }
-        if (categoryRules.Count > 0)
+        // An empty list means "no rules". A list none of whose rules could be used doesn't.
+        if (rules is not null && (categoryRules.Count > 0 || rules.Rules is not { Count: > 0 }))
             Add(undo, workspace.ReplaceRules(RuleKind.Category, categoryRules));
 
         var tagRules = new List<AppRule>();
         foreach (var rule in tags?.Rules ?? [])
         {
-            if (rule.Tag is not (Tags.Shared or Tags.Private))
+            if (rule.Tag is not (Tags.Shared or Tags.Private or Tagger.Untagged))
             {
                 problems.Add($"Rule '{rule.Name}' was left out: '{rule.Tag}' is neither Shared nor Private.");
                 continue;
             }
-            var app = Common(rule, AppRule.NewId(), tagRules.Count) with { Kind = RuleKind.Tag, Tag = rule.Tag };
+            var app = Common(rule, AppRule.NewId(), tagRules.Count) with { Kind = RuleKind.Tag, Tag = rule.Tag == Tagger.Untagged ? null : rule.Tag };
             if (rule.WhenCategory is not null || rule.WhenSubcategory is not null)
             {
                 var category = rule.WhenCategory?.ToUpperInvariant();
@@ -119,8 +120,23 @@ public static class RuleJson
             }
             tagRules.Add(app);
         }
-        if (tagRules.Count > 0)
+        if (tags is not null && (tagRules.Count > 0 || tags.Rules is not { Count: > 0 }))
+        {
+            // What the file says about rows no rule matches replaces what the categories usually are.
+            if (tags.DefaultTag is Tags.Shared or Tags.Private)
+            {
+                tagRules.Add(new AppRule { Id = AppRule.NewId(), Kind = RuleKind.Tag, Name = "Everything else", Order = tagRules.Count, AmountMin = 0, Tag = tags.DefaultTag });
+            }
+            else
+            {
+                if (tags.DefaultTag != Tagger.Untagged)
+                    problems.Add($"The default tag '{tags.DefaultTag}' is neither Shared nor Private, so rows no rule matches stay untagged.");
+                var categoriesNow = workspace.Tree.Sections.SelectMany(s => workspace.Tree.Children(s.Id)).ToList();
+                Add(undo, workspace.SetDefaultTags(categoriesNow.Select(c => (c.Id, (string?)Tags.Depends))
+                    .Concat(categoriesNow.SelectMany(c => workspace.Tree.Children(c.Id)).Select(c => (c.Id, (string?)null))).ToList()));
+            }
             Add(undo, workspace.ReplaceRules(RuleKind.Tag, tagRules));
+        }
 
         return new JsonImport(added, categoryRules.Count, tagRules.Count, problems, undo.IsEmpty ? null : undo);
     }
@@ -180,16 +196,22 @@ public static class RuleJson
         {
             var when = r.Conditions.FirstOrDefault(c => c.Field == RuleFields.Category);
             if (when is null)
-                return new[] { Fill(new TagRule { Tag = r.Tag ?? "" }, r) };
+                return new[] { Fill(new TagRule { Tag = r.Tag ?? Tagger.Untagged }, r) };
             // One value per rule in the file, so a rule for several categories becomes several.
             return when.Values.SelectMany(v => CategoryTree.IsSection(v) ? tree.Children(v).Select(c => c.Id) : [v])
-                .Where(v => tree.Find(v) is not null).Select(v => Fill(WhenIn(v, r.Tag ?? ""), r));
+                .Where(v => tree.Find(v) is not null).Select(v => Fill(WhenIn(v, r.Tag ?? Tagger.Untagged), r));
         }).ToList();
         // What each category usually is, after the rules, as in the app.
         var nodes = tree.Sections.SelectMany(s => tree.Children(s.Id)).ToList();
         tagRules.AddRange(nodes.SelectMany(c => tree.Children(c.Id)).Concat(nodes)
-            .Where(n => n.DefaultTag is Tags.Shared or Tags.Private)
-            .Select(n => { var rule = WhenIn(n.Id, n.DefaultTag!); rule.Name = $"{tree.ShortPath(n.Id)} is usually {n.DefaultTag}"; return rule; }));
+            .Where(n => n.DefaultTag is not null)
+            .Select(n =>
+            {
+                // "It depends" is written out too: without it a subcategory would fall to its category's tag.
+                var rule = WhenIn(n.Id, n.DefaultTag == Tags.Depends ? Tagger.Untagged : n.DefaultTag!);
+                rule.Name = n.DefaultTag == Tags.Depends ? $"{tree.ShortPath(n.Id)} depends" : $"{tree.ShortPath(n.Id)} is usually {n.DefaultTag}";
+                return rule;
+            }));
 
         TagRule WhenIn(string id, string tag) => tree.Leaf(id) is not null
             ? new TagRule { WhenCategory = Names(id).Category, WhenSubcategory = Names(id).Subcategory, Tag = tag }

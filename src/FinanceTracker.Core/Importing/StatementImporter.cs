@@ -41,9 +41,9 @@ public sealed class ImportedFile
     public IReadOnlyList<string> Accounts => Rows.Select(r => r.Account).Distinct().ToList();
 
     /// <summary>The rows either side of where an account's running balance jumps, for "Show rows".</summary>
-    public IReadOnlyList<(Transaction? Row, decimal? Missing)> RowsAroundGap(string account, int around = 3)
+    public IReadOnlyList<(Transaction? Row, decimal? Missing)> RowsAroundGap(BalanceCheck check, int around = 3)
     {
-        var rows = Rows.Where(r => r.Account == account).ToList();
+        var rows = Rows.Where(r => r.Account == check.Account && r.Currency == check.Currency).ToList();
         if (BalanceGap.Find(rows) is not { } gap)
             return rows.TakeLast(around * 2).Select(r => ((Transaction?)r, (decimal?)null)).ToList();
         var start = Math.Max(0, gap.Index - around);
