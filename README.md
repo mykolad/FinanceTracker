@@ -272,9 +272,8 @@ account exists per currency and the amounts must not be added together.
 Revolut's statement of a single account (one table starting `Type,Product,Started
 Date`) works too. Having both in `input/` is fine: the same transaction in two
 files counts once. Cancelled payments are left out, and fees are part of the
-amount, as in the consolidated statement. This file has less in it: it doesn't name
-your pockets, so on its own it puts them together under `Pockets (EUR)`, and it
-doesn't have Revolut's categories, so rules that look for one don't match.
+amount, as in the consolidated statement. This file doesn't name your pockets, so
+on its own it puts them together under `Pockets (EUR)`.
 
 Parsing is checked against the bank's own figures — every Revolut account's
 transactions sum exactly to its stated closing minus opening balance.
