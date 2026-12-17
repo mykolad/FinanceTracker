@@ -56,3 +56,7 @@ jobs:
 
       - name: Build
         run: dotnet build src/FinanceTracker.App --configuration Release
+
+      # The Store package takes its Windows App SDK parts differently, so it can break on its own.
+      - name: Build the Store package
+        run: dotnet build src/FinanceTracker.App --configuration Release -p:Platform=x64 -p:FinanceTrackerPackage=true

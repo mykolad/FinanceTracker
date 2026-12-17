@@ -78,6 +78,12 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
   </ItemGroup>
 
+  <!-- The Store package leaves the Windows App SDK to the Store, so it takes Windows ML from there too,
+       rather than from the separate package Foundry Local brings in. -->
+  <ItemGroup Condition="'$(FinanceTrackerPackage)' == 'true'">
+    <PackageReference Include="Microsoft.WindowsAppSDK.ML" Version="2.7.0" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\FinanceTracker.Core\FinanceTracker.Core.csproj" />
   </ItemGroup>
