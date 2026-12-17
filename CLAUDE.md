@@ -136,7 +136,10 @@ unnoticed.
 rules, Phi-3.5-mini got 51 of 122 spending rows into the right category and
 called nearly all of them certain, so its own confidence is never used
 (`ModelPrompt`). Larger local models did little better: Qwen2.5-7B was best with
-62, at more than twice the download. Measure on real rows again before changing the prompt or the
+62, at more than twice the download. Showing it the user's own filing of other
+merchants and a list of shop words took Phi to 71, level with Qwen (70). The examples come from the
+user's database at the time of asking; the list in the repo holds general words
+and big chains only. Measure on real rows again before changing the prompt or the
 model. It runs through Foundry Local with the WebGPU provider: 27 MB and any
 graphics card, against 2.3 GB for NVIDIA's own.
 

@@ -75,6 +75,23 @@ public class ImportTests : IDisposable
     }
 
     [Fact]
+    public void A_Revolut_statement_of_one_account_adds_nothing_to_one_of_all_accounts()
+    {
+        var text = System.IO.File.ReadAllText(RevolutSample).ReplaceLineEndings("\n");
+        // Only the dollar account: the balance line, then its table.
+        var lines = text.Split('\n');
+        var usd = string.Join('\n', lines.Where(l => !l.StartsWith("Personal Account (EUR),") && !l.StartsWith("Holiday (EUR),")));
+        var from = usd.IndexOf("\nPersonal Account (EUR)\n", StringComparison.Ordinal);
+        usd = usd.Remove(from, usd.IndexOf("\nPersonal Account (USD)\n", StringComparison.Ordinal) - from);
+        var one = File("one-account.csv", usd);
+
+        var all = Import(RevolutSample);
+        var again = Import(one);
+        Assert.Equal((2, 2, 0), (again.Rows.Count, again.DuplicateRows, again.NewRowIds.Count));
+        Assert.Equal(all.Rows.Count, _workspace.Rows.Count);
+    }
+
+    [Fact]
     public void Two_identical_purchases_on_one_day_both_survive()
     {
         var coffee = Tx(-3.50m, "COFFEE");
@@ -359,6 +376,34 @@ public class SuggestionTests
     }
 
     [Fact]
+    public void The_model_is_shown_how_this_user_files_other_merchants()
+    {
+        using var w = TestWorkspace.With(Tx(-1m, "BOOKNOOK"), Tx(-2m, "QUIBBLE CORNER"), Tx(-3m, "QUIBBLE PLACE"), Tx(-4m, "QUIBBLE PLACE"), Tx(-5m, "NEVER SEEN"), Tx(-6m, "BOOKNOOK SECOND"));
+        Assert.Empty(new HistorySuggester(w.Tree, w.Rows).Examples(w.Row(4).Tx, 24));
+
+        w.SetCategory(["r0"], TestWorkspace.Supermarket);
+        w.SetCategory(["r1", "r2", "r3"], TestWorkspace.Takeaway);
+        var history = new HistorySuggester(w.Tree, w.Rows);
+        // One per category, from the merchant filed there most.
+        Assert.Equal(["QUIBBLE PLACE", "BOOKNOOK"], history.Examples(w.Row(4).Tx, 24).Select(r => r.Tx.Description));
+        // The one that looks alike comes first.
+        Assert.Equal("BOOKNOOK", history.Examples(w.Row(5).Tx, 24)[0].Tx.Description);
+
+        // A rule the app comes with files LIDL, and that says nothing about this user. Their own rule does.
+        using var fresh = TestWorkspace.With(Tx(-1m, "LIDL"), Tx(-2m, "QUIBBLE"), Tx(-3m, "NEVER SEEN"));
+        Assert.Equal(TestWorkspace.Supermarket, fresh.Row(0).CategoryId);
+        Assert.Empty(new HistorySuggester(fresh.Tree, fresh.Rows).Examples(fresh.Row(2).Tx, 24));
+        // Nor does tagging it: that leaves the category to the rule.
+        fresh.SetTag(["r0"], Tags.Private);
+        Assert.Empty(new HistorySuggester(fresh.Tree, fresh.Rows).Examples(fresh.Row(2).Tx, 24));
+        fresh.SaveRules([TestWorkspace.Rule("QUIBBLE", TestWorkspace.Takeaway, -10)]);
+        Assert.Equal("QUIBBLE", Assert.Single(new HistorySuggester(fresh.Tree, fresh.Rows).Examples(fresh.Row(2).Tx, 24)).Tx.Description);
+
+        var question = ModelPrompt.User(w.Row(4).Tx, w.Tree, history.Examples(w.Row(4).Tx, 24));
+        Assert.Contains("\"BOOKNOOK\", money out, 1.00 EUR => Groceries > Supermarket", question);
+    }
+
+    [Fact]
     public void An_answer_outside_the_tree_is_no_answer()
     {
         using var w = TestWorkspace.With(Tx(-1m, "X"));
@@ -416,6 +461,81 @@ public class SyncTests : IDisposable
         }
         // Each PC writes only into its own folder.
         Assert.Equal(2, Directory.GetDirectories(_folder).Length);
+    }
+
+    [Fact]
+    public void The_same_statements_imported_on_two_PCs_while_one_was_offline_come_together_without_duplicates()
+    {
+        var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z");
+        using var offline = new Workspace(new StateStore(":memory:", () => clock));
+        using var other = new Workspace(new StateStore(":memory:", () => clock));
+        offline.Sync.Connect(Directory.CreateDirectory(Path.Combine(_folder, "offline")).FullName);
+        other.Sync.Connect(Directory.CreateDirectory(Path.Combine(_folder, "cloud")).FullName);
+
+        var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures"), "*.csv");
+        foreach (var file in files)
+            new StatementImporter(offline).Import(file);
+        var ids = offline.Rows.Where(r => !r.IsTransfer).Select(r => r.Id).Take(2).ToList();
+        offline.SetCategory([ids[0]], TestWorkspace.Supermarket);
+        offline.SetTag([ids[1]], Tags.Private);
+        Sync(offline);
+
+        clock = clock.AddHours(1);
+        foreach (var file in files.Reverse())
+            new StatementImporter(other).Import(file);
+        other.SetCategory([ids[0]], TestWorkspace.Takeaway);
+        Sync(other);
+
+        // The network is back: each PC's files reach the other.
+        foreach (var (from, to) in new[] { ("offline", "cloud"), ("cloud", "offline") })
+            foreach (var file in Directory.GetFiles(Path.Combine(_folder, from), "*.jsonl", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(_folder, to, Path.GetRelativePath(Path.Combine(_folder, from), file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target, overwrite: true);
+            }
+        var count = offline.Rows.Count;
+        Assert.True(count > 5);
+        Assert.Null(Sync(offline));
+        Assert.Null(Sync(other));
+
+        foreach (var w in new[] { offline, other })
+        {
+            Assert.Equal(count, w.Rows.Count);
+            Assert.Equal(files.Length, w.Imports.Count);
+            Assert.Equal(TestWorkspace.Takeaway, w.Rows.Single(r => r.Id == ids[0]).CategoryId);
+            Assert.Equal(Tags.Private, w.Rows.Single(r => r.Id == ids[1]).Tag);
+        }
+    }
+
+    [Fact]
+    public void What_a_newer_version_wrote_is_kept_until_this_one_can_read_it()
+    {
+        static string At(int second) => $"{second * 1000L:D15}-00000-newer";
+        var path = Path.Combine(_folder, "old.db");
+        var rule = TestWorkspace.Rule("SHOP", TestWorkspace.Supermarket);
+        var newer = new Change("rule", rule.Id, "doc", """{"id":"ID","name":"New","kind":"somethingNew","conditions":[],"accounts":["A"]}""".Replace("ID", rule.Id), At(2));
+        Change[] written = [new("budget", "b1", "doc", """{"amount":100}""", At(1)), newer];
+        using (var old = new Workspace(new StateStore(path)))
+        {
+            // A bank only the newer version can read: its rows are stored like any other bank's.
+            using var pc = TestWorkspace.With(Tx(-10m, "SHOP"));
+            pc.Sync.Connect(Path.Combine(_folder, "sync"));
+            Sync(pc);
+            old.Sync.Connect(Path.Combine(_folder, "sync"));
+            Sync(old);
+            Assert.Single(old.Rows);
+        }
+        using (var store = new StateStore(path))
+            store.Apply(written);
+        using (var old = new Workspace(new StateStore(path)))
+        {
+            Assert.DoesNotContain(old.Rules, r => r.Id == rule.Id);
+            old.SetCategory([old.Rows.Single().Id], TestWorkspace.Takeaway);
+        }
+        using var after = new StateStore(path);
+        foreach (var change in written)
+            Assert.Equal((change.Value, change.Stamp), (after.Get(change.Entry), after.StampOf(change.Entry)));
     }
 
     [Fact]

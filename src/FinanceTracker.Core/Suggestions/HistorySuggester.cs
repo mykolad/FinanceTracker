@@ -12,6 +12,7 @@ public sealed class HistorySuggester
     private readonly CategoryTree _tree;
     private readonly ILookup<string, LedgerRow> _byMerchant;
     private readonly ILookup<string, LedgerRow> _byWord;
+    private readonly Lazy<List<LedgerRow>> _typical;
 
     public HistorySuggester(CategoryTree tree, IEnumerable<LedgerRow> rows)
     {
@@ -21,9 +22,26 @@ public sealed class HistorySuggester
             && Merchant.IsNamed(r.Tx)).ToList();
         _byMerchant = filed.ToLookup(r => Merchant.Key(r.Tx));
         _byWord = filed.SelectMany(r => Words(r.Tx).Select(w => (Word: w, Row: r))).ToLookup(x => x.Word, x => x.Row);
+        // For each category, the merchant the user files there most: by hand or with a rule of their own.
+        // The rules the app comes with say nothing about this user. Transfers are left out: the model
+        // can't file them, and they would only tempt it to.
+        _typical = new(() => filed.Where(r => (r.IsUserCategory || r.IsReviewed || r.RuleChangedAt != "") && tree.SectionOf(r.CategoryId!) != CategoryTree.Transfers)
+            .GroupBy(r => (r.CategoryId, Merchant: Merchant.Key(r.Tx))).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(r => r.Tx.Date))
+            .DistinctBy(g => g.Key.CategoryId).Select(g => g.MaxBy(r => r.Tx.Date)!).ToList());
     }
 
-    /// <summary>The past rows most like this one. Shown to the model as examples.</summary>
+    /// <summary>
+    /// What the model is shown of the user's own filing: rows like this one first, then one from each other
+    /// category, so a merchant that resembles nothing yet still comes with a picture of how this user files things.
+    /// </summary>
+    public IReadOnlyList<LedgerRow> Examples(Transaction tx, int count)
+    {
+        var similar = Similar(tx, count / 2);
+        var categories = similar.Select(r => r.CategoryId).ToHashSet();
+        return similar.Concat(_typical.Value.Where(r => r.Id != tx.Id && !categories.Contains(r.CategoryId))).Take(count).ToList();
+    }
+
+    /// <summary>The past rows most like this one.</summary>
     public IReadOnlyList<LedgerRow> Similar(Transaction tx, int count)
     {
         var same = _byMerchant[Merchant.Key(tx)].OrderByDescending(r => r.Tx.Date);
