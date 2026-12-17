@@ -437,6 +437,51 @@ public class SyncTests : IDisposable
     }
 
     [Fact]
+    public void The_same_statements_imported_on_two_PCs_while_one_was_offline_come_together_without_duplicates()
+    {
+        var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z");
+        using var offline = new Workspace(new StateStore(":memory:", () => clock));
+        using var other = new Workspace(new StateStore(":memory:", () => clock));
+        offline.Sync.Connect(Directory.CreateDirectory(Path.Combine(_folder, "offline")).FullName);
+        other.Sync.Connect(Directory.CreateDirectory(Path.Combine(_folder, "cloud")).FullName);
+
+        var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Fixtures"), "*.csv");
+        foreach (var file in files)
+            new StatementImporter(offline).Import(file);
+        var ids = offline.Rows.Where(r => !r.IsTransfer).Select(r => r.Id).Take(2).ToList();
+        offline.SetCategory([ids[0]], TestWorkspace.Supermarket);
+        offline.SetTag([ids[1]], Tags.Private);
+        Sync(offline);
+
+        clock = clock.AddHours(1);
+        foreach (var file in files.Reverse())
+            new StatementImporter(other).Import(file);
+        other.SetCategory([ids[0]], TestWorkspace.Takeaway);
+        Sync(other);
+
+        // The network is back: each PC's files reach the other.
+        foreach (var (from, to) in new[] { ("offline", "cloud"), ("cloud", "offline") })
+            foreach (var file in Directory.GetFiles(Path.Combine(_folder, from), "*.jsonl", SearchOption.AllDirectories))
+            {
+                var target = Path.Combine(_folder, to, Path.GetRelativePath(Path.Combine(_folder, from), file));
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Copy(file, target, overwrite: true);
+            }
+        var count = offline.Rows.Count;
+        Assert.True(count > 5);
+        Assert.Null(Sync(offline));
+        Assert.Null(Sync(other));
+
+        foreach (var w in new[] { offline, other })
+        {
+            Assert.Equal(count, w.Rows.Count);
+            Assert.Equal(files.Length, w.Imports.Count);
+            Assert.Equal(TestWorkspace.Takeaway, w.Rows.Single(r => r.Id == ids[0]).CategoryId);
+            Assert.Equal(Tags.Private, w.Rows.Single(r => r.Id == ids[1]).Tag);
+        }
+    }
+
+    [Fact]
     public void A_file_that_arrived_in_part_is_left_for_later()
     {
         using var a = TestWorkspace.With(Tx(-10m, "SHOP"));
