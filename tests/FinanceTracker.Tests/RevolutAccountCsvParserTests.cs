@@ -268,4 +268,35 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         _workspace.Undo(undo);
         Assert.Equal(TestWorkspace.Supermarket, Lidl().CategoryId);
     }
+
+    // A consolidated statement of one account, starting from 1,000 euros.
+    private string Consolidated(string name, params (string Date, string Description, decimal Amount)[] rows)
+    {
+        static string Money(decimal amount) => FormattableString.Invariant($"\"{(amount < 0 ? "-" : "")}€{Math.Abs(amount):#,0.00}\"");
+        var balance = 1000m;
+        var table = string.Concat(rows.Select(r => $"\"{r.Date}\",{r.Description},Merchant,{Money(r.Amount)},{Money(balance += r.Amount)}\n"));
+        return Write(name, "Consolidated statement\n\nBalance summary\nProduct,Opening balance,Money out,Money in,Closing balance\n"
+            + $"Personal Account (EUR),{Money(1000m)},,,{Money(balance)}\n\nCurrent Accounts Transaction Statements\n\nPersonal Account (EUR)\n"
+            + $"Date,Description,Category,Amount,Balance\n{table}Total,,,,\n");
+    }
+
+    [Fact]
+    public void A_statement_of_the_whole_year_adds_only_the_rows_that_are_new()
+    {
+        (string, string, decimal)[] january = [("Jan 5, 2026", "COFFEE", -3m), ("Jan 5, 2026", "COFFEE", -3m), ("Jan 31, 2026", "SHOP", -20m)];
+        // The export of January was made before the day's last payment.
+        (string, string, decimal)[] later = [("Jan 31, 2026", "SHOP", -20m), ("Feb 2, 2026", "COFFEE", -3m)];
+        Import(Consolidated("january.csv", january));
+        var id = _workspace.Rows.First(r => r.Tx.Description == "COFFEE").Id;
+        _workspace.SetCategory([id], TestWorkspace.Takeaway);
+
+        var year = Import(Consolidated("year.csv", [.. january, .. later]));
+        Assert.Equal((ImportStatus.Imported, 2, 3), (year.Status, year.NewRowIds.Count, year.DuplicateRows));
+        Assert.Equal(5, _workspace.Rows.Count);
+        Assert.Equal(-49m, _workspace.Rows.Sum(r => r.Tx.Amount));
+        Assert.Equal(TestWorkspace.Takeaway, _workspace.Rows.Single(r => r.Id == id).CategoryId);
+
+        var again = Import(Consolidated("year-again.csv", [.. january, .. later]));
+        Assert.Equal((ImportStatus.Imported, 0, 5), (again.Status, again.NewRowIds.Count, again.DuplicateRows));
+    }
 }

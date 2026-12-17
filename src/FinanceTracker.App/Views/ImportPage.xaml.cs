@@ -68,11 +68,12 @@ public sealed partial class ImportCard : ObservableObject
             AroundGap = file.RowsAroundGap(check).Select(r => new GapRow(r.Row, r.Missing, check.Currency)).ToList();
         }
         var problems = file.Result.Problems;
-        WarningText = string.Join(" ", new[]
+        WarningText = problems.Count switch
         {
-            file.DuplicateRows == 0 ? "" : $"{Ui.Rows(file.DuplicateRows)} {(file.DuplicateRows == 1 ? "was" : "were")} already imported and {(file.DuplicateRows == 1 ? "was" : "were")} skipped.",
-            problems.Count switch { 0 => "", 1 => problems[0].Message, _ => $"{Ui.Rows(problems.Count)} could not be read and were skipped." },
-        }.Where(t => t != ""));
+            0 => "",
+            1 => problems[0].Message,
+            _ => $"{Ui.Rows(problems.Count)} could not be read and were skipped.",
+        };
         Problems = problems.Take(ProblemsListed).Select(p => new ProblemLine(p)).ToList();
     }
 
@@ -95,7 +96,10 @@ public sealed partial class ImportCard : ObservableObject
                 : from == to ? $"{Ui.ShortDate(to)} {to.Year}" : $"{from.Day}–{Ui.ShortDate(to)} {to.Year}";
             var accounts = _file.Accounts.Select(a => a.Replace($"{_file.Bank} ", "")).ToList();
             var named = accounts.Count <= 3 ? string.Join(", ", accounts) : $"{string.Join(", ", accounts.Take(2))} and {accounts.Count - 2} more";
-            var fresh = _file.DuplicateRows > 0 ? $", {_file.NewRowIds.Count:N0} new" : "";
+            var isImported = _file.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings;
+            var fresh = !isImported || _file.DuplicateRows == 0 ? ""
+                : _file.NewRowIds.Count == 0 ? ", all already imported"
+                : $": {_file.NewRowIds.Count:N0} new, {_file.DuplicateRows:N0} already imported";
             return $"{_file.Bank} {named} · {range} · {Ui.Rows(_file.Rows.Count)}{fresh}";
         }
     }
