@@ -1,0 +1,57 @@
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+
+namespace FinanceTracker.Suggestions;
+
+public enum Confidence { Low = 1, Medium = 2, High = 3 }
+
+/// <summary>A category proposed for a row no rule covers.</summary>
+/// <param name="Reason">One line the user can read, such as "Similar to 4 rows filed as Groceries".</param>
+/// <param name="Alternatives">Up to two more categories, best first.</param>
+public sealed record Suggestion(string CategoryId, Confidence Confidence, string Reason, IReadOnlyList<string> Alternatives)
+{
+    /// <summary>
+    /// Transfers and Investments are never filed on a suggestion alone: it would take a real
+    /// payment out of spending without anyone noticing. Such a suggestion is only shown.
+    /// </summary>
+    public bool IsOnlyAHint(CategoryTree tree) =>
+        tree.Leaf(CategoryId) is null || tree.SectionOf(CategoryId) is CategoryTree.Transfers or CategoryTree.Investments;
+}
+
+/// <summary>Who a row is about: the text corrections are remembered by.</summary>
+public static class Merchant
+{
+    /// <summary>The counterparty, or the description when the bank gives no counterparty.</summary>
+    public static string Text(Transaction tx) =>
+        (string.IsNullOrWhiteSpace(tx.Counterparty) ? tx.Description : tx.Counterparty).Trim();
+
+    public static bool IsCounterparty(Transaction tx) =>
+        !string.IsNullOrWhiteSpace(tx.Counterparty) && tx.Counterparty.Trim() != tx.Description.Trim();
+
+    /// <summary>
+    /// The text without what changes from purchase to purchase: everything from the first digit on,
+    /// as in "CITYFUEL 112" or "RIDE.EU/O/2411". Kept whole when too little would be left.
+    /// </summary>
+    public static string Stem(string text)
+    {
+        var digit = text.AsSpan().IndexOfAnyInRange('0', '9');
+        if (digit < 0)
+            return text;
+        var stem = text[..digit].TrimEnd(' ', '*', '#', '-', '/', '.', ',', ':', '(', '_');
+        return stem.Length >= 4 ? stem : text;
+    }
+
+    public static string Key(Transaction tx) => Stem(Text(tx)).ToUpperInvariant();
+}
+
+/// <summary>Wording banks use for any payment, which says nothing about who got the money.</summary>
+public static class BankWording
+{
+    private static readonly HashSet<string> Generic = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mobile payment", "mobiilimakse", "payment", "transfer", "bank transfer", "instant payment", "makse", "ülekanne",
+        "välkmakse", "maksekorraldus", "payment order", "money transfer", "sent from revolut",
+    };
+
+    public static bool IsGeneric(string text) => Generic.Contains(text.Trim());
+}

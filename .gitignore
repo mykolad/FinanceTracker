@@ -27,3 +27,9 @@ obj/
 
 # Real bank exports - keep local. Sanitised fixtures can be added later for tests.
 Examples/
+
+# Design handover files - kept local, not part of the repository.
+/design/
+
+# Store packages.
+/artifacts/

@@ -1,0 +1,292 @@
+using FinanceTracker.App.Controls;
+using FinanceTracker.App.Services;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+
+namespace FinanceTracker.App.Views;
+
+/// <summary>One of the four figures at the top, against the month before.</summary>
+public sealed class Kpi
+{
+    /// <param name="isOutflow">Money going out, where a larger negative figure is more, not less.</param>
+    public Kpi(string label, decimal value, decimal? previous, string previousMonth, bool isOutflow = false)
+    {
+        Label = label;
+        Value = Money.Base(value);
+        ValueStyle = Ui.Style(value > 0 ? "IncomingKpiStyle" : "KpiStyle");
+        if (previous is not { } before)
+            return;
+        var change = isOutflow ? before - value : value - before;
+        Change = change == 0 ? $"Same as {previousMonth}" : $"{Money.Base(Math.Abs(change))} {(change > 0 ? "more" : "less")} than {previousMonth}";
+        ChangeGlyph = change > 0 ? "" : "";
+        HasArrow = Ui.Show(change != 0);
+    }
+
+    public string Label { get; }
+    public string Value { get; }
+    public Style ValueStyle { get; }
+    public string Change { get; } = "";
+    public string ChangeGlyph { get; } = "";
+    public Visibility HasArrow { get; } = Visibility.Collapsed;
+}
+
+/// <summary>A line under "Sanity checks": a tick, or a warning with the rows behind it.</summary>
+public sealed class SanityCheck(string text, bool isGood, IReadOnlyList<string>? rowIds = null)
+{
+    public string Text => text;
+    public Visibility IsGood => Ui.Show(isGood);
+    public Visibility IsBad => Ui.Show(!isGood);
+    public Visibility HasLink => Ui.Show(rowIds is { Count: > 0 });
+    public string LinkText => rowIds?.Count == 1 ? "Show row" : "Show rows";
+    public void Open() => App.MainWindow.Go("review", new ReviewRequest(rowIds!, text));
+}
+
+/// <summary>A category, a subcategory or a transaction in the spending table.</summary>
+public sealed class SummaryLine
+{
+    private readonly Action _click;
+
+    internal SummaryLine(SpendingLine line, int level, bool isOpen, decimal widest, Action click)
+    {
+        _click = click;
+        Name = line.Name;
+        Indent = new Thickness(level * 20, 0, 0, 0);
+        Arrow = isOpen ? "" : "";
+        NameStyle = Ui.Style(level == 0 ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle");
+        TotalStyle = Ui.Style(level == 0 ? "AmountStyle" : "FigureStyle");
+        BarHeight = level == 0 ? 14 : 8;
+        Shared = line.Shared == 0 ? "–" : Money.Base(line.Shared);
+        Private = line.Private == 0 ? "–" : Money.Base(line.Private);
+        Total = Money.Base(line.Total);
+        // A category that came out ahead on refunds has no bar to draw.
+        static double Positive(decimal amount) => (double)Math.Max(0, amount);
+        SharedWidth = Star(Positive(line.Shared));
+        PrivateWidth = Star(Positive(line.Private));
+        UntaggedWidth = Star(Positive(line.Untagged));
+        RestWidth = Star(Math.Max(0, (double)widest - Positive(line.Shared) - Positive(line.Private) - Positive(line.Untagged)));
+        Spoken = $"{line.Name}, {Total}, {(isOpen ? "expanded" : "collapsed")}";
+        HasBar = HasArrow = Visibility.Visible;
+    }
+
+    internal SummaryLine(LedgerPart part, Action click)
+    {
+        _click = click;
+        Name = part.Row.Tx.Description;
+        Date = Ui.ShortDate(part.Row.Tx.Date);
+        HasDate = Visibility.Visible;
+        var amount = Money.Base(-part.Amount);
+        Shared = part.Tag == Tags.Shared ? amount : "";
+        Private = part.Tag == Tags.Private ? amount : "";
+        Total = amount;
+        NameSpan = 2;
+        TotalStyle = Ui.Style("MutedFigureStyle");
+        Spoken = $"{Name}, {Date}, {Total}";
+    }
+
+    internal SummaryLine(string text, Action click)
+    {
+        _click = click;
+        Name = text;
+        NameSpan = 2;
+        Spoken = text;
+        NameStyle = Ui.Style("MutedTextStyle");
+    }
+
+    public string Name { get; }
+    public string Date { get; } = "";
+    public string Spoken { get; }
+    public string Arrow { get; } = "";
+    public string Shared { get; } = "";
+    public string Private { get; } = "";
+    public string Total { get; } = "";
+    public Thickness Indent { get; } = new(40, 0, 0, 0);
+    public int NameSpan { get; } = 1;
+    public double BarHeight { get; } = 8;
+    public Style NameStyle { get; } = Ui.Style("BodyTextBlockStyle");
+    public Style TotalStyle { get; } = Ui.Style("FigureStyle");
+    public GridLength SharedWidth { get; }
+    public GridLength PrivateWidth { get; }
+    public GridLength UntaggedWidth { get; }
+    public GridLength RestWidth { get; } = new(1, GridUnitType.Star);
+    public Visibility HasBar { get; } = Visibility.Collapsed;
+    public Visibility HasArrow { get; } = Visibility.Collapsed;
+    public Visibility HasDate { get; } = Visibility.Collapsed;
+    public void Click() => _click();
+
+    internal static GridLength Star(double value) => new(value, GridUnitType.Star);
+}
+
+public sealed partial class SummaryPage : Page
+#if DEBUG
+    , IDebugSteps
+#endif
+{
+    // A subcategory's transactions are listed up to this many; the rest are one click away in Review.
+    private const int TransactionsListed = 10;
+
+    private readonly HashSet<string> _open = [];
+    private MonthSummary? _summary;
+
+    public SummaryPage()
+    {
+        InitializeComponent();
+        Refresh();
+        AppServices.Workspace.Changed += OnDataChanged;
+        Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
+    }
+
+    private static Workspace Data => AppServices.Workspace;
+
+    private void OnDataChanged(object? sender, EventArgs e) => Refresh();
+
+    private void OnMonthChanged(object? sender, EventArgs e)
+    {
+        _open.Clear();
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        var month = AppServices.Month;
+        var months = Data.Months;
+        var hasData = months.Contains(month);
+        Empty.Visibility = Ui.Show(!hasData);
+        Body.Visibility = Foot.Visibility = Subtitle.Visibility = Ui.Show(hasData);
+        if (!hasData)
+        {
+            EmptyTitle.Text = $"No numbers for {month.Label} yet";
+            // The month before if there is one, else the nearest there is.
+            var other = months.Where(m => m.CompareTo(month) < 0).Cast<YearMonth?>().FirstOrDefault() ?? months.Cast<YearMonth?>().LastOrDefault();
+            OtherMonthButton.Visibility = Ui.Show(other is not null);
+            OtherMonthButton.Tag = other;
+            OtherMonthButton.Content = $"Go to {other?.Label}";
+            return;
+        }
+
+        var s = _summary = MonthSummary.For(Data, month);
+        var previousMonth = month.Add(-1);
+        var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth) : null;
+        Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}";
+        Kpis.ItemsSource = new[]
+        {
+            new Kpi("Income", s.Income, p?.Income, previousMonth.Name),
+            new Kpi("Spending", s.Spending, p?.Spending, previousMonth.Name, isOutflow: true),
+            new Kpi("Investments", s.Investments, p?.Investments, previousMonth.Name, isOutflow: true),
+            new Kpi("Net (excl. transfers)", s.Net, p?.Net, previousMonth.Name),
+        };
+        ShowSplit(s.SpendingByCategory);
+        Checks.ItemsSource = SanityChecks(s).ToList();
+        ShowLines();
+
+        NotIncluded.Visibility = Ui.Show(s.Uncategorized.Count > 0);
+        NotIncludedText.Text = $"Not included: {s.Uncategorized.Count:N0} Uncategorized {(s.Uncategorized.Count == 1 ? "row" : "rows")}, {Money.Base(s.UncategorizedAmount)} ·";
+        ReviewLink.Content = s.Uncategorized.Count == 1 ? "Review it" : "Review them";
+    }
+
+    private void ShowSplit(SpendingLine spending)
+    {
+        var (shared, own, untagged) = (Math.Max(0, spending.Shared), Math.Max(0, spending.Private), Math.Max(0, spending.Untagged));
+        var total = shared + own + untagged;
+        SplitTotal.Text = $"{Money.Base(spending.Total)} in total";
+        SharedColumn.Width = SummaryLine.Star((double)shared);
+        PrivateColumn.Width = SummaryLine.Star((double)own);
+        UntaggedColumn.Width = SummaryLine.Star((double)untagged);
+        string Percent(decimal part) => total == 0 ? "" : $"{Math.Round(part / total * 100)}%";
+        (SharedText.Text, SharedPercent.Text) = ($"Shared {Money.Base(spending.Shared)}", Percent(shared));
+        (PrivateText.Text, PrivatePercent.Text) = ($"Private {Money.Base(spending.Private)}", Percent(own));
+        (UntaggedText.Text, UntaggedPercent.Text) = ($"Not tagged {Money.Base(spending.Untagged)}", Percent(untagged));
+        UntaggedLegend.Visibility = Ui.Show(spending.Untagged != 0);
+        SplitBar.Visibility = Ui.Show(total > 0);
+        AutomationProperties.SetName(SplitBar, $"{SharedText.Text}, {SharedPercent.Text}. {PrivateText.Text}, {PrivatePercent.Text}.");
+    }
+
+    private static IEnumerable<SanityCheck> SanityChecks(MonthSummary s)
+    {
+        static List<string> Ids(IEnumerable<LedgerRow> rows) => rows.Select(r => r.Id).ToList();
+
+        yield return new SanityCheck($"Pocket transfers net to {Money.Base(s.PocketTransfers)}", s.PocketTransfers == 0);
+        yield return s.LostCategory.Count == 0 ? new SanityCheck("All rows in a section", true)
+            : new SanityCheck($"{Ui.Rows(s.LostCategory.Count)} in a deleted category", false, Ids(s.LostCategory));
+        yield return s.OtherCurrency.Count == 0 ? new SanityCheck($"All amounts in {s.Currency}", true)
+            : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency));
+        if (s.OneSidedTransfers.Count > 0)
+            yield return new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 one-sided transfer" : $"{s.OneSidedTransfers.Count:N0} one-sided transfers", false, Ids(s.OneSidedTransfers));
+        if (s.UntaggedSpending.Count > 0)
+            yield return new SanityCheck($"{Ui.Rows(s.UntaggedSpending.Count)} of spending neither Shared nor Private", false, Ids(s.UntaggedSpending));
+        foreach (var d in s.AcceptedDifferences)
+            yield return new SanityCheck(d.Amount == 0 ? $"{d.FileName} was imported with gaps in the running balance of {d.Account}"
+                : $"{d.FileName} was imported with a {Money.Format(d.Amount, d.Currency)} difference in {d.Account}", false);
+    }
+
+    private void ShowLines()
+    {
+        var lines = new List<SummaryLine>();
+        var categories = _summary!.SpendingByCategory.Children;
+        var widest = categories.Select(c => c.Total).DefaultIfEmpty(0).Max();
+        foreach (var category in categories)
+        {
+            lines.Add(Expandable(category, 0));
+            if (!_open.Contains(category.Id))
+                continue;
+            foreach (var subcategory in category.Children)
+            {
+                lines.Add(Expandable(subcategory, 1));
+                if (!_open.Contains(subcategory.Id))
+                    continue;
+                lines.AddRange(subcategory.Parts.Take(TransactionsListed).Select(p => new SummaryLine(p, () => Open([p.Row], p.Row.Tx.Description))));
+                if (subcategory.Parts.Count > TransactionsListed)
+                    lines.Add(new SummaryLine($"Show all {subcategory.Parts.Count:N0} rows in Review", () => Open(subcategory.Parts.Select(p => p.Row), subcategory.Name)));
+            }
+        }
+        Lines.ItemsSource = lines;
+
+        SummaryLine Expandable(SpendingLine line, int level) => new(line, level, _open.Contains(line.Id), widest, () =>
+        {
+            if (!_open.Remove(line.Id))
+                _open.Add(line.Id);
+            ShowLines();
+        });
+        static void Open(IEnumerable<LedgerRow> rows, string label) => App.MainWindow.Go("review", new ReviewRequest(rows.Select(r => r.Id).Distinct().ToList(), label));
+    }
+
+    private void OnReviewUncategorized(object sender, RoutedEventArgs e) =>
+        App.MainWindow.Go("review", new ReviewRequest(_summary!.Uncategorized.Select(r => r.Id).ToList(), "Uncategorized"));
+
+    private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(AppServices.Month);
+
+    private void OnImport(object sender, RoutedEventArgs e) => App.MainWindow.Go("import");
+
+    private void OnOtherMonth(object sender, RoutedEventArgs e)
+    {
+        AppServices.Month = (YearMonth)OtherMonthButton.Tag;
+        App.MainWindow.Go("summary");
+    }
+
+#if DEBUG
+    public Task DebugStepAsync(string step)
+    {
+        if (step == "open" && _summary is { SpendingByCategory.Children: [var first, ..] })
+        {
+            _open.Add(first.Id);
+            _open.Add(first.Children[0].Id);
+            ShowLines();
+        }
+        else if (step == "bottom")
+        {
+            Body.ChangeView(null, 10000, null, true);
+        }
+        else if (step == "export")
+        {
+            _ = ExportDialog.RunAsync(AppServices.Month);
+        }
+        else if (step.StartsWith("free ", StringComparison.Ordinal))
+        {
+            Data.RecordFirstExport(YearMonth.Parse(step[5..]));
+        }
+        return Task.CompletedTask;
+    }
+#endif
+}

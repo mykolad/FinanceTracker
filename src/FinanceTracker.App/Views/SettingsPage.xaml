@@ -1,0 +1,178 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FinanceTracker.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer>
+        <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" MaxWidth="1048" />
+        </Grid.ColumnDefinitions>
+        <StackPanel Padding="24,20">
+            <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
+
+            <StackPanel x:Name="LicensePanel">
+                <TextBlock Text="License" Style="{StaticResource SettingGroupStyle}" />
+                <Border x:Name="TrialCard" Style="{StaticResource SettingCardStyle}">
+                    <Grid>
+                        <StackPanel Spacing="10">
+                            <StackPanel>
+                                <TextBlock Text="Trial" />
+                                <TextBlock Text="Excel export is limited to one free month." Style="{StaticResource MutedCaptionStyle}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="24">
+                                <StackPanel>
+                                    <TextBlock Text="Free export month" Style="{StaticResource MutedCaptionStyle}" />
+                                    <TextBlock x:Name="FreeMonthText" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="Full version" Style="{StaticResource MutedCaptionStyle}" />
+                                    <TextBlock x:Name="PriceText" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel HorizontalAlignment="Right" Spacing="6">
+                            <Button x:Name="BuyButton" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" Click="OnBuy" />
+                            <TextBlock Text="Opens the Microsoft Store" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Border x:Name="FullCard" Style="{StaticResource SettingCardStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="16">
+                        <FontIcon Glyph="&#xE73E;" FontSize="18" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Full version – thank you" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock x:Name="BoughtText" Style="{StaticResource MutedCaptionStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <TextBlock Text="Sync" Style="{StaticResource SettingGroupStyle}" />
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE753;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="OneDrive folder" />
+                        <TextBlock x:Name="SyncFolderText" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <TextBlock x:Name="SyncStatusText" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                        <Button x:Name="SyncOffButton" Content="Turn off" Click="OnSyncOff" />
+                        <Button x:Name="SyncFolderButton" Click="OnSyncFolder" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock Text="Categorising" Style="{StaticResource SettingGroupStyle}" />
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xEA80;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="AI suggestions" />
+                        <TextBlock x:Name="ModelText" Style="{StaticResource MutedCaptionStyle}" />
+                        <ProgressBar x:Name="ModelProgress" Visibility="Collapsed" Margin="0,8,0,0" AutomationProperties.Name="Model download" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <Button x:Name="RemoveModelButton" Content="Remove model" Click="OnRemoveModel" />
+                        <Button x:Name="DownloadButton" Click="OnDownload" />
+                        <ToggleSwitch x:Name="ModelSwitch" OnContent="On" OffContent="Off – rules only" Toggled="OnModelToggled" AutomationProperties.Name="AI suggestions" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE77B;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Your name on bank statements" />
+                        <TextBlock Text="Tells transfers to yourself from payments to other people" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <TextBox x:Name="OwnNameBox" Grid.Column="2" Width="240" VerticalAlignment="Center" LostFocus="OnOwnNameChanged" AutomationProperties.Name="Your name on bank statements" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE943;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Import / export rules (JSON)" />
+                        <TextBlock Text="Rules and categories" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <Button Content="Import…" Click="OnImportRules" />
+                        <Button Content="Export…" Click="OnExportRules" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <InfoBar x:Name="RulesBar" IsOpen="False" Margin="0,0,0,4">
+                <InfoBar.ActionButton>
+                    <Button x:Name="RulesUndo" Content="Undo" Click="OnUndoRules" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8A5;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Bank formats" />
+                        <TextBlock x:Name="FormatsText" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <Button x:Name="FormatsButton" Grid.Column="2" Content="Manage…" Click="OnFormats" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <TextBlock Text="Appearance" Style="{StaticResource SettingGroupStyle}" />
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE790;" FontSize="18" />
+                    <TextBlock Grid.Column="1" Text="Theme" VerticalAlignment="Center" />
+                    <ComboBox x:Name="ThemeBox" Grid.Column="2" VerticalAlignment="Center" SelectionChanged="OnThemeChanged" AutomationProperties.Name="Theme">
+                        <ComboBoxItem Content="Use Windows setting" Tag="windows" />
+                        <ComboBoxItem Content="Light" Tag="light" />
+                        <ComboBoxItem Content="Dark" Tag="dark" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource SettingCardStyle}" MinHeight="0" Margin="0,20,0,0">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="Your data never leaves this PC and your OneDrive. No account, no tracking." TextWrapping="Wrap" />
+                    <TextBlock x:Name="VersionText" Grid.Column="1" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+        </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</Page>

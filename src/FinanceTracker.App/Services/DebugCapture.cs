@@ -1,0 +1,138 @@
+#if DEBUG
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
+
+namespace FinanceTracker.App.Services;
+
+/// <summary>
+/// Lets a developer check screens without clicking through the app. FINANCETRACKER_CAPTURE is a
+/// list of steps separated by ';', such as "go review;wait 500;png C:\tmp\review.png;quit". Debug builds only.
+/// </summary>
+internal static class DebugCapture
+{
+    public static void Start(MainWindow window, FrameworkElement root)
+    {
+        if (Environment.GetEnvironmentVariable("FINANCETRACKER_CAPTURE") is not { Length: > 0 } script)
+            return;
+        root.Loaded += async (_, _) =>
+        {
+            try
+            {
+                foreach (var step in script.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                    await RunAsync(window, root, step.Split(' ', 2));
+            }
+            catch (Exception ex)
+            {
+                File.WriteAllText(Path.Combine(AppServices.DataFolder, "capture-error.txt"), ex.ToString());
+                window.Close();
+            }
+        };
+    }
+
+    private static async Task RunAsync(MainWindow window, FrameworkElement root, string[] step)
+    {
+        switch (step[0])
+        {
+            case "go":
+                window.Go(step[1]);
+                await Task.Delay(700);
+                break;
+            case "theme":
+                AppServices.Workspace.SetLocal("theme", step[1]);
+                window.ApplyTheme();
+                break;
+            case "size":
+                var size = step[1].Split('x').Select(int.Parse).ToArray();
+                var scale = root.XamlRoot.RasterizationScale;
+                window.AppWindow.Resize(new((int)(size[0] * scale), (int)(size[1] * scale)));
+                await Task.Delay(500);
+                break;
+            case "wait":
+                await Task.Delay(int.Parse(step[1]));
+                break;
+            case "do":
+                if (window.CurrentPage is IDebugSteps page)
+                    await page.DebugStepAsync(step[1]);
+                await Task.Delay(600);
+                break;
+            case "png":
+                await SaveAsync(root, step[1]);
+                break;
+            case "quit":
+                window.Close();
+                break;
+        }
+    }
+
+    private static async Task SaveAsync(FrameworkElement root, string path)
+    {
+        // Open flyouts and dialogs are drawn apart from the page, so each is laid over it.
+        var layers = new List<(FrameworkElement Element, double X, double Y)> { (root, 0, 0) };
+        // The smoke behind a dialog comes after the dialog here, so layers go by size: widest first.
+        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot))
+        {
+            if (popup.Child is FrameworkElement { ActualWidth: > 0 } child)
+            {
+                var at = child.TransformToVisual(null).TransformPoint(default);
+                layers.Add((child, at.X, at.Y));
+            }
+        }
+        // A bitmap is cropped to what is drawn, so the window's empty edges need something to draw.
+        ((Microsoft.UI.Xaml.Controls.Panel)root).Background ??= new SolidColorBrush(Microsoft.UI.Colors.Transparent) { Opacity = 1, Color = Windows.UI.Color.FromArgb(1, 128, 128, 128) };
+        root.UpdateLayout();
+        layers = [layers[0], .. layers.Skip(1).OrderByDescending(l => l.Element.ActualWidth * l.Element.ActualHeight)];
+        byte[]? canvas = null;
+        var (width, height) = (0, 0);
+        foreach (var (element, x, y) in layers)
+        {
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(element);
+            var pixels = (await bitmap.GetPixelsAsync()).ToArray();
+            if (canvas is null)
+            {
+                (width, height) = (bitmap.PixelWidth, bitmap.PixelHeight);
+                // Mica isn't drawn into a bitmap: a plain window color stands in for it.
+                var back = root.ActualTheme == ElementTheme.Dark ? (byte)0x20 : (byte)0xF3;
+                canvas = new byte[width * height * 4];
+                Array.Fill(canvas, back);
+                for (var i = 3; i < canvas.Length; i += 4)
+                    canvas[i] = 255;
+            }
+            var scale = root.XamlRoot.RasterizationScale;
+            Blend(canvas, width, height, pixels, bitmap.PixelWidth, bitmap.PixelHeight, (int)(x * scale), (int)(y * scale));
+        }
+        using var stream = new InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, (uint)width, (uint)height, 96, 96, canvas!);
+        await encoder.FlushAsync();
+        using var file = File.Create(path);
+        await stream.AsStreamForRead().CopyToAsync(file);
+    }
+
+    // Premultiplied BGRA over an opaque canvas.
+    private static void Blend(byte[] canvas, int width, int height, byte[] layer, int layerWidth, int layerHeight, int left, int top)
+    {
+        for (var y = Math.Max(0, -top); y < layerHeight && y + top < height; y++)
+        {
+            for (var x = Math.Max(0, -left); x < layerWidth && x + left < width; x++)
+            {
+                var from = (y * layerWidth + x) * 4;
+                var to = ((y + top) * width + x + left) * 4;
+                var rest = 255 - layer[from + 3];
+                for (var c = 0; c < 3; c++)
+                    canvas[to + c] = (byte)Math.Min(255, layer[from + c] + canvas[to + c] * rest / 255);
+            }
+        }
+    }
+}
+
+/// <summary>A page with states worth a screenshot.</summary>
+internal interface IDebugSteps
+{
+    Task DebugStepAsync(string step);
+}
+#endif

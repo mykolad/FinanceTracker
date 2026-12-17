@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FinanceTracker.App.Views.FirstRunPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:FinanceTracker.App.Views">
+    <Border Style="{StaticResource CardStyle}" MaxWidth="680" Margin="24,16,24,32" VerticalAlignment="Top">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel Padding="28,24,28,0" Spacing="18">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Image Source="ms-appx:///Assets/AppIcon.32.png" Width="24" Height="24" />
+                    <TextBlock Text="Welcome to FinanceTracker" Style="{StaticResource SubtitleTextBlockStyle}" />
+                </StackPanel>
+                <StackPanel x:Name="Steps" Orientation="Horizontal" Spacing="20" AutomationProperties.Name="Setup steps" />
+            </StackPanel>
+
+            <Grid Grid.Row="1" Padding="28,22,28,24" MinHeight="380" MaxHeight="520">
+                <StackPanel x:Name="Step1" Spacing="14">
+                    <TextBlock Text="Where should your data live?" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="To use FinanceTracker on more than one PC, keep its data in your OneDrive." Style="{StaticResource MutedTextStyle}" />
+                    <Border Style="{StaticResource CardStyle}" Padding="12,8">
+                        <StackPanel>
+                            <RadioButton x:Name="UseOneDrive" GroupName="where" HorizontalAlignment="Stretch">
+                                <StackPanel>
+                                    <TextBlock Text="Sync with my OneDrive" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <TextBlock Text="Same data on all your PCs." Style="{StaticResource MutedCaptionStyle}" />
+                                </StackPanel>
+                            </RadioButton>
+                            <Grid ColumnSpacing="8" Margin="28,4,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource MonoBoxStyle}" Padding="8,4" VerticalAlignment="Center">
+                                    <TextBlock x:Name="FolderText" Style="{StaticResource MonoStyle}" TextTrimming="CharacterEllipsis" />
+                                </Border>
+                                <Button Grid.Column="1" Content="Pick folder…" Click="OnPickFolder" />
+                            </Grid>
+                            <TextBlock x:Name="FolderProblem" Style="{StaticResource BadTextStyle}" Margin="28,0,0,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource CardStyle}" Padding="12,8">
+                        <RadioButton x:Name="UseThisPc" GroupName="where" HorizontalAlignment="Stretch">
+                            <StackPanel>
+                                <TextBlock Text="Keep on this PC only" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="You can turn on sync later in Settings." Style="{StaticResource MutedCaptionStyle}" />
+                            </StackPanel>
+                        </RadioButton>
+                    </Border>
+                </StackPanel>
+
+                <Grid x:Name="Step2" RowSpacing="14" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="Which categories are usually Shared?" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="You can change any row later." Style="{StaticResource MutedTextStyle}" />
+                    </StackPanel>
+                    <Border Grid.Row="1" Style="{StaticResource CardStyle}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border Style="{StaticResource RowStyle}" Padding="16,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="130" />
+                                        <ColumnDefinition Width="130" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Category" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock Grid.Column="1" Text="Usually Shared" Style="{StaticResource ColumnHeadStyle}" />
+                                    <TextBlock Grid.Column="2" Text="It depends" Style="{StaticResource ColumnHeadStyle}" />
+                                </Grid>
+                            </Border>
+                            <ScrollViewer Grid.Row="1">
+                                <ItemsControl x:Name="Categories">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="views:UsualTag">
+                                            <Border Style="{StaticResource RowStyle}" Padding="16,2">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="130" />
+                                                        <ColumnDefinition Width="130" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{x:Bind Name}" VerticalAlignment="Center" />
+                                                    <CheckBox Grid.Column="1" IsChecked="{x:Bind IsShared, Mode=TwoWay}" AutomationProperties.Name="{x:Bind SharedName}" />
+                                                    <CheckBox Grid.Column="2" IsChecked="{x:Bind Depends, Mode=TwoWay}" AutomationProperties.Name="{x:Bind DependsName}" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <StackPanel x:Name="Step3" Spacing="14" Visibility="Collapsed">
+                    <TextBlock Text="Download the AI model?" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Name="ModelText" Style="{StaticResource MutedTextStyle}" />
+                    <StackPanel x:Name="ModelButtons" Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="DownloadButton" Style="{StaticResource AccentButtonStyle}" Click="OnDownload" />
+                        <Button Content="Skip – use rules only" Click="OnFinish" />
+                    </StackPanel>
+                    <StackPanel x:Name="ModelRunning" Spacing="6" Visibility="Collapsed">
+                        <ProgressBar x:Name="ModelProgress" AutomationProperties.Name="Model download" />
+                        <TextBlock x:Name="ModelProgressText" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <InfoBar x:Name="ModelBar" IsClosable="False" />
+                </StackPanel>
+            </Grid>
+
+            <Border Grid.Row="2" Style="{StaticResource PageFootStyle}" Padding="28,16">
+                <Grid>
+                    <Button x:Name="BackButton" Content="Back" Click="OnBack" />
+                    <Button x:Name="NextButton" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" Click="OnNext" />
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Page>

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Everything that isn't a screen: parsers, rules, storage, sync, summary maths, Excel export.
+       No Windows APIs, so it builds and is tested on Linux in CI. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>FinanceTracker</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.104.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The public templates double as the category tree and starter rules a new user begins with. -->
+    <EmbeddedResource Include="..\..\config\*.example.json" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

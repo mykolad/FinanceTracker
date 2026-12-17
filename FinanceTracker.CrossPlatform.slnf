@@ -1,0 +1,10 @@
+{
+  "solution": {
+    "path": "FinanceTracker.sln",
+    "projects": [
+      "src\\FinanceTracker.Core\\FinanceTracker.Core.csproj",
+      "src\\FinanceTracker\\FinanceTracker.csproj",
+      "tests\\FinanceTracker.Tests\\FinanceTracker.Tests.csproj"
+    ]
+  }
+}

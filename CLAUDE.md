@@ -9,7 +9,13 @@ exports, categorises and tags transactions from JSON config, writes an Excel
 report the user edits by hand afterwards.
 
 Runs fully offline. The only network access is the first NuGet restore. Keep it
-that way — no bank APIs, no telemetry, no cloud services.
+that way — no bank APIs, no telemetry, no cloud services. The Windows app adds
+two exceptions, both started by the user: the one-time AI model download and the
+Microsoft Store purchase.
+
+Two front ends share `src/FinanceTracker.Core`: the console app
+(`src/FinanceTracker`), which everything below describes unless it says
+otherwise, and the Windows app (`src/FinanceTracker.App`, see **Windows app**).
 
 ## Commands
 
@@ -17,7 +23,8 @@ that way — no bank APIs, no telemetry, no cloud services.
 dotnet build src\FinanceTracker                 # build
 dotnet run --project src\FinanceTracker         # input\*.csv -> output\finance-<data-month>.xlsx
 dotnet run --project src\FinanceTracker -- --dump-csv dump.csv   # flat CSV of parsed rows
-dotnet test                                     # tests/FinanceTracker.Tests
+dotnet test FinanceTracker.CrossPlatform.slnf   # tests; the filter leaves out the Windows app
+dotnet run --project src\FinanceTracker.App     # the Windows app
 ```
 
 Options: `--input <dir>`, `--output <file>`, `--config-dir <dir>`, `--rules <file>`,
@@ -38,7 +45,7 @@ writer: workbook changes still need the Excel COM checks below.
 
 ## Architecture
 
-Five stages, `Program.cs` wires them:
+The stages live in `src/FinanceTracker.Core`. Five stages, `Program.cs` wires them:
 
 1. **Parse** (`Parsing/`) — each `IStatementParser` sniffs a file and yields
    normalised `Transaction`s. `Amount` is signed: negative = money out.
@@ -86,6 +93,52 @@ Category = what the money went on, tag = whose it is. They deliberately live in
 separate rule lists: folding `tag` into a category rule would chain the two
 dimensions to one first-match decision, so a merchant could not be re-tagged
 without disturbing its category.
+
+## Windows app
+
+WinUI 3, unpackaged for development; `-p:FinanceTrackerPackage=true` builds the
+Store package (`docs/STORE.md`). CI builds it on Windows in its own job, and the
+Linux job uses `FinanceTracker.CrossPlatform.slnf`.
+
+**Nothing the rules decide is stored.** `Workspace` holds the bank rows, the
+rules, the tree and what the user said about a row (`Assignment`);
+`LedgerBuilder` works every row out from those. That is what guarantees that the
+user's choice beats a rule and a rule beats a suggestion, and it lets the rule
+editor preview a change by building the ledger with the edited rules. Don't
+start storing a rule's result.
+
+**Every edit goes through `Workspace.Commit`**, which makes it undoable and
+synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
+from another PC can be applied in any order, any number of times.
+
+**The SQLite file never goes into OneDrive.** Each PC writes numbered change
+files into its own subfolder and never touches them again (`SyncFolder`), so no
+file has two writers.
+
+**Transfers and Investments are never filed on a suggestion alone**
+(`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
+unnoticed.
+
+**The AI model's answers always need review.** Measured on a real month with no
+rules, Phi-3.5-mini got 51 of 122 spending rows into the right category and
+called nearly all of them certain, so its own confidence is never used
+(`ModelPrompt`). Larger local models did little better: Qwen2.5-7B was best with
+62, at more than twice the download. Measure on real rows again before changing the prompt or the
+model. It runs through Foundry Local with the WebGPU provider: 27 MB and any
+graphics card, against 2.3 GB for NVIDIA's own.
+
+**Rows refer to categories by id**, so renaming or moving one touches no row or
+rule. Category *names* must still be unique across sections: the Excel report and
+the JSON files name a category without its section.
+
+**The app's month summary leaves Uncategorized rows and other currencies out** and
+says so on screen. The Excel report counts Uncategorized as Spending, so the two
+differ while rows are still uncategorized.
+
+Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
+(use it whenever you try something out), `FINANCETRACKER_SIMULATE_TRIAL=1` acts
+as an unbought copy, and in Debug builds `FINANCETRACKER_CAPTURE` runs a list of
+steps and saves screenshots (`Services/DebugCapture.cs`).
 
 ## Non-obvious constraints
 
@@ -145,7 +198,7 @@ from the column constants. Inserting a column once silently pointed the
 conditional formats and a dropdown at the wrong columns, and the workbook still
 opened cleanly.
 
-**`InvariantGlobalization` is on**, so `CultureInfo.GetCultureInfo("et-EE")`
+**`InvariantGlobalization` is on** in the console app and the tests, so `CultureInfo.GetCultureInfo("et-EE")`
 throws at runtime. Parse locale-specific numbers with an explicit
 `NumberFormatInfo` (see `SebCsvParser`).
 
@@ -252,6 +305,7 @@ kept out of git**:
   exceptions in `.gitignore`, and never commit anything else from these folders.
 - `Examples/` holds the user's real bank exports and is git-ignored — real IBANs
   and transaction history.
+- `design/` holds the Windows app's design handover and is git-ignored.
 
 Never commit any of these, and don't paste account numbers, the user's name, or
 counterparty names into commit messages, code, or the `*.example.json` templates.

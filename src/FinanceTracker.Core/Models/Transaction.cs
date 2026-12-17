@@ -1,0 +1,63 @@
+namespace FinanceTracker.Models;
+
+/// <summary>
+/// One normalised transaction from any bank. Amount is signed:
+/// negative = money out, positive = money in.
+/// </summary>
+public sealed class Transaction
+{
+    /// <summary>Stable id (TransactionId), set when the row is stored. Empty in the console app.</summary>
+    public string Id { get => _id; init => _id = value; }
+    private string _id = "";
+
+    public required DateOnly Date { get; init; }
+    public required string Bank { get; init; }
+    public required string Account { get; init; }
+    public required string Description { get; init; }
+    public string Counterparty { get; init; } = "";
+    public required decimal Amount { get; init; }
+    public string Currency { get; init; } = "EUR";
+
+    /// <summary>Bank's own category, when it ships one (Revolut does, SEB does not).</summary>
+    public string BankCategory { get; init; } = "";
+
+    /// <summary>Bank reference/archive id, used to keep rows stable across re-runs.</summary>
+    public string Reference { get; init; } = "";
+
+    /// <summary>The account's balance after this row, when the statement gives one.</summary>
+    public decimal? BalanceAfter { get; init; }
+
+    /// <summary>Where the row came from: shown by "Show original CSV line".</summary>
+    public string SourceFile { get; init; } = "";
+    public int SourceLine { get; init; }
+    public string RawLine { get; init; } = "";
+
+    // Filled in by the Categorizer.
+    public string Category { get; set; } = "";
+    public string Subcategory { get; set; } = "";
+    public string MatchedRule { get; set; } = "";
+
+    // Filled in by the Tagger. Independent of Category: the tag says whose money
+    // it is (Shared vs Private), the category says what it was spent on.
+    public string Tag { get; set; } = "";
+    public string MatchedTagRule { get; set; } = "";
+
+    /// <summary>
+    /// Filled in by the TransferMatcher for Internal rows: a shared id linking the
+    /// two legs of one transfer ("T007"), or "unmatched" when the other leg is not
+    /// in the data. Empty for everything that is not an internal transfer.
+    /// </summary>
+    public string Transfer { get; set; } = "";
+
+    /// <summary>Text the rules match against.</summary>
+    public string MatchText => _matchText ??= $"{Description} {Counterparty} {BankCategory}";
+
+    private string? _matchText;
+
+    public Transaction WithId(string id)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        copy._id = id;
+        return copy;
+    }
+}

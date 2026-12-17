@@ -1,0 +1,92 @@
+using FinanceTracker.Storage;
+
+namespace FinanceTracker.Ledger;
+
+/// <summary>An amount of spending, positive, split by whose it is.</summary>
+public sealed record SpendingLine(string Id, string Name, decimal Shared, decimal Private, decimal Untagged,
+    IReadOnlyList<SpendingLine> Children, IReadOnlyList<LedgerPart> Parts)
+{
+    public decimal Total => Shared + Private + Untagged;
+}
+
+/// <summary>
+/// One month's figures. Transfers are left out of everything. So are rows nobody has categorised and
+/// rows in another currency: adding either would make a total that looks right and isn't, so they are
+/// counted and shown instead.
+/// </summary>
+public sealed class MonthSummary
+{
+    public required YearMonth Month { get; init; }
+    public required string Currency { get; init; }
+    public required int Transactions { get; init; }
+    public required decimal Income { get; init; }
+
+    /// <summary>Negative, as money out.</summary>
+    public required decimal Spending { get; init; }
+    public required decimal Investments { get; init; }
+    public decimal Net => Income + Spending + Investments;
+
+    public required SpendingLine SpendingByCategory { get; init; }
+
+    public required decimal PocketTransfers { get; init; }
+    public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
+    public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }
+    public required IReadOnlyList<LedgerRow> LostCategory { get; init; }
+    public required IReadOnlyList<LedgerRow> Uncategorized { get; init; }
+    public required decimal UncategorizedAmount { get; init; }
+    public required IReadOnlyList<LedgerRow> UntaggedSpending { get; init; }
+    public required IReadOnlyList<AcceptedDifferenceIn> AcceptedDifferences { get; init; }
+
+    public static MonthSummary For(Workspace workspace, YearMonth month) =>
+        For(workspace.Rows, workspace.Tree, month, workspace.BaseCurrency,
+            workspace.Imports.Where(i => string.CompareOrdinal(i.From[..7], month.ToString()) <= 0 && string.CompareOrdinal(i.To[..7], month.ToString()) >= 0)
+                .SelectMany(i => i.Differences.Select(d => new AcceptedDifferenceIn(i.FileName, d.Account, d.Currency, d.Amount))).ToList());
+
+    public static MonthSummary For(IEnumerable<LedgerRow> allRows, CategoryTree tree, YearMonth month, string currency,
+        IReadOnlyList<AcceptedDifferenceIn>? differences = null)
+    {
+        var rows = allRows.Where(r => r.Month == month).ToList();
+        var counted = rows.Where(r => r.Tx.Currency == currency).ToList();
+        var parts = counted.SelectMany(r => r.Parts).ToList();
+        decimal Section(string id) => parts.Where(p => p.SectionId == id).Sum(p => p.Amount);
+        var open = parts.Where(p => p.CategoryId is null).ToList();
+
+        return new MonthSummary
+        {
+            Month = month,
+            Currency = currency,
+            Transactions = rows.Count,
+            Income = Section(CategoryTree.Income),
+            Spending = Section(CategoryTree.Spending),
+            Investments = Section(CategoryTree.Investments),
+            SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending).ToList()),
+            PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
+            OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
+            OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer).ToList(),
+            LostCategory = rows.Where(r => r.LostCategory).ToList(),
+            Uncategorized = open.Select(p => p.Row).Distinct().ToList(),
+            UncategorizedAmount = open.Sum(p => Math.Abs(p.Amount)),
+            UntaggedSpending = parts.Where(p => p.SectionId == CategoryTree.Spending && p.Tag is null).Select(p => p.Row).Distinct().ToList(),
+            AcceptedDifferences = differences ?? [],
+        };
+    }
+
+    private static SpendingLine Line(CategoryTree tree, CategoryNode node, List<LedgerPart> parts)
+    {
+        // Spending is shown as a positive amount; a refund takes away from it.
+        decimal Sum(string? tag) => -parts.Where(p => p.Tag == tag).Sum(p => p.Amount);
+        var children = tree.Children(node.Id)
+            .Select(c =>
+            {
+                var leaves = tree.LeavesUnder(c.Id).Select(l => l.Id).ToHashSet();
+                return Line(tree, c, parts.Where(p => leaves.Contains(p.CategoryId!)).ToList());
+            })
+            .Where(c => c.Parts.Count > 0)
+            .OrderByDescending(c => c.Total).ToList();
+        return new SpendingLine(node.Id, node.Name, Sum(Tags.Shared), Sum(Tags.Private), Sum(null), children,
+            parts.OrderByDescending(p => p.Row.Tx.Date).ToList());
+    }
+}
+
+/// <summary>A file imported although its balances don't add up.</summary>
+public sealed record AcceptedDifferenceIn(string FileName, string Account, string Currency, decimal Amount);

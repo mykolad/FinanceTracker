@@ -1,0 +1,33 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using FinanceTracker.Models;
+
+namespace FinanceTracker.Parsing;
+
+/// <summary>
+/// A stable id per bank row, so the same row in two overlapping exports, or imported on two PCs,
+/// is recognised as one.
+/// </summary>
+public static class TransactionId
+{
+    /// <summary>
+    /// The ids of one file's rows, in order. Two rows that are identical in every field the id is
+    /// made of (two equal coffees on one day) are told apart by their count within the file, so
+    /// both survive and a second export of the same days still matches them.
+    /// </summary>
+    public static List<string> ForFile(IReadOnlyList<Transaction> rows)
+    {
+        var seen = new Dictionary<string, int>();
+        var ids = new List<string>(rows.Count);
+        foreach (var row in rows)
+        {
+            var key = string.Join('|', row.Bank, row.Account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
+                row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
+            var count = seen[key] = seen.GetValueOrDefault(key) + 1;
+            ids.Add(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{key}|{count}")))[..24].ToLowerInvariant());
+        }
+        return ids;
+    }
+}

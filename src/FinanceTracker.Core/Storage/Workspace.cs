@@ -1,0 +1,235 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Parsing;
+using FinanceTracker.Rules;
+using FinanceTracker.Suggestions;
+
+namespace FinanceTracker.Storage;
+
+/// <summary>What an edit replaced, so it can be taken back.</summary>
+public sealed class UndoStep
+{
+    internal List<(Entry Entry, string? Value)> Previous { get; } = [];
+    public bool IsEmpty => Previous.Count == 0;
+}
+
+/// <summary>
+/// Everything the app works with, read from a <see cref="StateStore"/> and kept in step with it.
+/// Every edit goes through <see cref="Commit"/>, which is what makes every edit undoable and synced.
+/// </summary>
+public sealed partial class Workspace : IDisposable
+{
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export";
+    private const string Doc = "doc", Deleted = "deleted";
+
+    private readonly StateStore _store;
+    private readonly Dictionary<string, Transaction> _transactions = [];
+    private readonly Dictionary<string, Assignment> _assignments = [];
+    private readonly Dictionary<string, CategoryNode> _nodes = [];
+    private readonly Dictionary<string, AppRule> _rules = [];
+    private readonly Dictionary<string, ImportRecord> _imports = [];
+    private readonly Dictionary<string, CsvFormat> _formats = [];
+    private CategoryTree? _tree;
+    private List<LedgerRow>? _rows;
+    private LedgerInput? _input;
+
+    /// <summary>Raised after any change, from this PC or another.</summary>
+    public event EventHandler? Changed;
+
+    public SyncFolder Sync { get; }
+
+    public Workspace(StateStore store)
+    {
+        _store = store;
+        Sync = new SyncFolder(store);
+        _store.Seed(StarterData.Values());
+        foreach (var kind in _store.Kinds)
+            foreach (var id in _store.Ids(kind))
+                Reload(kind, id);
+    }
+
+    public CategoryTree Tree => _tree ??= new CategoryTree(_nodes.Values);
+
+    public IReadOnlyCollection<AppRule> Rules => _rules.Values;
+
+    public IReadOnlyCollection<ImportRecord> Imports => _imports.Values;
+
+    public IReadOnlyDictionary<string, CsvFormat> Formats => _formats;
+
+    public LedgerInput Input => _input ??= new LedgerInput(
+        _transactions.Values.OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
+        Tree, _rules.Values.ToList(), new Dictionary<string, Assignment>(_assignments));
+
+    /// <summary>Every transaction, newest first.</summary>
+    public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
+
+    public bool HasTransaction(string id) => _transactions.ContainsKey(id);
+
+    public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
+
+    /// <summary>The currency totals are in: the one most rows have.</summary>
+    public string BaseCurrency =>
+        _transactions.Values.GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).FirstOrDefault()?.Key ?? "EUR";
+
+    public string? GetSetting(string name) => Read<string>(Setting, name, "value");
+
+    public void SetSetting(string name, string? value) => Commit([Set(Setting, name, "value", value)]);
+
+    /// <summary>The user's name as the bank writes it, which is what tells their own transfers from payments.</summary>
+    public string? OwnName
+    {
+        get => GetSetting("ownName");
+        set => SetSetting("ownName", string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+    }
+
+    /// <summary>The month each PC exported first in the trial, by when it did.</summary>
+    public IEnumerable<(YearMonth Month, string Stamp)> FirstExports =>
+        _store.Ids(Export).Select(id => (Month: Read<string>(Export, id, "month"), Stamp: _store.StampOf(new Entry(Export, id, "month"))!))
+            .Where(e => e.Month is not null).Select(e => (YearMonth.Parse(e.Month!), e.Stamp));
+
+    public void RecordFirstExport(YearMonth month)
+    {
+        if (Read<string>(Export, _store.DeviceId, "month") is null)
+            Commit([Set(Export, _store.DeviceId, "month", month.ToString())]);
+    }
+
+    /// <summary>Takes in what a finished sync brought from other PCs.</summary>
+    public SyncResult FinishSync(SyncJob job)
+    {
+        var result = Sync.Finish(job);
+        Refresh(result.Received);
+        return result;
+    }
+
+    public string? GetLocal(string name) => _store.GetMeta("app." + name);
+
+    public void SetLocal(string name, string? value) => _store.SetMeta("app." + name, value);
+
+    internal static (Entry, string?) Set<T>(string kind, string id, string field, T? value) =>
+        (new Entry(kind, id, field), value is null ? null : JsonSerializer.Serialize(value, Json));
+
+    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes)
+    {
+        // The last write to an entry is the one that counts.
+        var final = writes.GroupBy(w => w.Entry).Select(g => g.Last()).ToList();
+        var undo = new UndoStep();
+        undo.Previous.AddRange(final.Where(w => _store.Get(w.Entry) != w.Value).Select(w => (w.Entry, _store.Get(w.Entry))));
+        Refresh(_store.Write(final));
+        return undo;
+    }
+
+    public void Undo(UndoStep step) => Commit(step.Previous);
+
+    private void Refresh(IReadOnlyList<Change> changes)
+    {
+        if (changes.Count == 0)
+            return;
+        foreach (var (kind, id) in changes.Select(c => (c.Kind, c.Id)).Distinct())
+            Reload(kind, id);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Reload(string kind, string id)
+    {
+        var isDeleted = Read<bool?>(kind, id, Deleted) == true;
+        switch (kind)
+        {
+            case Tx:
+                Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(Tx, id, Doc)?.ToTransaction(id));
+                break;
+            case Assign:
+                Update(_assignments, id, new Assignment
+                {
+                    Category = Read<string>(Assign, id, "category"),
+                    Tag = Read<string>(Assign, id, "tag"),
+                    Reviewed = Read<bool?>(Assign, id, "reviewed") == true,
+                    NotTransfer = Read<bool?>(Assign, id, "notTransfer") == true,
+                    Suggestion = Read<Suggestion>(Assign, id, "suggestion"),
+                    Split = Read<List<SplitLine>>(Assign, id, "split"),
+                });
+                break;
+            case Node:
+                Update(_nodes, id, isDeleted || Read<string>(Node, id, "name") is not { } name ? null
+                    : new CategoryNode(id, Read<string>(Node, id, "parent"), name, Read<double?>(Node, id, "order") ?? 0, Read<string>(Node, id, "tag")));
+                _tree = null;
+                break;
+            case RuleEntry:
+                var rule = isDeleted ? null : Read<AppRule>(RuleEntry, id, Doc);
+                Update(_rules, id, rule is null ? null : rule with { Order = Read<double?>(RuleEntry, id, "order") ?? rule.Order });
+                break;
+            case Import:
+                Update(_imports, id, isDeleted ? null : Read<ImportRecord>(Import, id, Doc));
+                break;
+            case Format:
+                Update(_formats, id, isDeleted ? null : Read<CsvFormat>(Format, id, Doc));
+                break;
+            default:
+                return;
+        }
+        (_rows, _input) = (null, null);
+    }
+
+    private static void Update<T>(Dictionary<string, T> values, string id, T? value) where T : class
+    {
+        if (value is null)
+            values.Remove(id);
+        else
+            values[id] = value;
+    }
+
+    private T? Read<T>(string kind, string id, string field)
+    {
+        if (_store.Get(new Entry(kind, id, field)) is not { } json)
+            return default;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, Json);
+        }
+        catch (JsonException)
+        {
+            // Written by a newer version of the app on another PC: left out here, kept in the store.
+            return default;
+        }
+    }
+
+    public void Dispose() => _store.Dispose();
+
+    /// <summary>A bank row as stored. Never edited after import.</summary>
+    internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
+        decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw)
+    {
+        public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
+            t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
+            t.SourceFile, t.SourceLine, t.RawLine);
+
+        public Transaction ToTransaction(string id) => new()
+        {
+            Id = id,
+            Date = DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture),
+            Bank = Bank,
+            Account = Account,
+            Description = Description,
+            Counterparty = Counterparty,
+            Amount = Amount,
+            Currency = Currency,
+            BankCategory = BankCategory ?? "",
+            Reference = Reference ?? "",
+            BalanceAfter = Balance,
+            SourceFile = File,
+            SourceLine = Line,
+            RawLine = Raw,
+        };
+
+        private static string? NullIfEmpty(string value) => value == "" ? null : value;
+    }
+}

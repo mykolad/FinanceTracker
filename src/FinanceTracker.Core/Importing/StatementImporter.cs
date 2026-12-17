@@ -1,0 +1,165 @@
+using System.Security.Cryptography;
+using FinanceTracker.Models;
+using FinanceTracker.Parsing;
+using FinanceTracker.Storage;
+
+namespace FinanceTracker.Importing;
+
+/// <summary>An account's rows that don't add up to its statement, imported because the user said so.</summary>
+public sealed record AcceptedDifference(string Account, string Currency, decimal Amount);
+
+/// <summary>One imported file, kept for the Summary's sanity checks.</summary>
+public sealed record ImportRecord(string Id, string FileName, string Bank, string ImportedAt, string From, string To,
+    int Rows, int NewRows, int SkippedRows, List<AcceptedDifference> Differences);
+
+public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, NeedsAccount, Unrecognised, Unreadable }
+
+/// <summary>A file on the Import screen: what was found in it and what became of it.</summary>
+public sealed class ImportedFile
+{
+    public required string Path { get; init; }
+    public string Name => System.IO.Path.GetFileName(Path);
+    public ImportStatus Status { get; internal set; }
+    public string Bank { get; init; } = "";
+    public StatementParseResult Result { get; init; } = new([], [], []);
+
+    /// <summary>The file's rows with their ids, in file order.</summary>
+    public IReadOnlyList<Transaction> Rows { get; init; } = [];
+    public int DuplicateRows { get; internal set; }
+    public IReadOnlyList<string> NewRowIds { get; internal set; } = [];
+
+    /// <summary>For a file that doesn't say whose it is: the accounts it could be, likeliest first.</summary>
+    public IReadOnlyList<string> AccountChoices { get; init; } = [];
+
+    /// <summary>For a file nobody could read: its first line, and how many it has.</summary>
+    public string FirstLine { get; init; } = "";
+    public int LineCount { get; init; }
+
+    /// <summary>Set once the rows are in: takes the import back.</summary>
+    public UndoStep? Undo { get; internal set; }
+
+    /// <summary>Imported although its balances don't add up.</summary>
+    public bool WasForced { get; internal set; }
+
+    public IReadOnlyList<string> Accounts => Rows.Select(r => r.Account).Distinct().ToList();
+
+    /// <summary>The rows either side of where an account's running balance jumps, for "Show rows".</summary>
+    public IReadOnlyList<(Transaction? Row, decimal? Missing)> RowsAroundGap(BalanceCheck check, int around = 3)
+    {
+        var rows = Rows.Where(r => r.Account == check.Account && r.Currency == check.Currency).ToList();
+        if (BalanceGap.Find(rows) is not { } gap)
+            return rows.TakeLast(around * 2).Select(r => ((Transaction?)r, (decimal?)null)).ToList();
+        var start = Math.Max(0, gap.Index - around);
+        return rows[start..gap.Index].Select(r => ((Transaction?)r, (decimal?)null))
+            .Append((null, gap.Missing))
+            .Concat(rows.Skip(gap.Index).Take(around).Select(r => ((Transaction?)r, (decimal?)null))).ToList();
+    }
+}
+
+/// <summary>
+/// Reads statement files into the workspace. Nothing is dropped quietly: a row that can't be read is
+/// reported with its line, and a file whose balances don't add up brings in nothing until the user says so.
+/// </summary>
+public sealed class StatementImporter(Workspace workspace)
+{
+    /// <param name="account">The user's answer to which account the file is from.</param>
+    public ImportedFile Import(string path, string? account = null)
+    {
+        var file = Read(path, account);
+        if (file.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings)
+            Store(file);
+        return file;
+    }
+
+    /// <summary>"Import anyway": the rows come in, and the Summary keeps showing the difference.</summary>
+    public void ImportAnyway(ImportedFile file)
+    {
+        file.WasForced = true;
+        file.Status = ImportStatus.ImportedWithWarnings;
+        Store(file);
+    }
+
+    /// <summary>Takes an "Import anyway" back.</summary>
+    public void UndoImportAnyway(ImportedFile file)
+    {
+        if (file.Undo is { } undo)
+            workspace.Undo(undo);
+        (file.Undo, file.WasForced, file.Status, file.NewRowIds) = (null, false, ImportStatus.Blocked, []);
+    }
+
+    public ImportedFile Read(string path, string? account = null)
+    {
+        try
+        {
+            // The built-in formats first: a described format must not take over a bank the app knows.
+            IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), .. workspace.Formats.Values.Select(f => new CsvFormatParser(f, account))];
+            var parser = parsers.FirstOrDefault(p => p.CanParse(path));
+            if (parser is null)
+                return Unrecognised(path, ImportStatus.Unrecognised);
+
+            // All of a bank's accounts come in one layout. Guessing would merge two of them, and take
+            // rows of one for duplicates of the other.
+            if (account is null && parser is CsvFormatParser { Format: { AccountColumn: null } format })
+            {
+                return new ImportedFile
+                {
+                    Path = path,
+                    Bank = parser.Bank,
+                    Status = ImportStatus.NeedsAccount,
+                    AccountChoices = workspace.Rows.Where(r => r.Tx.Bank == format.Bank).Select(r => r.Tx.Account).Prepend(format.Account).Distinct().ToList(),
+                };
+            }
+
+            var result = parser.Read(path);
+            var ids = TransactionId.ForFile(result.Transactions);
+            var rows = result.Transactions.Select((t, i) => t.WithId(ids[i])).ToList();
+            // Right bank, but not one row in it: more likely a changed layout than an empty month.
+            if (rows.Count == 0 && result.Problems.Count == 0 && !result.FailedChecks.Any())
+                return Unrecognised(path, ImportStatus.Unrecognised);
+            return new ImportedFile
+            {
+                Path = path,
+                Bank = parser.Bank,
+                Result = result,
+                Rows = rows,
+                DuplicateRows = rows.Count(r => workspace.HasTransaction(r.Id)),
+                Status = result.FailedChecks.Any() ? ImportStatus.Blocked
+                    : result.Problems.Count > 0 ? ImportStatus.ImportedWithWarnings : ImportStatus.Imported,
+            };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new ImportedFile { Path = path, Status = ImportStatus.Unreadable };
+        }
+    }
+
+    private static ImportedFile Unrecognised(string path, ImportStatus status)
+    {
+        var lines = File.ReadLines(path).Take(100_000).ToList();
+        return new ImportedFile
+        {
+            Path = path,
+            Status = status,
+            FirstLine = lines.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "",
+            LineCount = lines.Count,
+        };
+    }
+
+    private void Store(ImportedFile file)
+    {
+        var fresh = file.Rows.Where(r => !workspace.HasTransaction(r.Id)).ToList();
+        file.DuplicateRows = file.Rows.Count - fresh.Count;
+        if (file.DuplicateRows > 0)
+            file.Status = ImportStatus.ImportedWithWarnings;
+        file.NewRowIds = fresh.Select(r => r.Id).ToList();
+        if (file.Rows.Count == 0)
+            return;
+        var record = new ImportRecord(
+            Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
+            file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
+            file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
+            file.Rows.Count, fresh.Count, file.Result.Problems.Count,
+            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference))).ToList());
+        file.Undo = workspace.AddImport(record, fresh);
+    }
+}

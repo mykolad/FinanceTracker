@@ -1,0 +1,261 @@
+using FinanceTracker.App.Controls;
+using FinanceTracker.App.Services;
+using FinanceTracker.Rules;
+using FinanceTracker.Storage;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
+namespace FinanceTracker.App.Views;
+
+public sealed partial class SettingsPage : Page
+{
+    private bool _isFilling;
+    private UndoStep? _undoRules;
+    private CancellationTokenSource? _download;
+
+    public SettingsPage()
+    {
+        InitializeComponent();
+        Refresh();
+        StoreLicense.Changed += OnLicenseChanged;
+        AppServices.Sync.StatusChanged += OnSyncChanged;
+        Unloaded += (_, _) =>
+        {
+            StoreLicense.Changed -= OnLicenseChanged;
+            AppServices.Sync.StatusChanged -= OnSyncChanged;
+            _download?.Cancel();
+        };
+        _ = StoreLicense.RefreshAsync();
+    }
+
+    private static Workspace Data => AppServices.Workspace;
+
+    private void OnLicenseChanged(object? sender, EventArgs e) => Refresh();
+
+    private void OnSyncChanged(object? sender, EventArgs e) => ShowSync();
+
+    private void Refresh()
+    {
+        _isFilling = true;
+        LicensePanel.Visibility = Ui.Show(StoreLicense.IsLimitedBuild);
+        TrialCard.Visibility = Ui.Show(!StoreLicense.IsPurchased);
+        FullCard.Visibility = Ui.Show(StoreLicense.IsPurchased);
+        FreeMonthText.Text = StoreLicense.FreeMonth?.Label ?? "Not chosen yet";
+        PriceText.Text = $"{StoreLicense.Price} once · no subscription";
+        BuyButton.Content = $"Buy FinanceTracker – {StoreLicense.Price}";
+        // Known only on the PC it was bought on.
+        BoughtText.Text = Data.GetLocal("purchasedAt") is { } at ? $"Bought {DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture):d MMM yyyy} in the Microsoft Store" : "Bought in the Microsoft Store";
+
+        ShowSync();
+        ShowModel();
+        OwnNameBox.Text = Data.OwnName ?? "";
+        var added = Data.Formats.Count;
+        FormatsText.Text = added == 0 ? "SEB, Revolut" : $"SEB, Revolut, and {(added == 1 ? "1 format" : $"{added} formats")} you added";
+        FormatsButton.IsEnabled = added > 0;
+        ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == (Data.GetLocal("theme") ?? "windows"));
+        VersionText.Text = $"Version {typeof(SettingsPage).Assembly.GetName().Version!.ToString(2)}";
+        _isFilling = false;
+    }
+
+    // --------------------------------------------------------------------- license
+
+    private async void OnBuy(object sender, RoutedEventArgs e) => await ExportDialog.BuyAsync();
+
+    // ------------------------------------------------------------------------ sync
+
+    private void ShowSync()
+    {
+        var folder = Data.Sync.Path;
+        SyncFolderText.Text = folder ?? "Off. Data is kept on this PC only.";
+        SyncFolderButton.Content = folder is null ? "Turn on…" : "Change…";
+        SyncOffButton.Visibility = Ui.Show(folder is not null);
+        SyncStatusText.Text = folder is null ? "" : AppServices.Sync.Waiting ?? (AppServices.Sync.LastSynced is not { } last ? "Syncing…"
+            : (DateTimeOffset.Now - last).TotalMinutes < 1 ? "Synced just now" : $"Synced {(int)(DateTimeOffset.Now - last).TotalMinutes} min ago");
+    }
+
+    private async void OnSyncFolder(object sender, RoutedEventArgs e)
+    {
+        var folder = Data.Sync.Path is null && SyncService.SuggestedFolder() is { } suggested && await UseSuggestedAsync(suggested) ? suggested : await Pickers.FolderAsync();
+        if (folder is null)
+            return;
+        try
+        {
+            Data.Sync.Connect(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await Ui.MessageAsync("Sync isn't on", "FinanceTracker can't write to that folder. Choose another one.");
+            return;
+        }
+        AppServices.Sync.FolderChanged();
+        ShowSync();
+    }
+
+    private static async Task<bool> UseSuggestedAsync(string folder)
+    {
+        var dialog = Ui.Dialog("Sync with your OneDrive", Ui.Text($"Keep the data in {folder}?"), "Use this folder", "Pick another…");
+        return await Ui.ShowAsync(dialog) == ContentDialogResult.Primary;
+    }
+
+    private void OnSyncOff(object sender, RoutedEventArgs e)
+    {
+        Data.Sync.Disconnect();
+        AppServices.Sync.FolderChanged();
+        ShowSync();
+    }
+
+    // ---------------------------------------------------------------- categorising
+
+    private void ShowModel()
+    {
+        var model = AppServices.Model;
+        ModelText.Text = model.IsInstalled ? $"Model installed · {ModelService.DownloadSize}" : "The model isn't downloaded";
+        DownloadButton.Content = $"Download ({ModelService.DownloadSize})";
+        DownloadButton.Visibility = Ui.Show(!model.IsInstalled);
+        ModelSwitch.Visibility = RemoveModelButton.Visibility = Ui.Show(model.IsInstalled);
+        ModelSwitch.IsOn = model.IsOn;
+    }
+
+    private void OnModelToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isFilling && AppServices.Model.IsInstalled)
+            AppServices.Model.SetOn(ModelSwitch.IsOn);
+    }
+
+    private async void OnDownload(object sender, RoutedEventArgs e)
+    {
+        if (_download is { } running)
+        {
+            running.Cancel();
+            return;
+        }
+        _download = new CancellationTokenSource();
+        DownloadButton.Content = "Cancel";
+        ModelProgress.Visibility = Visibility.Visible;
+        ModelProgress.Value = 0;
+        ModelText.Text = "Downloading…";
+        var problem = "";
+        try
+        {
+            await AppServices.Model.DownloadAsync(new Progress<double>(p =>
+            {
+                ModelProgress.Value = p;
+                ModelText.Text = $"Downloading… {p:0}%";
+            }), _download.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception)
+        {
+            problem = "The download didn't finish. Check your connection and try again.";
+        }
+        _download = null;
+        ModelProgress.Visibility = Visibility.Collapsed;
+        _isFilling = true;
+        ShowModel();
+        _isFilling = false;
+        if (problem != "")
+            ModelText.Text = problem;
+    }
+
+    private async void OnRemoveModel(object sender, RoutedEventArgs e)
+    {
+        RemoveModelButton.IsEnabled = false;
+        try
+        {
+            await AppServices.Model.RemoveAsync();
+        }
+        catch (Exception)
+        {
+            await Ui.MessageAsync("Not removed", "The model couldn't be removed. Try again after restarting FinanceTracker.");
+        }
+        RemoveModelButton.IsEnabled = true;
+        ShowModel();
+    }
+
+    private void OnOwnNameChanged(object sender, RoutedEventArgs e) => Data.OwnName = OwnNameBox.Text;
+
+    private async void OnImportRules(object sender, RoutedEventArgs e)
+    {
+        var files = await Pickers.OpenFilesAsync(".json");
+        if (files.Count == 0)
+            return;
+        var result = RuleJson.Import(Data, files);
+        _undoRules = result.Undo;
+        var parts = new[]
+        {
+            result.CategoriesAdded == 0 ? "" : $"{result.CategoriesAdded} categories added",
+            result.CategoryRules == 0 ? "" : $"{result.CategoryRules} category rules",
+            result.TagRules == 0 ? "" : $"{result.TagRules} Shared/Private rules",
+        }.Where(p => p != "").ToList();
+        RulesBar.Severity = result.Problems.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+        RulesBar.Title = parts.Count == 0 ? "Nothing imported" : $"Imported {string.Join(", ", parts)}. They replace the rules you had.";
+        RulesBar.Message = string.Join(Environment.NewLine, result.Problems.Take(10).Concat(result.Problems.Count > 10 ? [$"and {result.Problems.Count - 10} more"] : []));
+        RulesUndo.Visibility = Ui.Show(_undoRules is not null);
+        RulesBar.IsOpen = true;
+    }
+
+    private async void OnExportRules(object sender, RoutedEventArgs e)
+    {
+        if (Data.Tree.NameCollision is { } collision)
+        {
+            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one under Rules › Categories, then export again.");
+            return;
+        }
+        if (await Pickers.FolderAsync() is not { } folder)
+            return;
+        var existing = new[] { "rules.json", "tags.json", "categories.json" }.Where(f => File.Exists(Path.Combine(folder, f))).ToList();
+        if (existing.Count > 0 && await Ui.ShowAsync(Ui.Dialog("Replace files?", Ui.Text($"{string.Join(", ", existing)} already {(existing.Count == 1 ? "exists" : "exist")} in {folder}."), "Replace")) != ContentDialogResult.Primary)
+            return;
+        try
+        {
+            RuleJson.Export(Data, folder);
+            (RulesBar.Severity, RulesBar.Title, RulesBar.Message) = (InfoBarSeverity.Success, "Exported", $"rules.json, tags.json and categories.json are in {folder}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (RulesBar.Severity, RulesBar.Title, RulesBar.Message) = (InfoBarSeverity.Error, "Not exported", "The files couldn't be written to that folder.");
+        }
+        RulesUndo.Visibility = Visibility.Collapsed;
+        RulesBar.IsOpen = true;
+    }
+
+    private void OnUndoRules(object sender, RoutedEventArgs e)
+    {
+        RulesBar.IsOpen = false;
+        if (_undoRules is { } undo)
+            Data.Undo(undo);
+        _undoRules = null;
+    }
+
+    private async void OnFormats(object sender, RoutedEventArgs e)
+    {
+        var list = new StackPanel { Spacing = 8, Width = 400 };
+        foreach (var (id, format) in Data.Formats)
+        {
+            var row = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+            var remove = new Button { Content = "Remove" };
+            Grid.SetColumn(remove, 1);
+            remove.Click += (_, _) =>
+            {
+                Data.DeleteFormat(id);
+                list.Children.Remove(row);
+            };
+            row.Children.Add(new StackPanel { Children = { Ui.Text(format.Bank), Ui.Text(format.Account, "MutedCaptionStyle") } });
+            row.Children.Add(remove);
+            list.Children.Add(row);
+        }
+        list.Children.Add(Ui.Text("Rows already imported stay when a format is removed.", "MutedCaptionStyle"));
+        await Ui.ShowAsync(Ui.Dialog("Bank formats you added", list, close: "Done"));
+        Refresh();
+    }
+
+    private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isFilling || ThemeBox.SelectedItem is not ComboBoxItem { Tag: string theme })
+            return;
+        Data.SetLocal("theme", theme == "windows" ? null : theme);
+        App.MainWindow.ApplyTheme();
+    }
+}
