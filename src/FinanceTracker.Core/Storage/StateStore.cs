@@ -34,6 +34,10 @@ public sealed class StateStore : IDisposable
 
     public string DeviceId { get; }
 
+    // Ends every stamp made here. Two PCs with a copy of one database have the same device id, and two
+    // edits with the same stamp would each be kept where they were made.
+    private readonly string _writer;
+
     public StateStore(string path, Func<DateTimeOffset>? now = null)
     {
         _now = now ?? (() => DateTimeOffset.UtcNow);
@@ -63,6 +67,7 @@ public sealed class StateStore : IDisposable
 
         DeviceId = GetMeta("device") ?? Guid.NewGuid().ToString("N")[..8];
         SetMeta("device", DeviceId);
+        _writer = $"{DeviceId}-{Guid.NewGuid().ToString("N")[..8]}";
     }
 
     /// <summary>Settings of this PC only, such as the sync folder's path. Never synced.</summary>
@@ -95,7 +100,7 @@ public sealed class StateStore : IDisposable
     public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlySet<Entry>? amended = null)
     {
         var changes = writes.Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value,
-            amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{NextStamp()[..21]}{DeviceId}" : NextStamp())).ToList();
+            amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{NextStamp()[..21]}{_writer}" : NextStamp())).ToList();
         Save(changes, toOutbox: GetMeta("syncFolder") is not null);
         return changes;
     }
@@ -215,7 +220,7 @@ public sealed class StateStore : IDisposable
             (_lastMilliseconds, _counter) = (now, 0);
         else if (++_counter > 99999)
             (_lastMilliseconds, _counter) = (_lastMilliseconds + 1, 0);
-        return string.Create(CultureInfo.InvariantCulture, $"{_lastMilliseconds:D15}-{_counter:D5}-{DeviceId}");
+        return string.Create(CultureInfo.InvariantCulture, $"{_lastMilliseconds:D15}-{_counter:D5}-{_writer}");
     }
 
     private SqliteCommand Command(string sql, params (string Name, string? Value)[] parameters) =>

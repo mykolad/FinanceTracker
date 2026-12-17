@@ -29,6 +29,9 @@ public sealed class UndoStep
 
     /// <summary>The stamps those entries had before, where they had one.</summary>
     internal Dictionary<Entry, string> Replaced { get; } = [];
+
+    /// <summary>What was written to rules, to tell whether another version of the app has changed them since.</summary>
+    internal Dictionary<Entry, string?> RuleDocs { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -253,6 +256,8 @@ public sealed partial class Workspace : IDisposable
         foreach (var (entry, value) in writes.GroupBy(w => w.Entry).Select(g => g.Last()))
         {
             var stored = _store.Get(entry);
+            if (entry is { Kind: RuleEntry, Field: Doc })
+                undo.RuleDocs[entry] = value;
             // A choice that says the same as the row's other version is still written: the two can come apart again.
             if (keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
                 continue;
@@ -305,11 +310,15 @@ public sealed partial class Workspace : IDisposable
         // Or a field of a row that says something else by now, such as a tag from another PC. By value, as undoing a
         // later edit brings this one's back under a new stamp.
         bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
+        // A rule that a newer version of the app has added something to since stays as it is, too. Without what this
+        // version doesn't know, the rule would be a broader one, and would run.
+        bool IsReadable(Entry entry) => entry is not { Kind: RuleEntry, Field: Doc } || _store.Get(entry) is not { } stored
+            || stored == step.RuleDocs.GetValueOrDefault(entry) || Parse<AppRule>(stored) is { NeedsNewerApp: false };
         // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
         bool IsBehind(Entry entry) => entry.Kind == Assign && step.Written.TryGetValue(entry, out var at) && shown.TryGetValue(entry.Id, out var full)
             && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
-        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
+        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsReadable(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))

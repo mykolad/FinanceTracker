@@ -131,6 +131,12 @@ from another PC can be applied in any order, any number of times.
 files into its own subfolder and never touches them again (`SyncFolder`), so no
 file has two writers.
 
+**Another PC may run a newer version.** What this version doesn't know stays in the
+store untouched. A rule with a field, operator or condition it can't check is
+switched off rather than run without it (`AppRule.NeedsNewerApp`), since it would
+match too much. When adding something to a stored record that this app writes back
+whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
+
 **Transfers and Investments are never filed on a suggestion alone**
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
 unnoticed.
