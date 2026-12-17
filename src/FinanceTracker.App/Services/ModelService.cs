@@ -141,7 +141,7 @@ internal sealed class ModelService : ITransactionClassifier
         await _gate.WaitAsync(cancellation);
         try
         {
-            model = (await Task.Run(() => FindModelAsync(choice), cancellation))!;
+            model = (await Task.Run(() => FindModelAsync(choice, cancellation), cancellation))!;
         }
         finally
         {
@@ -303,7 +303,7 @@ internal sealed class ModelService : ITransactionClassifier
         await UnloadNowAsync();
         if (_found?.Choice != choice)
         {
-            if (await Task.Run(() => FindModelAsync(choice, isToLoad: true)) is not { } found)
+            if (await Task.Run(() => FindModelAsync(choice, cancellation, isToLoad: true), cancellation) is not { } found)
             {
                 // So that Settings offers the download again, which then takes the version that does work.
                 SetInstalled(Installed.Where(c => c != choice));
@@ -376,7 +376,7 @@ internal sealed class ModelService : ITransactionClassifier
 
     /// <param name="isToLoad">It has to be downloaded already, so the version for the processor when that is the one there is.</param>
     /// <returns>Null when it is to be loaded and no version of it that is downloaded can run here.</returns>
-    private async Task<IModel?> FindModelAsync(ModelChoice choice, bool isToLoad = false)
+    private async Task<IModel?> FindModelAsync(ModelChoice choice, CancellationToken cancellation, bool isToLoad = false)
     {
         if (_manager is null)
         {
@@ -393,7 +393,9 @@ internal sealed class ModelService : ITransactionClassifier
             _manager = FoundryLocalManager.Instance;
         }
         // That can be a download, so a model that is there for the processor only is used as it is.
-        var hasGraphics = (!isToLoad || IsOnDisk(choice, "gpu")) && await AddGraphicsSupportAsync(_manager);
+        var hasGraphics = (!isToLoad || IsOnDisk(choice, "gpu")) && await AddGraphicsSupportAsync(_manager, cancellation);
+        // However that ended: stopped isn't the same as not being able to.
+        cancellation.ThrowIfCancellationRequested();
         var catalog = await _manager.GetCatalogAsync();
         var model = await catalog.GetModelAsync(choice.Alias)
             ?? throw new InvalidOperationException("The model isn't in the catalog any more.");
@@ -414,11 +416,11 @@ internal sealed class ModelService : ITransactionClassifier
     }
 
     // Needed at every start; after the first time it is already on the PC.
-    private static async Task<bool> AddGraphicsSupportAsync(FoundryLocalManager manager)
+    private static async Task<bool> AddGraphicsSupportAsync(FoundryLocalManager manager, CancellationToken cancellation)
     {
         try
         {
-            return (await manager.DownloadAndRegisterEpsAsync([GraphicsSupport])).Success;
+            return (await manager.DownloadAndRegisterEpsAsync([GraphicsSupport], cancellation)).Success;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
