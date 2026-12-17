@@ -84,8 +84,9 @@ internal sealed class BackgroundSorter
                 {
                     if (!isLoaded)
                     {
-                        await AppServices.Model.LoadAsync(cancellation);
+                        // Before it: loading that stops half-way can have the model in memory already.
                         isLoaded = true;
+                        await AppServices.Model.LoadAsync(cancellation);
                     }
                     var row = merchant.First().Tx;
                     answer = await AppServices.Model.SuggestAsync(row, workspace.Tree, history.Examples(row, 24), cancellation);
@@ -121,8 +122,15 @@ internal sealed class BackgroundSorter
         finally
         {
             Save();
-            if (isLoaded)
-                await AppServices.Model.UnloadAsync();
+            try
+            {
+                if (isLoaded)
+                    await AppServices.Model.UnloadAsync();
+            }
+            catch (Exception ex)
+            {
+                Problem ??= ex.Message;
+            }
             _stop = null;
             Left = 0;
             // Rows that came in while this run was ending.

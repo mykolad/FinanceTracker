@@ -371,14 +371,25 @@ public sealed partial class ReviewPage : Page
     private void OnFileAlike(object sender, RoutedEventArgs e)
     {
         var row = RowOf(sender);
-        var (filed, similar) = (row.Row, row.Similar);
+        var filed = row.Row;
+        // The rows as they are now: since they were offered, the user can have filed some of them by hand.
+        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id });
+        var offered = row.Similar.Select(r => r.Id).ToHashSet();
+        var similar = Teaching.Similar(Data.Rows, filed, isMixed).Where(r => offered.Contains(r.Id)).ToList();
         _changed.UnionWith(similar.Select(r => r.Id));
+        // They join the row in its group, which would otherwise show only the newest, without this row and its Undo.
+        _open.Add(Merchant.GroupKey(filed.Tx));
         // A category that came from a rule stays the rule's when only the tag was changed.
         var categoryId = filed.IsUserCategory || similar.Any(r => r.CategoryId != filed.CategoryId) ? filed.CategoryId : null;
-        var (undo, ruleId) = Data.FileAlike([filed, .. similar], categoryId, filed.IsUserTag ? filed.Tag : null, row.IsForLater);
+        var (undo, ruleId) = Data.FileAlike([filed, .. similar], categoryId, filed.IsUserTag ? filed.Tag : null, row.IsForLater && !isMixed);
         var name = Merchant.Stem(Merchant.Text(filed.Tx));
-        row.Say((similar.Count == 0 ? "" : $"{Ui.Rows(similar.Count)} of '{name}' filed the same way. ") + (ruleId is null ? "" : "Later ones will be too."),
-            undo, ruleId, row.IsForLater ? Teaching.Related(Data.Rows, filed) : []);
+        var done = string.Join(" ", new[]
+        {
+            similar.Count == 0 ? "" : $"{Ui.Rows(similar.Count)} of '{name}' filed the same way.",
+            ruleId is null ? "" : similar.Count == 0 ? $"Later ones of '{name}' will be filed like this." : "Later ones will be too.",
+        }.Where(t => t != ""));
+        row.Say(done != "" ? done : "No rule was made, because it would also catch other merchants. Later ones go by what you chose here.",
+            undo, ruleId, row.IsForLater && !isMixed ? Teaching.Related(Data.Rows, filed) : []);
     }
 
     private async void OnRelated(object sender, RoutedEventArgs e)
@@ -397,7 +408,9 @@ public sealed partial class ReviewPage : Page
         }, "File them");
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return;
-        var rows = boxes.Where(b => b.IsChecked == true).SelectMany(b => ((RelatedMerchant)b.Tag).Rows).ToList();
+        // Only those that still wait for review: the offer can have been there for a while.
+        var chosen = boxes.Where(b => b.IsChecked == true).SelectMany(b => ((RelatedMerchant)b.Tag).Rows).Select(r => r.Id).ToHashSet();
+        var rows = Teaching.Related(Data.Rows, filed).SelectMany(m => m.Rows).Where(r => chosen.Contains(r.Id)).ToList();
         if (rows.Count == 0)
             return;
         _changed.UnionWith(rows.Select(r => r.Id));
