@@ -610,6 +610,29 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     }
 
     [Theory]
+    [InlineData(0, 1, 2)]
+    [InlineData(0, 2, 1)]
+    [InlineData(1, 0, 2)]
+    [InlineData(1, 2, 0)]
+    [InlineData(2, 0, 1)]
+    [InlineData(2, 1, 0)]
+    public void The_warning_stays_until_the_last_of_three_copies_is_taken_back(params int[] order)
+    {
+        var importer = new StatementImporter(_workspace);
+        var text = File.ReadAllText(RevolutSample).Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"");
+        var files = Enumerable.Range(0, 3).Select(i => Import(Write($"copy{i}.csv", text))).ToList();
+        files.ForEach(importer.ImportAnyway);
+        foreach (var at in order)
+        {
+            Assert.Single(_workspace.Imports);
+            Assert.NotEmpty(_workspace.Rows);
+            importer.UndoImportAnyway(files[at], files);
+        }
+        Assert.Empty(_workspace.Imports);
+        Assert.Empty(_workspace.Rows);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public void Rows_of_two_imports_go_when_both_are_taken_back(bool laterFirst)

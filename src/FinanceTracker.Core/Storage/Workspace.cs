@@ -277,14 +277,18 @@ public sealed partial class Workspace : IDisposable
     /// </summary>
     internal static void HandOver(UndoStep from, UndoStep to, IReadOnlySet<string> rowIds)
     {
-        // The same file imported twice has one record, which is the later import's.
+        // The same file imported again has one record, the latest import's. What was there before goes to the import that replaced it.
         bool IsShared(Entry entry) => entry.Kind is Tx or BriefTx ? rowIds.Contains(entry.Id)
-            : entry.Kind == Import && to.Written.TryGetValue(entry, out var later) && from.Written.TryGetValue(entry, out var sooner) && string.CompareOrdinal(later, sooner) > 0;
+            : entry.Kind == Import && to.Replaced.TryGetValue(entry, out var replaced) && from.Written.TryGetValue(entry, out var written) && replaced == written;
         foreach (var (entry, value) in from.Previous.Where(p => IsShared(p.Entry)))
         {
             // Where the second wrote the row as well, what was there before it was the first one's.
             to.Previous.RemoveAll(p => p.Entry == entry);
             to.Previous.Add((entry, value));
+            if (entry.Kind == Import && !from.Replaced.TryGetValue(entry, out _))
+                to.Replaced.Remove(entry);
+            else if (entry.Kind == Import)
+                to.Replaced[entry] = from.Replaced[entry];
             if (from.Written.TryGetValue(entry, out var stamp))
                 to.Written.TryAdd(entry, stamp);
         }
