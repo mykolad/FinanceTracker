@@ -393,6 +393,9 @@ public class SuggestionTests
         using var fresh = TestWorkspace.With(Tx(-1m, "LIDL"), Tx(-2m, "QUIBBLE"), Tx(-3m, "NEVER SEEN"));
         Assert.Equal(TestWorkspace.Supermarket, fresh.Row(0).CategoryId);
         Assert.Empty(new HistorySuggester(fresh.Tree, fresh.Rows).Examples(fresh.Row(2).Tx, 24));
+        // Nor does tagging it: that leaves the category to the rule.
+        fresh.SetTag(["r0"], Tags.Private);
+        Assert.Empty(new HistorySuggester(fresh.Tree, fresh.Rows).Examples(fresh.Row(2).Tx, 24));
         fresh.SaveRules([TestWorkspace.Rule("QUIBBLE", TestWorkspace.Takeaway, -10)]);
         Assert.Equal("QUIBBLE", Assert.Single(new HistorySuggester(fresh.Tree, fresh.Rows).Examples(fresh.Row(2).Tx, 24)).Tx.Description);
 

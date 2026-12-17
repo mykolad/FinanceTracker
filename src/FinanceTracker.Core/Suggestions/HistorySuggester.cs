@@ -25,7 +25,7 @@ public sealed class HistorySuggester
         // For each category, the merchant the user files there most: by hand or with a rule of their own.
         // The rules the app comes with say nothing about this user. Transfers are left out: the model
         // can't file them, and they would only tempt it to.
-        _typical = new(() => filed.Where(r => (Habits.IsDecided(r) || r.RuleChangedAt != "") && tree.SectionOf(r.CategoryId!) != CategoryTree.Transfers)
+        _typical = new(() => filed.Where(r => (r.IsUserCategory || r.IsReviewed || r.RuleChangedAt != "") && tree.SectionOf(r.CategoryId!) != CategoryTree.Transfers)
             .GroupBy(r => (r.CategoryId, Merchant: Merchant.Key(r.Tx))).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(r => r.Tx.Date))
             .DistinctBy(g => g.Key.CategoryId).Select(g => g.MaxBy(r => r.Tx.Date)!).ToList());
     }

@@ -87,6 +87,8 @@ public static class LedgerBuilder
             Confidence = keepsRow ? row.Confidence : habit.IsCertain ? Confidence.High : Confidence.Medium,
             Reason = keepsRow ? row.Reason : habit.Reason,
             RuleName = keepsRow ? row.RuleName : "",
+            RuleId = keepsRow ? row.RuleId : "",
+            RuleChangedAt = keepsRow ? row.RuleChangedAt : "",
             TagRuleName = keepsRow ? row.TagRuleName : "",
             IsUserTag = row.IsUserTag,
             Suggestion = row.Suggestion,
