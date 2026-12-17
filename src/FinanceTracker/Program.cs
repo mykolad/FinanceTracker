@@ -49,7 +49,7 @@ if (files.Length == 0)
 IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser()];
 
 var transactions = new List<Transaction>();
-var seen = new HashSet<string>();
+var known = new Dictionary<string, Transaction>();
 foreach (var file in files.OrderBy(f => f))
 {
     var parser = parsers.FirstOrDefault(p => p.CanParse(file));
@@ -71,8 +71,8 @@ foreach (var file in files.OrderBy(f => f))
     }
 
     // The same row in two files, as in overlapping exports, counts once.
-    var ids = TransactionId.ForFile(result.Transactions);
-    var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).Where(t => seen.Add(t.Id)).ToList();
+    var ids = TransactionId.ForFile(result.Transactions, known.GetValueOrDefault);
+    var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).Where(t => known.TryAdd(t.Id, t)).ToList();
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
     Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");

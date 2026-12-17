@@ -17,6 +17,9 @@ public sealed class UndoStep
 
     /// <summary>Entries whose change kept their place in time, with the stamp it got. Taking it back keeps the place too.</summary>
     internal Dictionary<Entry, string> Amended { get; } = [];
+
+    /// <summary>The stamps of the other entries that were written.</summary>
+    internal Dictionary<Entry, string> Written { get; } = [];
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -141,8 +144,11 @@ public sealed partial class Workspace : IDisposable
         : stored[InheritedStart.Length..^InheritedEnd.Length] is var own && own != "null" ? own : null;
 
     // Whether what counts for the user is stored with the version of the row that isn't shown: it is the later one.
-    private bool IsInherited(Entry entry) => entry.Kind == Assign && Covered.TryGetValue(entry.Id, out var covered)
-        && (IsMarked(_store.Get(entry)) || string.CompareOrdinal(_store.StampOf(entry with { Id = covered }), _store.StampOf(entry)) > 0);
+    private bool IsInherited(Entry entry) => entry.Kind == Assign && Covered.ContainsKey(entry.Id)
+        && (IsMarked(_store.Get(entry)) || IsOutranked(entry, _store.StampOf(entry)));
+
+    private bool IsOutranked(Entry entry, string? stamp) => entry.Kind == Assign && Covered.TryGetValue(entry.Id, out var covered)
+        && string.CompareOrdinal(_store.StampOf(entry with { Id = covered }), stamp) > 0;
 
     private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Covered[entry.Id] } : entry);
 
@@ -213,31 +219,37 @@ public sealed partial class Workspace : IDisposable
     internal static (Entry, string?) Set<T>(string kind, string id, string field, T? value) =>
         (new Entry(kind, id, field), value is null ? null : JsonSerializer.Serialize(value, Json));
 
-    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes)
-    {
-        // The last write to an entry is the one that counts.
-        var changes = writes.GroupBy(w => w.Entry).Select(g => g.Last()).Where(w => Current(w.Entry) != w.Value).ToList();
-        var undo = new UndoStep();
-        // A value that came from the row's other version goes back to coming from there, whatever it is by then.
-        undo.Previous.AddRange(changes.Select(w => (w.Entry, IsInherited(w.Entry) ? Marked(Own(w.Entry)) : _store.Get(w.Entry))));
-        Refresh(_store.Write(changes));
-        return undo;
-    }
+    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes) => Commit(writes, _ => false);
 
     /// <summary>
     /// For changes to what is stored rather than to what the user chose, such as a category that was merged into
     /// another. What was said about a row keeps its place in time, so it doesn't outrank the row's other version,
     /// or a choice made on another PC that hasn't arrived yet.
     /// </summary>
-    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes)
+    /// <param name="chosen">The writes among them that are a choice, and so count from now.</param>
+    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null)
     {
-        var changes = writes.GroupBy(w => w.Entry).Select(g => g.Last()).Where(w => Own(w.Entry) != w.Value)
-            .Select(w => (w.Entry, Value: IsMarked(_store.Get(w.Entry)) ? Marked(w.Value) : w.Value)).ToList();
+        var fresh = (chosen ?? []).Select(w => w.Entry).ToHashSet();
+        return Commit(writes.Concat(chosen ?? []), e => e.Kind == Assign && !fresh.Contains(e));
+    }
+
+    private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace)
+    {
         var undo = new UndoStep();
-        undo.Previous.AddRange(changes.Select(w => (w.Entry, _store.Get(w.Entry))));
-        var written = _store.Write(changes, changes.Select(w => w.Entry).Where(e => e.Kind == Assign).ToHashSet());
-        foreach (var change in written.Where(c => c.Kind == Assign))
-            undo.Amended[change.Entry] = change.Stamp;
+        var changes = new List<(Entry Entry, string? Value)>();
+        // The last write to an entry is the one that counts.
+        foreach (var (entry, value) in writes.GroupBy(w => w.Entry).Select(g => g.Last()))
+        {
+            var stored = _store.Get(entry);
+            if ((keepsPlace(entry) ? Own(entry) : Current(entry)) == value)
+                continue;
+            changes.Add((entry, keepsPlace(entry) && IsMarked(stored) ? Marked(value) : value));
+            // A value that came from the row's other version goes back to coming from there, whatever it is by then.
+            undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
+        }
+        var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
+        foreach (var change in written)
+            (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
         Refresh(written);
         return undo;
     }
@@ -245,7 +257,8 @@ public sealed partial class Workspace : IDisposable
     public void Undo(UndoStep step)
     {
         // Something said about the row since then stays.
-        var writes = step.Previous.Where(p => !step.Amended.TryGetValue(p.Entry, out var stamp) || _store.StampOf(p.Entry) == stamp).ToList();
+        var writes = step.Previous.Where(p => !step.Amended.TryGetValue(p.Entry, out var stamp) || _store.StampOf(p.Entry) == stamp)
+            .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         Refresh(_store.Write(writes, step.Amended.Keys.ToHashSet()));
     }
 

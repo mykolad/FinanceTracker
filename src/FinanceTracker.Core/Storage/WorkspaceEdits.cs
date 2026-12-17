@@ -169,7 +169,10 @@ public sealed partial class Workspace
         var gone = Tree.LeavesUnder(id).Select(l => l.Id).Append(id).Distinct().ToList();
         var writes = Redirect(gone.ToDictionary(g => g, _ => targetLeafId), keepRules).ToList();
         writes.AddRange(gone.Select(g => Delete(Node, g)));
-        return CommitStored(writes);
+        // With its rules gone nothing would file their rows any more, and the user was asked where they should go.
+        var refiled = keepRules ? [] : Rows.Where(r => !r.IsUserCategory && r.Source is RowSource.Rule or RowSource.Learned && r.CategoryId is not null && gone.Contains(r.CategoryId))
+            .Select(r => Set(Assign, r.Id, "category", targetLeafId ?? Assignment.Uncategorized)).ToList();
+        return CommitStored(writes, refiled);
     }
 
     public IEnumerable<LedgerRow> RowsUnder(string nodeId)
@@ -217,15 +220,6 @@ public sealed partial class Workspace
                 yield return conditions.Any(c => c.Values.Count == 0)
                     ? Delete(RuleEntry, rule.Id)
                     : Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
-            }
-        }
-
-        // With its rules gone nothing would file these rows any more, and the user was asked where they should go.
-        if (!keepRules)
-        {
-            foreach (var row in Rows.Where(r => !r.IsUserCategory && r.Source is RowSource.Rule or RowSource.Learned && Goes(r.CategoryId)))
-            {
-                yield return Set(Assign, row.Id, "category", New(row.CategoryId) ?? Assignment.Uncategorized);
             }
         }
     }

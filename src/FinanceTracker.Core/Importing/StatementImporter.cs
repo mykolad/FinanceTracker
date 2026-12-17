@@ -25,7 +25,7 @@ public sealed class ImportedFile
     public StatementParseResult Result { get; init; } = new([], [], []);
 
     /// <summary>The file's rows with their ids, in file order.</summary>
-    public IReadOnlyList<Transaction> Rows { get; init; } = [];
+    public IReadOnlyList<Transaction> Rows { get; internal set; } = [];
     public int DuplicateRows { get; internal set; }
     public IReadOnlyList<string> NewRowIds { get; internal set; } = [];
 
@@ -115,8 +115,7 @@ public sealed class StatementImporter(Workspace workspace)
             }
 
             var result = parser.Read(path);
-            var ids = TransactionId.ForFile(result.Transactions);
-            var rows = result.Transactions.Select((t, i) => t.WithId(ids[i])).ToList();
+            var rows = WithIds(result.Transactions);
             // Right bank, but not one row in it: more likely a changed layout than an empty month.
             if (rows.Count == 0 && result.Problems.Count == 0 && !result.FailedChecks.Any())
                 return Unrecognised(path, ImportStatus.Unrecognised);
@@ -149,8 +148,16 @@ public sealed class StatementImporter(Workspace workspace)
         };
     }
 
+    private List<Transaction> WithIds(IReadOnlyList<Transaction> rows)
+    {
+        var ids = TransactionId.ForFile(rows, workspace.Transaction);
+        return rows.Select((t, i) => t.WithId(ids[i])).ToList();
+    }
+
     private void Store(ImportedFile file)
     {
+        // Other files can have come in since this one was read.
+        file.Rows = WithIds(file.Rows);
         var fresh = file.Rows.Where(r => !workspace.HasTransaction(r.Id)).ToList();
         // All are stored, but a row the user already has from another statement isn't new to them.
         file.NewRowIds = workspace.Added(fresh);
@@ -165,8 +172,11 @@ public sealed class StatementImporter(Workspace workspace)
             file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows)).ToList());
-        // A balance worked out since the row first came in is added to it: it is what tells the row from others.
-        var completed = file.Rows.Where(r => r.BalanceAfter is not null && workspace.Transaction(r.Id) is { BalanceAfter: null });
+        // The balance is what tells a row from others. One worked out since the row first came in is added to it,
+        // and one that was wrong is replaced, when this file's own balances add up.
+        var failed = file.Result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
+        var completed = file.Rows.Where(r => r.BalanceAfter is not null && workspace.Transaction(r.Id) is { } known
+            && known.BalanceAfter != r.BalanceAfter && (known.BalanceAfter is null || !failed.Contains((r.Account, r.Currency))));
         file.Undo = workspace.AddImport(record, fresh.Concat(completed));
     }
 }

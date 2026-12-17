@@ -407,6 +407,9 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         var sameDay = "\"Jan 1, 2026\",C,X,-€3.00,\n\"Jan 1, 2026\",B,X,-€2.00,\n\"Jan 1, 2026\",A,X,-€1.00,\n";
         Assert.Empty(new RevolutCsvParser().Read(Write("pocket.csv", Pocket(Statement(sameDay)))).FailedChecks);
         Assert.Single(new RevolutCsvParser().Read(Write("wrong.csv", Pocket(Statement(sameDay.Replace("-€2.00,", "-€2.00,€1.00"))))).FailedChecks);
+        // Two rows missing that cancel out: the total is right and the balances are not.
+        var gap = "\"Jan 2, 2026\",B,X,-€3.00,€74.00\n\"Jan 1, 2026\",A,X,-€3.00,€97.00\n";
+        Assert.True(Assert.Single(new RevolutCsvParser().Read(Write("gap.csv", Pocket(Statement(gap)))).FailedChecks).HasGap);
     }
 
     [Fact]
@@ -504,6 +507,66 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         var late = TransactionId.ForFile([second, first, before]);
         Assert.Equal(early, late.Skip(1));
         Assert.Equal(TransactionId.ForFile([before, first, second]), late.AsEnumerable().Reverse());
+    }
+
+    [Fact]
+    public void Equal_payments_in_exports_of_parts_of_a_day_are_told_apart_by_the_balance()
+    {
+        static Transaction Coffee(decimal balance, string account) => new()
+        {
+            Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = account, Description = "COFFEE", Counterparty = "COFFEE",
+            Amount = -3m, Currency = "EUR", BalanceAfter = balance,
+        };
+        // One day, newest first, so no date says so. And an account of its own ahead of it, the other way round.
+        var (first, second, other) = (Coffee(7m, "A"), Coffee(4m, "A"), Coffee(7m, "B"));
+        var stored = new Dictionary<string, Transaction> { [TransactionId.ForFile([first])[0]] = first };
+        var ids = TransactionId.ForFile([other, second, first], stored.GetValueOrDefault);
+        Assert.Equal(stored.Keys.Single(), ids[2]);
+        Assert.Equal(3, ids.Distinct().Count());
+    }
+
+    [Fact]
+    public void A_balance_that_was_wrong_is_put_right_by_a_statement_that_adds_up()
+    {
+        var importer = new StatementImporter(_workspace);
+        var wrong = Import(Write("wrong-balance.csv", File.ReadAllText(RevolutSample).Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"")));
+        importer.ImportAnyway(wrong);
+        var rows = _workspace.Rows.Count;
+        Assert.Empty(Import(RevolutSample).NewRowIds);
+        Assert.Empty(Import(RevolutAccountSample).NewRowIds);
+        Assert.Equal(rows, _workspace.Rows.Count);
+        Assert.Equal(1243.81m, _workspace.Rows.Single(r => r.Tx.Description == "Spotify").Tx.BalanceAfter);
+    }
+
+    [Fact]
+    public void Undo_leaves_a_choice_for_the_other_version_that_came_in_since()
+    {
+        var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        new StatementImporter(w).Import(RevolutSample);
+        var brief = new StatementImporter(w).Import(RevolutAccountSample).Rows.Single(r => r.Description == "Lidl").Id;
+        LedgerRow Lidl() => w.Rows.Single(r => r.Tx.Description == "Lidl");
+        w.SetCategory([Lidl().Id], TestWorkspace.Takeaway);
+        var undo = w.SetCategory([Lidl().Id], TestWorkspace.Restaurant);
+        w.SetCategory([brief], TestWorkspace.Supermarket);
+        w.Undo(undo);
+        Assert.Equal((TestWorkspace.Supermarket, true), (Lidl().CategoryId, Lidl().IsUserCategory));
+    }
+
+    [Fact]
+    public void A_row_moved_off_a_deleted_rule_stays_where_it_was_put_whatever_the_other_version_says()
+    {
+        new StatementImporter(_workspace).Import(RevolutSample);
+        var brief = Import(RevolutAccountSample).Rows.Single(r => r.Description == "Lidl").Id;
+        LedgerRow Lidl() => _workspace.Rows.Single(r => r.Tx.Description == "Lidl");
+        _workspace.SetCategory([Lidl().Id], TestWorkspace.Takeaway);
+        _workspace.SetCategory([brief], TestWorkspace.Takeaway);
+        _workspace.SetCategory([brief], null);
+        Assert.Equal((TestWorkspace.Supermarket, false), (Lidl().CategoryId, Lidl().IsUserCategory));
+        var undo = _workspace.DeleteNode(TestWorkspace.Supermarket, TestWorkspace.Restaurant, keepRules: false);
+        Assert.Equal(TestWorkspace.Restaurant, Lidl().CategoryId);
+        _workspace.Undo(undo);
+        Assert.Equal((TestWorkspace.Supermarket, false), (Lidl().CategoryId, Lidl().IsUserCategory));
     }
 
     [Fact]
