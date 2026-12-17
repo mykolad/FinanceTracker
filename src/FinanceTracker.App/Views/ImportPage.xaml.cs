@@ -53,6 +53,7 @@ public sealed partial class ImportCard : ObservableObject
     internal ImportCard(ImportedFile file, ImportPage page)
     {
         (_file, _page) = (file, page);
+        Account = file.AccountChoices.FirstOrDefault() ?? "";
         _problemsShown = file.Result.Problems.Count is > 0 and <= 3;
         if (file.Result.FailedChecks.FirstOrDefault() is { } check)
         {
@@ -106,12 +107,13 @@ public sealed partial class ImportCard : ObservableObject
         ImportStatus.Blocked => "Not imported",
         ImportStatus.ImportedWithWarnings => _file.WasForced ? "Imported with warning" : "Imported with warnings",
         ImportStatus.Unreadable => "Can't be opened",
+        ImportStatus.NeedsAccount => "Which account?",
         _ => "Format not recognised",
     };
     public Style PillStyle => Ui.Style(_file.Status switch
     {
         ImportStatus.Blocked or ImportStatus.Unreadable => "BadPillStyle",
-        ImportStatus.ImportedWithWarnings => "CautionPillStyle",
+        ImportStatus.ImportedWithWarnings or ImportStatus.NeedsAccount => "CautionPillStyle",
         _ => "PillStyle",
     });
 
@@ -171,8 +173,18 @@ public sealed partial class ImportCard : ObservableObject
 
     public async void Describe()
     {
-        if (await FormatDialog.ShowAsync(_file.Path))
-            _page.ReadAgain(_file);
+        if (await FormatDialog.ShowAsync(_file.Path) is { } account)
+            _page.ReadAgain(_file, account);
+    }
+
+    public Visibility NeedsAccount => Ui.Show(_file.Status == ImportStatus.NeedsAccount);
+    public IReadOnlyList<string> AccountChoices => _file.AccountChoices;
+    public string Account { get; set; }
+
+    public void ImportIntoAccount()
+    {
+        if (!string.IsNullOrWhiteSpace(Account))
+            _page.ReadAgain(_file, Account.Trim());
     }
 }
 
@@ -202,33 +214,39 @@ public sealed partial class ImportPage : Page
 
         var fresh = session.Sum(f => f.NewRowIds.Count);
         var from = session.Count(f => f.NewRowIds.Count > 0);
-        var blocked = session.Where(f => f.Status == ImportStatus.Blocked).Select(f => f.Name).ToList();
+        var blocked = session.Where(f => f.Status is ImportStatus.Blocked or ImportStatus.NeedsAccount).Select(f => f.Name).ToList();
         Foot.Visibility = Ui.Show(session.Count > 0);
         FootText.Text = (fresh == 0 ? "No new rows." : $"{fresh:N0} new {(fresh == 1 ? "row" : "rows")} from {(from == 1 ? "1 file" : $"{from} files")}.")
             + (blocked.Count > 0 ? $" {string.Join(", ", blocked)} {(blocked.Count == 1 ? "is" : "are")} not imported." : "");
         SortButton.Content = fresh == 0 ? "See Review" : $"Categorise {fresh:N0} new {(fresh == 1 ? "row" : "rows")}";
     }
 
-    internal void ReadAgain(ImportedFile file)
+    internal void ReadAgain(ImportedFile file, string account)
     {
         var index = AppServices.ImportSession.IndexOf(file);
-        AppServices.ImportSession[index] = new StatementImporter(AppServices.Workspace).Import(file.Path);
+        AppServices.ImportSession[index] = new StatementImporter(AppServices.Workspace).Import(file.Path, account);
+        ShowNewestMonth();
         Refresh();
     }
 
-    private void Add(IEnumerable<string> paths)
+    private void Add(IEnumerable<string> paths, string? account = null)
     {
         var importer = new StatementImporter(AppServices.Workspace);
         foreach (var path in paths)
         {
             // Dropped again, perhaps after a fix: the new reading replaces the old card.
             AppServices.ImportSession.RemoveAll(f => f.Path == path && f.NewRowIds.Count == 0);
-            AppServices.ImportSession.Add(importer.Import(path));
+            AppServices.ImportSession.Add(importer.Import(path, account));
         }
-        // Review and Summary open on what just came in.
+        ShowNewestMonth();
+        Refresh();
+    }
+
+    // Review and Summary open on what just came in.
+    private static void ShowNewestMonth()
+    {
         if (AppServices.ImportSession.SelectMany(f => f.Rows).Select(r => (DateOnly?)r.Date).Max() is { } newest)
             AppServices.Month = YearMonth.Of(newest);
-        Refresh();
     }
 
     private async void OnBrowse(object sender, RoutedEventArgs e) => Add(await Pickers.OpenFilesAsync(".csv", ".txt"));
@@ -238,8 +256,10 @@ public sealed partial class ImportPage : Page
         if ((await Pickers.OpenFilesAsync(".csv", ".txt")).FirstOrDefault() is not { } path)
             return;
         // A bank the app knows already needs no format.
-        if (new StatementImporter(AppServices.Workspace).Read(path).Status != ImportStatus.Unrecognised || await FormatDialog.ShowAsync(path))
+        if (new StatementImporter(AppServices.Workspace).Read(path).Status != ImportStatus.Unrecognised)
             Add([path]);
+        else if (await FormatDialog.ShowAsync(path) is { } account)
+            Add([path], account);
     }
 
     private void OnClear(object sender, RoutedEventArgs e)
@@ -273,6 +293,8 @@ public sealed partial class ImportPage : Page
         if (sender is TextBlock { Tag: ProblemLine line } block)
             Ui.MarkBad(block, line.Raw, line.Bad);
     }
+
+    private void OnAccountFocus(object sender, RoutedEventArgs e) => ((AutoSuggestBox)sender).IsSuggestionListOpen = true;
 
     private async void OnSort(object sender, RoutedEventArgs e) => await SortAsync();
 

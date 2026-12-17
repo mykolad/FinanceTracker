@@ -164,8 +164,30 @@ public class ImportTests : IDisposable
             DateColumn = 0, DescriptionColumn = 1, AmountColumn = 2, CurrencyColumn = 3, BalanceColumn = 4, ReferenceColumn = 5,
         });
 
-        Assert.Equal(ImportStatus.Imported, Import(path).Status);
+        // The layout doesn't say whose statement it is, so nothing is imported until the user does.
+        var asks = Import(path);
+        Assert.Equal((ImportStatus.NeedsAccount, "Other Everyday"), (asks.Status, Assert.Single(asks.AccountChoices)));
+        Assert.Empty(_workspace.Rows);
+        var importer = new StatementImporter(_workspace);
+        Assert.Equal(ImportStatus.Imported, importer.Import(path, "Other Everyday").Status);
         Assert.Equal(987.50m, _workspace.Rows.Sum(r => r.Tx.Amount));
+
+        // The same rows in another account are that account's own, not duplicates.
+        Assert.Equal(2, importer.Import(path, "Other Savings").NewRowIds.Count);
+        Assert.Equal(["Other Everyday", "Other Savings"], Import(path).AccountChoices.Order());
+    }
+
+    [Fact]
+    public void An_account_column_says_whose_each_row_is()
+    {
+        var path = File("accounts.csv", "Konto;Date;Text;Amount\nEE000000000000001111;01.11.2026;A;-1\nEE000000000000002222;01.11.2026;A;-1\n");
+        var guess = Parsing.CsvGuess.FromFile(path);
+        Assert.Equal(0, guess.Account);
+        _workspace.SaveFormat("f", new Parsing.CsvFormat
+        {
+            Bank = "Other", Account = "Other", AccountColumn = guess.Account, Header = guess.Header, DateColumn = 1, DescriptionColumn = 2, AmountColumn = 3,
+        });
+        Assert.Equal(["Other …1111", "Other …2222"], Import(path).Accounts);
     }
 }
 

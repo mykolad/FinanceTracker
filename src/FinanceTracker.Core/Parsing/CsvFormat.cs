@@ -11,7 +11,12 @@ namespace FinanceTracker.Parsing;
 public sealed record CsvFormat
 {
     public required string Bank { get; init; }
+
+    /// <summary>The account it was described with. Offered first, never assumed: a bank's accounts share one layout.</summary>
     public required string Account { get; init; }
+
+    /// <summary>The column that says which account a row belongs to. Without one the user is asked for each file.</summary>
+    public int? AccountColumn { get; init; }
 
     /// <summary>The header line, which is how files of this format are recognised later.</summary>
     public required string Header { get; init; }
@@ -33,7 +38,7 @@ public sealed record CsvFormat
 
 /// <summary>What the first lines of an unknown file look like: a starting point for describing its format.</summary>
 public sealed record CsvGuess(string Header, char Delimiter, string[] Columns, string DateFormat, char DecimalSeparator,
-    int? Date, int? Description, int? Amount, int? Counterparty, int? Currency, int? Balance, int? Reference)
+    int? Date, int? Description, int? Amount, int? Counterparty, int? Currency, int? Balance, int? Reference, int? Account)
 {
     public static readonly string[] DateFormats =
         ["dd.MM.yyyy", "yyyy-MM-dd", "dd/MM/yyyy", "MM/dd/yyyy", "dd-MM-yyyy", "yyyy.MM.dd", "yyyyMMdd", "MMM d, yyyy"];
@@ -45,6 +50,7 @@ public sealed record CsvGuess(string Header, char Delimiter, string[] Columns, s
     private static readonly string[] CounterpartyWords = ["beneficiary", "payee", "saaja", "maksja", "name", "counterparty", "empfänger", "nimi"];
     private static readonly string[] CurrencyWords = ["currency", "valuuta", "valūta", "valiuta", "währung"];
     private static readonly string[] BalanceWords = ["balance", "saldo", "jääk", "atlikums", "likutis"];
+    private static readonly string[] AccountWords = ["account", "konto", "iban", "sąskait", "konts"];
     private static readonly string[] ReferenceWords = ["archive", "reference", "viitenumber", "arhiveerimis", "transaction id"];
 
     public static CsvGuess FromFile(string path)
@@ -70,13 +76,18 @@ public sealed record CsvGuess(string Header, char Delimiter, string[] Columns, s
         var commas = amounts.Count(v => v.LastIndexOf(',') > v.LastIndexOf('.'));
         var points = amounts.Count(v => v.LastIndexOf('.') > v.LastIndexOf(','));
         return new CsvGuess(header, delimiter, columns, dateFormat ?? DateFormats[0], points > commas ? '.' : ',',
-            date, Find(DescriptionWords), amount, Find(CounterpartyWords), Find(CurrencyWords), Find(BalanceWords), Find(ReferenceWords));
+            date, Find(DescriptionWords), amount, Find(CounterpartyWords), Find(CurrencyWords), Find(BalanceWords), Find(ReferenceWords),
+            // "Beneficiary's account" is the other side's, so only a column named just for the account is guessed.
+            Array.FindIndex(columns, c => AccountWords.Any(w => c.Trim().Equals(w, StringComparison.OrdinalIgnoreCase))) is >= 0 and var own ? own : null);
     }
 }
 
 /// <summary>Reads files of a <see cref="CsvFormat"/> the user described.</summary>
-public sealed class CsvFormatParser(CsvFormat format) : IStatementParser
+/// <param name="account">Whose statement the file is, when the file itself doesn't say.</param>
+public sealed class CsvFormatParser(CsvFormat format, string? account = null) : IStatementParser
 {
+    public CsvFormat Format => format;
+
     public string Bank => format.Bank;
 
     public bool CanParse(string path) =>
@@ -116,7 +127,9 @@ public sealed class CsvFormatParser(CsvFormat format) : IStatementParser
             {
                 Date = date,
                 Bank = format.Bank,
-                Account = format.Account,
+                // Like SEB's: the end of a long account number is enough to tell accounts apart.
+                Account = Optional(row, format.AccountColumn) is { Length: > 0 } number
+                    ? $"{format.Bank} {(number.Length > 8 ? "…" + number[^4..] : number)}" : account ?? format.Account,
                 Description = description == "" ? counterparty : description,
                 Counterparty = counterparty,
                 Amount = amount,

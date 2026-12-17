@@ -312,8 +312,8 @@ internal static class RowDialogs
 
 internal static class FormatDialog
 {
-    /// <summary>Describes an unknown file's format: which column is which. True when it was saved.</summary>
-    public static async Task<bool> ShowAsync(string path)
+    /// <summary>Describes an unknown file's format: which column is which. Returns the account it was saved with; null when cancelled.</summary>
+    public static async Task<string?> ShowAsync(string path)
     {
         var guess = CsvGuess.FromFile(path);
         var bank = new TextBox { PlaceholderText = "LHV" };
@@ -337,6 +337,7 @@ internal static class FormatDialog
         var currency = Column(guess.Currency, true);
         var balance = Column(guess.Balance, true);
         var reference = Column(guess.Reference, true);
+        var accountColumn = Column(guess.Account, true);
         static int? Index(ComboBox box) => box.SelectedIndex <= 0 ? null : box.SelectedIndex - 1;
 
         var preview = new StackPanel { Spacing = 2 };
@@ -357,6 +358,7 @@ internal static class FormatDialog
             CurrencyColumn = Index(currency),
             BalanceColumn = Index(balance),
             ReferenceColumn = Index(reference),
+            AccountColumn = Index(accountColumn),
             Currency = currencyCode.Text.Trim().Length == 3 ? currencyCode.Text.Trim().ToUpperInvariant() : "EUR",
         };
 
@@ -375,7 +377,7 @@ internal static class FormatDialog
             }
             dialog.IsPrimaryButtonEnabled = readable > 0 && bank.Text.Trim() != "";
         }
-        foreach (var box in new[] { date, description, amount, counterparty, currency, balance, reference, dateFormat, separator })
+        foreach (var box in new[] { date, description, amount, counterparty, currency, balance, reference, accountColumn, dateFormat, separator })
             box.SelectionChanged += (_, _) => Check();
         bank.TextChanged += (_, _) => Check();
         currencyCode.TextChanged += (_, _) => Check();
@@ -387,6 +389,7 @@ internal static class FormatDialog
             ("Date", date), ("Description", description), ("Amount", amount),
             ("Date format", dateFormat), ("Amount format", separator), ("Counterparty", counterparty),
             ("Currency column", currency), ("Balance", balance), ("Reference", reference),
+            ("Account column", accountColumn),
         ];
         for (var i = 0; i < all.Length; i++)
         {
@@ -413,8 +416,8 @@ internal static class FormatDialog
         dialog.Resources["ContentDialogMaxWidth"] = 760.0;
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Format() is not { } chosen)
-            return false;
+            return null;
         AppServices.Workspace.SaveFormat(AppRule.NewId(), chosen);
-        return true;
+        return chosen.Account;
     }
 }

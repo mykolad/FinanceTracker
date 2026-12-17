@@ -102,6 +102,15 @@
                     </InfoBar>
                     <ItemsControl ItemsSource="{x:Bind Problems}" ItemTemplate="{StaticResource ProblemTemplate}" Visibility="{x:Bind ProblemsShown, Mode=OneWay}" />
 
+                    <StackPanel Spacing="6" Visibility="{x:Bind NeedsAccount}">
+                        <TextBlock Text="The file doesn't say which account it is from. Choose one, or type a new name." Style="{StaticResource BodyTextBlockStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <AutoSuggestBox Width="260" ItemsSource="{x:Bind AccountChoices}" Text="{x:Bind Account, Mode=TwoWay}" GotFocus="OnAccountFocus" AutomationProperties.Name="Account" />
+                            <Button Content="Import" Style="{StaticResource AccentButtonStyle}" Click="{x:Bind ImportIntoAccount}" />
+                            <HyperlinkButton Content="Remove file" Click="{x:Bind Remove}" Style="{StaticResource LinkStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+
                     <StackPanel Spacing="6" Visibility="{x:Bind IsUnrecognised}">
                         <TextBlock Text="First line of the file" Style="{StaticResource MutedCaptionStyle}" />
                         <Border Style="{StaticResource MonoBoxStyle}">

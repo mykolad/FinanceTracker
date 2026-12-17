@@ -12,7 +12,7 @@ public sealed record AcceptedDifference(string Account, string Currency, decimal
 public sealed record ImportRecord(string Id, string FileName, string Bank, string ImportedAt, string From, string To,
     int Rows, int NewRows, int SkippedRows, List<AcceptedDifference> Differences);
 
-public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, Unrecognised, Unreadable }
+public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, NeedsAccount, Unrecognised, Unreadable }
 
 /// <summary>A file on the Import screen: what was found in it and what became of it.</summary>
 public sealed class ImportedFile
@@ -27,6 +27,9 @@ public sealed class ImportedFile
     public IReadOnlyList<Transaction> Rows { get; init; } = [];
     public int DuplicateRows { get; internal set; }
     public IReadOnlyList<string> NewRowIds { get; internal set; } = [];
+
+    /// <summary>For a file that doesn't say whose it is: the accounts it could be, likeliest first.</summary>
+    public IReadOnlyList<string> AccountChoices { get; init; } = [];
 
     /// <summary>For a file nobody could read: its first line, and how many it has.</summary>
     public string FirstLine { get; init; } = "";
@@ -59,9 +62,10 @@ public sealed class ImportedFile
 /// </summary>
 public sealed class StatementImporter(Workspace workspace)
 {
-    public ImportedFile Import(string path)
+    /// <param name="account">The user's answer to which account the file is from.</param>
+    public ImportedFile Import(string path, string? account = null)
     {
-        var file = Read(path);
+        var file = Read(path, account);
         if (file.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings)
             Store(file);
         return file;
@@ -83,15 +87,28 @@ public sealed class StatementImporter(Workspace workspace)
         (file.Undo, file.WasForced, file.Status, file.NewRowIds) = (null, false, ImportStatus.Blocked, []);
     }
 
-    public ImportedFile Read(string path)
+    public ImportedFile Read(string path, string? account = null)
     {
         try
         {
             // The built-in formats first: a described format must not take over a bank the app knows.
-            IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), .. workspace.Formats.Values.Select(f => new CsvFormatParser(f))];
+            IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), .. workspace.Formats.Values.Select(f => new CsvFormatParser(f, account))];
             var parser = parsers.FirstOrDefault(p => p.CanParse(path));
             if (parser is null)
                 return Unrecognised(path, ImportStatus.Unrecognised);
+
+            // All of a bank's accounts come in one layout. Guessing would merge two of them, and take
+            // rows of one for duplicates of the other.
+            if (account is null && parser is CsvFormatParser { Format: { AccountColumn: null } format })
+            {
+                return new ImportedFile
+                {
+                    Path = path,
+                    Bank = parser.Bank,
+                    Status = ImportStatus.NeedsAccount,
+                    AccountChoices = workspace.Rows.Where(r => r.Tx.Bank == format.Bank).Select(r => r.Tx.Account).Prepend(format.Account).Distinct().ToList(),
+                };
+            }
 
             var result = parser.Read(path);
             var ids = TransactionId.ForFile(result.Transactions);
