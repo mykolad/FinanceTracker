@@ -20,6 +20,7 @@ public sealed class SebCsvParser : IStatementParser
     };
 
     public string Bank => "SEB";
+    public string Statement => "Account statement";
 
     public bool CanParse(string path)
     {

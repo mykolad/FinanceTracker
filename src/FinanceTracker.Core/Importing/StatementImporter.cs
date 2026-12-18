@@ -115,7 +115,7 @@ public sealed class StatementImporter(Workspace workspace)
         try
         {
             // The built-in formats first: a described format must not take over a bank the app knows.
-            IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), .. workspace.Formats.Values.Select(f => new CsvFormatParser(f, account))];
+            IStatementParser[] parsers = [.. SupportedBank.BuiltIn, .. workspace.Formats.Values.Select(f => new CsvFormatParser(f, account))];
             var parser = parsers.FirstOrDefault(p => p.CanParse(path));
             if (parser is null)
                 return Unrecognised(path, ImportStatus.Unrecognised);

@@ -20,8 +20,8 @@
                             <HyperlinkButton Content="{x:Bind GroupMore, Mode=OneWay}" FontSize="12" Style="{StaticResource LinkStyle}" Click="OnShowGroup" Tag="{x:Bind}" Visibility="{x:Bind HasGroupMore, Mode=OneWay}" />
                             <TextBlock Text="{x:Bind TickedText, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                             <Button Content="Set category…" FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" />
-                            <Button Content="Shared" FontSize="12" Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Shared" />
-                            <Button Content="Private" FontSize="12" Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Private" />
+                            <Button Content="Shared" FontSize="12" Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" Visibility="{x:Bind Layout.HasTags, Mode=OneWay}" AutomationProperties.Name="Tag the group Shared" />
+                            <Button Content="Private" FontSize="12" Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" Visibility="{x:Bind Layout.HasTags, Mode=OneWay}" AutomationProperties.Name="Tag the group Private" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -33,7 +33,7 @@
                             <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="90" />
                             <ColumnDefinition Width="212" />
-                            <ColumnDefinition Width="116" />
+                            <ColumnDefinition Width="{x:Bind Layout.TagWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="112" />
                             <ColumnDefinition Width="28" />
                         </Grid.ColumnDefinitions>
@@ -221,7 +221,7 @@
                             <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="90" />
                             <ColumnDefinition Width="212" />
-                            <ColumnDefinition Width="116" />
+                            <ColumnDefinition Width="{x:Bind Layout.TagWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="112" />
                             <ColumnDefinition Width="28" />
                         </Grid.ColumnDefinitions>
@@ -230,7 +230,7 @@
                         <TextBlock Grid.Column="2" Text="Account" Style="{StaticResource ColumnHeadStyle}" />
                         <TextBlock Grid.Column="3" Text="Amount" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                         <TextBlock Grid.Column="4" Text="Category" Style="{StaticResource ColumnHeadStyle}" />
-                        <TextBlock Grid.Column="5" Text="Tag" Style="{StaticResource ColumnHeadStyle}" />
+                        <TextBlock Grid.Column="5" Text="Tag" Style="{StaticResource ColumnHeadStyle}" Visibility="{x:Bind Layout.HasTags, Mode=OneWay}" />
                         <TextBlock Grid.Column="6" Text="Source" Style="{StaticResource ColumnHeadStyle}" />
                     </Grid>
                 </Border>

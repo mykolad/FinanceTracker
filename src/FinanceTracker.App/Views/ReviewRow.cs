@@ -20,7 +20,7 @@ public sealed class ChoiceChip
         var tree = AppServices.Workspace.Tree;
         var currency = row.Row.Tx.Currency;
         string Name(string? id) => tree.Leaf(id)?.Name ?? Categorizer.UncategorizedCategory;
-        string Tagged(string? tag) => tag is null ? "" : $", {tag}";
+        string Tagged(string? tag) => tag is null || !AppServices.Workspace.SharesCosts ? "" : $", {tag}";
         Label = (choice.IsSplit ? $"Split {string.Join(" + ", choice.Split.Select(l => Money.Format(Math.Abs(l.Amount), currency)))}" : Name(choice.CategoryId) + Tagged(choice.Tag))
             + (choice.Times > 1 ? $" · {choice.Times}×" : "");
         Details = choice.IsSplit
@@ -55,15 +55,25 @@ public sealed partial class ReviewLayout : ObservableObject
     [ObservableProperty]
     public partial GridLength AccountWidth { get; set; } = new(92);
 
+    /// <summary>Whether spending is split into Shared and Private at all.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TagWidth), nameof(HasTags))]
+    public partial bool SharesCosts { get; set; } = true;
+
+    public GridLength TagWidth => new(SharesCosts ? 116 : 0);
+    public Visibility HasTags => Ui.Show(SharesCosts);
+
     [ObservableProperty]
     public partial double DescriptionWidth { get; set; } = 300;
 
     public void Fit(double pageWidth)
     {
+        if (pageWidth == 0)
+            return;
         IsNarrow = pageWidth < 1040;
         AccountWidth = new GridLength(IsNarrow ? 0 : 92);
         // What the fixed columns, the gaps and the margins leave.
-        DescriptionWidth = Math.Max(120, pageWidth - 734 - AccountWidth.Value);
+        DescriptionWidth = Math.Max(120, pageWidth - 618 - AccountWidth.Value - TagWidth.Value);
     }
 }
 
@@ -124,8 +134,8 @@ public sealed partial class ReviewRow : ObservableObject
     public string CategoryName => $"Category: {CategoryPath}. Change";
     public Visibility IsUncategorized => Ui.Show(Row is { CategoryId: null, IsSplit: false, LikelyTransfer: null });
 
-    public Visibility HasTag => Ui.Show(!Row.IsTransfer && !Row.IsSplit);
-    public Visibility HasNoTag => Ui.Show(Row.IsTransfer || Row.IsSplit);
+    public Visibility HasTag => Ui.Show(Layout.SharesCosts && !Row.IsTransfer && !Row.IsSplit);
+    public Visibility HasNoTag => Ui.Show(Layout.SharesCosts && (Row.IsTransfer || Row.IsSplit));
     public string NoTagText => Row.IsSplit ? "Per line" : "Not tagged";
     public bool IsShared => Row.Tag == Tags.Shared;
     public bool IsPrivate => Row.Tag == Tags.Private;
@@ -153,7 +163,7 @@ public sealed partial class ReviewRow : ObservableObject
     {
         get
         {
-            var tag = Row.IsTransfer || Row.IsSplit || Row.Tag is null ? ""
+            var tag = !Layout.SharesCosts || Row.IsTransfer || Row.IsSplit || Row.Tag is null ? ""
                 : Row.IsUserTag ? $" You tagged it {Row.Tag}."
                 : Row.TagRuleName != "" ? $" Tagged {Row.Tag} by rule '{Row.TagRuleName}'." : "";
             return Row.Reason.TrimEnd('.') + (Row.Reason == "" ? "" : ".") + tag;

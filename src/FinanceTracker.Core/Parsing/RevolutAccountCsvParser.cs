@@ -19,6 +19,7 @@ public sealed class RevolutAccountCsvParser : IStatementParser
     private const int Type = 0, Product = 1, Started = 2, Completed = 3, Description = 4, Amount = 5, Fee = 6, Currency = 7, State = 8, Balance = 9;
 
     public string Bank => RevolutAccounts.Bank;
+    public string Statement => "One account";
 
     public bool CanParse(string path) =>
         File.ReadLines(path).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) is { } header

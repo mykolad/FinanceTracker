@@ -117,7 +117,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     // Only spending is split between Shared and Private.
     private static string? TagOf(CategoryNode node)
     {
-        if (CategoryTree.IsSection(node.Id) || Data.Tree.SectionOf(node.Id) != CategoryTree.Spending)
+        if (!Data.SharesCosts || CategoryTree.IsSection(node.Id) || Data.Tree.SectionOf(node.Id) != CategoryTree.Spending)
             return null;
         var tags = Data.Tree.LeavesUnder(node.Id).Select(l => Data.Tree.DefaultTag(l.Id)).Distinct().ToList();
         return tags.Count == 0 ? Data.Tree.DefaultTag(node.Id) : tags.Count == 1 ? tags[0] : TagLabel.Mixed;
@@ -177,7 +177,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         ToolTipService.SetToolTip(DeleteButton, $"Remove {node.Name}. You choose where its transactions and rules go.");
 
         var tag = TagOf(node);
-        UsuallyPanel.Visibility = Ui.Show(!isSection && Data.Tree.SectionOf(node.Id) == CategoryTree.Spending);
+        Legend.Visibility = Ui.Show(Data.SharesCosts);
+        UsuallyPanel.Visibility = Ui.Show(Data.SharesCosts && !isSection && Data.Tree.SectionOf(node.Id) == CategoryTree.Spending);
         UsuallyTitle.Text = isCategory ? "Usually, for its subcategories" : "Usually";
         UsuallyShared.IsChecked = (_asked ?? tag) == Tags.Shared;
         UsuallyPrivate.IsChecked = (_asked ?? tag) == Tags.Private;

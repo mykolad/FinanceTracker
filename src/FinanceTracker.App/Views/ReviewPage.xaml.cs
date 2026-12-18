@@ -96,6 +96,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void Refresh()
     {
         var month = ShownMonth = AppServices.Month;
+        Layout.SharesCosts = Data.SharesCosts;
+        Layout.Fit(ActualWidth);
         var only = _request?.RowIds.ToHashSet();
         var isAnyMonth = IsAnyMonth;
         var rows = RowsInView();
@@ -421,7 +423,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             row.Ask($"{done} Do the same with later rows of '{name}'?", "Yes, always", similar, true, isTagOnly, change);
     }
 
-    private static string TagText(LedgerRow row) => row.Tag is null ? "" : $", {row.Tag}";
+    private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
 
     private void OnFileAlike(object sender, RoutedEventArgs e)
     {

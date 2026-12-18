@@ -1,4 +1,5 @@
 using FinanceTracker.Categorization;
+using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
 using FinanceTracker.Parsing;
 using FinanceTracker.Rules;
@@ -207,6 +208,29 @@ public sealed class ReviewFindingTests : IDisposable
         var (_, category) = w.AddNode(CategoryTree.Spending, "Hobby");
         w.SetUsualTag(category, Tags.Private, alsoExisting: false);
         Assert.Null(w.Tree.DefaultTag(w.Tree.Children(category).Single().Id));
+    }
+
+    [Fact]
+    public void Each_bank_is_listed_once_with_every_kind_of_statement_it_has()
+    {
+        var added = new CsvFormat { Bank = "Example Bank", Account = "Everyday", Header = "a;b;c", DateColumn = 0, AmountColumn = 1, DescriptionColumn = 2 };
+        var revolutToo = added with { Bank = "revolut" };
+        var banks = SupportedBank.All([added, revolutToo]);
+        Assert.Equal(["Example Bank", "Revolut", "SEB"], banks.Select(b => b.Name));
+        Assert.Equal([true, false, false], banks.Select(b => b.IsAdded));
+        Assert.StartsWith("All accounts in one file, or one account", banks[1].Statements);
+    }
+
+    [Fact]
+    public void Ticking_shared_categories_also_sets_their_subcategories()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "LIDL"));
+        var groceries = w.Tree.Find(TestWorkspace.Supermarket)!.ParentId!;
+        var eatingOut = CategoryTree.SeedId("Spending", "Eating out");
+        Assert.False(w.HasSaidSharesCosts);
+        w.SetUsualTags([(groceries, Tags.Private), (eatingOut, Tags.Shared)]);
+        Assert.All(w.Tree.Children(groceries), c => Assert.Equal(Tags.Private, w.Tree.DefaultTag(c.Id)));
+        Assert.All(w.Tree.Children(eatingOut), c => Assert.Equal(Tags.Shared, w.Tree.DefaultTag(c.Id)));
     }
 
     [Fact]

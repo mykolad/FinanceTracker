@@ -191,6 +191,16 @@ public sealed partial class Workspace : IDisposable
         set => SetSetting("splitLikeBefore", value ? null : "off");
     }
 
+    /// <summary>Whether spending is split into Shared and Private. Off hides both; what was tagged stays stored.</summary>
+    public bool SharesCosts
+    {
+        get => GetSetting("sharesCosts") != "no";
+        set => SetSetting("sharesCosts", value ? "yes" : "no");
+    }
+
+    /// <summary>Whether the user, on this PC or another, has said if they share costs.</summary>
+    public bool HasSaidSharesCosts => GetSetting("sharesCosts") is not null;
+
     /// <summary>The month each PC exported first in the trial, by when it did.</summary>
     public IEnumerable<(YearMonth Month, string Stamp)> FirstExports =>
         _store.Ids(Export).Select(id => (Month: Read<string>(Export, id, "month"), Stamp: _store.StampOf(new Entry(Export, id, "month"))!))

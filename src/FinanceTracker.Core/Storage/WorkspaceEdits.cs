@@ -175,10 +175,17 @@ public sealed partial class Workspace
 
     /// <summary>What the subcategories of a category are usually tagged: all of them, or only those added from now on.</summary>
     public UndoStep SetUsualTag(string categoryId, string tag, bool alsoExisting) =>
-        // One that went along with its category until now keeps what it had. Without one it stays without.
-        Commit(Tree.Children(categoryId).Where(c => alsoExisting || c.DefaultTag is null)
+        Commit(UsualTag(categoryId, tag, alsoExisting).ToList());
+
+    /// <summary>The same for several categories, with all their subcategories.</summary>
+    public UndoStep SetUsualTags(IEnumerable<(string CategoryId, string Tag)> tags) =>
+        Commit(tags.SelectMany(t => UsualTag(t.CategoryId, t.Tag, alsoExisting: true)).ToList());
+
+    // A subcategory that went along with its category until now keeps what it had. Without one it stays without.
+    private IEnumerable<(Entry, string?)> UsualTag(string categoryId, string tag, bool alsoExisting) =>
+        Tree.Children(categoryId).Where(c => alsoExisting || c.DefaultTag is null)
             .Select(c => Set(Node, c.Id, "tag", alsoExisting ? tag : Tree.DefaultTag(c.Id) ?? Tags.Depends))
-            .Append(Set(Node, categoryId, "tag", tag)).ToList());
+            .Append(Set(Node, categoryId, "tag", tag));
 
     /// <summary>Puts a node under another parent of the same level, at a position among its children.</summary>
     public UndoStep MoveNode(string id, string parentId, int index)

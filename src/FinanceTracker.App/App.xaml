@@ -186,6 +186,22 @@
                 </Setter>
             </Style>
 
+            <!-- The numbers of the setup's steps. -->
+            <Style x:Key="StepStyle" TargetType="Border">
+                <Setter Property="Width" Value="22" />
+                <Setter Property="Height" Value="22" />
+                <Setter Property="CornerRadius" Value="11" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+            </Style>
+            <Style x:Key="StepOnStyle" TargetType="Border" BasedOn="{StaticResource StepStyle}">
+                <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+            </Style>
+            <Style x:Key="StepOnTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+            </Style>
+
             <!-- A pill for a state worth noticing. -->
             <Style x:Key="PillStyle" TargetType="Border">
                 <Setter Property="CornerRadius" Value="10" />

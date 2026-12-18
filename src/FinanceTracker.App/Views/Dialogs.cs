@@ -182,6 +182,7 @@ internal static class RowDialogs
             var box = new TextBox { Text = amount is { } a ? Money.ForBox(a) : "", PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
             var remove = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = "", FontSize = 12 } };
             AutomationProperties.SetName(tags, "Tag");
+            tags.Visibility = Ui.Show(workspace.SharesCosts);
             AutomationProperties.SetName(box, "Amount");
             AutomationProperties.SetName(remove, "Remove line");
             var view = Columns();
@@ -211,7 +212,7 @@ internal static class RowDialogs
         }
 
         var head = Columns();
-        string[] titles = ["Category", "Tag", $"Amount ({row.Tx.Currency})"];
+        string[] titles = ["Category", workspace.SharesCosts ? "Tag" : "", $"Amount ({row.Tx.Currency})"];
         for (var i = 0; i < titles.Length; i++)
         {
             var title = Ui.Text(titles[i], "MutedCaptionStyle");
@@ -263,7 +264,7 @@ internal static class RowDialogs
             ColumnSpacing = 8,
             ColumnDefinitions =
             {
-                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(110) },
+                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(AppServices.Workspace.SharesCosts ? 110 : 0) },
                 new ColumnDefinition { Width = new GridLength(110) }, new ColumnDefinition { Width = new GridLength(32) },
             },
         };
