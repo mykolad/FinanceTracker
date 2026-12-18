@@ -414,11 +414,11 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private void ShowTransactions()
     {
         var leaves = _selected is { } id ? Data.Tree.LeavesUnder(id).Select(l => l.Id).ToHashSet() : null;
+        var isInEvents = _inEvents ?? (_isWithoutEvents ? false : null);
+        // All of it has to be true of the same line of a split row, as in the totals.
         var rows = _history!.RowsIn(Picked).Where(r => (_account is not { } a || (r.Tx.Account, r.Tx.Currency) == a)
-            && ((leaves is null && _tag is null) || r.Parts.Any(p => (leaves is null || (p.CategoryId is { } c && leaves.Contains(c))) && (_tag is null || p.Tag == _tag)))).ToList();
+            && r.Parts.Any(p => (leaves is null || (p.CategoryId is { } c && leaves.Contains(c))) && (_tag is null || p.Tag == _tag) && (isInEvents is null || p.EventId is not null == isInEvents))).ToList();
         ShowEventFilter();
-        if ((_inEvents ?? (_isWithoutEvents ? false : null)) is { } isIn)
-            rows = rows.Where(r => isIn ? r.EventIds.Count > 0 : r.Parts.Any(p => p.EventId is null)).ToList();
         // Finding it goes through every transaction, so once rather than for each row.
         var currency = Data.BaseCurrency;
         FilterText.Text = string.Join(" · ", new[] { _selected is { } s ? _history.Find(s)?.Name : null, _account is { } of ? HistoryAccount.Label(of.Name, of.Currency, currency) : null, _tag, Count(rows.Count) }.Where(t => t is not null));
@@ -460,11 +460,12 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         var line = _selected is { } id ? history.Find(id) : null;
         var split = line?.Periods ?? history.Periods.Select(p => p.Split).ToList();
         var events = line?.InEvents ?? history.Periods.Select(p => p.InEvents).ToList();
-        // The bars without the events, which are drawn on top.
-        var ordinary = split.Select((s, i) => new SpendingSplit(s.Shared - events[i].Split.Shared, s.Private - events[i].Split.Private, s.Untagged - events[i].Split.Untagged)).ToList();
+        // The part of the events is drawn on top of the rest.
+        var drawn = split.Select((s, i) => events[i].Drawn(s)).ToList();
         // Spending as one amount, when it isn't split into Shared and Private.
         if (!Data.SharesCosts)
-            (split, ordinary) = (split.Select(s => new SpendingSplit(s.Total, 0, 0)).ToList(), ordinary.Select(s => new SpendingSplit(s.Total, 0, 0)).ToList());
+            (split, drawn) = (split.Select(s => new SpendingSplit(s.Total, 0, 0)).ToList(),
+                split.Select((s, i) => new EventShare(new SpendingSplit(events[i].Total, 0, 0), []).Drawn(new SpendingSplit(s.Total, 0, 0))).ToList());
         SharedLegendText.Text = Data.SharesCosts ? "Shared spending" : "Spending";
         SharedLegendMark.Style = Ui.Style(Data.SharesCosts ? "SharedBarStyle" : "SpendBarStyle");
         ChartTitle.Text = $"{line?.Name ?? "Income and spending"} per {(history.IsByYear ? "year" : "month")}";
@@ -481,7 +482,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
                 : line is not null ? Spent(split[i])
                 : $"{Money.Base(p.Income)} in, {Spent(split[i])}, {Money.Base(p.Net)} net";
             return new ChartColumn(history.IsByYear ? year : p.From.Name[..3], !history.IsByYear && (i == 0 || p.From.Month == 1) ? year : "",
-                $"{(history.IsByYear ? year : p.From.Label)}: {figures}{(events[i].Events.Count == 0 ? "" : $"\nIn events: {HistoryRow.EventWords([events[i]]).Replace("\n", ", ")}")}", line is null ? p.Income : null, ordinary[i], events[i].Total, p.MonthsWithData > 0, () => Pick(p.From));
+                $"{(history.IsByYear ? year : p.From.Label)}: {figures}{(events[i].Events.Count == 0 ? "" : $"\nIn events: {HistoryRow.EventWords([events[i]]).Replace("\n", ", ")}")}", line is null ? p.Income : null, drawn[i].Ordinary, drawn[i].Events, p.MonthsWithData > 0, () => Pick(p.From));
         }).ToList());
     }
 

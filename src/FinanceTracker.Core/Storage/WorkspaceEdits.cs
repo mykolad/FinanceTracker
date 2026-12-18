@@ -126,7 +126,10 @@ public sealed partial class Workspace
         if (lines.Count < 2 || lines.Sum(l => l.Amount) != row.Tx.Amount)
             throw new ArgumentException("The lines must add up to the transaction.", nameof(lines));
         // Each line says which event it is in, so the row as a whole no longer does.
-        return Decide([row.Id], id => [Set(Assign, id, "split", lines), Set<string>(Assign, id, "event", null)]);
+        List<(Entry, string?)> writes = [Set(Assign, row.Id, "split", lines), Set<string>(Assign, row.Id, "event", null)];
+        // Another event for a line isn't a new decision about the merchant, and must not outrank a rule made since.
+        var isSplitSame = !row.IsFromPastChoices && lines.Select(l => (l.CategoryId, l.Tag, l.Amount)).SequenceEqual(row.Split.Select(l => (l.CategoryId, l.Tag, l.Amount)));
+        return isSplitSame ? Commit(writes) : Decide([row.Id], _ => writes);
     }
 
     /// <summary>
@@ -141,7 +144,7 @@ public sealed partial class Workspace
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
     private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => row.Split.All(l => l.EventId is null) ? []
-        : [Set(Assign, row.Id, "event", row.Parts.MaxBy(p => Math.Abs(p.Amount))!.EventId)];
+        : [Set(Assign, row.Id, "event", row.Parts.MaxBy(p => Math.Abs(p.Amount))!.StoredEventId)];
 
     // ---------------------------------------------------------------- events
 
@@ -174,7 +177,7 @@ public sealed partial class Workspace
     {
         var ids = rowIds.ToHashSet();
         return Commit(Rows.Where(r => ids.Contains(r.Id)).SelectMany(r => WithoutLineEvents(r, e => Events.Resolve(e) == eventId)
-            .Concat(r.NamedEventId == eventId ? [Set<string>(Assign, r.Id, "event", null)] : [])).ToList());
+            .Concat(Events.Resolve(r.StoredEventId) == eventId ? [Set<string>(Assign, r.Id, "event", null)] : [])).ToList());
     }
 
     private static IEnumerable<(Entry, string?)> WithoutLineEvents(LedgerRow row, Func<string, bool> goes) =>

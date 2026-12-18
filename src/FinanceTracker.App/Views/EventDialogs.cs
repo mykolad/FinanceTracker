@@ -86,6 +86,8 @@ internal static class EventDialogs
         var now = name.Text;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || (now = name.Text.Trim()) == summary.Event.Name)
             return null;
+        if (!await IsStillThereAsync(summary))
+            return null;
         return new EventDone($"Renamed {summary.Event.Name} to {now}.", Data.RenameEvent(summary.Event.Id, now));
     }
 
@@ -131,6 +133,9 @@ internal static class EventDialogs
         };
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || target is null)
             return null;
+        // Merged into one that is gone, its payments would be in none.
+        if (!await IsStillThereAsync(summary) || !await IsStillThereAsync(target))
+            return null;
         return (new EventDone($"Merged {name} into {target.Event.Name}. The payments keep their categories and months.", Data.MergeEvent(summary.Event.Id, target.Event.Id)), target.Event.Id);
     }
 
@@ -140,7 +145,16 @@ internal static class EventDialogs
         if (count > 0 && await Ui.ShowAsync(Ui.Dialog($"Delete {name}?",
                 Ui.Text($"Its {EventText.Payments(count)} {(count == 1 ? "stays in its category and month. Only the event goes, so it isn't in one any more." : "stay in their categories and months. Only the event goes, so they stop being grouped.")}"), "Delete event")) != ContentDialogResult.Primary)
             return null;
-        return Deleted(summary);
+        return await IsStillThereAsync(summary) ? Deleted(summary) : null;
+    }
+
+    // A sync can have deleted or merged it while a question was open.
+    private static async Task<bool> IsStillThereAsync(EventSummary summary)
+    {
+        if (Data.Events.Resolve(summary.Event.Id) == summary.Event.Id)
+            return true;
+        await Ui.MessageAsync("Nothing was changed", $"{summary.Event.Name} was deleted or merged on another PC in the meantime.");
+        return false;
     }
 
     public static EventDone Deleted(EventSummary summary) => new($"Deleted {summary.Event.Name}." + summary.Payments.Count switch
@@ -195,5 +209,5 @@ internal static class EventDialogs
 
     public static List<LedgerRow> InOther(IEnumerable<LedgerRow> rows, string? toId) => rows.Where(r => r.EventIds.Any(e => e != toId)).ToList();
 
-    public static string Names(LedgerRow row) => string.Join(" and ", row.EventIds.Select(e => Data.Events.Find(e)!.Name));
+    public static string Names(LedgerRow row) => string.Join(" and ", row.EventIds.Select(e => Data.Events.Find(e)?.Name).OfType<string>());
 }

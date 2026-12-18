@@ -41,7 +41,11 @@ public sealed record Assignment
 
 /// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
 /// <param name="EventId">The event it belongs to, never one that is gone. Transfers have none.</param>
-public sealed record LedgerPart(LedgerRow Row, string? CategoryId, string? SectionId, string? Tag, decimal Amount, string? EventId = null);
+public sealed record LedgerPart(LedgerRow Row, string? CategoryId, string? SectionId, string? Tag, decimal Amount, string? EventId = null)
+{
+    /// <summary>The event it was put in, as stored. That one can be deleted or merged by now, and be back after an undo, so this is what is written on.</summary>
+    public string? StoredEventId { get; init; }
+}
 
 /// <summary>A transaction with everything worked out about it.</summary>
 public sealed class LedgerRow
@@ -74,8 +78,8 @@ public sealed class LedgerRow
     public Suggestion? Suggestion { get; init; }
     public IReadOnlyList<SplitLine> Split { get; init; } = [];
 
-    /// <summary>The event the user put the whole row in, also while the row can't be in one, such as a transfer.</summary>
-    internal string? NamedEventId { get; init; }
+    /// <summary>The event the user put the whole row in, as stored: also while the row can't be in one, or when that event is gone.</summary>
+    internal string? StoredEventId { get; init; }
 
     /// <summary>The events its parts belong to: at most one, unless it is split.</summary>
     public IReadOnlyList<string> EventIds => Parts.Select(p => p.EventId).OfType<string>().Distinct().ToList();

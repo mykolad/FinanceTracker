@@ -182,7 +182,8 @@ internal static class EventBars
     {
         var filled = Math.Clamp((double)share, 0, 1);
         var bar = new Grid { Height = height, ColumnSpacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        var whole = (double)parts.Sum(p => p.Part);
+        // Only what is drawn: a part that came out ahead on refunds has no bar.
+        var whole = (double)parts.Sum(p => Math.Max(0, p.Part));
         foreach (var (part, style) in parts.Where(p => p.Part > 0 && filled > 0))
         {
             var piece = new Rectangle { Style = Ui.Style(style) };

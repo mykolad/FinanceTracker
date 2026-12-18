@@ -157,6 +157,54 @@ public class EventTests
     }
 
     [Fact]
+    public void Filing_a_split_again_keeps_the_event_it_names_for_an_undo()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
+        var (one, two) = (w.AddEvent("One").Id, w.AddEvent("Two").Id);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, one), new(Takeaway, Tags.Private, -30m)]);
+        var merged = w.MergeEvent(one, two);
+        Assert.Equal((two, one), (w.Row(0).Parts[0].EventId, w.Row(0).Parts[0].StoredEventId));
+        w.Join(w.Row(0));
+        Assert.Equal([two], w.Row(0).EventIds);
+        w.Undo(merged);
+        Assert.Equal([one], w.Row(0).EventIds);
+
+        var deleted = w.DeleteEvent(one);
+        // Split while the event is gone, as the dialog does: each line takes over what the row named.
+        var named = w.Row(0).Parts[0].StoredEventId;
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, named), new(Takeaway, Tags.Private, -30m, named)]);
+        Assert.Empty(w.Row(0).EventIds);
+        w.Undo(deleted);
+        Assert.Equal([one], w.Row(0).EventIds);
+    }
+
+    [Fact]
+    public void Another_event_for_a_line_is_not_a_new_decision_about_the_merchant()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
+        var (_, id) = w.AddEvent("Trip");
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)]);
+        var decided = w.Row(0).DecidedAt;
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, id), new(Takeaway, Tags.Private, -30m)]);
+        Assert.Equal((decided, 70m), (w.Row(0).DecidedAt, EventSummary.For(w, id)!.Total));
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -60m, id), new(Takeaway, Tags.Private, -40m)]);
+        Assert.NotEqual(decided, w.Row(0).DecidedAt);
+    }
+
+    [Theory]
+    [InlineData(100, 20, 30, 0)]
+    [InlineData(90, 0, -10, 0)] // The event only got money back.
+    [InlineData(50, 0, 80, 0)] // More was refunded outside the event than spent.
+    [InlineData(100, 50, 100, -20)]
+    public void Events_drawn_apart_leave_the_bar_as_long_as_it_is(int shared, int own, int eventShared, int eventOwn)
+    {
+        var all = new SpendingSplit(shared, own, 0);
+        var (ordinary, events) = new EventShare(new SpendingSplit(eventShared, eventOwn, 0), []).Drawn(all);
+        Assert.Equal(all.Total, Math.Round(ordinary.Total + events, 6));
+        Assert.True(events >= 0 && ordinary is { Shared: >= 0, Private: >= 0 });
+    }
+
+    [Fact]
     public void Two_events_merged_into_each_other_on_two_PCs_become_one()
     {
         var book = new EventBook([new("a", "A", "", "b"), new("b", "B", "", "a"), new("c", "C", "", "b"), new("d", "D", "", "gone")]);

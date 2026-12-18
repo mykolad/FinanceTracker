@@ -542,6 +542,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     /// <param name="eventId">Null for a new one with the name.</param>
     private async Task AddToEventAsync(List<LedgerRow> rows, string? eventId, string? newName, ReviewRow? row)
     {
+        // As they are now: the list of events can have been open for a while, and a sync can have changed any of it.
+        var chosen = rows.Select(r => r.Id).ToHashSet();
+        rows = Data.Rows.Where(r => chosen.Contains(r.Id)).ToList();
+        if (eventId is not null && (eventId = Data.Events.Resolve(eventId)) is null)
+            return;
         var usable = rows.Where(r => r.CanBeInEvent && !(r.EventIds is [var now] && now == eventId && r.Parts.All(p => p.EventId == now || p.SectionId == CategoryTree.Transfers))).ToList();
         if (usable.Count == 0)
             return;
@@ -557,8 +562,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         var ids = usable.Select(r => r.Id).ToHashSet();
         // It can have been deleted, or the name taken, while the question was open.
-        if (eventId is not null ? Data.Events.Find(eventId) is null : Data.Events.NameProblem(name) is not null)
+        if (eventId is not null ? (eventId = Data.Events.Resolve(eventId)) is null : Data.Events.NameProblem(name) is not null)
             return;
+        name = Data.Events.Find(eventId)?.Name ?? name;
         var (made, id) = eventId is null ? Data.AddEvent(name) : (null, eventId);
         var undo = Data.SetEvent(ids, id).With(made);
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
@@ -573,7 +579,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void TakeOut(List<LedgerRow> rows, string eventId, ReviewRow? row)
     {
-        var name = Data.Events.Find(eventId)!.Name;
+        // The menu can have been open while a sync deleted the event or merged it.
+        if (Data.Events.Find(eventId) is not { Name: var name } now)
+            return;
+        eventId = now.Id;
         var ids = rows.Select(r => r.Id).ToHashSet();
         var undo = Data.TakeOut(ids, eventId);
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);

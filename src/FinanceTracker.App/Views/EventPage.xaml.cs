@@ -368,7 +368,7 @@ public sealed partial class EventPage : Page, IKeepsViewState
         var (name, isLast) = (_event!.Event.Name, _event.Payments.Count == 1);
         var undo = Data.TakeOut([payment.Row.Id], _event.Event.Id);
         Done.Say($"Took {payment.Row.Tx.Description}, {EventText.LongDate(payment.Date)} out of {name}. It still counts in {EventText.Category(payment.Parts)}." + (isLast ? $" {name} has no payments now." : ""),
-            undo, isLast ? ("Delete event", () => GoToList(EventDialogs.Deleted(_event!))) : null);
+            undo, isLast ? ("Delete event", () => GoToList(_event is { } empty ? EventDialogs.Deleted(empty) : null)) : null);
     }
 
 #if DEBUG

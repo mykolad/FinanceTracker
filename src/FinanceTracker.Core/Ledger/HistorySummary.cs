@@ -32,6 +32,22 @@ public sealed record EventShare(SpendingSplit Split, IReadOnlyList<(string Event
 {
     public decimal Total => Split.Total;
 
+    /// <summary>
+    /// How to draw spending with the part of events apart. The two are as long together as the spending alone would be,
+    /// also when an event got money back.
+    /// </summary>
+    public (SpendingSplit Ordinary, decimal Events) Drawn(SpendingSplit all)
+    {
+        static SpendingSplit Positive(SpendingSplit s) => new(Math.Max(0, s.Shared), Math.Max(0, s.Private), Math.Max(0, s.Untagged));
+        var bar = Positive(all);
+        var events = Math.Clamp(Total, 0, bar.Total);
+        var ordinary = Positive(new(all.Shared - Split.Shared, all.Private - Split.Private, all.Untagged - Split.Untagged));
+        if (events == 0 || ordinary.Total == 0)
+            ordinary = bar;
+        var scale = ordinary.Total == 0 ? 0 : (bar.Total - events) / ordinary.Total;
+        return (new(ordinary.Shared * scale, ordinary.Private * scale, ordinary.Untagged * scale), events);
+    }
+
     /// <param name="parts">Any parts: only spending in an event counts.</param>
     public static EventShare Of(IEnumerable<LedgerPart> parts)
     {

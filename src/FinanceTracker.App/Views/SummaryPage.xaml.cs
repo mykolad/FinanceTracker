@@ -314,12 +314,11 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         FlowTotal.Text = $"{Money.Signed(s.Income, s.Currency)} in" + (withdrawn == 0 ? "" : $", {Money.Signed(withdrawn, s.Currency)} from investments")
             + (refunded == 0 ? "" : $", {Money.Signed(refunded, s.Currency)} refunded");
         // What the events took of it. One that only got money back takes nothing.
-        var events = s.Events.Events.Where(e => e.Amount > 0).ToList();
         var onEvents = Math.Min(spent, Math.Max(0, s.Events.Total));
         SpentColumn.Width = SummaryLine.Star((double)(spent - onEvents));
         EventsColumn.Width = SummaryLine.Star((double)onEvents);
         EventsLegend.Visibility = Ui.Show(onEvents > 0);
-        EventsText.Text = $"of which {(events is [var only] ? Data.Events.Find(only.EventId)!.Name : "events")} {Money.Base(onEvents)}";
+        EventsText.Text = $"of which {(s.Events.Events is [var only] ? Data.Events.Find(only.EventId)!.Name : "events")} {Money.Base(onEvents)}";
         InvestedColumn.Width = SummaryLine.Star((double)invested);
         LeftColumn.Width = SummaryLine.Star((double)left);
         FlowBar.Visibility = Ui.Show(spent + invested + left > 0);
