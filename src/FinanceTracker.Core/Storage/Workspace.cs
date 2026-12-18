@@ -211,6 +211,13 @@ public sealed partial class Workspace : IDisposable
     /// <summary>Whether the user, on this PC or another, has said if they share costs.</summary>
     public bool HasSaidSharesCosts => GetSetting("sharesCosts") is not null;
 
+    /// <summary>The percentage of income the user wants to invest each month, or null for no goal, as it is to begin with.</summary>
+    public int? InvestingGoal
+    {
+        get => int.TryParse(GetSetting("investingGoal"), CultureInfo.InvariantCulture, out var goal) && goal is > 0 and <= 100 ? goal : null;
+        set => SetSetting("investingGoal", value?.ToString(CultureInfo.InvariantCulture));
+    }
+
     /// <summary>The questions the user chose not to see again. Each is a setting of its own, so two PCs can each add one.</summary>
     public bool IsAsked(string question) => GetSetting("ask:" + question) != "off";
 

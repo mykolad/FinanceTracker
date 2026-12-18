@@ -222,6 +222,22 @@
                 </Grid>
             </Border>
 
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE9D2;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Investing goal" />
+                        <TextBlock Text="Share of income to invest each month. Summary shows how close you are. It counts only what goes through your bank accounts, so pension taken from your salary isn't in it." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ComboBox x:Name="GoalBox" Grid.Column="2" MinWidth="160" VerticalAlignment="Center" SelectionChanged="OnGoalChosen" AutomationProperties.Name="Investing goal" />
+                </Grid>
+            </Border>
+
             <TextBlock Text="Confirmations" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">

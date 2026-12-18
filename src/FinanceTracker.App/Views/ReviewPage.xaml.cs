@@ -733,7 +733,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                     picker.Loaded += (_, _) => ((TextBox)((StackPanel)picker).Children[0]).Text = step[5..];
                 break;
             case "shop":
-                SetCategory(_shown.First(r => r.Description == "CORNER SHOP" && r.Row.Tx.Amount < 0), CategoryTree.SeedId("Spending", "Shopping", "Clothing"));
+                SetCategory(_shown.First(r => r.Description is "CORNER SHOP" or "SHIRT SHOP" && r.Row.Tx.Amount < 0), CategoryTree.SeedId("Spending", "Shopping", "Clothing"));
                 break;
             case "search":
                 SearchBox.Text = step[7..];

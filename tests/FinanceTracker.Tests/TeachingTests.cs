@@ -60,6 +60,33 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Investing_counts_toward_a_goal_and_a_refund_lowers_its_category()
+    {
+        var clothes = CategoryTree.SeedId("Spending", "Shopping", "Clothing");
+        var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
+        using var w = TestWorkspace.With(On(11, 1, 3682.40m, "PAY"), On(11, 2, -3637.60m, "RENT"), On(11, 3, -60m, "SHIRT"), On(11, 4, 85m, "SHIRT"), On(11, 5, -400m, "FUND"), On(9, 5, -300m, "FUND"));
+        w.SetCategoryAndTag(["r0"], CategoryTree.SeedId("Income", "Income", "Salary"), Tags.Private);
+        w.SetCategoryAndTag(["r1"], CategoryTree.SeedId("Spending", "Home", "Rent"), Tags.Shared);
+        w.SetCategoryAndTag(["r2", "r3"], clothes, Tags.Private);
+        w.SetCategoryAndTag(["r4", "r5"], pension, Tags.Private);
+
+        var month = MonthSummary.For(w, w.Row(0).Month);
+        Assert.Equal((3682.40m, -3612.60m, 400m, -330.20m), (month.Income, month.Spending, month.Invested, month.Net));
+        var line = month.SpendingByCategory.Children.Single(c => c.Name == "Shopping").Children.Single();
+        Assert.Equal((-25m, 85m), (line.Total, line.Refunded));
+
+        var none = InvestingProgress.For(w, month);
+        Assert.Equal((null, null, 700m), (none.Percent, none.Goal, none.Total));
+        // September, a month without any rows, and November.
+        Assert.Equal([300m, null, 400m], none.Months.TakeLast(3).Select(m => m.Invested));
+
+        w.InvestingGoal = 15;
+        var progress = InvestingProgress.For(w, month);
+        Assert.Equal((552.36m, 152.36m), (progress.Goal, progress.Missing));
+        Assert.Equal(0.724m, Math.Round(progress.Reached, 3));
+    }
+
+    [Fact]
     public void Undo_also_takes_back_the_category_added_for_a_row()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));

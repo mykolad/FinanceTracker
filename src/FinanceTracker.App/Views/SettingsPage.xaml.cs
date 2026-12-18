@@ -59,6 +59,8 @@ public sealed partial class SettingsPage : Page
         ShowModel();
         SplitSwitch.IsOn = Data.SplitsLikeBefore;
         SharesSwitch.IsOn = Data.SharesCosts;
+        GoalBox.ItemsSource = Goals.Select(g => g is null ? "No goal" : $"{g}% of income").ToList();
+        GoalBox.SelectedIndex = Goals.ToList().IndexOf(Data.InvestingGoal);
         ShowQuestions();
         OwnNameBox.Text = Data.OwnName ?? "";
         var added = Data.Formats.Count;
@@ -210,6 +212,14 @@ public sealed partial class SettingsPage : Page
     {
         if (!_isFilling)
             Data.SplitsLikeBefore = SplitSwitch.IsOn;
+    }
+
+    private static IEnumerable<int?> Goals => [null, .. InvestingGoals.Choices];
+
+    private void OnGoalChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isFilling && GoalBox.SelectedIndex >= 0)
+            Data.InvestingGoal = Goals.ElementAt(GoalBox.SelectedIndex);
     }
 
     private static List<Question> TurnedOff => Question.All.Where(q => !Data.IsAsked(q.Key)).ToList();
