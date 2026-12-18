@@ -130,6 +130,7 @@
                     <StackPanel Grid.Column="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
                         <TextBlock Text="The AI runs on this PC and never sends your transactions anywhere." TextWrapping="Wrap" />
                         <TextBlock Text="The internet is used to download a model. Microsoft's software that runs it also contacts Microsoft when it starts." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <HyperlinkButton Content="Microsoft privacy statement" NavigateUri="https://go.microsoft.com/fwlink/?LinkId=521839" Style="{StaticResource LinkStyle}" Padding="0" Margin="0,4,0,0" />
                     </StackPanel>
                 </Grid>
             </Border>

@@ -62,6 +62,14 @@ internal static class DebugCapture
             case "png":
                 await SaveAsync(root, step[1]);
                 break;
+            case "back":
+                window.GoBack();
+                await Task.Delay(700);
+                break;
+            case "forward":
+                window.GoForward();
+                await Task.Delay(700);
+                break;
             case "quit":
                 window.Close();
                 break;

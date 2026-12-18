@@ -19,7 +19,7 @@ namespace FinanceTracker.App.Views;
 /// <param name="IsAnyMonth">Whether they can be from any month, rather than the one being looked at.</param>
 internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false);
 
-public sealed partial class ReviewPage : Page
+public sealed partial class ReviewPage : Page, IKeepsViewState
 #if DEBUG
     , IDebugSteps
 #endif
@@ -69,11 +69,33 @@ public sealed partial class ReviewPage : Page
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
+
+    public object SaveViewState() =>
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]);
+
+    public void RestoreViewState(object state)
+    {
+        var view = (ViewState)state;
+        _request = view.Request;
+        (TransfersView.IsChecked, TransactionsView.IsChecked) = (view.IsTransfers, !view.IsTransfers);
+        (OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked) = (view.OnlyReview, view.ByMerchant, view.AllMonths);
+        _open.UnionWith(view.Open);
+        // Setting the text runs the search, which shows the list.
+        if (SearchBox.Text != view.Search)
+            SearchBox.Text = view.Search;
+        Refresh();
+        foreach (var row in _shown.Where(r => view.Ticked.Contains(r.Id)))
+            row.IsTicked = true;
+    }
+
     private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Layout.Fit(e.NewSize.Width);
+
+    public YearMonth ShownMonth { get; private set; }
 
     private void Refresh()
     {
-        var month = AppServices.Month;
+        var month = ShownMonth = AppServices.Month;
         var only = _request?.RowIds.ToHashSet();
         var isAnyMonth = IsAnyMonth;
         var rows = RowsInView();
@@ -172,6 +194,17 @@ public sealed partial class ReviewPage : Page
             if (!isGrouped)
                 row.IsTicked = false;
         }
+        ShowTicked();
+    }
+
+    // The group's buttons apply to its ticked rows when there are any, and the header says so.
+    private void ShowTicked()
+    {
+        foreach (var group in _shown.GroupBy(r => Merchant.GroupKey(r.Row.Tx)))
+        {
+            var ticked = group.Count(r => r.IsTicked);
+            group.First().TickedText = ticked == 0 ? "" : ticked == 1 ? "Only the ticked row:" : $"Only the {ticked} ticked:";
+        }
     }
 
     // Changes the list in place rather than refilling it, so the scroll position, the focus and the
@@ -196,7 +229,11 @@ public sealed partial class ReviewPage : Page
             }
             else
             {
-                _shown.Insert(i, new ReviewRow(wanted[i], Layout));
+            {
+                var added = new ReviewRow(wanted[i], Layout);
+                added.TickChanged += (_, _) => ShowTicked();
+                _shown.Insert(i, added);
+            }
             }
         }
     }
@@ -366,13 +403,14 @@ public sealed partial class ReviewPage : Page
             return;
         }
         var name = Merchant.Stem(Merchant.Text(filed.Tx));
-        var all = $"{(isTagOnly ? "Tag" : "File")} {Ui.Rows(similar.Count)} {(isTagOnly ? filed.Tag : "like this")}";
+        var more = similar.Count == 1 ? "the other row" : $"the other {similar.Count:N0} rows";
+        var all = similar.Count == 0 ? "Yes" : $"Yes, {more} too";
         if (isMixed)
-            row.Ask($"{done} '{name}' goes different ways, so only rows with a similar amount are offered.", all, similar, false, isTagOnly, change);
+            row.Ask($"{done} '{name}' goes different ways, so only rows with a similar amount are offered. Do the same with {more}?", all, similar, false, isTagOnly, change);
         else if (similar.Count > 0)
-            row.Ask($"{done} {(isTagOnly ? $"Tag all of '{name}' {filed.Tag}" : $"File all of '{name}' like this")}, in every month and from now on?", all, similar, true, isTagOnly, change);
+            row.Ask($"{done} Do the same with {more} of '{name}', and with later ones?", all, similar, true, isTagOnly, change);
         else
-            row.Ask($"{done} Always {(isTagOnly ? $"tag '{name}' {filed.Tag}" : $"file '{name}' like this")}?", "Always", similar, true, isTagOnly, change);
+            row.Ask($"{done} Do the same with later rows of '{name}'?", "Yes, always", similar, true, isTagOnly, change);
     }
 
     private static string TagText(LedgerRow row) => row.Tag is null ? "" : $", {row.Tag}";
@@ -568,6 +606,13 @@ public sealed partial class ReviewPage : Page
                 var (picker, _) = CategoryPicker.Content(_shown[0].Row.CategoryId,
                     new PickerOptions([(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Confidence.High), (CategoryTree.SeedId("Spending", "Eating out", "Takeaway"), Confidence.Low)]), () => { }, _ => { });
                 _ = Ui.ShowAsync(Ui.Dialog("Picker", picker));
+                break;
+            case "search":
+                SearchBox.Text = step[7..];
+                break;
+            case "tick":
+                _shown.Skip(1).First().IsTicked = true;
+                _shown.Skip(2).First().IsTicked = true;
                 break;
             case "group":
                 ByMerchant.IsChecked = true;

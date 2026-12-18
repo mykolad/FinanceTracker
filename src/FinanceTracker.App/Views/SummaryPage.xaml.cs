@@ -119,7 +119,7 @@ public sealed class SummaryLine
     internal static GridLength Star(double value) => new(value, GridUnitType.Star);
 }
 
-public sealed partial class SummaryPage : Page
+public sealed partial class SummaryPage : Page, IKeepsViewState
 #if DEBUG
     , IDebugSteps
 #endif
@@ -142,15 +142,25 @@ public sealed partial class SummaryPage : Page
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
+    public object SaveViewState() => _open.ToList();
+
+    public void RestoreViewState(object state)
+    {
+        _open.UnionWith((List<string>)state);
+        Refresh();
+    }
+
     private void OnMonthChanged(object? sender, EventArgs e)
     {
         _open.Clear();
         Refresh();
     }
 
+    public YearMonth ShownMonth { get; private set; }
+
     private void Refresh()
     {
-        var month = AppServices.Month;
+        var month = ShownMonth = AppServices.Month;
         var months = Data.Months;
         var hasData = months.Contains(month);
         Empty.Visibility = Ui.Show(!hasData);

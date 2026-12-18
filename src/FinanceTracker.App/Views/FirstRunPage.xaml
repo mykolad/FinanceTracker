@@ -108,6 +108,7 @@
                 <StackPanel x:Name="Step3" Spacing="14" Visibility="Collapsed">
                     <TextBlock Text="Download the AI model?" Style="{StaticResource SubtitleTextBlockStyle}" />
                     <TextBlock x:Name="ModelText" Style="{StaticResource MutedTextStyle}" />
+                    <HyperlinkButton Content="Microsoft privacy statement" NavigateUri="https://go.microsoft.com/fwlink/?LinkId=521839" Style="{StaticResource LinkStyle}" Padding="0" Margin="0,4,0,0" />
                     <StackPanel x:Name="ModelButtons" Orientation="Horizontal" Spacing="8">
                         <Button x:Name="DownloadButton" Style="{StaticResource AccentButtonStyle}" Click="OnDownload" />
                         <Button Content="Skip – use rules only" Click="OnFinish" />

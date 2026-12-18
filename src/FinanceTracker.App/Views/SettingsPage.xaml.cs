@@ -14,7 +14,6 @@ public sealed partial class SettingsPage : Page
 {
     private bool _isFilling;
     private UndoStep? _undoRules;
-    private CancellationTokenSource? _download;
     private string _space = "";
     private int _spaceCount;
 
@@ -25,12 +24,13 @@ public sealed partial class SettingsPage : Page
         StoreLicense.Changed += OnLicenseChanged;
         AppServices.Sync.StatusChanged += OnSyncChanged;
         AppServices.Model.ModelsChanged += OnModelsChanged;
+        AppServices.Model.DownloadChanged += OnModelsChanged;
         Unloaded += (_, _) =>
         {
             StoreLicense.Changed -= OnLicenseChanged;
             AppServices.Sync.StatusChanged -= OnSyncChanged;
             AppServices.Model.ModelsChanged -= OnModelsChanged;
-            _download?.Cancel();
+            AppServices.Model.DownloadChanged -= OnModelsChanged;
         };
         _ = StoreLicense.RefreshAsync();
     }
@@ -118,20 +118,30 @@ public sealed partial class SettingsPage : Page
 
     private void ShowModel()
     {
-        // This page's own download shows how far it is and has the Cancel button, until it ends.
-        if (_download is not null)
-            return;
         var model = AppServices.Model;
         ModelSwitch.IsOn = model.IsWanted;
         ModelCard.Visibility = Ui.Show(model.IsWanted);
         ModelBox.ItemsSource = ModelService.Choices.Select(c => c.Label).ToList();
         ModelBox.SelectedIndex = ModelService.Choices.ToList().IndexOf(model.Chosen);
-        ModelText.Text = model.Chosen.Note + (model.IsInstalled ? "" : " Not downloaded yet.");
+        ModelProgress.Visibility = Ui.Show(model.IsDownloading);
+        _ = ShowSpaceAsync();
+        if (model.IsDownloading)
+        {
+            // Started here or on the first start: either way it can be followed and stopped here.
+            ModelProgress.Value = model.DownloadPercent;
+            ModelText.Text = $"Downloading… {model.DownloadPercent:0}% of {model.Chosen.DownloadSize}";
+            DownloadButton.Content = "Cancel";
+            DownloadButton.Visibility = Visibility.Visible;
+            DownloadButton.IsEnabled = true;
+            ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = false;
+            return;
+        }
+        ModelText.Text = model.DownloadProblem is { } problem && !model.IsInstalled ? problem
+            : model.Chosen.Note + (model.IsInstalled ? "" : " Not downloaded yet.");
         DownloadButton.Content = "Download";
         DownloadButton.Visibility = Ui.Show(!model.IsInstalled);
         // Until a download or a delete is over, the choice and the switch stay as they are.
         ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = DownloadButton.IsEnabled = !model.IsBusy;
-        _ = ShowSpaceAsync();
     }
 
     private async Task ShowSpaceAsync()
@@ -199,40 +209,13 @@ public sealed partial class SettingsPage : Page
             Data.SplitsLikeBefore = SplitSwitch.IsOn;
     }
 
-    private async void OnDownload(object sender, RoutedEventArgs e)
+    private void OnDownload(object sender, RoutedEventArgs e)
     {
-        if (_download is { } running)
-        {
-            running.Cancel();
-            return;
-        }
-        _download = new CancellationTokenSource();
-        DownloadButton.Content = "Cancel";
-        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = false;
-        ModelProgress.Visibility = Visibility.Visible;
-        ModelProgress.Value = 0;
-        ModelText.Text = "Downloading…";
-        var problem = "";
-        try
-        {
-            await AppServices.Model.DownloadAsync(new Progress<double>(p =>
-            {
-                ModelProgress.Value = p;
-                ModelText.Text = $"Downloading… {p:0}% of {AppServices.Model.Chosen.DownloadSize}";
-            }), _download.Token);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception)
-        {
-            problem = "The download didn't finish. Check your connection and try again.";
-        }
-        _download = null;
-        ModelProgress.Visibility = Visibility.Collapsed;
+        if (AppServices.Model.IsDownloading)
+            AppServices.Model.CancelDownload();
+        else
+            _ = AppServices.Model.DownloadAsync();
         FillModel();
-        if (problem != "")
-            ModelText.Text = problem;
     }
 
     private async void OnRemoveModel(object sender, RoutedEventArgs e)
