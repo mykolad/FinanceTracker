@@ -91,7 +91,7 @@ public sealed class CsvFormatParser(CsvFormat format, string? account = null) : 
     public string Bank => format.Bank;
     public string Statement => "Added by you";
     public string FileToExport => "Statement";
-    public string Covers => format.Account;
+    public string Covers => format.AccountColumn is null ? "One account in each file" : "One or more accounts in one file";
 
     public bool CanParse(string path) =>
         Normalise(File.ReadLines(path, Encoding.UTF8).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "") == Normalise(format.Header);

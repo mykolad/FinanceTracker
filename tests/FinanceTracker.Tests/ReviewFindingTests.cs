@@ -219,7 +219,8 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(["Example Bank", "Revolut", "SEB"], banks.Select(b => b.Name));
         Assert.Equal([true, false, false], banks.Select(b => b.IsAdded));
         Assert.StartsWith("All accounts in one file, or one account", banks[1].Statements);
-        Assert.Equal(("Consolidated statement, or account statement, or statement", "a", null), (banks[1].FilesToExport, banks[0].FormatId, banks[2].FormatId));
+        Assert.Equal(("Consolidated statement, or account statement, or statement", "a", "b", 0), (banks[1].FilesToExport, banks[0].FormatIds.Single(), banks[1].FormatIds.Single(), banks[2].FormatIds.Count));
+        Assert.Equal("One account in each file", banks[0].Covers);
     }
 
     [Fact]

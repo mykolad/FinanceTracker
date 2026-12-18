@@ -7,8 +7,8 @@ namespace FinanceTracker.Importing;
 /// <param name="FilesToExport">What the bank calls them.</param>
 /// <param name="Covers">Which accounts a file has.</param>
 /// <param name="HelpUrl">The bank's own page about exporting, where there is one.</param>
-/// <param name="FormatId">The format the user described for it, if any.</param>
-public sealed record SupportedBank(string Name, string Statements, string FilesToExport, string Covers, string? HelpUrl, string? FormatId)
+/// <param name="FormatIds">The formats the user described for it: none, one, or one for each layout.</param>
+public sealed record SupportedBank(string Name, string Statements, string FilesToExport, string Covers, string? HelpUrl, IReadOnlyList<string> FormatIds)
 {
     // Pages of the banks themselves, opened in the browser. A bank without one that says how to get the CSV has no link.
     private static readonly Dictionary<string, string> HelpPages = new()
@@ -20,7 +20,7 @@ public sealed record SupportedBank(string Name, string Statements, string FilesT
     internal static IStatementParser[] BuiltIn => [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser()];
 
     /// <summary>The app knows it only because the user described its format.</summary>
-    public bool IsAdded => FormatId is not null && BuiltIn.All(p => !p.Bank.Equals(Name, StringComparison.CurrentCultureIgnoreCase));
+    public bool IsAdded => FormatIds.Count > 0 && BuiltIn.All(p => !p.Bank.Equals(Name, StringComparison.CurrentCultureIgnoreCase));
 
     /// <summary>One entry per bank, by name.</summary>
     /// <param name="added">The formats the user described, by id.</param>
@@ -28,7 +28,7 @@ public sealed record SupportedBank(string Name, string Statements, string FilesT
         BuiltIn.Select(p => (Parser: p, Id: (string?)null)).Concat(added.Select(f => (Parser: (IStatementParser)new CsvFormatParser(f.Value), Id: (string?)f.Key)))
             .GroupBy(p => p.Parser.Bank, StringComparer.CurrentCultureIgnoreCase)
             .Select(g => new SupportedBank(g.First().Parser.Bank, Join(g.Select(p => p.Parser.Statement)), Join(g.Select(p => p.Parser.FileToExport)), Join(g.Select(p => p.Parser.Covers)),
-                HelpPages.GetValueOrDefault(g.First().Parser.Bank), g.Select(p => p.Id).FirstOrDefault(id => id is not null)))
+                HelpPages.GetValueOrDefault(g.First().Parser.Bank), g.Select(p => p.Id).OfType<string>().ToList()))
             .OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
     // "All accounts in one file, or one account". A name the user gave an account keeps its capital.

@@ -249,8 +249,11 @@ public sealed partial class ImportPage : Page
         Sort();
     }
 
-    private void Add(IEnumerable<string> paths, string? account = null)
+    private void Add(IEnumerable<string> chosen, string? account = null)
     {
+        // Cancelled: nothing came in, and an AI that was stopped stays stopped.
+        if (chosen.ToList() is not { Count: > 0 } paths)
+            return;
         var importer = new StatementImporter(AppServices.Workspace);
         foreach (var path in paths)
         {
