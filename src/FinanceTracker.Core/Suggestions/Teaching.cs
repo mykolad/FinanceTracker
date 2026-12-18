@@ -29,9 +29,18 @@ public static class Teaching
     /// The merchant's rows that aren't among the ones being filed and that a rule for all of it would change.
     /// </summary>
     /// <param name="categoryId">Null when the category isn't part of the choice, and the same for the tag.</param>
-    public static IReadOnlyList<LedgerRow> Others(IReadOnlyList<LedgerRow> rows, Transaction of, string? categoryId, string? tag, IReadOnlySet<string> chosen) =>
-        rows.Where(r => !chosen.Contains(r.Id) && IsSameMerchant(r.Tx, of) && (!r.IsSplit || r.IsFromPastChoices)
-            && ((categoryId is not null && !r.IsUserCategory && !r.IsLeftOpen && r.CategoryId != categoryId) || (tag is not null && !r.IsUserTag && r.Tag != tag))).ToList();
+    public static IReadOnlyList<LedgerRow> Others(IReadOnlyList<LedgerRow> rows, Transaction of, string? categoryId, string? tag, IReadOnlySet<string> chosen, CategoryTree tree) =>
+        rows.Where(r => !chosen.Contains(r.Id) && (!r.IsSplit || r.IsFromPastChoices) && IsChanged(r, of, categoryId, tag, tree)).ToList();
+
+    // The category and the tag each get a rule, and money back goes by either of them.
+    private static bool IsChanged(LedgerRow row, Transaction of, string? categoryId, string? tag, CategoryTree tree)
+    {
+        var isSame = IsSameMerchant(row.Tx, of);
+        var isRefiled = isSame || (tree.Leaf(categoryId) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Spending && IsOpenRefund(row, of));
+        var isRetagged = isSame || (IsRefund(row.Tx, of) && (isRefiled || row.SectionId == CategoryTree.Spending));
+        return (categoryId is not null && isRefiled && !row.IsUserCategory && !row.IsLeftOpen && row.CategoryId != categoryId)
+            || (tag is not null && isRetagged && !row.IsUserTag && row.Tag != tag);
+    }
 
     /// <summary>
     /// Rows like one the user just filed, in any month, that are filed otherwise and not by the user's own hand.
@@ -39,7 +48,9 @@ public static class Teaching
     /// <param name="isMixed">The merchant goes different ways, so only amounts like this one are alike.</param>
     /// <param name="isTagOnly">Only the tag was chosen, so rows of any category are alike that have another one.</param>
     public static IReadOnlyList<LedgerRow> Similar(IReadOnlyList<LedgerRow> rows, LedgerRow filed, bool isMixed, bool isTagOnly = false) =>
-        !Merchant.IsNamed(filed.Tx) ? [] : rows.Where(r => r.Id != filed.Id && IsSameMerchant(r.Tx, filed.Tx)
+        !Merchant.IsNamed(filed.Tx) ? [] : rows.Where(r => r.Id != filed.Id
+            && (IsSameMerchant(r.Tx, filed.Tx) || (!isMixed && filed.SectionId == CategoryTree.Spending
+                && (isTagOnly ? r.SectionId == CategoryTree.Spending && IsRefund(r.Tx, filed.Tx) : IsOpenRefund(r, filed.Tx))))
             && r is { IsUserTag: false, IsTransfer: false } && (isTagOnly || !r.IsUserCategory) && (!r.IsLeftOpen || r.LostCategory) && (!r.IsSplit || r.IsFromPastChoices)
             && (isTagOnly ? !r.IsSplit && r.Tag != filed.Tag : r.IsSplit || r.NeedsReview || r.CategoryId != filed.CategoryId || r.Tag != filed.Tag)
             && (!isMixed || (r.Tx.Currency == filed.Tx.Currency && IsAlike(r.Tx.Amount, filed.Tx.Amount)))).ToList();
@@ -82,6 +93,13 @@ public static class Teaching
         }
         return null;
     }
+
+    // One that the user, or a rule about incoming money, has an answer for stays as it is. A rule for the payments
+    // that filed it until now gives way to the new one.
+    private static bool IsOpenRefund(LedgerRow row, Transaction of) =>
+        row is { IsUserCategory: false, IsLeftOpen: false } && (row.RuleName == "" || row.IsRefundByRule) && IsRefund(row.Tx, of);
+
+    private static bool IsRefund(Transaction tx, Transaction of) => tx.Amount > 0 && of.Amount < 0 && Merchant.IsNamed(tx) && Merchant.Key(tx) == Merchant.Key(of);
 
     private static bool IsSameMerchant(Transaction a, Transaction b) => a.Amount < 0 == b.Amount < 0 && Merchant.IsNamed(a) && Merchant.Key(a) == Merchant.Key(b);
 

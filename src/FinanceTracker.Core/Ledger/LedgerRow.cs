@@ -54,6 +54,9 @@ public sealed class LedgerRow
     /// <summary>The rule that gave the category, and when it was last saved.</summary>
     public string RuleId { get; init; } = "";
     public string RuleChangedAt { get; init; } = "";
+
+    /// <summary>Money back, filed by the rule for the payments as no rule is about it itself.</summary>
+    public bool IsRefundByRule { get; init; }
     public string DecidedAt { get; init; } = "";
     public bool IsUserCategory { get; init; }
     public bool IsUserTag { get; init; }

@@ -71,7 +71,7 @@ public sealed partial class Workspace
             var of = merchant.First().Tx;
             // A rule covers every amount and every month, so there is none for a merchant the user files in more than
             // one way, or when it would change rows that weren't chosen.
-            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids).Count == 0
+            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids, Tree).Count == 0
                 ? Teaching.ExactRule(Rows, of, Tree) : null;
             if (rule is not null && categoryId is not null)
             {
@@ -117,7 +117,7 @@ public sealed partial class Workspace
     {
         var ids = rows.Select(r => r.Id).ToHashSet();
         return rows.Count > 0 && rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)).Select(g => g.First().Tx)
-            .All(of => !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids).Count == 0 && Teaching.ExactRule(Rows, of, Tree) is not null);
+            .All(of => !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids, Tree).Count == 0 && Teaching.ExactRule(Rows, of, Tree) is not null);
     }
 
     public UndoStep Split(LedgerRow row, List<SplitLine> lines)
@@ -143,6 +143,17 @@ public sealed partial class Workspace
     // ----------------------------------------------------------------- rules
 
     public UndoStep SaveRules(IEnumerable<AppRule> rules) => Commit(rules.SelectMany(Writes).ToList());
+
+    /// <summary>
+    /// Takes something out of rules: words they look for, or whole rules. What is left of one isn't a new decision of the
+    /// user, so it doesn't start to outrank the choices made since.
+    /// </summary>
+    public UndoStep TrimRules(IEnumerable<AppRule> trimmed, IEnumerable<string> deleted) =>
+        // As in Writes: what a newer version of the app has added since must not be lost.
+        Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).Select(r => Set(RuleEntry, r.Id, Doc, r))
+            .Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList(),
+            // Just after the version it replaces, as the time of an older rule is worked out from that (DateOlderData).
+            e => e is { Kind: RuleEntry, Field: Doc });
 
     public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
 
