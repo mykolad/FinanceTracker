@@ -13,8 +13,9 @@ internal sealed record RulesRequest(string? RuleId = null, LedgerRow? FromRow = 
 
 /// <summary>How the rules were left.</summary>
 /// <param name="Draft">A rule that was being made or changed and isn't saved.</param>
+/// <param name="From">The amounts as they were typed, with <paramref name="To"/>: one that can't be read isn't in the draft.</param>
 /// <param name="NeedsCategory">It is new, and where it files hasn't been chosen yet.</param>
-internal sealed record RulesViewState(string? SelectedId, bool IsTagKind, string Search, AppRule? Draft = null, bool IsNew = false, bool NeedsCategory = false);
+internal sealed record RulesViewState(string? SelectedId, bool IsTagKind, string Search, AppRule? Draft = null, bool IsNew = false, bool NeedsCategory = false, string From = "", string To = "");
 
 public sealed partial class RulesPage : Page, IKeepsViewState
 #if DEBUG
