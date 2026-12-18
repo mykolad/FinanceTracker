@@ -10,7 +10,7 @@ namespace FinanceTracker.App.Views;
 /// <param name="FromRow">A row of Review to make a new rule from.</param>
 internal sealed record RulesRequest(string? RuleId = null, LedgerRow? FromRow = null);
 
-public sealed partial class RulesPage : Page
+public sealed partial class RulesPage : Page, IKeepsViewState
 #if DEBUG
     , IDebugSteps
 #endif
@@ -26,6 +26,16 @@ public sealed partial class RulesPage : Page
     {
         Rules.Open(e.Parameter as RulesRequest ?? new RulesRequest());
         Rules.Refresh();
+    }
+
+    public string SaveViewState() => ViewStates.Write(new List<string?> { Rules.SelectedId });
+
+    public YearMonth ShownMonth => AppServices.Month;
+
+    public void RestoreViewState(string state)
+    {
+        if (ViewStates.Read<List<string?>>(state) is [{ } id])
+            Rules.Open(new RulesRequest(id));
     }
 
     private void OnDataChanged(object? sender, EventArgs e) => Rules.Refresh();

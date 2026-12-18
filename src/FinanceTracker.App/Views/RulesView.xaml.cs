@@ -120,6 +120,9 @@ public sealed partial class RulesView : UserControl
 
     private RuleKind Kind => TagKind.IsChecked == true ? RuleKind.Tag : RuleKind.Category;
 
+    /// <summary>The saved rule that is open, if any.</summary>
+    public string? SelectedId => _isNew ? null : _draft?.Id;
+
     internal void Open(RulesRequest request)
     {
         FromReviewBar.IsOpen = false;

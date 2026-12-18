@@ -63,16 +63,17 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
 
     public YearMonth ShownMonth => AppServices.Month;
 
-    public object SaveViewState()
+    public string SaveViewState()
     {
         if (Tree.ItemsSource is IEnumerable<CategoryItem> items)
             RememberExpanded(items);
-        return new ViewState(_selectedId, [.. _collapsed]);
+        return ViewStates.Write(new ViewState(_selectedId, [.. _collapsed]));
     }
 
-    public void RestoreViewState(object state)
+    public void RestoreViewState(string state)
     {
-        var view = (ViewState)state;
+        if (ViewStates.Read<ViewState>(state) is not { } view)
+            return;
         _selectedId = view.SelectedId;
         _collapsed.Clear();
         _collapsed.UnionWith(view.Collapsed);

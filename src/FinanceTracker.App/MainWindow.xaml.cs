@@ -21,14 +21,22 @@ public sealed partial class MainWindow : Window
         public object? Parameter { get; } = parameter;
 
         /// <summary>How the page was left, how far it was scrolled, and the month it showed: it is shown that way again.</summary>
-        public object? State { get; set; }
+        public string? State { get; set; }
         public double Scrolled { get; set; }
         public Ledger.YearMonth? Month { get; set; }
     }
 
+    // Everything needed to open the app again as it was closed. Kept on this PC, and not synced.
+    private sealed record SavedVisit(string Page, string? State, double Scrolled, Ledger.YearMonth? Month);
+
+    private sealed record Session(SavedVisit Current, List<SavedVisit> Back, List<SavedVisit> Forward, bool IsPaneClosed);
+
+    private const int VisitsKept = 20;
+
     private readonly Stack<Visit> _back = new(), _forward = new();
     private Visit? _current;
     private Visit? _returningTo;
+    private bool _isClosed;
 
     public MainWindow()
     {
@@ -39,7 +47,18 @@ public sealed partial class MainWindow : Window
         Size();
         ApplyTheme();
         AppServices.Sync.StatusChanged += (_, _) => ShowSyncStatus();
-        Closed += (_, _) => AppServices.Sync.Finish();
+        // Also when the user turns to another app: a shutdown or an update doesn't always let this one close by itself.
+        Activated += (_, e) =>
+        {
+            if (e.WindowActivationState == WindowActivationState.Deactivated && !_isClosed)
+                SaveSession();
+        };
+        AppWindow.Closing += (_, _) => SaveSession();
+        Closed += (_, _) =>
+        {
+            _isClosed = true;
+            AppServices.Sync.Finish();
+        };
 
         if (AppServices.Workspace.GetLocal("setupDone") is null)
         {
@@ -47,7 +66,7 @@ public sealed partial class MainWindow : Window
             FirstRunFrame.Visibility = Visibility.Visible;
             FirstRunFrame.Navigate(typeof(FirstRunPage));
         }
-        else
+        else if (!RestoreSession())
         {
             Go(AppServices.Workspace.Rows.Count > 0 ? "review" : "import");
         }
@@ -125,7 +144,13 @@ public sealed partial class MainWindow : Window
         Remember();
         if (_current is { } current)
             to.Push(current);
-        var visit = _returningTo = from.Pop();
+        Show(from.Pop());
+    }
+
+    // Opens a page again the way it was left.
+    private void Show(Visit visit)
+    {
+        _returningTo = visit;
         if (visit.Month is { } month)
             AppServices.Month = month;
         try
@@ -136,6 +161,35 @@ public sealed partial class MainWindow : Window
         {
             _returningTo = null;
         }
+    }
+
+    private void SaveSession()
+    {
+        var data = AppServices.Workspace;
+        data.SetLocal("window", WindowPlacement.Save(Handle));
+        if (Nav.Visibility != Visibility.Visible || _current is null)
+            return;
+        Remember();
+        static SavedVisit Saved(Visit v) => new(v.Page, v.State, v.Scrolled, v.Month);
+        data.SetLocal("session", ViewStates.Write(new Session(Saved(_current), _back.Take(VisitsKept).Select(Saved).ToList(), _forward.Take(VisitsKept).Select(Saved).ToList(),
+            Nav is { DisplayMode: NavigationViewDisplayMode.Expanded, IsPaneOpen: false })));
+    }
+
+    private bool RestoreSession()
+    {
+        var pages = Nav.MenuItems.Concat(Nav.FooterMenuItems).OfType<NavigationViewItem>().Select(i => (string)i.Tag).ToHashSet();
+        if (AppServices.Workspace.GetLocal("session") is not { } saved || ViewStates.Read<Session>(saved) is not { Current: { } last, Back: { } back, Forward: { } forward } session || !pages.Contains(last.Page))
+            return false;
+        static Visit Opened(SavedVisit v) => new(v.Page, null) { State = v.State, Scrolled = v.Scrolled, Month = v.Month };
+        // The stacks were saved from the top.
+        foreach (var visit in back.Where(v => pages.Contains(v.Page)).Reverse())
+            _back.Push(Opened(visit));
+        foreach (var visit in forward.Where(v => pages.Contains(v.Page)).Reverse())
+            _forward.Push(Opened(visit));
+        Show(Opened(last));
+        if (session.IsPaneClosed)
+            Nav.Loaded += (_, _) => Nav.IsPaneOpen = false;
+        return true;
     }
 
     // Writes down how the page being left looks, before another one takes its place.
@@ -226,11 +280,15 @@ public sealed partial class MainWindow : Window
     private void Size()
     {
         var scale = GetDpiForWindow(Handle) / 96.0;
-        AppWindow.Resize(new SizeInt32((int)(1280 * scale), (int)(800 * scale)));
+        var wasMaximized = WindowPlacement.Restore(Handle, AppServices.Workspace.GetLocal("window"));
+        if (wasMaximized is null)
+            AppWindow.Resize(new SizeInt32((int)(1280 * scale), (int)(800 * scale)));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
         {
             presenter.PreferredMinimumWidth = (int)(1024 * scale);
             presenter.PreferredMinimumHeight = (int)(700 * scale);
+            if (wasMaximized == true)
+                presenter.Maximize();
         }
     }
 

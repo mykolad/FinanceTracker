@@ -69,14 +69,16 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open, List<string> Ticked, List<string> Changed);
 
-    public object SaveViewState() =>
-        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]);
+    public string SaveViewState() => ViewStates.Write(
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)], [.. _changed]));
 
-    public void RestoreViewState(object state)
+    public void RestoreViewState(string state)
     {
-        var view = (ViewState)state;
+        if (ViewStates.Read<ViewState>(state) is not { } view)
+            return;
+        _changed.UnionWith(view.Changed);
         _request = view.Request;
         (TransfersView.IsChecked, TransactionsView.IsChecked) = (view.IsTransfers, !view.IsTransfers);
         (OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked) = (view.OnlyReview, view.ByMerchant, view.AllMonths);

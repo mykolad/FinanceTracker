@@ -160,8 +160,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     public HistoryPage()
     {
         InitializeComponent();
-        (_tag switch { Tags.Shared => SharedTag, Tags.Private => PrivateTag, _ => AllTags }).IsChecked = true;
-        (_view switch { "accounts" => AccountsView, "transactions" => TransactionsView, _ => CategoriesView }).IsChecked = true;
+        ShowChoices();
         Refresh();
         Data.Changed += OnDataChanged;
         StoreLicense.Changed += OnDataChanged;
@@ -172,20 +171,31 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         };
     }
 
+    private void ShowChoices()
+    {
+        (_tag switch { Tags.Shared => SharedTag, Tags.Private => PrivateTag, _ => AllTags }).IsChecked = true;
+        (_view switch { "accounts" => AccountsView, "transactions" => TransactionsView, _ => CategoriesView }).IsChecked = true;
+    }
+
     private static Workspace Data => AppServices.Workspace;
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
     private static bool MayShow(YearMonth from) => TrialAllowance.MayShowHistory(from, Data.Months[0], StoreLicense.IsPurchased);
 
-    // The range, month and view are kept while the app runs anyway; these two are per visit.
-    public object SaveViewState() => (_selected, _account);
+    private sealed record ViewState(string? Range, string? Tag, YearMonth? PickedFrom, string View, string? Selected, string? Account, string? Currency);
+
+    public string SaveViewState() => ViewStates.Write(new ViewState(_rangeName, _tag, _pickedFrom, _view, _selected, _account?.Name, _account?.Currency));
 
     public YearMonth ShownMonth => AppServices.Month;
 
-    public void RestoreViewState(object state)
+    public void RestoreViewState(string state)
     {
-        (_selected, _account) = ((string?, (string, string)?))state;
+        if (ViewStates.Read<ViewState>(state) is not { } view)
+            return;
+        (_rangeName, _tag, _pickedFrom, _view, _selected) = (view.Range, view.Tag, view.PickedFrom, view.View, view.Selected);
+        _account = view is { Account: { } account, Currency: { } currency } ? (account, currency) : null;
+        ShowChoices();
         Refresh();
     }
 
