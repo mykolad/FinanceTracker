@@ -54,8 +54,10 @@
                         </StackPanel>
                         <!-- A normal result is plain text; only what needs attention gets a pill. -->
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Visibility="{x:Bind IsPlain}">
-                            <FontIcon Glyph="&#xE73E;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <TextBlock Text="Imported" Style="{StaticResource MutedCaptionStyle}" />
+                            <FontIcon Glyph="&#xE73E;" FontSize="13" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                            <TextBlock>
+                                <Run Text="{x:Bind Fresh}" FontWeight="SemiBold" /><Run Text="{x:Bind Known}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </TextBlock>
                         </StackPanel>
                         <Border Grid.Column="2" Style="{x:Bind PillStyle}" Visibility="{x:Bind HasPill}">
                             <TextBlock Text="{x:Bind Pill}" Style="{StaticResource CaptionTextBlockStyle}" />
@@ -128,86 +130,65 @@
         </DataTemplate>
     </Page.Resources>
 
-    <Grid>
-        <Grid.RowDefinitions>
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-
-        <ScrollViewer x:Name="FilesView">
-            <StackPanel Padding="24,20" Spacing="14">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="Import" Style="{StaticResource TitleTextBlockStyle}" />
-                    <TextBlock Text="Add the CSV statements you downloaded from your banks." Style="{StaticResource MutedTextStyle}" />
-                </StackPanel>
-
-                <Grid x:Name="DropZone" AllowDrop="True" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop" CornerRadius="8"
-                      Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
-                    <Rectangle x:Name="DropOutline" RadiusX="8" RadiusY="8" StrokeThickness="1.5" StrokeDashArray="4,3" Stroke="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
-                    <StackPanel Spacing="10" Padding="24,28" HorizontalAlignment="Center">
-                        <FontIcon Glyph="&#xE898;" FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock Text="Drop bank CSV files here" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
-                        <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
-                            <TextBlock Text="or" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
-                            <Button Content="Browse…" Click="OnBrowse" />
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                            <TextBlock x:Name="SupportedText" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
-                            <HyperlinkButton Content="Add a bank format…" FontSize="12" Click="OnAddFormat" Style="{StaticResource LinkStyle}" />
-                        </StackPanel>
-                    </StackPanel>
-                </Grid>
-
-                <StackPanel x:Name="SessionPanel" Spacing="10">
-                    <Grid>
-                        <TextBlock x:Name="SessionTitle" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
-                        <HyperlinkButton Content="Clear list" HorizontalAlignment="Right" Click="OnClear" Style="{StaticResource LinkStyle}" />
-                    </Grid>
-                    <ItemsControl x:Name="Files" ItemTemplate="{StaticResource FileTemplate}" />
-                </StackPanel>
+    <ScrollViewer x:Name="FilesView">
+        <StackPanel Padding="24,20" Spacing="14">
+            <StackPanel Spacing="2">
+                <TextBlock Text="Import" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="Add the CSV statements you downloaded from your banks." Style="{StaticResource MutedTextStyle}" />
             </StackPanel>
-        </ScrollViewer>
 
-        <Border x:Name="Foot" Grid.Row="1" Style="{StaticResource PageFootStyle}">
-            <Grid>
-                <TextBlock x:Name="FootText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" Margin="0,0,260,0" />
-                <Button x:Name="SortButton" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" Click="OnSort" />
-            </Grid>
-        </Border>
-
-        <!-- Takes the page over while the new rows are sorted. -->
-        <Grid x:Name="ProgressView" Grid.RowSpan="2" Padding="24,20" Visibility="Collapsed">
-            <TextBlock Text="Import" Style="{StaticResource TitleTextBlockStyle}" VerticalAlignment="Top" />
-            <Border Style="{StaticResource CardStyle}" MaxWidth="620" Padding="32,28" Margin="0,96,0,0" VerticalAlignment="Top">
-                <StackPanel Spacing="20">
-                    <StackPanel Spacing="4">
-                        <TextBlock x:Name="ProgressHeading" Style="{StaticResource SubtitleTextBlockStyle}" AutomationProperties.LiveSetting="Polite" />
-                        <TextBlock x:Name="ProgressFiles" Style="{StaticResource MutedTextStyle}" />
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <FontIcon Glyph="&#xE73E;" FontSize="16" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
-                        <TextBlock x:Name="RulesLine" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    </StackPanel>
-                    <Grid x:Name="ModelStep" ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="16" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <ProgressRing x:Name="ModelRing" Width="16" Height="16" MinWidth="16" MinHeight="16" VerticalAlignment="Top" Margin="0,2,0,0" />
-                        <FontIcon x:Name="ModelTick" Glyph="&#xE73E;" FontSize="16" Foreground="{ThemeResource SystemFillColorSuccessBrush}" VerticalAlignment="Top" Margin="0,2,0,0" />
-                        <StackPanel Grid.Column="1" Spacing="8">
-                            <TextBlock x:Name="ModelLine" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <ProgressBar x:Name="ModelBar" AutomationProperties.Name="AI sorting progress" />
-                            <TextBlock x:Name="ModelCount" Style="{StaticResource MutedCaptionStyle}" />
-                        </StackPanel>
-                    </Grid>
-                    <InfoBar x:Name="ResultBar" IsClosable="False" IsOpen="True" />
-                    <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                        <Button x:Name="BackButton" Click="OnBack" />
-                        <Button x:Name="OpenReviewButton" Content="Open Review" Style="{StaticResource AccentButtonStyle}" Click="OnOpenReview" />
+            <Grid x:Name="DropZone" AllowDrop="True" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop" CornerRadius="8"
+                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <Rectangle x:Name="DropOutline" RadiusX="8" RadiusY="8" StrokeThickness="1.5" StrokeDashArray="4,3" Stroke="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+                <StackPanel x:Name="DropLarge" Spacing="10" Padding="24,32" HorizontalAlignment="Center">
+                    <FontIcon Glyph="&#xE898;" FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="Drop bank CSV files here" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                        <TextBlock Text="or" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                        <Button Content="Browse…" Click="OnBrowse" />
                     </StackPanel>
                 </StackPanel>
-            </Border>
-        </Grid>
-    </Grid>
+                <StackPanel x:Name="DropSmall" Orientation="Horizontal" Spacing="12" Padding="20,12" HorizontalAlignment="Center">
+                    <FontIcon Glyph="&#xE898;" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="Drop more files here or" VerticalAlignment="Center" />
+                    <Button Content="Browse…" Padding="10,4" Click="OnBrowse" />
+                </StackPanel>
+            </Grid>
+
+            <StackPanel x:Name="SessionPanel" Spacing="10">
+                <Grid>
+                    <TextBlock x:Name="SessionTitle" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
+                    <HyperlinkButton Content="Clear list" HorizontalAlignment="Right" Click="OnClear" Style="{StaticResource LinkStyle}" ToolTipService.ToolTip="Empties this list. The rows that were imported stay." />
+                </Grid>
+                <ItemsControl x:Name="Files" ItemTemplate="{StaticResource FileTemplate}" />
+
+                <!-- The rules are done at once. The model goes on behind whatever the user opens next. -->
+                <Border x:Name="SortingCard" Style="{StaticResource CardStyle}" Padding="16,14">
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ProgressRing Width="18" Height="18" MinWidth="18" MinHeight="18" VerticalAlignment="Top" Margin="0,2,0,0" />
+                        <StackPanel Grid.Column="1" Spacing="8">
+                            <TextBlock Style="{StaticResource BodyTextBlockStyle}">
+                                <Run x:Name="SortingTitle" FontWeight="SemiBold" /><Run x:Name="SortingText" />
+                            </TextBlock>
+                            <ProgressBar x:Name="SortingBar" AutomationProperties.Name="Sorting" />
+                            <TextBlock x:Name="SortingCount" Style="{StaticResource MutedCaptionStyle}" />
+                        </StackPanel>
+                        <Button Grid.Column="2" Content="Stop AI" VerticalAlignment="Center" Click="OnStop" ToolTipService.ToolTip="Leaves the rest for you. What the AI has found so far stays." />
+                    </Grid>
+                </Border>
+                <InfoBar x:Name="ResultBar" IsClosable="False" AutomationProperties.LiveSetting="Polite">
+                    <InfoBar.ActionButton>
+                        <Button x:Name="OpenReviewButton" Content="Open Review" Style="{StaticResource AccentButtonStyle}" Click="OnOpenReview" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
+            </StackPanel>
+
+            <views:BankTable x:Name="Banks" Margin="0,8,0,0" />
+        </StackPanel>
+    </ScrollViewer>
 </Page>

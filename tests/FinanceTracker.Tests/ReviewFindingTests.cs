@@ -215,10 +215,11 @@ public sealed class ReviewFindingTests : IDisposable
     {
         var added = new CsvFormat { Bank = "Example Bank", Account = "Everyday", Header = "a;b;c", DateColumn = 0, AmountColumn = 1, DescriptionColumn = 2 };
         var revolutToo = added with { Bank = "revolut" };
-        var banks = SupportedBank.All([added, revolutToo]);
+        var banks = SupportedBank.All(new Dictionary<string, CsvFormat> { ["a"] = added, ["b"] = revolutToo });
         Assert.Equal(["Example Bank", "Revolut", "SEB"], banks.Select(b => b.Name));
         Assert.Equal([true, false, false], banks.Select(b => b.IsAdded));
         Assert.StartsWith("All accounts in one file, or one account", banks[1].Statements);
+        Assert.Equal(("Consolidated statement, or account statement, or statement", "a", null), (banks[1].FilesToExport, banks[0].FormatId, banks[2].FormatId));
     }
 
     [Fact]

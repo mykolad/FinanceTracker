@@ -9,6 +9,12 @@ public interface IStatementParser
     /// <summary>Which of the bank's statements this is, as shown in the list of supported banks.</summary>
     string Statement { get; }
 
+    /// <summary>What the bank calls the file to export.</summary>
+    string FileToExport { get; }
+
+    /// <summary>Which of the user's accounts one file has.</summary>
+    string Covers { get; }
+
     /// <summary>Sniffs the file so the user can drop any export into input/ without naming it.</summary>
     bool CanParse(string path);
 

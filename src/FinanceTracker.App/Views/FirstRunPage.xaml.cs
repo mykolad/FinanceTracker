@@ -37,7 +37,7 @@ public sealed partial class FirstRunPage : Page
     // Up to here the list of banks is all in view, and there is nothing to search.
     private const int BanksInView = 5;
 
-    private readonly IReadOnlyList<SupportedBank> _banks = SupportedBank.All(AppServices.Workspace.Formats.Values);
+    private readonly IReadOnlyList<SupportedBank> _banks = SupportedBank.All(AppServices.Workspace.Formats);
     private List<UsualTag> _usual = [];
 
     // What the ticks were made from: a sync can bring other categories when the user goes back a step.

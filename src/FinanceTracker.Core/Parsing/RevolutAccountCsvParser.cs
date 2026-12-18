@@ -20,6 +20,8 @@ public sealed class RevolutAccountCsvParser : IStatementParser
 
     public string Bank => RevolutAccounts.Bank;
     public string Statement => "One account";
+    public string FileToExport => "Account statement";
+    public string Covers => "One account in each file";
 
     public bool CanParse(string path) =>
         File.ReadLines(path).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) is { } header

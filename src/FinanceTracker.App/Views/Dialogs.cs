@@ -318,8 +318,10 @@ internal static class RowDialogs
 internal static class FormatDialog
 {
     /// <summary>Describes an unknown file's format: which column is which. Returns the account it was saved with; null when cancelled.</summary>
-    public static async Task<string?> ShowAsync(string path)
+    /// <param name="change">A format described before, to change with this file as the example.</param>
+    public static async Task<string?> ShowAsync(string path, KeyValuePair<string, CsvFormat>? change = null)
     {
+        var known = change?.Value;
         var guess = CsvGuess.FromFile(path);
         var bank = new TextBox { PlaceholderText = "LHV" };
         var account = new TextBox { PlaceholderText = "LHV Everyday" };
@@ -343,10 +345,19 @@ internal static class FormatDialog
         var balance = Column(guess.Balance, true);
         var reference = Column(guess.Reference, true);
         var accountColumn = Column(guess.Account, true);
+        if (known is not null)
+        {
+            (bank.Text, account.Text, currencyCode.Text) = (known.Bank, known.Account, known.Currency);
+            (dateFormat.SelectedItem, separator.SelectedIndex) = (known.DateFormat, known.DecimalSeparator == ',' ? 0 : 1);
+            // A column the file doesn't have is left to be chosen again.
+            foreach (var (box, column) in new (ComboBox, int?)[] { (date, known.DateColumn), (description, known.DescriptionColumn), (amount, known.AmountColumn), (counterparty, known.CounterpartyColumn),
+                (currency, known.CurrencyColumn), (balance, known.BalanceColumn), (reference, known.ReferenceColumn), (accountColumn, known.AccountColumn) })
+                box.SelectedIndex = column is { } c && c < guess.Columns.Length ? c + 1 : 0;
+        }
         static int? Index(ComboBox box) => box.SelectedIndex <= 0 ? null : box.SelectedIndex - 1;
 
         var preview = new StackPanel { Spacing = 2 };
-        var dialog = Ui.Dialog("Add a bank format", null!, "Save and import");
+        var dialog = Ui.Dialog(known is null ? "Set up a bank" : $"Columns of {known.Bank}", null!, known is null ? "Save and import" : "Save");
 
         CsvFormat? Format() => Index(date) is not { } d || Index(description) is not { } t || Index(amount) is not { } a ? null : new CsvFormat
         {
@@ -422,7 +433,7 @@ internal static class FormatDialog
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Format() is not { } chosen)
             return null;
-        AppServices.Workspace.SaveFormat(AppRule.NewId(), chosen);
+        AppServices.Workspace.SaveFormat(change?.Key ?? AppRule.NewId(), chosen);
         return chosen.Account;
     }
 }
