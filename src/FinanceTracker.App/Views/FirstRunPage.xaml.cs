@@ -234,6 +234,10 @@ public sealed partial class FirstRunPage : Page
             UseThisPc.IsChecked = true;
         else if (step == "next")
             OnNext(this, new RoutedEventArgs());
+        else if (step == "back")
+            OnBack(this, new RoutedEventArgs());
+        else if (step.StartsWith("tick ", StringComparison.Ordinal))
+            _usual.First(c => c.Name == step[5..]).IsShared ^= true;
         else if (step is "yes" or "no")
             (step == "yes" ? ShareYes : ShareNo).IsChecked = true;
         else if (step == "later")

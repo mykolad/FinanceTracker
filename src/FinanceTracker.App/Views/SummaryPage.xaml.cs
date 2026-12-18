@@ -142,11 +142,11 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    public object SaveViewState() => _open.ToList();
+    public string SaveViewState() => ViewStates.Write(_open);
 
-    public void RestoreViewState(object state)
+    public void RestoreViewState(string state)
     {
-        _open.UnionWith((List<string>)state);
+        _open.UnionWith(ViewStates.Read<List<string>>(state) ?? []);
         Refresh();
     }
 
