@@ -121,7 +121,7 @@ public sealed partial class RulesView : UserControl
     private RuleKind Kind => TagKind.IsChecked == true ? RuleKind.Tag : RuleKind.Category;
 
     internal RulesViewState SaveViewState() => new(_isNew ? null : _draft?.Id, TagKind.IsChecked == true, SearchBox.Text,
-        _isNew || _isDirty ? _draft : null, _isNew, _needsCategory);
+        _isNew || _isDirty ? _draft : null, _isNew, _needsCategory, FromBox.Text, ToBox.Text);
 
     internal void RestoreViewState(RulesViewState view)
     {
@@ -133,6 +133,8 @@ public sealed partial class RulesView : UserControl
             return;
         Start(draft, view.IsNew);
         (_isDirty, _needsCategory) = (!view.IsNew, view.NeedsCategory);
+        (FromBox.Text, ToBox.Text) = (view.From, view.To);
+        Advanced.IsExpanded |= view.From + view.To != "";
         FileAs.EmptyText = _needsCategory ? "Choose a category" : LeaveText;
         Refresh();
     }
