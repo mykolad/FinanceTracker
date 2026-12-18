@@ -229,6 +229,18 @@
                 <Setter Property="Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
             </Style>
 
+            <!-- A merchant of a rule. -->
+            <Style x:Key="ChipStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="14" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="CautionChipStyle" TargetType="Border" BasedOn="{StaticResource ChipStyle}">
+                <Setter Property="BorderBrush" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                <Setter Property="Background" Value="{ThemeResource SystemFillColorCautionBackgroundBrush}" />
+            </Style>
+
             <!-- Rows that fill the list's width and have no selection look. -->
             <Style x:Key="PlainRowStyle" TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />

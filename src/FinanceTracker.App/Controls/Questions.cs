@@ -11,7 +11,9 @@ internal sealed record Question(string Key, string Label, string When)
 {
     public static readonly Question BulkChange = new("review.bulkChange", "Changing several rows in Review", "change several rows");
 
-    public static readonly IReadOnlyList<Question> All = [BulkChange];
+    public static readonly Question DeleteRule = new("rules.delete", "Deleting a rule", "delete rules");
+
+    public static readonly IReadOnlyList<Question> All = [BulkChange, DeleteRule];
 
     /// <summary>Asks, unless the user said not to. True to go on.</summary>
     public async Task<bool> AskAsync(string title, string text, string yes)

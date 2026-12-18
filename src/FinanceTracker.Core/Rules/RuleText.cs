@@ -92,6 +92,10 @@ public static class RuleText
         return parts;
     }
 
+    /// <summary>Only what a rule looks for: "description contains X and money goes out".</summary>
+    public static string Condition(AppRule rule, CategoryTree tree, Func<decimal, string> money) =>
+        string.Concat(Sentence(rule, tree, money).Skip(1).TakeWhile(p => p.IsToken || !p.Text.StartsWith(" → ", StringComparison.Ordinal)).Select(p => p.Text));
+
     /// <summary>Words for a text box, separated by commas. One with a comma or outer spaces in it is put in quotes.</summary>
     public static string FormatWords(IEnumerable<string> words) =>
         string.Join(", ", words.Select(w => w.Contains(',') || w.Contains('"') || w != w.Trim() ? $"\"{w.Replace("\"", "\"\"")}\"" : w));
