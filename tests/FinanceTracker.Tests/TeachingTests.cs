@@ -166,6 +166,25 @@ public class TeachingTests
     }
 
     [Fact]
+    public void A_refund_filed_by_the_old_rule_counts_among_what_a_new_one_changes()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Takeaway, -10) with { Direction = "out" }]);
+        Assert.Equal((Takeaway, true), (w.Row(1).CategoryId, w.Row(1).IsRefundByRule));
+        Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, new HashSet<string> { "r0" }, w.Tree).Select(r => r.Id));
+
+        w.SetCategory(["r0"], Fuel);
+        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false).Select(r => r.Id));
+        // Only the tag: the refund has one to change too.
+        w.SetTag(["r0"], w.Row(1).Tag == Tags.Shared ? Tags.Private : Tags.Shared);
+        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false, isTagOnly: true).Select(r => r.Id));
+
+        // One that a rule of its own files is left to that.
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", CategoryTree.SeedId("Income", "Income", "Refunds"), -20) with { Direction = "in" }]);
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, new HashSet<string> { "r0" }, w.Tree));
+    }
+
+    [Fact]
     public void A_preview_lists_a_refund_that_another_rule_takes()
     {
         using var w = TestWorkspace.With(On(1, 1, 5m, "QUIBBLE NORTH"));

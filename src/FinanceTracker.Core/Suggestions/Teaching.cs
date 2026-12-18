@@ -40,7 +40,8 @@ public static class Teaching
     /// <param name="isTagOnly">Only the tag was chosen, so rows of any category are alike that have another one.</param>
     public static IReadOnlyList<LedgerRow> Similar(IReadOnlyList<LedgerRow> rows, LedgerRow filed, bool isMixed, bool isTagOnly = false) =>
         !Merchant.IsNamed(filed.Tx) ? [] : rows.Where(r => r.Id != filed.Id
-            && (IsSameMerchant(r.Tx, filed.Tx) || (!isMixed && !isTagOnly && filed.SectionId == CategoryTree.Spending && IsOpenRefund(r, filed.Tx)))
+            && (IsSameMerchant(r.Tx, filed.Tx) || (!isMixed && filed.SectionId == CategoryTree.Spending
+                && (isTagOnly ? r.SectionId == CategoryTree.Spending && IsRefund(r.Tx, filed.Tx) : IsOpenRefund(r, filed.Tx))))
             && r is { IsUserTag: false, IsTransfer: false } && (isTagOnly || !r.IsUserCategory) && (!r.IsLeftOpen || r.LostCategory) && (!r.IsSplit || r.IsFromPastChoices)
             && (isTagOnly ? !r.IsSplit && r.Tag != filed.Tag : r.IsSplit || r.NeedsReview || r.CategoryId != filed.CategoryId || r.Tag != filed.Tag)
             && (!isMixed || (r.Tx.Currency == filed.Tx.Currency && IsAlike(r.Tx.Amount, filed.Tx.Amount)))).ToList();
@@ -89,8 +90,10 @@ public static class Teaching
         categoryId is not null ? tree.Leaf(categoryId) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Spending && IsOpenRefund(row, of)
             : tag is not null && row.SectionId == CategoryTree.Spending && IsRefund(row.Tx, of);
 
-    // One that a rule or the user already has an answer for stays as it is.
-    private static bool IsOpenRefund(LedgerRow row, Transaction of) => row is { CategoryId: null, RuleName: "", LikelyTransfer: null } && IsRefund(row.Tx, of);
+    // One that the user, or a rule about incoming money, has an answer for stays as it is. A rule for the payments
+    // that filed it until now gives way to the new one.
+    private static bool IsOpenRefund(LedgerRow row, Transaction of) =>
+        row is { IsUserCategory: false, IsLeftOpen: false } && (row.RuleName == "" || row.IsRefundByRule) && IsRefund(row.Tx, of);
 
     private static bool IsRefund(Transaction tx, Transaction of) => tx.Amount > 0 && of.Amount < 0 && Merchant.IsNamed(tx) && Merchant.Key(tx) == Merchant.Key(of);
 
