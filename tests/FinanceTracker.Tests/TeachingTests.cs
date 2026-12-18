@@ -1,3 +1,4 @@
+using FinanceTracker.Categorization;
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
 using FinanceTracker.Rules;
@@ -176,6 +177,21 @@ public class TeachingTests
         // The category alone doesn't reach a refund there, the tag does.
         Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, pension, null, chosen, w.Tree));
         Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, pension, other, chosen, w.Tree).Select(r => r.Id));
+    }
+
+    [Fact]
+    public void A_category_added_for_a_dropped_change_stays_when_a_tag_rule_looks_for_it()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        var parent = w.Tree.Find(Takeaway)!.ParentId!;
+        var (unused, unusedId) = w.AddNode(parent, "Unused");
+        w.UndoUnlessUsed(unused);
+        Assert.Null(w.Tree.Find(unusedId));
+
+        var (added, id) = w.AddNode(parent, "Looked for");
+        w.SaveRules([new AppRule { Id = "t", Kind = RuleKind.Tag, Tag = Tags.Shared, Conditions = [new RuleCondition { Field = RuleFields.Category, Op = RuleOps.Is, Values = [id] }] }]);
+        w.UndoUnlessUsed(added);
+        Assert.NotNull(w.Tree.Find(id));
     }
 
     [Fact]

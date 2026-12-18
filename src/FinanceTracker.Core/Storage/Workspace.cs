@@ -364,8 +364,15 @@ public sealed partial class Workspace : IDisposable
             }
         }
         Refresh(written);
-        if (step.Earlier is { } first && !IsInUse(first))
-            Undo(first);
+        if (step.Earlier is { } first)
+            UndoUnlessUsed(first);
+    }
+
+    /// <summary>Takes an added category out again, unless a row, a rule or another category needs it by now.</summary>
+    public void UndoUnlessUsed(UndoStep added)
+    {
+        if (!IsInUse(added))
+            Undo(added);
     }
 
     // Whether something has been filed under a category that a step added. Then it stays when the step is undone.
