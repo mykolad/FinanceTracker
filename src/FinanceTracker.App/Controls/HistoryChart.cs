@@ -78,7 +78,7 @@ public sealed partial class HistoryChart : UserControl
             plot.ColumnDefinitions.Add(new ColumnDefinition());
             plot.Children.Add(Stack(top, (income, "IncomeBarStyle")));
         }
-        var spending = Stack(top, (column.Spending.Untagged, "UntaggedBarStyle"), (column.Spending.Private, "PrivateBarStyle"), (column.Spending.Shared, "SharedBarStyle"));
+        var spending = Stack(top, (column.Spending.Untagged, "UntaggedBarStyle"), (column.Spending.Private, "PrivateBarStyle"), (column.Spending.Shared, AppServices.Workspace.SharesCosts ? "SharedBarStyle" : "SpendBarStyle"));
         Grid.SetColumn(spending, plot.ColumnDefinitions.Count);
         plot.ColumnDefinitions.Add(new ColumnDefinition());
         plot.Children.Add(spending);

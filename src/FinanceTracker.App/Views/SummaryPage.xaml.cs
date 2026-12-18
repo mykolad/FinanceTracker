@@ -15,7 +15,7 @@ public sealed class Kpi
     public Kpi(string label, decimal value, decimal? previous, string previousMonth, bool isOutflow = false)
     {
         Label = label;
-        Value = Money.Base(value);
+        Value = Money.Signed(value, AppServices.Workspace.BaseCurrency);
         ValueStyle = Ui.Style(value > 0 ? "IncomingKpiStyle" : "KpiStyle");
         if (previous is not { } before)
             return;
@@ -25,6 +25,17 @@ public sealed class Kpi
         HasArrow = Ui.Show(change != 0);
     }
 
+    /// <param name="caption">What the figure means, instead of the comparison with the month before.</param>
+    public Kpi(string label, string value, bool isGrowing, string caption, bool isCaution = false, bool isMarked = false)
+    {
+        (Label, Value, Change) = (label, value, caption);
+        ValueStyle = Ui.Style(isGrowing ? "IncomingKpiStyle" : "KpiStyle");
+        IsCaution = Ui.Show(isCaution);
+        IsMarked = Ui.Show(isMarked);
+    }
+
+    public Visibility IsCaution { get; } = Visibility.Collapsed;
+    public Visibility IsMarked { get; } = Visibility.Collapsed;
     public string Label { get; }
     public string Value { get; }
     public Style ValueStyle { get; }
@@ -56,17 +67,28 @@ public sealed class SummaryLine
         Indent = new Thickness(level * 20, 0, 0, 0);
         Arrow = isOpen ? "" : "";
         NameStyle = Ui.Style(level == 0 ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle");
-        TotalStyle = Ui.Style(level == 0 ? "AmountStyle" : "FigureStyle");
+        TotalStyle = Ui.Style(line.Total < 0 ? level == 0 ? "IncomingAmountStyle" : "RefundFigureStyle" : level == 0 ? "AmountStyle" : "FigureStyle");
         BarHeight = level == 0 ? 14 : 8;
-        Shared = line.Shared == 0 ? "–" : Money.Base(line.Shared);
-        Private = line.Private == 0 ? "–" : Money.Base(line.Private);
-        Total = Money.Base(line.Total);
+        Shared = line.Shared == 0 ? "–" : Money.Spent(line.Shared);
+        Private = line.Private == 0 ? "–" : Money.Spent(line.Private);
+        SharedStyle = Ui.Style(line.Shared < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
+        PrivateStyle = Ui.Style(line.Private < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
+        Total = Money.Spent(line.Total);
+        if (line.Total < 0)
+            (Note, NoteStyle) = ("More refunded than spent", Ui.Style("RefundFigureStyle"));
+        else if (level > 0 && line.Refunded > 0)
+            Note = $"includes {Money.Base(line.Refunded)} refunded";
         // A category that came out ahead on refunds has no bar to draw.
         static double Positive(decimal amount) => (double)Math.Max(0, amount);
-        SharedWidth = Star(Positive(line.Shared));
-        PrivateWidth = Star(Positive(line.Private));
-        UntaggedWidth = Star(Positive(line.Untagged));
-        RestWidth = Star(Math.Max(0, (double)widest - Positive(line.Shared) - Positive(line.Private) - Positive(line.Untagged)));
+        // One bar of its own when spending isn't split into Shared and Private.
+        var (shared, own, untagged) = SharesCosts ? (Positive(line.Shared), Positive(line.Private), Positive(line.Untagged)) : (Positive(line.Total), 0, 0);
+        if (line.Total < 0)
+            (shared, own, untagged) = (0, 0, 0);
+        FirstBarStyle = Ui.Style(SharesCosts ? "SharedBarStyle" : "SpendBarStyle");
+        SharedWidth = Star(shared);
+        PrivateWidth = Star(own);
+        UntaggedWidth = Star(untagged);
+        RestWidth = Star(Math.Max(0, (double)widest - shared - own - untagged));
         Spoken = $"{line.Name}, {Total}, {(isOpen ? "expanded" : "collapsed")}";
         HasBar = HasArrow = Visibility.Visible;
     }
@@ -77,13 +99,15 @@ public sealed class SummaryLine
         Name = part.Row.Tx.Description;
         Date = Ui.ShortDate(part.Row.Tx.Date);
         HasDate = Visibility.Visible;
-        var amount = Money.Base(-part.Amount);
+        var amount = Money.Spent(-part.Amount);
+        if (part.Amount > 0)
+            SharedStyle = PrivateStyle = Ui.Style("RefundFigureStyle");
         Shared = part.Tag == Tags.Shared ? amount : "";
         Private = part.Tag == Tags.Private ? amount : "";
         Total = amount;
         NameSpan = 2;
-        TotalStyle = Ui.Style("MutedFigureStyle");
-        Spoken = $"{Name}, {Date}, {Total}";
+        TotalStyle = Ui.Style(part.Amount > 0 ? "RefundFigureStyle" : "MutedFigureStyle");
+        Spoken = $"{Name}, {Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}";
     }
 
     internal SummaryLine(string text, Action click)
@@ -95,6 +119,18 @@ public sealed class SummaryLine
         NameStyle = Ui.Style("MutedTextStyle");
     }
 
+    private static bool SharesCosts => AppServices.Workspace.SharesCosts;
+
+    public GridLength TagWidth { get; } = new(SharesCosts ? 100 : 0);
+    public Visibility HasTags { get; } = Ui.Show(SharesCosts);
+    public Style FirstBarStyle { get; } = Ui.Style("SharedBarStyle");
+    public Style SharedStyle { get; } = Ui.Style("MutedFigureStyle");
+    public Style PrivateStyle { get; } = Ui.Style("MutedFigureStyle");
+
+    /// <summary>About refunds, beside the bar.</summary>
+    public string Note { get; } = "";
+    public Style NoteStyle { get; } = Ui.Style("MutedFigureStyle");
+    public Visibility HasNote => Ui.Show(Note != "");
     public string Name { get; }
     public string Date { get; } = "";
     public string Spoken { get; }
@@ -180,15 +216,34 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var previousMonth = month.Add(-1);
         var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth) : null;
         Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}";
-        Kpis.ItemsSource = new[]
-        {
+        Kpi[] kpis =
+        [
             new Kpi("Income", s.Income, p?.Income, previousMonth.Name),
             new Kpi("Spending", s.Spending, p?.Spending, previousMonth.Name, isOutflow: true),
-            new Kpi("Investments", s.Investments, p?.Investments, previousMonth.Name, isOutflow: true),
-            new Kpi("Net (excl. transfers)", s.Net, p?.Net, previousMonth.Name),
-        };
+            new Kpi("Invested", Money.Base(s.Invested), s.Invested > 0, s.Invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{s.Invested / s.Income:P1} of income" : "", isMarked: true),
+            s.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(s.Net), s.Net > 0, "Left over after spending and investing")
+                : new Kpi("Net (excl. transfers)", Money.Base(s.Net), false,
+                    $"{Money.Base(-s.Net)} more out than in." + (s.Invested > 0 ? $" That includes {Money.Base(s.Invested)} you invested." : ""), isCaution: true),
+        ];
+        Kpis.Children.Clear();
+        foreach (var kpi in kpis)
+        {
+            var card = new ContentControl
+            {
+                Content = kpi, ContentTemplate = (DataTemplate)Resources["KpiTemplate"], IsTabStop = false,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+            };
+            Grid.SetColumn(card, Kpis.Children.Count);
+            Kpis.Children.Add(card);
+        }
+        ShowFlow(s);
+        ShowInvesting(s);
         ShowSplit(s.SpendingByCategory);
-        Checks.ItemsSource = SanityChecks(s).ToList();
+        // What is fine takes one line; what isn't is worth reading.
+        var checks = SanityChecks(s).ToList();
+        var passed = checks.Count(c => c.IsGood == Visibility.Visible);
+        Checks.ItemsSource = (passed == 0 ? [] : new[] { new SanityCheck(passed == 1 ? "1 check passed" : $"{passed} checks passed", true) })
+            .Concat(checks.Where(c => c.IsBad == Visibility.Visible)).ToList();
         ShowLines();
 
         NotIncluded.Visibility = Ui.Show(s.Uncategorized.Count > 0);
@@ -196,21 +251,86 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         ReviewLink.Content = s.Uncategorized.Count == 1 ? "Review it" : "Review them";
     }
 
+    private void ShowFlow(MonthSummary s)
+    {
+        var (spent, invested, left) = (Math.Max(0, -s.Spending), Math.Max(0, s.Invested), Math.Max(0, s.Net));
+        FlowTotal.Text = $"{Money.Signed(s.Income, s.Currency)} in";
+        SpentColumn.Width = SummaryLine.Star((double)spent);
+        InvestedColumn.Width = SummaryLine.Star((double)invested);
+        LeftColumn.Width = SummaryLine.Star((double)left);
+        FlowBar.Visibility = Ui.Show(spent + invested + left > 0);
+        string Percent(decimal part) => s.Income <= 0 ? "" : part / s.Income < 0.1m && part > 0 ? $"{part / s.Income:P1}" : $"{part / s.Income:P0}";
+        (SpentText.Text, SpentPercent.Text) = ($"Spent {Money.Base(spent)}", Percent(spent));
+        (InvestedText.Text, InvestedPercent.Text) = ($"Invested {Money.Base(invested)}", Percent(invested));
+        (LeftText.Text, LeftPercent.Text) = ($"Left over {Money.Base(left)}", Percent(left));
+        LeftLegend.Visibility = Ui.Show(left > 0);
+        AutomationProperties.SetName(FlowBar, $"Of {Money.Base(s.Income)} income: {SpentText.Text}, {InvestedText.Text}, {LeftText.Text}.");
+    }
+
+    private void ShowInvesting(MonthSummary s)
+    {
+        var progress = InvestingProgress.For(Data, s);
+        InvestingSince.Text = $"{Money.Base(progress.Total)} since {progress.Months[0].Month.Name}";
+        GoalPanel.Visibility = Ui.Show(progress.Percent is not null);
+        GoalBar.Visibility = GoalPercent.Visibility = GoalHint.Visibility = Ui.Show(progress.Goal is not null);
+        GoalText.Text = progress.Goal is { } goal ? $"Goal: {progress.Percent}% of income, {Money.Base(goal)}" : $"Goal: {progress.Percent}% of income. No income this month.";
+        // Rounded down, so it says 100% only once it is reached.
+        GoalPercent.Text = $"{Math.Floor(progress.Reached * 100)}% there";
+        GoalBar.Value = (double)progress.Reached * 100;
+        GoalHint.Text = progress.Missing == 0 ? "Goal reached this month."
+            : s.Net >= progress.Missing ? $"Investing {Money.Base(progress.Missing)} of what's left over would reach it."
+            : $"{Money.Base(progress.Missing)} more would reach it.";
+
+        Goals.Children.Clear();
+        int?[] goals = [null, .. InvestingGoals.Choices];
+        foreach (var percent in goals)
+        {
+            var choice = new RadioButton { Content = percent is null ? "None" : $"{percent}%", Style = Ui.Style("SegmentStyle"), GroupName = "goal", IsChecked = percent == progress.Percent };
+            AutomationProperties.SetName(choice, percent is null ? "No investing goal" : $"Invest {percent}% of income");
+            choice.Click += (_, _) => Data.InvestingGoal = percent;
+            Goals.Children.Add(choice);
+        }
+
+        InvestingMonths.Children.Clear();
+        InvestingMonths.ColumnDefinitions.Clear();
+        var most = progress.Months.Max(m => m.Invested ?? 0);
+        foreach (var (month, invested) in progress.Months)
+        {
+            var isShown = month == s.Month;
+            var amount = Ui.Text(invested is { } i ? Money.Whole(i) : "–", "MutedCaptionStyle");
+            var name = Ui.Text(month.Name[..3], isShown ? "CaptionTextBlockStyle" : "MutedCaptionStyle");
+            (amount.FontSize, name.FontSize) = (11, 11);
+            (amount.HorizontalAlignment, name.HorizontalAlignment) = (HorizontalAlignment.Center, HorizontalAlignment.Center);
+            var column = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Spacing = 2,
+                Children =
+                {
+                    amount,
+                    new Microsoft.UI.Xaml.Shapes.Rectangle { Style = Ui.Style(isShown ? "IncomeBarStyle" : "GrowSoftBarStyle"), Height = most > 0 && invested > 0 ? Math.Max(2, (double)(invested.Value / most) * 52) : 2 },
+                    name,
+                },
+            };
+            Grid.SetColumn(column, InvestingMonths.ColumnDefinitions.Count);
+            InvestingMonths.ColumnDefinitions.Add(new ColumnDefinition());
+            InvestingMonths.Children.Add(column);
+        }
+        AutomationProperties.SetName(InvestingMonths, "Invested per month: " + string.Join(", ", progress.Months.Select(m => $"{m.Month.Name} {(m.Invested is { } v ? Money.Base(v) : "no data")}")));
+    }
+
     private void ShowSplit(SpendingLine spending)
     {
+        SplitTotal.Text = $"{Money.Base(spending.Total)} in total";
+        SplitLegend.Visibility = SharedHeadText.Visibility = PrivateHeadText.Visibility = Ui.Show(Data.SharesCosts);
+        SharedHead.Width = PrivateHead.Width = new GridLength(Data.SharesCosts ? 100 : 0);
         var (shared, own, untagged) = (Math.Max(0, spending.Shared), Math.Max(0, spending.Private), Math.Max(0, spending.Untagged));
         var total = shared + own + untagged;
-        SplitTotal.Text = $"{Money.Base(spending.Total)} in total";
-        SharedColumn.Width = SummaryLine.Star((double)shared);
-        PrivateColumn.Width = SummaryLine.Star((double)own);
-        UntaggedColumn.Width = SummaryLine.Star((double)untagged);
-        string Percent(decimal part) => total == 0 ? "" : $"{Math.Round(part / total * 100)}%";
-        (SharedText.Text, SharedPercent.Text) = ($"Shared {Money.Base(spending.Shared)}", Percent(shared));
-        (PrivateText.Text, PrivatePercent.Text) = ($"Private {Money.Base(spending.Private)}", Percent(own));
-        (UntaggedText.Text, UntaggedPercent.Text) = ($"Not tagged {Money.Base(spending.Untagged)}", Percent(untagged));
+        string Percent(decimal part) => total == 0 || part == 0 ? "" : $"{Math.Round(part / total * 100)}%";
+        (SharedText.Text, SharedPercent.Text) = ($"Shared {Money.Spent(spending.Shared)}", Percent(shared));
+        (PrivateText.Text, PrivatePercent.Text) = ($"Private {Money.Spent(spending.Private)}", Percent(own));
+        (UntaggedText.Text, UntaggedPercent.Text) = ($"Not tagged {Money.Spent(spending.Untagged)}", Percent(untagged));
         UntaggedLegend.Visibility = Ui.Show(spending.Untagged != 0);
-        SplitBar.Visibility = Ui.Show(total > 0);
-        AutomationProperties.SetName(SplitBar, $"{SharedText.Text}, {SharedPercent.Text}. {PrivateText.Text}, {PrivatePercent.Text}.");
     }
 
     private static IEnumerable<SanityCheck> SanityChecks(MonthSummary s)
@@ -224,7 +344,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency));
         if (s.OneSidedTransfers.Count > 0)
             yield return new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 one-sided transfer" : $"{s.OneSidedTransfers.Count:N0} one-sided transfers", false, Ids(s.OneSidedTransfers));
-        if (s.UntaggedSpending.Count > 0)
+        if (s.UntaggedSpending.Count > 0 && Data.SharesCosts)
             yield return new SanityCheck($"{Ui.Rows(s.UntaggedSpending.Count)} of spending neither Shared nor Private", false, Ids(s.UntaggedSpending));
         foreach (var d in s.AcceptedDifferences)
             yield return new SanityCheck(d is { Amount: 0, HasUnreadRows: true } ? $"{d.FileName} was imported without rows of {d.Account} that could not be read"
@@ -285,6 +405,10 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             _open.Add(first.Id);
             _open.Add(first.Children[0].Id);
             ShowLines();
+        }
+        else if (step.StartsWith("goal ", StringComparison.Ordinal))
+        {
+            Data.InvestingGoal = int.Parse(step[5..]);
         }
         else if (step == "bottom")
         {

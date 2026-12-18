@@ -7,15 +7,24 @@
     xmlns:views="using:FinanceTracker.App.Views">
     <Page.Resources>
         <DataTemplate x:Key="KpiTemplate" x:DataType="views:Kpi">
-            <Border Style="{StaticResource CardStyle}" Padding="18,16">
-                <StackPanel Spacing="4">
-                    <TextBlock Text="{x:Bind Label}" Style="{StaticResource MutedCaptionStyle}" />
-                    <TextBlock Text="{x:Bind Value}" Style="{x:Bind ValueStyle}" />
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <FontIcon Glyph="{x:Bind ChangeGlyph}" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind HasArrow}" />
-                        <TextBlock Text="{x:Bind Change}" Style="{StaticResource MutedCaptionStyle}" />
+            <Border Style="{StaticResource CardStyle}">
+                <Grid>
+                    <!-- Money put aside is what the page is for, so its card stands out. -->
+                    <Border Height="3" VerticalAlignment="Top" CornerRadius="8,8,0,0" Background="{ThemeResource SystemFillColorSuccessBrush}" Visibility="{x:Bind IsMarked}" />
+                    <StackPanel Spacing="4" Padding="18,16">
+                        <TextBlock Text="{x:Bind Label}" Style="{StaticResource MutedCaptionStyle}" />
+                        <TextBlock Text="{x:Bind Value}" Style="{x:Bind ValueStyle}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon Glyph="{x:Bind ChangeGlyph}" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind HasArrow}" VerticalAlignment="Top" Margin="0,3,4,0" />
+                            <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="{x:Bind IsCaution}" VerticalAlignment="Top" Margin="0,2,6,0" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Change}" Style="{StaticResource MutedCaptionStyle}" />
+                        </Grid>
                     </StackPanel>
-                </StackPanel>
+                </Grid>
             </Border>
         </DataTemplate>
 
@@ -40,8 +49,8 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="5*" />
                         <ColumnDefinition Width="6*" />
-                        <ColumnDefinition Width="100" />
-                        <ColumnDefinition Width="100" />
+                        <ColumnDefinition Width="{x:Bind TagWidth}" />
+                        <ColumnDefinition Width="{x:Bind TagWidth}" />
                         <ColumnDefinition Width="100" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="{x:Bind Indent}" Grid.ColumnSpan="{x:Bind NameSpan}">
@@ -56,12 +65,13 @@
                             <ColumnDefinition Width="{x:Bind UntaggedWidth}" />
                             <ColumnDefinition Width="{x:Bind RestWidth}" />
                         </Grid.ColumnDefinitions>
-                        <Rectangle Fill="{ThemeResource SharedBarBrush}" RadiusX="2" RadiusY="2" />
-                        <Rectangle Grid.Column="1" Fill="{ThemeResource PrivateBarBrush}" RadiusX="2" RadiusY="2" />
-                        <Rectangle Grid.Column="2" Fill="{ThemeResource UntaggedBarBrush}" RadiusX="2" RadiusY="2" />
+                        <Rectangle Style="{x:Bind FirstBarStyle}" />
+                        <Rectangle Grid.Column="1" Style="{StaticResource PrivateBarStyle}" />
+                        <Rectangle Grid.Column="2" Style="{StaticResource UntaggedBarStyle}" />
                     </Grid>
-                    <TextBlock Grid.Column="2" Text="{x:Bind Shared}" Style="{StaticResource MutedFigureStyle}" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind Private}" Style="{StaticResource MutedFigureStyle}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Note}" Style="{x:Bind NoteStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Visibility="{x:Bind HasNote}" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind Shared}" Style="{x:Bind SharedStyle}" Visibility="{x:Bind HasTags}" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Private}" Style="{x:Bind PrivateStyle}" Visibility="{x:Bind HasTags}" />
                     <TextBlock Grid.Column="4" Text="{x:Bind Total}" Style="{x:Bind TotalStyle}" />
                 </Grid>
             </Button>
@@ -85,11 +95,15 @@
 
         <ScrollViewer x:Name="Body" Grid.Row="1">
             <StackPanel Padding="24,0,24,20" Spacing="12">
-                <ItemsRepeater x:Name="Kpis" ItemTemplate="{StaticResource KpiTemplate}">
-                    <ItemsRepeater.Layout>
-                        <UniformGridLayout MinItemWidth="200" MinColumnSpacing="12" MinRowSpacing="12" ItemsStretch="Fill" MaximumRowsOrColumns="4" />
-                    </ItemsRepeater.Layout>
-                </ItemsRepeater>
+                <!-- A grid, so that the cards are as tall as the one with the longest text. -->
+                <Grid x:Name="Kpis" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                </Grid>
 
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
@@ -99,76 +113,115 @@
                     <Border Style="{StaticResource CardStyle}" Padding="18,16">
                         <StackPanel Spacing="12">
                             <Grid>
-                                <TextBlock Text="Spending: Shared vs Private" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBlock x:Name="SplitTotal" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                <TextBlock Text="Where your income went" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="FlowTotal" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
                             </Grid>
-                            <Grid x:Name="SplitBar" Height="28" ColumnSpacing="2">
+                            <Grid x:Name="FlowBar" Height="28" ColumnSpacing="2">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition x:Name="SharedColumn" />
-                                    <ColumnDefinition x:Name="PrivateColumn" />
-                                    <ColumnDefinition x:Name="UntaggedColumn" />
+                                    <ColumnDefinition x:Name="SpentColumn" />
+                                    <ColumnDefinition x:Name="InvestedColumn" />
+                                    <ColumnDefinition x:Name="LeftColumn" />
                                 </Grid.ColumnDefinitions>
-                                <Rectangle Fill="{ThemeResource SharedBarBrush}" RadiusX="4" RadiusY="4" />
-                                <Rectangle Grid.Column="1" Fill="{ThemeResource PrivateBarBrush}" RadiusX="4" RadiusY="4" />
-                                <Rectangle Grid.Column="2" Fill="{ThemeResource UntaggedBarBrush}" RadiusX="4" RadiusY="4" />
+                                <Rectangle Fill="{ThemeResource SpendBrush}" RadiusX="4" RadiusY="4" />
+                                <Rectangle Grid.Column="1" Fill="{ThemeResource SystemFillColorSuccessBrush}" RadiusX="4" RadiusY="4" />
+                                <Rectangle Grid.Column="2" Fill="{ThemeResource GrowSoftBrush}" RadiusX="4" RadiusY="4" />
                             </Grid>
-                            <StackPanel Orientation="Horizontal" Spacing="24">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{ThemeResource SharedBarBrush}" />
-                                    <TextBlock x:Name="SharedText" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    <TextBlock x:Name="SharedPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Rectangle Width="10" Height="10" Style="{StaticResource SpendBarStyle}" />
+                                    <TextBlock x:Name="SpentText" />
+                                    <TextBlock x:Name="SpentPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{ThemeResource PrivateBarBrush}" />
-                                    <TextBlock x:Name="PrivateText" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    <TextBlock x:Name="PrivatePercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <Rectangle Width="10" Height="10" Style="{StaticResource IncomeBarStyle}" />
+                                    <TextBlock x:Name="InvestedText" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" />
+                                    <TextBlock x:Name="InvestedPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                                <StackPanel x:Name="UntaggedLegend" Orientation="Horizontal" Spacing="8">
-                                    <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{ThemeResource UntaggedBarBrush}" />
-                                    <TextBlock x:Name="UntaggedText" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    <TextBlock x:Name="UntaggedPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                <StackPanel x:Name="LeftLegend" Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                                    <Rectangle Width="10" Height="10" Style="{StaticResource GrowSoftBarStyle}" />
+                                    <TextBlock x:Name="LeftText" />
+                                    <TextBlock x:Name="LeftPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
-                            </StackPanel>
+                            </Grid>
+                            <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                                <ItemsRepeater x:Name="Checks" ItemTemplate="{StaticResource CheckTemplate}">
+                                    <ItemsRepeater.Layout>
+                                        <StackLayout Spacing="6" />
+                                    </ItemsRepeater.Layout>
+                                </ItemsRepeater>
+                            </Border>
                         </StackPanel>
                     </Border>
                     <Border Grid.Column="1" Style="{StaticResource CardStyle}" Padding="18,16">
                         <StackPanel Spacing="10">
-                            <TextBlock Text="Sanity checks" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <ItemsRepeater x:Name="Checks" ItemTemplate="{StaticResource CheckTemplate}">
-                                <ItemsRepeater.Layout>
-                                    <StackLayout Spacing="6" />
-                                </ItemsRepeater.Layout>
-                            </ItemsRepeater>
+                            <Grid>
+                                <TextBlock Text="Investing" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock x:Name="InvestingSince" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </Grid>
+                            <StackPanel x:Name="GoalPanel" Spacing="6">
+                                <Grid>
+                                    <TextBlock x:Name="GoalText" Style="{StaticResource CaptionTextBlockStyle}" />
+                                    <TextBlock x:Name="GoalPercent" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" />
+                                </Grid>
+                                <ProgressBar x:Name="GoalBar" Foreground="{ThemeResource SystemFillColorSuccessBrush}" AutomationProperties.Name="Investing goal" />
+                                <TextBlock x:Name="GoalHint" Style="{StaticResource MutedCaptionStyle}" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="Goal" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                <Border Style="{StaticResource SegmentTrackStyle}" ToolTipService.ToolTip="The share of your income you want to invest each month. It is in Settings too.">
+                                    <StackPanel x:Name="Goals" Orientation="Horizontal" />
+                                </Border>
+                            </StackPanel>
+                            <Grid x:Name="InvestingMonths" ColumnSpacing="8" Height="92" />
+                            <TextBlock Text="Only what went through your bank accounts. Pension taken from your salary isn't here." Style="{StaticResource MutedCaptionStyle}" />
                         </StackPanel>
                     </Border>
                 </Grid>
 
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <Grid Padding="16,14,16,10">
+                        <Grid Padding="16,14,16,10" ColumnSpacing="16">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <TextBlock Text="Spending by category" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Right">
+                            <StackPanel x:Name="SplitLegend" Grid.Column="1" Orientation="Horizontal" Spacing="16">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{ThemeResource SharedBarBrush}" />
-                                    <TextBlock Text="Shared" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                    <Rectangle Width="10" Height="10" Style="{StaticResource SharedBarStyle}" />
+                                    <TextBlock x:Name="SharedText" />
+                                    <TextBlock x:Name="SharedPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Rectangle Width="10" Height="10" RadiusX="2" RadiusY="2" Fill="{ThemeResource PrivateBarBrush}" />
-                                    <TextBlock Text="Private" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                    <Rectangle Width="10" Height="10" Style="{StaticResource PrivateBarStyle}" />
+                                    <TextBlock x:Name="PrivateText" />
+                                    <TextBlock x:Name="PrivatePercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel x:Name="UntaggedLegend" Orientation="Horizontal" Spacing="6">
+                                    <Rectangle Width="10" Height="10" Style="{StaticResource UntaggedBarStyle}" />
+                                    <TextBlock x:Name="UntaggedText" />
+                                    <TextBlock x:Name="UntaggedPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </StackPanel>
+                            <TextBlock x:Name="SplitTotal" Grid.Column="2" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                         </Grid>
                         <Border Style="{StaticResource RowStyle}" Padding="16,6">
                             <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="11*" />
-                                    <ColumnDefinition Width="100" />
-                                    <ColumnDefinition Width="100" />
+                                    <ColumnDefinition x:Name="SharedHead" Width="100" />
+                                    <ColumnDefinition x:Name="PrivateHead" Width="100" />
                                     <ColumnDefinition Width="100" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Category" Style="{StaticResource ColumnHeadStyle}" />
-                                <TextBlock Grid.Column="1" Text="Shared" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="2" Text="Private" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="SharedHeadText" Grid.Column="1" Text="Shared" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="PrivateHeadText" Grid.Column="2" Text="Private" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                                 <TextBlock Grid.Column="3" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                             </Grid>
                         </Border>
