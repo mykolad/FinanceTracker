@@ -156,8 +156,9 @@ its payments (`EventSummary`). Only the user puts a payment in one: no rule does
 past split is offered without its events (`Habits`). Transfers can't be in one, which
 `LedgerBuilder` sees to, not only the screens. A payment keeps naming an event that was
 deleted or merged, and `EventBook.Resolve` says what that comes to, so undo and a change
-from another PC both work without touching the payments. A split row's lines carry their
-own event; a line without one goes by the row's.
+from another PC both work without touching the payments. A split row's event is stored in
+its lines only (`WithEvents`); the row's own is for rows that aren't split, and for a line
+that names none because two PCs changed the row at once.
 
 **The AI model's answers always need review.** Measured on a real month with no
 rules, Phi-3.5-mini got 51 of 122 spending rows into the right category and

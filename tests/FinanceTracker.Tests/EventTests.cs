@@ -179,6 +179,36 @@ public class EventTests
     }
 
     [Fact]
+    public void Undoing_an_earlier_event_of_a_split_leaves_a_later_one()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
+        var (a, b, c, d) = (w.AddEvent("A").Id, w.AddEvent("B").Id, w.AddEvent("C").Id, w.AddEvent("D").Id);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, a), new(Takeaway, Tags.Private, -30m, b)]);
+        var first = w.SetEvent(["r0"], c);
+        var second = w.SetEvent(["r0"], d);
+        w.Undo(first);
+        Assert.Equal([d], w.Row(0).EventIds);
+        w.Undo(second);
+        Assert.Equal([c], w.Row(0).EventIds);
+    }
+
+    [Fact]
+    public void Taking_a_line_out_does_not_hand_it_to_the_event_of_the_row()
+    {
+        // As two PCs can leave it: one put the row in an event, the other its lines.
+        using var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, On(2026, 1, 1, -100m, "ROOMS"));
+        var (line, row) = (w.AddEvent("Line").Id, w.AddEvent("Row").Id);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, line), new(Takeaway, Tags.Private, -30m)]);
+        store.Apply([new Change("assign", "r0", "event", $"\"{row}\"", $"{DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds():D15}-00000-other")]);
+        using var both = new Workspace(store);
+        Assert.Equal([line, row], both.Row(0).EventIds);
+        both.TakeOut(["r0"], line);
+        Assert.Equal([null, row], both.Row(0).Parts.Select(p => p.EventId));
+    }
+
+    [Fact]
     public void Another_event_for_a_line_is_not_a_new_decision_about_the_merchant()
     {
         using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
