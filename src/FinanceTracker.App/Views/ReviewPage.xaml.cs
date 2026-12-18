@@ -40,6 +40,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private Dictionary<string, List<LedgerRow>> _groups = [];
     private readonly HashSet<string> _open = [];
     private UndoStep? _bulk;
+    private bool _isTicking;
 
     public ReviewPage()
     {
@@ -87,8 +88,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (SearchBox.Text != view.Search)
             SearchBox.Text = view.Search;
         Refresh();
-        foreach (var row in _shown.Where(r => view.Ticked.Contains(r.Id)))
-            row.IsTicked = true;
+        var ticked = view.Ticked.ToHashSet();
+        Tick(_shown.Where(r => ticked.Contains(r.Id)), true);
     }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Layout.Fit(e.NewSize.Width);
@@ -248,8 +249,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // All of it is ticked, so all of it is shown.
         if (!isTicked && group.Count > MostInGroup && _open.Add(key))
             Refresh();
-        foreach (var row in _shown.Where(r => Merchant.GroupKey(r.Row.Tx) == key).ToList())
-            row.IsTicked = !isTicked;
+        Tick(_shown.Where(r => Merchant.GroupKey(r.Row.Tx) == key), !isTicked);
         // The box has changed by itself on the click, perhaps to the state between the two.
         ((CheckBox)sender).IsChecked = !isTicked;
     }
@@ -257,8 +257,18 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnClearTicks(object sender, RoutedEventArgs e)
     {
         var key = Merchant.GroupKey(RowOf(sender).Row.Tx);
-        foreach (var row in _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).ToList())
-            row.IsTicked = false;
+        Tick(_shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key), false);
+    }
+
+    // The headers are worked out once, rather than again for each of what can be hundreds of rows.
+    private void Tick(IEnumerable<ReviewRow> rows, bool isTicked)
+    {
+        _isTicking = true;
+        foreach (var row in rows.ToList())
+            row.IsTicked = isTicked;
+        _isTicking = false;
+        if (ByMerchant.IsChecked == true)
+            ShowHeaders();
     }
 
     // Changes the list in place rather than refilling it, so the scroll position, the focus and the
@@ -286,7 +296,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 var added = new ReviewRow(wanted[i], Layout);
                 added.TickChanged += (_, _) =>
                 {
-                    if (ByMerchant.IsChecked == true)
+                    if (ByMerchant.IsChecked == true && !_isTicking)
                         ShowHeaders();
                 };
                 _shown.Insert(i, added);
@@ -462,8 +472,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             // As they are now: something can have changed while the question was open.
             rows = Data.Rows.Where(r => ids.Contains(r.Id) && !r.IsSplit).ToList();
         }
-        foreach (var row in _shown.Where(r => ids.Contains(r.Id)).ToList())
-            row.IsTicked = false;
+        Tick(_shown.Where(r => ids.Contains(r.Id)), false);
         _changed.UnionWith(ids);
         var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught);
         TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo.With(added));
