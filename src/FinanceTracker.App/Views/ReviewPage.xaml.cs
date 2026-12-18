@@ -439,7 +439,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // month can keep some of it out of sight, and a rule would change those unseen.
         // Payments and refunds are in one group, and each gets a rule of its own.
         var kinds = rows.GroupBy(r => r.Tx.Amount < 0).Select(g => g.First().Tx).ToList();
-        var others = isTicked ? 0 : kinds.Sum(of => Teaching.Others(Data.Rows, of, categoryId, tag, ids).Count);
+        var others = isTicked ? 0 : kinds.Sum(of => Teaching.Others(Data.Rows, of, categoryId, tag, ids, Data.Tree).Count);
         var isTaught = !isTicked && Data.WouldTeach(rows, categoryId, tag);
         if (rows.Count > 1)
         {

@@ -71,7 +71,7 @@ public sealed partial class Workspace
             var of = merchant.First().Tx;
             // A rule covers every amount and every month, so there is none for a merchant the user files in more than
             // one way, or when it would change rows that weren't chosen.
-            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids).Count == 0
+            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids, Tree).Count == 0
                 ? Teaching.ExactRule(Rows, of, Tree) : null;
             if (rule is not null && categoryId is not null)
             {
@@ -117,7 +117,7 @@ public sealed partial class Workspace
     {
         var ids = rows.Select(r => r.Id).ToHashSet();
         return rows.Count > 0 && rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)).Select(g => g.First().Tx)
-            .All(of => !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids).Count == 0 && Teaching.ExactRule(Rows, of, Tree) is not null);
+            .All(of => !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids, Tree).Count == 0 && Teaching.ExactRule(Rows, of, Tree) is not null);
     }
 
     public UndoStep Split(LedgerRow row, List<SplitLine> lines)
