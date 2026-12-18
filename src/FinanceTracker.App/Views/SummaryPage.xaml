@@ -57,6 +57,7 @@
                         <FontIcon Glyph="{x:Bind Arrow}" FontSize="10" Width="12" Visibility="{x:Bind HasArrow}" />
                         <TextBlock Text="{x:Bind Date}" Width="48" Style="{StaticResource MutedTextStyle}" Visibility="{x:Bind HasDate}" TextWrapping="NoWrap" />
                         <TextBlock Text="{x:Bind Name}" Style="{x:Bind NameStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="460" />
+                        <TextBlock Text="{x:Bind NameNote}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
                     </StackPanel>
                     <Grid Grid.Column="1" Height="{x:Bind BarHeight}" ColumnSpacing="2" Visibility="{x:Bind HasBar}" VerticalAlignment="Center">
                         <Grid.ColumnDefinitions>
