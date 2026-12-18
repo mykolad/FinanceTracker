@@ -71,13 +71,17 @@ public static class RuleAnalysis
         var after = LedgerBuilder.Build(input with { Rules = rules });
         var stats = Analyse(after, input.Tree, rules, edited.Kind)[editedId];
         var rule = new CompiledRule(edited);
+        var all = LedgerBuilder.Compile(rules, edited.Kind);
         var matcher = new RuleMatcher();
         var matches = new List<(LedgerRow, LedgerRow)>();
         var changes = new Dictionary<string, int>();
         for (var i = 0; i < after.Count; i++)
         {
-            if (rule.Matches(matcher, after[i].Tx, input.Tree, after[i].CategoryId) || (edited.Kind == RuleKind.Category ? after[i].RuleId == edited.Id
-                    : after[i].SectionId == CategoryTree.Spending && rule.MatchesRefund(matcher, after[i].Tx, input.Tree, after[i].CategoryId)))
+            var row = after[i];
+            // The same rows as Analyse counts: money back is asked of the rules once none matches it as it is.
+            if (rule.Matches(matcher, row.Tx, input.Tree, row.CategoryId)
+                || ((edited.Kind == RuleKind.Category || row.SectionId == CategoryTree.Spending) && rule.MatchesRefund(matcher, row.Tx, input.Tree, row.CategoryId)
+                    && !all.Any(r => r.Matches(matcher, row.Tx, input.Tree, row.CategoryId))))
                 matches.Add((before[i], after[i]));
             var isChanged = edited.Kind == RuleKind.Category ? before[i].CategoryId != after[i].CategoryId : before[i].Tag != after[i].Tag;
             isChanged |= !before[i].Split.SequenceEqual(after[i].Split);

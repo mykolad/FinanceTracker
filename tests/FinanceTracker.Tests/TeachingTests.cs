@@ -28,7 +28,8 @@ public class TeachingTests
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(2, 1, -60m, "QUIBBLE 2"), On(2, 2, 60m, "QUIBBLE 2"));
         w.SetCategoryAndTag(["r0"], Takeaway, Tags.Private);
         var similar = Teaching.Similar(w.Rows, w.Row(0), isMixed: false);
-        Assert.Equal(["r1"], similar.Select(r => r.Id));
+        // The money back as well, since it goes the same way.
+        Assert.Equal(["r1", "r2"], similar.Select(r => r.Id).Order());
 
         var (undo, ruleId) = w.FileAlike([w.Row(0), .. similar], Takeaway, Tags.Private, forLater: true);
         Assert.NotNull(ruleId);
@@ -114,6 +115,28 @@ public class TeachingTests
         Assert.False(w.WouldTeach(Rows(w, 0, 1), Takeaway, null));
         Assert.Null(w.FileAlike(Rows(w, 0, 1), Takeaway, null, forLater: true).RuleId);
         Assert.Null(w.Row(2).CategoryId);
+    }
+
+    [Fact]
+    public void Money_back_in_another_month_counts_as_one_more_row_that_changes()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -6m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"));
+        var chosen = new HashSet<string> { "r0", "r1" };
+        Assert.Equal(["r2"], Teaching.Others(w.Rows, w.Row(0).Tx, Takeaway, null, chosen, w.Tree).Select(r => r.Id));
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, CategoryTree.OwnAccounts, null, chosen, w.Tree));
+        Assert.False(w.WouldTeach(Rows(w, 0, 1), Takeaway, null));
+        Assert.True(w.WouldTeach(Rows(w, 0, 1, 2), Takeaway, null));
+    }
+
+    [Fact]
+    public void A_preview_lists_a_refund_that_another_rule_takes()
+    {
+        using var w = TestWorkspace.With(On(1, 1, 5m, "QUIBBLE NORTH"));
+        var first = TestWorkspace.Rule("QUIBBLE", Takeaway, -10) with { Direction = "out" };
+        var second = TestWorkspace.Rule("NORTH", Fuel, -9) with { Direction = "out" };
+        w.SaveRules([first]);
+        var preview = RuleAnalysis.Preview(w.Input, w.Rows, [.. w.Rules, second], second.Id);
+        Assert.Equal((1, 1, 0), (preview.Matches.Count, preview.Stats.Matches, preview.Stats.Applies));
     }
 
     [Fact]
@@ -211,10 +234,11 @@ public class TeachingTests
         using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(2, 1, -60m, "QUIBBLE"), On(2, 2, -70m, "QUIBBLE"), On(2, 3, 5m, "QUIBBLE"), On(2, 4, -5m, "BOOKNOOK"));
         w.SetCategory(["r2"], Takeaway);
         var chosen = new HashSet<string> { "r0" };
-        Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen).Select(r => r.Id));
-        w.SetCategory(["r1"], Fuel);
-        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen));
-        Assert.NotEmpty(Teaching.Others(w.Rows, w.Row(0).Tx, null, "Other", chosen));
+        // The money back as well: a rule for the payments takes it along.
+        Assert.Equal(["r1", "r3"], Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen, w.Tree).Select(r => r.Id).Order());
+        w.SetCategory(["r1", "r3"], Fuel);
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen, w.Tree));
+        Assert.NotEmpty(Teaching.Others(w.Rows, w.Row(0).Tx, null, "Other", chosen, w.Tree));
     }
 
     [Fact]
