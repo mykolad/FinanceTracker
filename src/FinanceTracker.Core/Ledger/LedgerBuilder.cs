@@ -89,6 +89,7 @@ public static class LedgerBuilder
             RuleName = keepsRow ? row.RuleName : "",
             RuleId = keepsRow ? row.RuleId : "",
             RuleChangedAt = keepsRow ? row.RuleChangedAt : "",
+            IsRefundByRule = row.IsRefundByRule,
             TagRuleName = keepsRow ? row.TagRuleName : "",
             IsUserTag = row.IsUserTag,
             Suggestion = row.Suggestion,
@@ -122,6 +123,7 @@ public static class LedgerBuilder
         var reason = userChose ? "You chose this category." : isLost ? "The category you chose was deleted." : "";
         var ruleName = "";
         var (ruleId, ruleChangedAt) = ("", "");
+        var isRefundByRule = false;
         var confidence = Confidence.High;
 
         if (!userChose && !isLeftOpen)
@@ -136,6 +138,7 @@ public static class LedgerBuilder
                 categoryId = tree.Leaf(rule.CategoryId)?.Id;
                 ruleName = rule.Name;
                 (ruleId, ruleChangedAt) = (rule.Id, rule.ChangedAt);
+                isRefundByRule = refunded is not null;
                 reason = $"{(rule.Learned ? "Learned rule" : "Rule")} '{rule.Name}'{(refunded is null ? "" : ", as money back")}";
                 if (categoryId is not null)
                     source = rule.Learned ? RowSource.Learned : RowSource.Rule;
@@ -164,6 +167,7 @@ public static class LedgerBuilder
             TagRuleName = tagRule?.Name ?? "",
             RuleId = ruleId,
             RuleChangedAt = ruleChangedAt,
+            IsRefundByRule = isRefundByRule,
             DecidedAt = assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,

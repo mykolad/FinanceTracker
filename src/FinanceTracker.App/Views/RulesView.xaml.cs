@@ -120,8 +120,11 @@ public sealed partial class RulesView : UserControl
 
     private RuleKind Kind => TagKind.IsChecked == true ? RuleKind.Tag : RuleKind.Category;
 
+    // Something is typed in an amount box that isn't in the rule, as it isn't a number.
+    private bool HasUnreadAmount => (FromBox.Text != "" && _draft?.AmountMin is null) || (ToBox.Text != "" && _draft?.AmountMax is null);
+
     internal RulesViewState SaveViewState() => new(_isNew ? null : _draft?.Id, TagKind.IsChecked == true, SearchBox.Text,
-        _isNew || _isDirty ? _draft : null, _isNew, _needsCategory, FromBox.Text, ToBox.Text);
+        _isNew || _isDirty || HasUnreadAmount ? _draft : null, _isNew, _needsCategory, FromBox.Text, ToBox.Text);
 
     internal void RestoreViewState(RulesViewState view)
     {
