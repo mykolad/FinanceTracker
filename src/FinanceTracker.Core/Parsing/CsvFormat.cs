@@ -34,6 +34,10 @@ public sealed record CsvFormat
 
     /// <summary>Used when the file has no currency column.</summary>
     public string Currency { get; init; } = "EUR";
+
+    /// <summary>What a newer version of the app, on another PC, put in the format that this one doesn't know. Kept and written back.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
 }
 
 /// <summary>What the first lines of an unknown file look like: a starting point for describing its format.</summary>
@@ -90,6 +94,8 @@ public sealed class CsvFormatParser(CsvFormat format, string? account = null) : 
 
     public string Bank => format.Bank;
     public string Statement => "Added by you";
+    public string FileToExport => "Statement";
+    public string Covers => format.AccountColumn is null ? "One account in each file" : "One or more accounts in one file";
 
     public bool CanParse(string path) =>
         Normalise(File.ReadLines(path, Encoding.UTF8).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "") == Normalise(format.Header);

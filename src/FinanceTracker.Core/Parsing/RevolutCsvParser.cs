@@ -18,6 +18,8 @@ public sealed partial class RevolutCsvParser : IStatementParser
 
     public string Bank => RevolutAccounts.Bank;
     public string Statement => "All accounts in one file";
+    public string FileToExport => "Consolidated statement";
+    public string Covers => "All accounts and pockets in one file";
 
     public bool CanParse(string path)
     {

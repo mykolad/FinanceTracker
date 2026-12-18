@@ -101,13 +101,15 @@ public sealed partial class ImportCard : ObservableObject
                 : from == to ? $"{Ui.ShortDate(to)} {to.Year}" : $"{from.Day}–{Ui.ShortDate(to)} {to.Year}";
             var accounts = _file.Accounts.Select(a => a.Replace($"{_file.Bank} ", "")).ToList();
             var named = accounts.Count <= 3 ? string.Join(", ", accounts) : $"{string.Join(", ", accounts.Take(2))} and {accounts.Count - 2} more";
-            var isImported = _file.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings;
-            var fresh = !isImported || _file.DuplicateRows == 0 ? ""
-                : _file.NewRowIds.Count == 0 ? ", all already imported"
-                : $": {_file.NewRowIds.Count:N0} new, {_file.DuplicateRows:N0} already imported";
+            // With a warning its place is taken by the pill, so it is said here.
+            var fresh = _file.Status == ImportStatus.ImportedWithWarnings ? $": {Fresh}{Known}" : "";
             return $"{_file.Bank} {named} · {range} · {Ui.Rows(_file.Rows.Count)}{fresh}";
         }
     }
+
+    /// <summary>"120 new", and ", 22 already imported".</summary>
+    public string Fresh => $"{_file.NewRowIds.Count:N0} new";
+    public string Known => _file.DuplicateRows == 0 ? ", none already imported" : $", {_file.DuplicateRows:N0} already imported";
 
     public Visibility IsPlain => Ui.Show(_file.Status == ImportStatus.Imported);
     public Visibility HasPill => Ui.Show(_file.Status != ImportStatus.Imported);
@@ -166,7 +168,7 @@ public sealed partial class ImportCard : ObservableObject
     public void ImportAnyway()
     {
         new StatementImporter(AppServices.Workspace).ImportAnyway(_file);
-        _page.Refresh();
+        _page.Sort();
     }
 
     public void UndoImportAnyway()
@@ -205,9 +207,13 @@ public sealed partial class ImportPage : Page
 {
     private HashSet<string> _ids = [];
 
+    // Merchants of this import the AI had to look at when it began, for the progress.
+    private int _merchants;
+
     public ImportPage()
     {
         InitializeComponent();
+        Banks.SetUp += (_, _) => _ = AddFormatAsync();
         Refresh();
         AppServices.Sorting.Changed += OnSortingChanged;
         Unloaded += (_, _) => AppServices.Sorting.Changed -= OnSortingChanged;
@@ -216,31 +222,28 @@ public sealed partial class ImportPage : Page
     internal void Refresh()
     {
         var session = AppServices.ImportSession;
-        var banks = new[] { "SEB", "Revolut" }.Concat(AppServices.Workspace.Formats.Values.Select(f => f.Bank)).Distinct();
-        SupportedText.Text = $"Supported: {string.Join(" · ", banks)} ·";
         Files.ItemsSource = session.Select(f => new ImportCard(f, this)).ToList();
-        SessionPanel.Visibility = Ui.Show(session.Count > 0);
+        DropLarge.Visibility = Ui.Show(session.Count == 0);
+        DropSmall.Visibility = SessionPanel.Visibility = Ui.Show(session.Count > 0);
         SessionTitle.Text = $"This import · {(session.Count == 1 ? "1 file" : $"{session.Count} files")}";
-
-        var (added, sources) = NewInSession();
-        var (fresh, from) = (added.Count, sources.Count);
-        var blocked = session.Where(f => f.Status is ImportStatus.Blocked or ImportStatus.NeedsAccount).Select(f => f.Name).ToList();
-        Foot.Visibility = Ui.Show(session.Count > 0);
-        FootText.Text = (fresh == 0 ? "No new rows." : $"{fresh:N0} new {(fresh == 1 ? "row" : "rows")} from {(from == 1 ? "1 file" : $"{from} files")}.")
-            + (blocked.Count > 0 ? $" {string.Join(", ", blocked)} {(blocked.Count == 1 ? "is" : "are")} not imported." : "");
-        SortButton.Content = fresh == 0 ? "See Review" : $"Categorise {fresh:N0} new {(fresh == 1 ? "row" : "rows")}";
+        Banks.Refresh();
+        var ids = NewInSession().ToHashSet();
+        if (!ids.SetEquals(_ids))
+            (_ids, _merchants) = (ids, 0);
+        ShowProgress();
     }
 
-    // The rows the user has because of these files, and which of them brought them in. Looking back, as a file that
-    // was taken back or came later changes what the others added.
-    private static (IReadOnlySet<string> Ids, List<ImportedFile> From) NewInSession()
+    // The rows the user has because of these files. Looking back, as a file that was taken back or came later
+    // changes what the others added.
+    private static IReadOnlySet<string> NewInSession() => AppServices.Workspace.AddedBy(AppServices.ImportSession.SelectMany(f => f.StoredRowIds));
+
+    // Sorting starts by itself: the rules have filed what they can already, and the AI looks at the rest.
+    internal void Sort()
     {
-        var session = AppServices.ImportSession;
-        var ids = AppServices.Workspace.AddedBy(session.SelectMany(f => f.StoredRowIds));
-        // A file can also add a row by taking the place of one that was there, which then shows on its own.
-        var stored = session.SelectMany(f => f.StoredRowIds).ToHashSet();
-        var hasOthers = !ids.All(stored.Contains);
-        return (ids, session.Where(f => f.StoredRowIds.Any(ids.Contains) || (hasOthers && f.NewRowIds.Count > 0)).ToList());
+        Refresh();
+        if (_ids.Count > 0)
+            AppServices.Sorting.Start(_ids);
+        ShowProgress();
     }
 
     internal void ReadAgain(ImportedFile file, string account)
@@ -248,11 +251,14 @@ public sealed partial class ImportPage : Page
         var index = AppServices.ImportSession.IndexOf(file);
         AppServices.ImportSession[index] = new StatementImporter(AppServices.Workspace).Import(file.Path, account);
         ShowNewestMonth();
-        Refresh();
+        Sort();
     }
 
-    private void Add(IEnumerable<string> paths, string? account = null)
+    private void Add(IEnumerable<string> chosen, string? account = null)
     {
+        // Cancelled: nothing came in, and an AI that was stopped stays stopped.
+        if (chosen.ToList() is not { Count: > 0 } paths)
+            return;
         var importer = new StatementImporter(AppServices.Workspace);
         foreach (var path in paths)
         {
@@ -261,7 +267,7 @@ public sealed partial class ImportPage : Page
             AppServices.ImportSession.Add(importer.Import(path, account));
         }
         ShowNewestMonth();
-        Refresh();
+        Sort();
     }
 
     // Review and Summary open on what just came in.
@@ -273,7 +279,7 @@ public sealed partial class ImportPage : Page
 
     private async void OnBrowse(object sender, RoutedEventArgs e) => Add(await Pickers.OpenFilesAsync(".csv", ".txt"));
 
-    private async void OnAddFormat(object sender, RoutedEventArgs e)
+    private async Task AddFormatAsync()
     {
         if ((await Pickers.OpenFilesAsync(".csv", ".txt")).FirstOrDefault() is not { } path)
             return;
@@ -318,63 +324,38 @@ public sealed partial class ImportPage : Page
 
     private void OnAccountFocus(object sender, RoutedEventArgs e) => ((AutoSuggestBox)sender).IsSuggestionListOpen = true;
 
-    private void OnSort(object sender, RoutedEventArgs e) => Sort();
-
-    private void Sort()
-    {
-        var (ids, sources) = NewInSession();
-        _ids = ids.ToHashSet();
-        if (_ids.Count == 0)
-        {
-            App.MainWindow.Go("review");
-            return;
-        }
-        ProgressFiles.Text = $"{_ids.Count:N0} new rows from {string.Join(" and ", sources.Select(f => f.Name))}";
-        AppServices.Sorting.Start(_ids);
-        ModelStep.Visibility = Ui.Show(AppServices.Sorting.IsRunning);
-        FilesView.Visibility = Foot.Visibility = Visibility.Collapsed;
-        ProgressView.Visibility = Visibility.Visible;
-        ShowProgress();
-        OpenReviewButton.Focus(FocusState.Programmatic);
-    }
-
-    // The rules are done at once. The model goes on behind whatever the user opens next.
     private void ShowProgress()
     {
-        if (ProgressView.Visibility != Visibility.Visible)
+        if (AppServices.ImportSession.Count == 0)
             return;
         var sorting = AppServices.Sorting;
         var rows = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id)).ToList();
-        RulesLine.Text = $"Your rules and past choices sorted {Ui.Rows(rows.Count(r => r.Source is RowSource.Rule or RowSource.Learned))}";
-        ProgressHeading.Text = sorting.IsRunning ? $"Categorising {_ids.Count:N0} new rows…" : $"All {_ids.Count:N0} rows sorted";
-        ModelRing.Visibility = Ui.Show(sorting.IsRunning);
-        ModelTick.Visibility = Ui.Show(!sorting.IsRunning);
-        ModelBar.Maximum = Math.Max(1, sorting.Done + sorting.Left);
-        ModelBar.Value = sorting.Done;
-        ModelLine.Text = sorting.IsRunning ? "AI is looking at the rest. You can start without waiting." : sorting.Problem is null ? "AI has looked at the rest" : "AI sorting stopped";
-        ModelCount.Text = $"{sorting.Done:N0} of {(sorting.Done + sorting.Left == 1 ? "1 merchant" : $"{sorting.Done + sorting.Left:N0} merchants")}";
-        BackButton.Content = sorting.IsRunning ? "Stop AI" : "Back to Import";
+        var byRules = rows.Count(r => r.Source is RowSource.Rule or RowSource.Learned);
+        // Only this import: the AI can also be busy with rows from before.
+        var left = sorting.LeftOf(_ids);
+        _merchants = Math.Max(_merchants, left);
+        var isRunning = left > 0;
+        SortingCard.Visibility = Ui.Show(isRunning);
+        SortingTitle.Text = $"Sorting {rows.Count:N0} new {(rows.Count == 1 ? "row" : "rows")}.";
+        SortingText.Text = $" Your rules and past choices sorted {byRules:N0}; AI is looking at the other {rows.Count - byRules:N0}.";
+        SortingBar.Maximum = Math.Max(1, _merchants);
+        SortingBar.Value = _merchants - left;
+        SortingCount.Text = $"{_merchants - left:N0} of {(_merchants == 1 ? "1 merchant" : $"{_merchants:N0} merchants")} · you can keep working";
 
+        // Not while a file waits for an answer and nothing else came in: its card says what to do.
+        var hasAnswer = AppServices.ImportSession.Any(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
+        ResultBar.IsOpen = hasAnswer && !isRunning;
+        ResultBar.Visibility = Ui.Show(ResultBar.IsOpen);
         var review = rows.Count(r => r.NeedsReview);
-        ResultBar.Severity = sorting.Problem is null ? InfoBarSeverity.Informational : InfoBarSeverity.Warning;
-        ResultBar.Message = (sorting.Problem is { } problem ? $"The AI model couldn't run ({problem}). The rest is left for you. " : "")
-            + (review == 0 ? "Nothing needs your review." : $"{Ui.Rows(review)} need{(review == 1 ? "s" : "")} your review.");
+        var others = rows.Count - review;
+        ResultBar.Severity = sorting.Problem is not null && review > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+        ResultBar.Title = rows.Count == 0 ? "No new rows." : review == 0 ? "Nothing needs your review." : $"{Ui.Rows(review)} need{(review == 1 ? "s" : "")} your review.";
+        ResultBar.Message = rows.Count == 0 ? AppServices.ImportSession.All(f => f is { Status: ImportStatus.Imported, DuplicateRows: > 0 }) ? "Everything in these files was imported before." : ""
+            : (review == 0 ? $"All {Ui.Rows(rows.Count)} are sorted." : others == 0 ? "" : $"The other {(others == 1 ? "one is" : $"{others:N0} are")} sorted.")
+                + (sorting.Problem is { } problem && review > 0 ? $" The AI model couldn't run ({problem}), so the rest is left for you." : "");
     }
 
-    private void ShowFiles()
-    {
-        ProgressView.Visibility = Visibility.Collapsed;
-        FilesView.Visibility = Visibility.Visible;
-        Refresh();
-    }
-
-    private void OnBack(object sender, RoutedEventArgs e)
-    {
-        if (AppServices.Sorting.IsRunning)
-            AppServices.Sorting.Stop();
-        else
-            ShowFiles();
-    }
+    private void OnStop(object sender, RoutedEventArgs e) => AppServices.Sorting.Stop();
 
     private void OnSortingChanged(object? sender, EventArgs e) => ShowProgress();
 
@@ -398,8 +379,6 @@ public sealed partial class ImportPage : Page
     {
         if (step.StartsWith("add ", StringComparison.Ordinal))
             Add(Directory.GetFiles(step[4..], "*.csv").Order());
-        else if (step == "sort")
-            Sort();
         else if (step == "rows")
             foreach (var card in (IEnumerable<ImportCard>)Files.ItemsSource)
                 card.ToggleRows();

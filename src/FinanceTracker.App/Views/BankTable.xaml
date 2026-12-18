@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="FinanceTracker.App.Views.BankTable"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:FinanceTracker.App.Views">
+    <UserControl.Resources>
+        <DataTemplate x:Key="BankTemplate" x:DataType="views:BankLine">
+            <Border Style="{StaticResource RowStyle}" Padding="16,10">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="5*" />
+                        <ColumnDefinition Width="5*" />
+                        <ColumnDefinition Width="130" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="added by you" Style="{StaticResource MutedCaptionStyle}" Visibility="{x:Bind IsAdded}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Text="{x:Bind Files}" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind Covers}" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                    <HyperlinkButton NavigateUri="{x:Bind Help}" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasHelp}"
+                                         AutomationProperties.Name="{x:Bind HelpName}" ToolTipService.ToolTip="Opens the bank's own page in your browser">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="How to export" />
+                                <FontIcon Glyph="&#xE8A7;" FontSize="11" />
+                            </StackPanel>
+                        </HyperlinkButton>
+                        <HyperlinkButton Content="Edit columns" Click="{x:Bind Edit}" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Visibility="{x:Bind CanEdit}"
+                                         ToolTipService.ToolTip="Pick one of its files, and show again which column is which" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel Spacing="8">
+        <TextBlock Text="Supported banks" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" />
+        <Border Style="{StaticResource CardStyle}">
+            <StackPanel>
+                <Border Style="{StaticResource RowStyle}" Padding="16,8">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3*" />
+                            <ColumnDefinition Width="5*" />
+                            <ColumnDefinition Width="5*" />
+                            <ColumnDefinition Width="130" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Bank" Style="{StaticResource ColumnHeadStyle}" />
+                        <TextBlock Grid.Column="1" Text="What to export" Style="{StaticResource ColumnHeadStyle}" />
+                        <TextBlock Grid.Column="2" Text="Accounts it covers" Style="{StaticResource ColumnHeadStyle}" />
+                    </Grid>
+                </Border>
+                <!-- Five or so, then it scrolls inside. -->
+                <ScrollViewer MaxHeight="270">
+                    <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource BankTemplate}" IsTabStop="False" />
+                </ScrollViewer>
+            </StackPanel>
+        </Border>
+        <Grid ColumnSpacing="12" Padding="16,4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center">
+                <Run Text="Another bank?" FontWeight="SemiBold" /><Run Text=" Any CSV statement works. Pick a file, then show which column is the date, the amount and the description." />
+            </TextBlock>
+            <Button Grid.Column="1" Content="Set up a bank…" Click="OnSetUp" VerticalAlignment="Center" />
+        </Grid>
+    </StackPanel>
+</UserControl>
