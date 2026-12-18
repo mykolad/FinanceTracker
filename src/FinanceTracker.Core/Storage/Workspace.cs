@@ -364,8 +364,18 @@ public sealed partial class Workspace : IDisposable
             }
         }
         Refresh(written);
-        if (step.Earlier is { } first)
+        if (step.Earlier is { } first && !IsInUse(first))
             Undo(first);
+    }
+
+    // Whether something has been filed under a category that a step added. Then it stays when the step is undone.
+    private bool IsInUse(UndoStep step)
+    {
+        var added = step.Previous.Where(p => p.Entry.Kind == Node && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
+        bool Is(string? id) => id is not null && added.Contains(id);
+        return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId)) == true)
+            || _rules.Values.Any(r => Is(r.CategoryId) || r.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(Is)))
+            || _nodes.Values.Any(n => Is(n.ParentId) && !added.Contains(n.Id));
     }
 
     private void Refresh(IReadOnlyList<Change> changes)

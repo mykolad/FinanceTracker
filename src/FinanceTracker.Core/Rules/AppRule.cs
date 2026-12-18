@@ -126,10 +126,14 @@ public sealed class CompiledRule : RuleBase
     /// Whether this is money back from a merchant the rule is about: it would match if it had gone out. Only for
     /// a rule that names somebody. "MOBILE PAYMENT" coming in can be from anyone.
     /// </summary>
-    public bool MatchesRefund(RuleMatcher matcher, Transaction tx, CategoryTree tree, string? leafId)
+    public bool MatchesRefund(RuleMatcher matcher, Transaction tx, CategoryTree tree, string? leafId) =>
+        (Rule.Kind != RuleKind.Category || (tree.Leaf(Rule.CategoryId) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Spending))
+        && MatchesTurnedAround(matcher, tx, tree, leafId);
+
+    /// <summary>The same wherever the rule files, for one that hasn't been given its category yet.</summary>
+    internal bool MatchesTurnedAround(RuleMatcher matcher, Transaction tx, CategoryTree tree, string? leafId)
     {
-        if (!_isUsable || tx.Amount <= 0 || Rule.Direction != "out" || !NamesMerchant(Rule)
-            || (Rule.Kind == RuleKind.Category && (tree.Leaf(Rule.CategoryId) is not { } leaf || tree.SectionOf(leaf.Id) != CategoryTree.Spending)))
+        if (!_isUsable || tx.Amount <= 0 || Rule.Direction != "out" || !NamesMerchant(Rule))
             return false;
         Direction = null;
         try
