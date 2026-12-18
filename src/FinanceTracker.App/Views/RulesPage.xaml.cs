@@ -493,7 +493,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             if (IsOutdated(group))
             {
                 if (added is not null)
-                    Data.Undo(added);
+                    Data.UndoUnlessUsed(added);
                 Refresh();
                 return;
             }
@@ -534,8 +534,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         var dropped = _change;
         ForgetPreview();
         // A category that was added for it goes too, unless something uses it by now.
-        if (dropped is { Added: { } added, AddedId: { } id } && next?.AddedId != id && Data.Rules.All(r => r.CategoryId != id) && !Data.RowsUnder(id).Any())
-            Data.Undo(added);
+        if (dropped is { Added: { } added, AddedId: { } id } && next?.AddedId != id)
+            Data.UndoUnlessUsed(added);
     }
 
     private void ForgetPreview()
