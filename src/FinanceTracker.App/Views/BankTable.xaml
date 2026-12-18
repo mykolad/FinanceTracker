@@ -22,14 +22,14 @@
                     <TextBlock Grid.Column="2" Text="{x:Bind Covers}" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="3" VerticalAlignment="Center">
                     <HyperlinkButton NavigateUri="{x:Bind Help}" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasHelp}"
-                                     AutomationProperties.Name="{x:Bind HelpName}" ToolTipService.ToolTip="Opens the bank's own page in your browser">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <TextBlock Text="How to export" />
-                            <FontIcon Glyph="&#xE8A7;" FontSize="11" />
-                        </StackPanel>
-                    </HyperlinkButton>
-                    <HyperlinkButton Content="Edit columns" Click="{x:Bind Edit}" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Visibility="{x:Bind CanEdit}"
-                                     ToolTipService.ToolTip="Pick one of its files, and show again which column is which" />
+                                         AutomationProperties.Name="{x:Bind HelpName}" ToolTipService.ToolTip="Opens the bank's own page in your browser">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="How to export" />
+                                <FontIcon Glyph="&#xE8A7;" FontSize="11" />
+                            </StackPanel>
+                        </HyperlinkButton>
+                        <HyperlinkButton Content="Edit columns" Click="{x:Bind Edit}" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Visibility="{x:Bind CanEdit}"
+                                         ToolTipService.ToolTip="Pick one of its files, and show again which column is which" />
                     </StackPanel>
                 </Grid>
             </Border>
