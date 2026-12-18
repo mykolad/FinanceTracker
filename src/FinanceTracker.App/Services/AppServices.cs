@@ -67,6 +67,9 @@ internal static class Money
         return amount.ToString("C", format);
     }
 
+    /// <summary>With a plus sign on money that comes in.</summary>
+    public static string Signed(decimal amount, string currency) => (amount > 0 ? "+" : "") + Format(amount, currency);
+
     /// <summary>In the currency the totals are in.</summary>
     public static string Base(decimal amount) => Format(amount, AppServices.Workspace.BaseCurrency);
 

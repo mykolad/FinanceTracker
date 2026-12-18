@@ -122,6 +122,34 @@ public sealed class CompiledRule : RuleBase
         return matcher.Matches(this, tx);
     }
 
+    /// <summary>
+    /// Whether this is money back from a merchant the rule is about: it would match if it had gone out. Only for
+    /// a rule that names somebody. "MOBILE PAYMENT" coming in can be from anyone.
+    /// </summary>
+    public bool MatchesRefund(RuleMatcher matcher, Transaction tx, CategoryTree tree, string? leafId) =>
+        (Rule.Kind != RuleKind.Category || (tree.Leaf(Rule.CategoryId) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Spending))
+        && MatchesTurnedAround(matcher, tx, tree, leafId);
+
+    /// <summary>The same wherever the rule files, for one that hasn't been given its category yet.</summary>
+    internal bool MatchesTurnedAround(RuleMatcher matcher, Transaction tx, CategoryTree tree, string? leafId)
+    {
+        if (!_isUsable || tx.Amount <= 0 || Rule.Direction != "out" || !NamesMerchant(Rule))
+            return false;
+        Direction = null;
+        try
+        {
+            return Matches(matcher, tx, tree, leafId);
+        }
+        finally
+        {
+            Direction = Rule.Direction;
+        }
+    }
+
+    private static bool NamesMerchant(AppRule rule) =>
+        rule.Conditions.Where(c => c.Field is RuleFields.Text or RuleFields.Description or RuleFields.Counterparty).ToList() is { Count: > 0 } named
+        && named.Any(c => c.Values.Count > 0 && !c.Values.Any(Suggestions.BankWording.IsGeneric));
+
     protected internal override bool MatchesExtra(Transaction tx) => _categories.All(c => _path.Any(c.Contains));
 
     protected internal override bool HasExtraCondition => _categories.Count > 0;

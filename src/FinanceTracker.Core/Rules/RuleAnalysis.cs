@@ -33,9 +33,12 @@ public static class RuleAnalysis
             if (kind == RuleKind.Tag && row.SectionId == CategoryTree.Transfers)
                 continue;
             var winner = -1;
+            // As when filing: money back is asked of the rules once none matches it as it is.
+            var isRefund = row.Tx.Amount > 0 && (kind == RuleKind.Category || row.SectionId == CategoryTree.Spending)
+                && !compiled.Any(c => c.Matches(matcher, row.Tx, tree, row.CategoryId));
             for (var i = 0; i < compiled.Count; i++)
             {
-                if (!compiled[i].Matches(matcher, row.Tx, tree, row.CategoryId))
+                if (!(isRefund ? compiled[i].MatchesRefund(matcher, row.Tx, tree, row.CategoryId) : compiled[i].Matches(matcher, row.Tx, tree, row.CategoryId)))
                     continue;
                 matches[i]++;
                 if (winner < 0)
@@ -73,7 +76,8 @@ public static class RuleAnalysis
         var changes = new Dictionary<string, int>();
         for (var i = 0; i < after.Count; i++)
         {
-            if (rule.Matches(matcher, after[i].Tx, input.Tree, after[i].CategoryId))
+            if (rule.Matches(matcher, after[i].Tx, input.Tree, after[i].CategoryId) || (edited.Kind == RuleKind.Category ? after[i].RuleId == edited.Id
+                    : after[i].SectionId == CategoryTree.Spending && rule.MatchesRefund(matcher, after[i].Tx, input.Tree, after[i].CategoryId)))
                 matches.Add((before[i], after[i]));
             var isChanged = edited.Kind == RuleKind.Category ? before[i].CategoryId != after[i].CategoryId : before[i].Tag != after[i].Tag;
             isChanged |= !before[i].Split.SequenceEqual(after[i].Split);

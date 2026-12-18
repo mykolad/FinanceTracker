@@ -222,6 +222,24 @@
                 </Grid>
             </Border>
 
+            <TextBlock Text="Confirmations" Style="{StaticResource SettingGroupStyle}" />
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE9CE;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock x:Name="QuestionsTitle" />
+                        <TextBlock x:Name="QuestionsText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="QuestionsOff" Style="{StaticResource CaptionTextBlockStyle}" Margin="0,6,0,0" />
+                    </StackPanel>
+                    <Button x:Name="AskAgainButton" Grid.Column="2" Content="Ask again" Click="OnAskAgain" VerticalAlignment="Center" ToolTipService.ToolTip="Turns these questions back on. Nothing else changes." />
+                </Grid>
+            </Border>
+
             <TextBlock Text="Appearance" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">

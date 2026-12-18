@@ -141,6 +141,11 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
 unnoticed.
 
+**Money back from a shop goes into the shop's spending category**, not Income
+(`CompiledRule.MatchesRefund`). Only where no rule matches the incoming row itself,
+only for rules into Spending, and never for a rule on bank wording such as
+"MOBILE PAYMENT": that coming in can be from anyone. The console app doesn't do this.
+
 **The AI model's answers always need review.** Measured on a real month with no
 rules, Phi-3.5-mini got 51 of 122 spending rows into the right category and
 called nearly all of them certain, so its own confidence is never used

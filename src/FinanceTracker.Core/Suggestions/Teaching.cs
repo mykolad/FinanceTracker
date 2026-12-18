@@ -75,7 +75,9 @@ public static class Teaching
             if (RuleAnalysis.FromRow(row, 0, learned: true) is not { } rule)
                 return null;
             var compiled = new CompiledRule(rule);
-            if (rows.All(r => compiled.Matches(matcher, r.Tx, tree, null) == ids.Contains(r.Id)))
+            // Money back goes by the rule too, so that has to be from the same merchant.
+            if (rows.All(r => compiled.Matches(matcher, r.Tx, tree, null) == ids.Contains(r.Id)
+                && (!compiled.MatchesTurnedAround(matcher, r.Tx, tree, null) || (Merchant.IsNamed(r.Tx) && Merchant.Key(r.Tx) == Merchant.Key(of)))))
                 return rule;
         }
         return null;
