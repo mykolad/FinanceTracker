@@ -144,6 +144,13 @@ public sealed partial class Workspace
 
     public UndoStep SaveRules(IEnumerable<AppRule> rules) => Commit(rules.SelectMany(Writes).ToList());
 
+    /// <summary>
+    /// Takes something out of rules: words they look for, or whole rules. What is left of one isn't a new decision of the
+    /// user, so it doesn't start to outrank the choices made since.
+    /// </summary>
+    public UndoStep TrimRules(IEnumerable<AppRule> trimmed, IEnumerable<string> deleted) =>
+        Commit(trimmed.Select(r => Set(RuleEntry, r.Id, Doc, r)).Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList());
+
     public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
 
     public UndoStep ReplaceRules(RuleKind kind, IEnumerable<AppRule> rules) =>

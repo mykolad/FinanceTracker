@@ -114,6 +114,10 @@ asking, or a correction today would quietly refile last spring. A rule saved aft
 the choices outranks them. Accepting a guess writes it down
 (`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
 
+**Taking a merchant out of a rule isn't a new decision** (`Workspace.TrimRules`): the
+rule keeps the time it was saved, or it would outrank every choice made since about
+the merchants that are left.
+
 **Filing a merchant's rows alike saves a rule only when it fits that merchant alone**
 (`Workspace.FileAlike`, `Teaching.ExactRule`). "QUIBBLE 1" would make one for
 everything that starts with QUIBBLE. Otherwise, and for a merchant the user files

@@ -87,6 +87,43 @@ public class TeachingTests
     }
 
     [Fact]
+    public void A_merchant_taken_out_of_a_rule_leaves_the_others_and_what_was_chosen_since()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -6m, "VOLTA"), On(1, 3, -7m, "VOLTA"), On(2, 1, -8m, "VOLTA"));
+        static string Money(decimal amount) => $"{amount}";
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE, VOLTA", Takeaway, -10)]);
+        var rule = w.Rules.Single(r => r.Name == "QUIBBLE, VOLTA");
+        // Two corrections after the rule was saved: the app files VOLTA by those.
+        w.SetCategory(["r1", "r2"], Fuel);
+        Assert.Equal(Fuel, w.Row(3).CategoryId);
+
+        var chips = RuleChip.Of(rule, w.Tree, Money);
+        Assert.Equal(["QUIBBLE", "VOLTA"], chips.Select(c => c.Label));
+        var rest = chips[0].Without(rule)!;
+        var change = Assert.Single(RuleAnalysis.Changes(w.Input, w.Rows, [.. w.Rules.Where(r => r.Id != rule.Id), rest]));
+        Assert.Equal(("r0", Takeaway, null), (change.Before.Id, change.Before.CategoryId, change.After.CategoryId));
+
+        var undo = w.TrimRules([rest], []);
+        Assert.Equal((null, Fuel), (w.Row(0).CategoryId, w.Row(3).CategoryId));
+        Assert.Null(chips[1].Without(rest));
+        w.Undo(undo);
+        Assert.Equal((Takeaway, Fuel), (w.Row(0).CategoryId, w.Row(3).CategoryId));
+    }
+
+    [Fact]
+    public void A_rule_with_more_than_names_is_one_chip_that_says_it_all()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        var rule = TestWorkspace.Rule("QUIBBLE, VOLTA", Takeaway) with { AmountMax = 20 };
+        var chip = Assert.Single(RuleChip.Of(rule, w.Tree, a => $"{a} EUR"));
+        Assert.Null(chip.Word);
+        Assert.EndsWith("contains any of QUIBBLE, VOLTA and amount is 20 EUR or less", chip.Label);
+        Assert.Null(chip.Without(rule));
+        Assert.Equal("out", RuleChip.RuleFor("QUIBBLE", Takeaway, w.Tree, 0).Direction);
+        Assert.Null(RuleChip.RuleFor("QUIBBLE", CategoryTree.OwnAccounts, w.Tree, 0).Direction);
+    }
+
+    [Fact]
     public void Undo_also_takes_back_the_category_added_for_a_row()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));

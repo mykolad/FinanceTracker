@@ -90,6 +90,10 @@ public static class RuleAnalysis
             changes.OrderByDescending(c => c.Value).Select(c => (c.Key, c.Value)).ToList());
     }
 
+    /// <summary>Every row that would be filed otherwise with these rules, newest first. Nothing is saved.</summary>
+    public static IReadOnlyList<(LedgerRow Before, LedgerRow After)> Changes(LedgerInput input, IReadOnlyList<LedgerRow> before, IReadOnlyList<AppRule> rules) =>
+        before.Zip(LedgerBuilder.Build(input with { Rules = rules })).Where(p => !p.First.IsFiledLike(p.Second)).ToList();
+
     private static string CategoryName(CategoryTree tree, string? leafId) =>
         leafId is null ? Categorizer.UncategorizedCategory : tree.SelfAndAncestors(leafId).ElementAt(1).Name;
 
