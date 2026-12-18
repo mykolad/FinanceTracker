@@ -10,7 +10,7 @@ namespace FinanceTracker.Ledger;
 /// </summary>
 public sealed class MonthlyPayments
 {
-    private const int MonthsLooked = 4, MonthsNeeded = 3;
+    private const int MonthsLooked = 5, MonthsNeeded = 4;
     private const decimal MostApart = 0.15m;
 
     private static readonly HashSet<string> RegularCategories = new(
@@ -35,9 +35,8 @@ public sealed class MonthlyPayments
         if (row.Tx.Amount >= 0 || !Merchant.IsNamed(row.Tx))
             return null;
         var paid = _byMerchant[(Merchant.Key(row.Tx), row.Tx.Currency)].Where(r => Math.Abs(r.Tx.Amount - row.Tx.Amount) <= MostApart * Math.Abs(row.Tx.Amount)).Select(r => r.Month).ToHashSet();
-        // Looking ahead too, or nothing in the first months there is data for would count.
-        bool IsRegular(int direction) => Enumerable.Range(1, MonthsLooked).Count(i => paid.Contains(row.Month.Add(i * direction))) >= MonthsNeeded;
-        if (IsRegular(-1) || IsRegular(1))
+        // This month and the four before it, or any such stretch it is in: the first months there is data for have none before.
+        if (Enumerable.Range(1 - MonthsLooked, MonthsLooked).Any(start => Enumerable.Range(start, MonthsLooked).Count(i => paid.Contains(row.Month.Add(i))) >= MonthsNeeded))
         {
             var since = row.Month;
             // A month can be skipped, as one was above.

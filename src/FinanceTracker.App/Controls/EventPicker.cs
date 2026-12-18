@@ -31,7 +31,9 @@ internal static class EventPicker
         var events = EventSummary.All(AppServices.Workspace);
         var current = rows.SelectMany(r => r.EventIds).Distinct().ToList();
         var isMoving = rows.Count > 0 && rows.All(r => r.EventIds.Count > 0);
-        var others = events.Where(e => !(isMoving && current.Count == 1 && e.Event.Id == current[0])).ToList();
+        // Not one that all of it is in already. A split can have lines in it and lines in none.
+        var parts = rows.SelectMany(r => r.Parts).Where(p => p.SectionId != CategoryTree.Transfers).ToList();
+        var others = events.Where(e => !parts.All(p => p.EventId == e.Event.Id)).ToList();
         var closest = EventSummary.Closest(others, rows);
         var count = rows.Count;
         var them = count switch { 1 => "this row", 2 => "both rows", _ => $"all {count:N0} rows" };

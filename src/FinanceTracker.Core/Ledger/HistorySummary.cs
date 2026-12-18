@@ -94,6 +94,9 @@ public sealed class HistorySummary
     /// <summary>What was spent on events in the range, also when they are left out of everything else.</summary>
     public required EventShare Events { get; init; }
 
+    /// <summary>Every event with a payment in the range, also one that only has income or another currency there.</summary>
+    public IReadOnlyList<string> EventIds => Events.Events.Select(e => e.EventId).Concat(Rows.SelectMany(r => r.EventIds)).Distinct().ToList();
+
     /// <summary>The totals are without the payments of events, to see what an ordinary month costs.</summary>
     public required bool IsWithoutEvents { get; init; }
 

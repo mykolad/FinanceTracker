@@ -148,6 +148,16 @@ internal static class EventDialogs
         return await IsStillThereAsync(summary) ? Deleted(summary) : null;
     }
 
+    /// <summary>For the button that offers to delete an event after its last payment was taken out.</summary>
+    public static async Task<EventDone?> DeleteEmptyAsync(string eventId, string name)
+    {
+        // That button can have been there for a while, and a sync can have filled the event or merged it.
+        if (Data.Events.Resolve(eventId) == eventId && EventSummary.For(Data, eventId) is { Payments.Count: 0 } summary)
+            return Deleted(summary);
+        await Ui.MessageAsync("Nothing was deleted", $"{name} has payments again, or is gone already.");
+        return null;
+    }
+
     // A sync can have deleted or merged it while a question was open.
     private static async Task<bool> IsStillThereAsync(EventSummary summary)
     {

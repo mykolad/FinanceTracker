@@ -591,15 +591,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             row.Say($"Taken out of {name}. It still counts in its category and month.", undo);
         else
             TellAbove($"Took {(rows.Count == 1 ? rows[0].Tx.Description : EventText.Payments(rows.Count))} out of {name}. {(rows.Count == 1 ? "It still counts in its category and month." : "They still count in their categories and months.")}"
-                + (isLast ? $" {name} has no payments now." : ""), undo, isLast ? ("Delete event", () => DeleteEmpty(eventId)) : null);
+                + (isLast ? $" {name} has no payments now." : ""), undo, isLast ? ("Delete event", () => _ = DeleteEmptyAsync(eventId, name)) : null);
     }
 
-    private void DeleteEmpty(string eventId)
+    private async Task DeleteEmptyAsync(string eventId, string name)
     {
-        if (EventSummary.For(Data, eventId) is not { } summary)
-            return;
-        var done = EventDialogs.Deleted(summary);
-        TellAbove(done.Text, done.Undo);
+        if (await EventDialogs.DeleteEmptyAsync(eventId, name) is { } done)
+            TellAbove(done.Text, done.Undo);
     }
 
     // What was just done to one row can usually be done to all of the merchant, and the app learns it from that.

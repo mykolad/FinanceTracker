@@ -273,7 +273,8 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
 
     private void ShowEvents(HistorySummary history)
     {
-        var events = history.Events.Events;
+        var spent = history.Events.Events.ToDictionary(e => e.EventId, e => e.Amount);
+        var events = history.EventIds;
         EventsCard.Visibility = Ui.Show(events.Count > 0);
         // On without any event to leave out, it could not be turned off again.
         LeaveOut.Visibility = Ui.Show(events.Count > 0 || _isWithoutEvents);
@@ -285,10 +286,10 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             : $"Hide the payments of {(events.Count == 1 ? "1 event" : $"{events.Count:N0} events")} ({total}) to see what an ordinary month costs. Nothing else changes.");
         EventsText.Text = $"Events in this period: {total}" + (_isWithoutEvents ? ", left out" : "");
         EventLinks.Children.Clear();
-        foreach (var (id, amount) in events.Take(4))
+        foreach (var id in events.Take(4))
         {
             var link = new HyperlinkButton { Content = Data.Events.Find(id)!.Name, Style = Ui.Style("LinkStyle"), FontSize = 13 };
-            ToolTipService.SetToolTip(link, $"{Money.Spent(amount)} in this period. Open the event.");
+            ToolTipService.SetToolTip(link, (spent.TryGetValue(id, out var amount) ? $"{Money.Spent(amount)} in this period." : "No spending in this period.") + " Open the event.");
             link.Click += (_, _) => App.MainWindow.Go("event", new EventRequest(id));
             EventLinks.Children.Add(link);
         }
@@ -414,7 +415,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private void ShowTransactions()
     {
         var leaves = _selected is { } id ? Data.Tree.LeavesUnder(id).Select(l => l.Id).ToHashSet() : null;
-        var isInEvents = _inEvents ?? (_isWithoutEvents ? false : null);
+        var isInEvents = _isWithoutEvents ? false : _inEvents;
         // All of it has to be true of the same line of a split row, as in the totals.
         var rows = _history!.RowsIn(Picked).Where(r => (_account is not { } a || (r.Tx.Account, r.Tx.Currency) == a)
             && r.Parts.Any(p => (leaves is null || (p.CategoryId is { } c && leaves.Contains(c))) && (_tag is null || p.Tag == _tag) && (isInEvents is null || p.EventId is not null == isInEvents))).ToList();
@@ -429,12 +430,13 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private void ShowEventFilter()
     {
         EventFilter.Visibility = Ui.Show(_history!.Rows.Any(r => r.EventIds.Count > 0));
-        var now = _inEvents ?? (_isWithoutEvents ? false : null);
+        // With events left out everywhere else, they can't be in this list either.
+        EventFilter.IsEnabled = !_isWithoutEvents;
+        var now = _isWithoutEvents ? false : _inEvents;
         (bool? Value, string Text)[] choices = [(null, "With and without events"), (true, "Only in events"), (false, "Not in events")];
         EventFilter.Content = choices.First(c => c.Value == now).Text;
         var menu = new MenuFlyout();
-        // With events left out everywhere else, they can't be in this list either.
-        foreach (var (value, text) in choices.Where(c => !_isWithoutEvents || c.Value is not null))
+        foreach (var (value, text) in choices)
         {
             var item = new RadioMenuFlyoutItem { Text = text, GroupName = "events", IsChecked = value == now };
             item.Click += (_, _) =>

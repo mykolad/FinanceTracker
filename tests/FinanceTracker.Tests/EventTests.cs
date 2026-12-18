@@ -319,6 +319,28 @@ public class EventTests
     }
 
     [Fact]
+    public void Every_month_of_a_short_run_of_bills_counts_as_monthly()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 4).Select(m => On(2026, m, 10, -95m, "KINDERGARTEN")), .. Enumerable.Range(1, 3).Select(m => On(2026, m, 11, -20m, "TAVERN"))]);
+        var monthly = new MonthlyPayments(w);
+        Assert.All(Enumerable.Range(0, 4), i => Assert.NotNull(monthly.Reason(w.Row(i))));
+        Assert.All(Enumerable.Range(4, 3), i => Assert.Null(monthly.Reason(w.Row(i))));
+    }
+
+    [Fact]
+    public void An_event_with_only_income_in_a_period_is_known_there()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"), On(2026, 2, 1, 40m, "FRIEND EXAMPLE"));
+        w.SetCategory(["r1"], CategoryTree.SeedId("Income", "Income", "Other income"));
+        var (_, id) = w.AddEvent("Trip");
+        w.SetEvent(["r0", "r1"], id);
+        var february = HistorySummary.For(w, new(2026, 2), new(2026, 2));
+        Assert.Empty(february.Events.Events);
+        Assert.Equal([id], february.EventIds);
+        Assert.Equal(0, HistorySummary.For(w, new(2026, 2), new(2026, 2), leaveOutEvents: true).Income);
+    }
+
+    [Fact]
     public void The_report_has_the_event_in_the_last_column()
     {
         using var w = TestWorkspace.With(On(2026, 1, 1, -10m, "SHOP"), On(2026, 1, 2, -5m, "CAFE"));
