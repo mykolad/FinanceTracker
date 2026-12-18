@@ -161,6 +161,7 @@ internal static class EventDialogs
         var isAll = moving.Count == rows.Count;
         var where = moving.Count == 1
             ? $"{only.Tx.Description}, {EventText.LongDate(only.Tx.Date)}, {EventText.Amount(only.Tx.Amount, only.Tx.Currency)} is in {Names(only)} now."
+            : isAll && moving.Select(Names).Distinct().Count() == 1 ? $"They are in {Names(only)} now."
             : string.Join(", ", moving.GroupBy(Names).Select(g => $"{g.Count():N0} {(g.Count() == 1 ? "is" : "are")} in {g.Key}")) + " now.";
         return await Ui.ShowAsync(Ui.Dialog($"{(isAll ? "Move" : "Add")} {EventText.Payments(rows.Count)} to {toName}?", new StackPanel
         {

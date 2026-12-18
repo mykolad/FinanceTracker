@@ -34,6 +34,9 @@ public sealed class Kpi
         IsMarked = Ui.Show(isMarked);
     }
 
+    /// <summary>How much of the figure was for events.</summary>
+    public IReadOnlyList<KpiEvent> Events { get; init; } = [];
+
     public Visibility IsCaution { get; } = Visibility.Collapsed;
     public Visibility IsMarked { get; } = Visibility.Collapsed;
     public string Label { get; }
@@ -42,6 +45,55 @@ public sealed class Kpi
     public string Change { get; } = "";
     public string ChangeGlyph { get; } = "";
     public Visibility HasArrow { get; } = Visibility.Collapsed;
+}
+
+/// <summary>"€356.30 for Riga weekend", which opens the event. Or, without one, how many more there are.</summary>
+public sealed class KpiEvent
+{
+    private const int MostShown = 2;
+
+    private KpiEvent(string text, string tip, string? eventId) => (Text, Tip, _eventId) = (text, tip, eventId);
+
+    private readonly string? _eventId;
+    public string Text { get; }
+    public string Tip { get; }
+    public Visibility HasIcon => Ui.Show(_eventId is not null);
+
+    public void Open()
+    {
+        if (_eventId is null)
+            App.MainWindow.Go("events");
+        else
+            App.MainWindow.Go("event", new EventRequest(_eventId));
+    }
+
+    internal static IReadOnlyList<KpiEvent> For(MonthSummary month)
+    {
+        var events = month.Events.Events;
+        // One more would take as much room as saying that there is one more.
+        var shown = events.Count <= MostShown ? events : events.Take(MostShown);
+        return [.. shown.Select(e => Of(e.EventId, e.Amount, month.Month)), .. events.Count <= MostShown ? [] : new[] { new KpiEvent($"+{events.Count - MostShown} more", string.Join("\n", events.Skip(MostShown).Select(e => Words(e.EventId, e.Amount))), null) }];
+    }
+
+    private static string Words(string eventId, decimal amount)
+    {
+        var name = AppServices.Workspace.Events.Find(eventId)!.Name;
+        return amount < 0 ? $"{Money.Spent(amount)} back for {name}" : $"{Money.Base(amount)} for {name}";
+    }
+
+    private static KpiEvent Of(string eventId, decimal amount, YearMonth month)
+    {
+        var summary = EventSummary.For(AppServices.Workspace, eventId)!;
+        var tip = amount < 0 ? $"{Money.Base(-amount)} came back for {summary.Event.Name}, which lowers {month.Name}'s spending." : $"{Money.Base(amount)} of {month.Name}'s spending was for {summary.Event.Name}.";
+        var others = summary.Months.Where(m => m.Month != month && m.Total != 0).ToList();
+        tip += $" The event is {EventText.Total(summary)} in all" + (others.Count switch
+        {
+            0 => "",
+            1 => others[0].Total < 0 ? $", with {Money.Base(-others[0].Total)} back in {others[0].Month.Label}" : $", with {Money.Base(others[0].Total)} paid in {others[0].Month.Label}",
+            _ => $", over {others.Count + 1} months",
+        }) + ".";
+        return new KpiEvent(Words(eventId, amount), tip, eventId);
+    }
 }
 
 /// <summary>A line under "Sanity checks": a tick, or a warning with the rows behind it.</summary>
@@ -220,7 +272,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Kpi[] kpis =
         [
             new Kpi("Income", s.Income, p?.Income, previousMonth.Name),
-            new Kpi("Spending", s.Spending, p?.Spending, previousMonth.Name, isOutflow: true),
+            new Kpi("Spending", s.Spending, p?.Spending, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s) },
             new Kpi("Invested", Money.Base(s.Invested), s.Invested > 0, s.Invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{s.Invested / s.Income:P1} of income" : "", isMarked: true),
             s.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(s.Net), s.Net > 0, "Left over after spending and investing")
                 : new Kpi("Net (excl. transfers)", Money.Base(s.Net), false,
@@ -261,7 +313,13 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var available = Math.Max(0, s.Income) + withdrawn + refunded;
         FlowTotal.Text = $"{Money.Signed(s.Income, s.Currency)} in" + (withdrawn == 0 ? "" : $", {Money.Signed(withdrawn, s.Currency)} from investments")
             + (refunded == 0 ? "" : $", {Money.Signed(refunded, s.Currency)} refunded");
-        SpentColumn.Width = SummaryLine.Star((double)spent);
+        // What the events took of it. One that only got money back takes nothing.
+        var events = s.Events.Events.Where(e => e.Amount > 0).ToList();
+        var onEvents = Math.Min(spent, Math.Max(0, s.Events.Total));
+        SpentColumn.Width = SummaryLine.Star((double)(spent - onEvents));
+        EventsColumn.Width = SummaryLine.Star((double)onEvents);
+        EventsLegend.Visibility = Ui.Show(onEvents > 0);
+        EventsText.Text = $"of which {(events is [var only] ? Data.Events.Find(only.EventId)!.Name : "events")} {Money.Base(onEvents)}";
         InvestedColumn.Width = SummaryLine.Star((double)invested);
         LeftColumn.Width = SummaryLine.Star((double)left);
         FlowBar.Visibility = Ui.Show(spent + invested + left > 0);
@@ -270,7 +328,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         (InvestedText.Text, InvestedPercent.Text) = ($"Invested {Money.Base(invested)}", Percent(invested));
         (LeftText.Text, LeftPercent.Text) = ($"Left over {Money.Base(left)}", Percent(left));
         LeftLegend.Visibility = Ui.Show(left > 0);
-        AutomationProperties.SetName(FlowBar, $"{FlowTotal.Text}: {SpentText.Text}, {InvestedText.Text}, {LeftText.Text}.");
+        AutomationProperties.SetName(FlowBar, $"{FlowTotal.Text}: {SpentText.Text}{(onEvents > 0 ? $" ({EventsText.Text})" : "")}, {InvestedText.Text}, {LeftText.Text}.");
     }
 
     private void ShowInvesting(MonthSummary s)

@@ -23,6 +23,22 @@
                             <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="{x:Bind IsCaution}" VerticalAlignment="Top" Margin="0,2,6,0" />
                             <TextBlock Grid.Column="1" Text="{x:Bind Change}" Style="{StaticResource MutedCaptionStyle}" />
                         </Grid>
+                        <ItemsControl ItemsSource="{x:Bind Events}" IsTabStop="False">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="views:KpiEvent">
+                                    <HyperlinkButton Style="{StaticResource LinkStyle}" Padding="0,2" Click="{x:Bind Open}" ToolTipService.ToolTip="{x:Bind Tip}" AutomationProperties.HelpText="{x:Bind Tip}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="&#xE709;" FontSize="12" Margin="0,0,6,0" Visibility="{x:Bind HasIcon}" />
+                                            <TextBlock Grid.Column="1" Text="{x:Bind Text}" FontSize="12" TextWrapping="Wrap" />
+                                        </Grid>
+                                    </HyperlinkButton>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -120,12 +136,14 @@
                             <Grid x:Name="FlowBar" Height="28" ColumnSpacing="2">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition x:Name="SpentColumn" />
+                                    <ColumnDefinition x:Name="EventsColumn" />
                                     <ColumnDefinition x:Name="InvestedColumn" />
                                     <ColumnDefinition x:Name="LeftColumn" />
                                 </Grid.ColumnDefinitions>
                                 <Rectangle Fill="{ThemeResource SpendBrush}" RadiusX="4" RadiusY="4" />
-                                <Rectangle Grid.Column="1" Fill="{ThemeResource SystemFillColorSuccessBrush}" RadiusX="4" RadiusY="4" />
-                                <Rectangle Grid.Column="2" Fill="{ThemeResource GrowSoftBrush}" RadiusX="4" RadiusY="4" />
+                                <controls:HatchedBar Grid.Column="1" IsEvent="False" />
+                                <Rectangle Grid.Column="2" Fill="{ThemeResource SystemFillColorSuccessBrush}" RadiusX="4" RadiusY="4" />
+                                <Rectangle Grid.Column="3" Fill="{ThemeResource GrowSoftBrush}" RadiusX="4" RadiusY="4" />
                             </Grid>
                             <Grid ColumnSpacing="16">
                                 <Grid.ColumnDefinitions>
@@ -149,6 +167,10 @@
                                     <TextBlock x:Name="LeftPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Grid>
+                            <StackPanel x:Name="EventsLegend" Orientation="Horizontal" Spacing="6">
+                                <controls:HatchedBar Width="10" Height="10" IsEvent="False" />
+                                <TextBlock x:Name="EventsText" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
+                            </StackPanel>
                             <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
                                 <ItemsRepeater x:Name="Checks" ItemTemplate="{StaticResource CheckTemplate}">
                                     <ItemsRepeater.Layout>

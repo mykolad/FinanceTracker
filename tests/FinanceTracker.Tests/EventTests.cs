@@ -83,7 +83,7 @@ public class EventTests
         var (w, id) = OnTrip();
         using var _ = w;
         static string Figures(Workspace w) => string.Join("\n", w.Months.Select(m => MonthSummary.For(w, m)).Select(s => $"{s.Month} {s.Income} {s.Spending} {s.SpendingByCategory.Shared} {s.Uncategorized.Count}"))
-            + string.Join("\n", HistorySummary.For(w, new(2025, 11), new(2026, 9)).Periods) + string.Join("\n", w.Rows.Select(r => $"{r.Id} {r.CategoryId} {r.Tag} {r.Source} {r.NeedsReview} {r.DecidedAt}"));
+            + string.Join("\n", HistorySummary.For(w, new(2025, 11), new(2026, 9)).Periods.Select(p => p with { InEvents = EventShare.Of([]) })) + string.Join("\n", w.Rows.Select(r => $"{r.Id} {r.CategoryId} {r.Tag} {r.Source} {r.NeedsReview} {r.DecidedAt}"));
         var before = Figures(w);
         w.SetEvent(Ids(17), id);
         Assert.Equal(before, Figures(w));
@@ -212,6 +212,34 @@ public class EventTests
         w.SetCategory(["r3"], CategoryTree.SeedId("Income", "Income", "Other income"));
         w.SetEvent(["r3"], id);
         Assert.Equal(11m, EventSummary.For(w, id)!.Total);
+    }
+
+    [Fact]
+    public void History_can_leave_events_out_to_show_an_ordinary_month()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "SHOP"), On(2026, 2, 1, -100m, "SHOP"), On(2026, 2, 2, -300m, "ROOMS"), On(2026, 2, 3, -50m, "TAVERN"), On(2026, 1, 9, 10m, "ROOMS"), On(2026, 1, 25, 900m, "EMPLOYER"));
+        w.SetCategoryAndTag(["r0", "r1"], Supermarket, Tags.Shared);
+        w.SetCategoryAndTag(["r2", "r4"], Takeaway, Tags.Shared);
+        w.SetCategoryAndTag(["r3"], Restaurant, Tags.Private);
+        w.SetCategory(["r5"], CategoryTree.SeedId("Income", "Income", "Salary"));
+        var (_, id) = w.AddEvent("Trip");
+        w.SetEvent(["r2", "r3", "r4"], id);
+
+        var all = HistorySummary.For(w, new(2026, 1), new(2026, 2));
+        Assert.Equal((-540m, 340m), (all.Spending, all.Events.Total));
+        // A month in which the event only got money back.
+        Assert.Equal([-10m, 350m], all.Periods.Select(p => p.InEvents.Total));
+        Assert.Equal(340m, all.Find(TestWorkspace.EatingOut)!.InEvents.Sum(e => e.Total));
+
+        var ordinary = HistorySummary.For(w, new(2026, 1), new(2026, 2), leaveOutEvents: true);
+        Assert.Equal((-200m, -100m, 900m, 340m), (ordinary.Spending, ordinary.PerMonth(ordinary.Spending), ordinary.Income, ordinary.Events.Total));
+        Assert.Null(ordinary.Find(TestWorkspace.EatingOut));
+        Assert.All(ordinary.Periods, p => Assert.Empty(p.InEvents.Events));
+        Assert.Equal((3, -200m), (ordinary.Accounts(null, "EUR")[0].Transactions, ordinary.Accounts(null, "EUR")[0].Out));
+        Assert.Equal(6, all.Accounts(null, "EUR")[0].Transactions);
+
+        var february = MonthSummary.For(w, new(2026, 2));
+        Assert.Equal((id, 350m), february.Events.Events.Single());
     }
 
     [Fact]
