@@ -99,9 +99,12 @@ public sealed partial class RuleEditor : UserControl
     internal bool IsNew => _isNew;
 
     /// <summary>Something is written that would be lost.</summary>
-    internal bool IsUnsaved => _draft is not null && (_isNew || _isDirty);
+    internal bool IsUnsaved => _draft is not null && (_isNew || _isDirty || HasUnreadAmount);
 
-    internal RuleEditorState? Save() => _draft is null ? null : new(_draft, _isNew, _isDirty, _needsCategory, FromBox.Text, ToBox.Text);
+    // Something is typed in an amount box that isn't in the rule, as it isn't a number.
+    private bool HasUnreadAmount => (FromBox.Text != "" && _draft?.AmountMin is null) || (ToBox.Text != "" && _draft?.AmountMax is null);
+
+    internal RuleEditorState? Save() => _draft is null ? null : new(_draft, _isNew, _isDirty || HasUnreadAmount, _needsCategory, FromBox.Text, ToBox.Text);
 
     internal void Restore(RuleEditorState state)
     {
