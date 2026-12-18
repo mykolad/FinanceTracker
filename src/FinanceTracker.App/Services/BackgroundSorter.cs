@@ -17,6 +17,7 @@ internal sealed class BackgroundSorter
 
     private readonly HashSet<string> _wanted = [];
     private readonly HashSet<string> _seen = [];
+    private IReadOnlyList<string> _current = [];
     private readonly Dictionary<(ModelChoice Model, string Merchant, bool IsOut), Suggestion?> _answers = [];
     private CancellationTokenSource? _stop;
     private Task _run = Task.CompletedTask;
@@ -26,6 +27,10 @@ internal sealed class BackgroundSorter
     /// <summary>Merchants dealt with, and merchants still to look at.</summary>
     public int Done { get; private set; }
     public int Left { get; private set; }
+
+    /// <summary>How many merchants among these rows are still to be looked at, the one being looked at included.</summary>
+    public int LeftOf(IReadOnlySet<string> rowIds) =>
+        !IsRunning ? 0 : Open().Count(g => g.Any(r => rowIds.Contains(r.Id))) + (_current.Any(rowIds.Contains) ? 1 : 0);
 
     /// <summary>Why it stopped before the end, or null.</summary>
     public string? Problem { get; private set; }
@@ -96,7 +101,8 @@ internal sealed class BackgroundSorter
             while (Next() is { } merchant)
             {
                 cancellation.ThrowIfCancellationRequested();
-                _seen.UnionWith(merchant.Select(r => r.Id));
+                _current = merchant.Select(r => r.Id).ToList();
+                _seen.UnionWith(_current);
                 var workspace = AppServices.Workspace;
                 var history = new HistorySuggester(workspace.Tree, workspace.Rows);
                 var known = merchant.Select(r => (Row: r, Suggestion: history.Suggest(r.Tx))).ToList();
@@ -118,6 +124,7 @@ internal sealed class BackgroundSorter
                         found.Add((row.Id, suggestion));
                 }
                 Done++;
+                _current = [];
                 if (DateTimeOffset.Now - saved > SaveEvery)
                 {
                     Save();
@@ -151,6 +158,7 @@ internal sealed class BackgroundSorter
                 Problem ??= ex.Message;
             }
             _stop = null;
+            _current = [];
             Left = 0;
             // Rows that came in while this run was ending.
             if (_wanted.Count > 0)

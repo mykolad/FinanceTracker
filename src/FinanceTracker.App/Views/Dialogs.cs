@@ -361,6 +361,7 @@ internal static class FormatDialog
 
         CsvFormat? Format() => Index(date) is not { } d || Index(description) is not { } t || Index(amount) is not { } a ? null : new CsvFormat
         {
+            Unknown = known?.Unknown,
             Bank = bank.Text.Trim(),
             Account = account.Text.Trim() == "" ? bank.Text.Trim() : account.Text.Trim(),
             Header = guess.Header,

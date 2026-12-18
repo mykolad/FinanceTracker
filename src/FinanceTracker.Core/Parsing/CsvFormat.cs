@@ -34,6 +34,10 @@ public sealed record CsvFormat
 
     /// <summary>Used when the file has no currency column.</summary>
     public string Currency { get; init; } = "EUR";
+
+    /// <summary>What a newer version of the app, on another PC, put in the format that this one doesn't know. Kept and written back.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
 }
 
 /// <summary>What the first lines of an unknown file look like: a starting point for describing its format.</summary>

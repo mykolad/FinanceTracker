@@ -207,6 +207,9 @@ public sealed partial class ImportPage : Page
 {
     private HashSet<string> _ids = [];
 
+    // Merchants of this import the AI had to look at when it began, for the progress.
+    private int _merchants;
+
     public ImportPage()
     {
         InitializeComponent();
@@ -224,7 +227,9 @@ public sealed partial class ImportPage : Page
         DropSmall.Visibility = SessionPanel.Visibility = Ui.Show(session.Count > 0);
         SessionTitle.Text = $"This import · {(session.Count == 1 ? "1 file" : $"{session.Count} files")}";
         Banks.Refresh();
-        _ids = NewInSession().ToHashSet();
+        var ids = NewInSession().ToHashSet();
+        if (!ids.SetEquals(_ids))
+            (_ids, _merchants) = (ids, 0);
         ShowProgress();
     }
 
@@ -326,14 +331,16 @@ public sealed partial class ImportPage : Page
         var sorting = AppServices.Sorting;
         var rows = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id)).ToList();
         var byRules = rows.Count(r => r.Source is RowSource.Rule or RowSource.Learned);
-        var isRunning = sorting.IsRunning && rows.Count > 0;
+        // Only this import: the AI can also be busy with rows from before.
+        var left = sorting.LeftOf(_ids);
+        _merchants = Math.Max(_merchants, left);
+        var isRunning = left > 0;
         SortingCard.Visibility = Ui.Show(isRunning);
-        var merchants = sorting.Done + sorting.Left;
         SortingTitle.Text = $"Sorting {rows.Count:N0} new {(rows.Count == 1 ? "row" : "rows")}.";
         SortingText.Text = $" Your rules and past choices sorted {byRules:N0}; AI is looking at the other {rows.Count - byRules:N0}.";
-        SortingBar.Maximum = Math.Max(1, merchants);
-        SortingBar.Value = sorting.Done;
-        SortingCount.Text = $"{sorting.Done:N0} of {(merchants == 1 ? "1 merchant" : $"{merchants:N0} merchants")} · you can keep working";
+        SortingBar.Maximum = Math.Max(1, _merchants);
+        SortingBar.Value = _merchants - left;
+        SortingCount.Text = $"{_merchants - left:N0} of {(_merchants == 1 ? "1 merchant" : $"{_merchants:N0} merchants")} · you can keep working";
 
         // Not while a file waits for an answer and nothing else came in: its card says what to do.
         var hasAnswer = AppServices.ImportSession.Any(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
@@ -343,7 +350,7 @@ public sealed partial class ImportPage : Page
         var others = rows.Count - review;
         ResultBar.Severity = sorting.Problem is not null && review > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
         ResultBar.Title = rows.Count == 0 ? "No new rows." : review == 0 ? "Nothing needs your review." : $"{Ui.Rows(review)} need{(review == 1 ? "s" : "")} your review.";
-        ResultBar.Message = rows.Count == 0 ? "Everything in these files was imported before."
+        ResultBar.Message = rows.Count == 0 ? AppServices.ImportSession.All(f => f is { Status: ImportStatus.Imported, DuplicateRows: > 0 }) ? "Everything in these files was imported before." : ""
             : (review == 0 ? $"All {Ui.Rows(rows.Count)} are sorted." : others == 0 ? "" : $"The other {(others == 1 ? "one is" : $"{others:N0} are")} sorted.")
                 + (sorting.Problem is { } problem && review > 0 ? $" The AI model couldn't run ({problem}), so the rest is left for you." : "");
     }

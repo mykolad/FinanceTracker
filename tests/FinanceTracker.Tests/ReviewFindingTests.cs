@@ -211,6 +211,16 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void A_format_keeps_what_a_newer_version_put_in_it()
+    {
+        using var w = TestWorkspace.With(Tx(-1m, "SHOP"));
+        var json = """{"bank":"B","account":"A","header":"a;b;c","dateColumn":0,"descriptionColumn":1,"amountColumn":2,"notesColumn":3}""";
+        var format = System.Text.Json.JsonSerializer.Deserialize<CsvFormat>(json, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))!;
+        w.SaveFormat("f", format with { Bank = "C" });
+        Assert.Equal(("C", 3), (w.Formats["f"].Bank, w.Formats["f"].Unknown!["notesColumn"].GetInt32()));
+    }
+
+    [Fact]
     public void Each_bank_is_listed_once_with_every_kind_of_statement_it_has()
     {
         var added = new CsvFormat { Bank = "Example Bank", Account = "Everyday", Header = "a;b;c", DateColumn = 0, AmountColumn = 1, DescriptionColumn = 2 };
