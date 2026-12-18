@@ -777,9 +777,13 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         }
     }
 
-    private void OnReordered(ListViewBase sender, DragItemsCompletedEventArgs args) =>
+    private void OnReordered(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        // Taken now: an update that is waiting already would fill the list again in the old order.
+        var ids = _ordered.Select(o => o.Rule.Id).ToList();
         // Once the drag is over: the list can't be filled again from inside its own event.
-        DispatcherQueue.TryEnqueue(() => SaveOrder(_ordered.Select(o => o.Rule.Id).ToList()));
+        DispatcherQueue.TryEnqueue(() => SaveOrder(ids));
+    }
 
     private void OnMoveAbove(object sender, RoutedEventArgs e)
     {
