@@ -173,8 +173,18 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         // An unfinished edit, unless its rule is gone by now.
         if (view.Editor is { } editor && (editor.IsNew || Data.Rules.Any(r => r.Id == editor.Draft.Id)))
         {
-            _editor.Restore(editor);
             _editedId = editor.Draft.Id;
+            if (editor.IsNew || editor.IsDirty)
+            {
+                _editor.Restore(editor);
+            }
+            else
+            {
+                // Only looked at: it can have been changed since, so it is shown as it is now.
+                var stored = Data.Rules.First(r => r.Id == _editedId);
+                _editor.Start(stored, isNew: false);
+                _openGroup = KeyOf(stored);
+            }
         }
         ShowOrder(view.IsOrdering);
         Refresh();
@@ -467,6 +477,13 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         {
             if (id == group.CategoryId)
                 return;
+            if (IsOutdated(group))
+            {
+                if (added is not null)
+                    Data.Undo(added);
+                Refresh();
+                return;
+            }
             var moved = group.Rules.Select(r => r with { CategoryId = id, ChangedAt = AppRule.JustNow }).ToList();
             var ids = moved.Select(r => r.Id).ToHashSet();
             var place = id is null ? Categorizer.UncategorizedCategory : Data.Tree.ShortPath(id);
@@ -475,12 +492,20 @@ public sealed partial class RulesPage : Page, IKeepsViewState
                 () => Data.SaveRules(moved).With(added), $"Moved to {place}.");
         });
 
+    // A sync changed or deleted one of its rules after the card was made.
+    private static bool IsOutdated(Group group) => !group.Rules.All(Data.Rules.Contains);
+
     private async Task DeleteGroupAsync(Group group, int rows)
     {
         var many = group.Rules.Count == 1 ? "the rule" : $"{group.Rules.Count} rules";
         if (!await Question.DeleteRule.AskAsync($"Delete {many} of {group.Title}?",
                 $"{Ui.Rows(rows)} {(rows == 1 ? "is" : "are")} filed by {(group.Rules.Count == 1 ? "it" : "them")} now. {(rows == 1 ? "It goes" : "They go")} back to what other rules, or your earlier choices, say. What you filed yourself stays, and so does the category.", "Delete"))
             return;
+        if (IsOutdated(group))
+        {
+            Refresh();
+            return;
+        }
         _undo = Data.TrimRules([], group.Rules.Select(r => r.Id));
         _saved = (group.Key, $"Deleted {many} of {group.Title}.");
         Refresh();
@@ -490,7 +515,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private async Task PreviewAsync(string group, List<AppRule> rules, Func<IReadOnlyList<(LedgerRow Before, LedgerRow After)>, string> title, Func<UndoStep> save, string saved, RuleChip? removed = null)
     {
         var number = ++_previewNumber;
-        (_saved, _openGroup, _editedId) = (null, null, null);
+        (_saved, _openGroup, _editedId, _addingTo) = (null, null, null, null);
         _previewedRules = Data.Rules.ToList();
         _previewAgain = () => PreviewAsync(group, rules, title, save, saved, removed);
         var (input, rows) = (Data.Input, Data.Rows);
@@ -579,11 +604,17 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private InfoBar Warning(Group group, AppRule rule)
     {
-        var add = new Button { Content = "Add your name" };
+        // The open editor has a button of its own for this, which keeps what is being changed there.
+        var add = new Button { Content = "Add your name", IsEnabled = _editedId != rule.Id };
         add.Click += async (_, _) =>
         {
             if (await RowDialogs.OwnNameAsync() is not { } name)
                 return;
+            if (IsOutdated(group))
+            {
+                Refresh();
+                return;
+            }
             _undo = Data.SaveRules([rule with { Conditions = [.. rule.Conditions, RuleAnalysis.OwnNameCondition(name)] }]);
             _saved = (group.Key, $"Now only payments to your own name match: {Ui.Rows(RuleAnalysis.Analyse(Data.Rows, Data.Tree, Data.Rules, RuleKind.Category)[rule.Id].Applies)}.");
             Refresh();
