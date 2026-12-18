@@ -12,7 +12,10 @@ public sealed record LedgerInput(
     CategoryTree Tree,
     IReadOnlyList<AppRule> Rules,
     IReadOnlyDictionary<string, Assignment> Assignments,
-    bool SplitLikeBefore = true);
+    bool SplitLikeBefore = true)
+{
+    public EventBook Events { get; init; } = EventBook.Empty;
+}
 
 /// <summary>
 /// Works out every row from the bank's data, the rules and what the user has said. Nothing it
@@ -58,12 +61,13 @@ public static class LedgerBuilder
             if (Habits.IsDecided(row) || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
                 continue;
             if (habits.For(row.Tx, Choice(row), input.SplitLikeBefore) is { } habit)
-                rows[i] = Refile(row, habit, input.Tree, tagRule);
+                rows[i] = Refile(row, habit, input, tagRule);
         }
     }
 
-    private static LedgerRow Refile(LedgerRow row, Habit habit, CategoryTree tree, Func<Transaction, string?, AppRule?> tagRule)
+    private static LedgerRow Refile(LedgerRow row, Habit habit, LedgerInput input, Func<Transaction, string?, AppRule?> tagRule)
     {
+        var tree = input.Tree;
         var best = Habits.Retagged(habit.Best, row.Tx, tagRule);
         // The rule may have been meant for the merchant's other payments, so the user confirms it once.
         if (best.IsSplit && best.Key != habit.Best.Key)
@@ -94,11 +98,11 @@ public static class LedgerBuilder
             IsUserTag = row.IsUserTag,
             Suggestion = row.Suggestion,
             Split = keepsRow ? [] : best.Split,
+            NamedEventId = row.NamedEventId,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
-        filed.Parts = filed.IsSplit ? filed.Split.Select(l => Part(filed, l, tree)).ToList()
-            : [new LedgerPart(filed, filed.CategoryId, filed.SectionId, filed.Tag, filed.Tx.Amount)];
+        filed.Parts = PartsOf(filed, input);
         return filed;
     }
 
@@ -174,20 +178,24 @@ public static class LedgerBuilder
             IsReviewed = assignment.Reviewed,
             Suggestion = assignment.Suggestion,
             Split = split,
+            NamedEventId = input.Events.Resolve(assignment.Event),
             LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
         };
-        row.Parts = split.Count == 0
-            ? [new LedgerPart(row, categoryId, sectionId, tag, tx.Amount)]
-            : split.Select(l => Part(row, l, tree)).ToList();
+        row.Parts = PartsOf(row, input);
         return row;
     }
 
-    private static LedgerPart Part(LedgerRow row, SplitLine line, CategoryTree tree)
+    private static List<LedgerPart> PartsOf(LedgerRow row, LedgerInput input) => row.IsSplit ? row.Split.Select(l => Part(row, l, input)).ToList()
+        : [new LedgerPart(row, row.CategoryId, row.SectionId, row.Tag, row.Tx.Amount, row.SectionId == CategoryTree.Transfers ? null : row.NamedEventId)];
+
+    private static LedgerPart Part(LedgerRow row, SplitLine line, LedgerInput input)
     {
+        var tree = input.Tree;
         var leaf = tree.Leaf(line.CategoryId)?.Id;
         var section = leaf is null ? null : tree.SectionOf(leaf);
-        return new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount);
+        return new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount,
+            section == CategoryTree.Transfers ? null : input.Events.Resolve(line.EventId) ?? row.NamedEventId);
     }
 
     /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none.</summary>

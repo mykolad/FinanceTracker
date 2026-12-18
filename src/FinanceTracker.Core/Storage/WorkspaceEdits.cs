@@ -48,7 +48,8 @@ public sealed partial class Workspace
     public UndoStep Choose(IEnumerable<LedgerRow> rows, PastChoice choice)
     {
         var amounts = rows.ToDictionary(r => r.Id, r => r.Tx.Amount);
-        return Decide(amounts.Keys, id => Writes(id, amounts[id], choice));
+        var events = rows.ToDictionary(r => r.Id, KeptEvent);
+        return Decide(amounts.Keys, id => Writes(id, amounts[id], choice).Concat(events[id]));
     }
 
     /// <summary>
@@ -89,7 +90,7 @@ public sealed partial class Workspace
             foreach (var row in merchant.Where(r => rule is null || r.IsUserCategory || r.IsUserTag || r.IsLeftOpen || r.IsSplit || (categoryId is null && r.IsFromPastChoices)))
             {
                 if (categoryId is not null)
-                    writes.AddRange([Set(Assign, row.Id, "category", categoryId), Set<List<SplitLine>>(Assign, row.Id, "split", null)]);
+                    writes.AddRange([Set(Assign, row.Id, "category", categoryId), Set<List<SplitLine>>(Assign, row.Id, "split", null), .. KeptEvent(row)]);
                 // As in SetTag: a category from past choices would otherwise fall back to what the rules say.
                 else if (row is { IsFromPastChoices: true, IsSplit: false })
                     writes.Add(Set(Assign, row.Id, "category", row.CategoryId));
@@ -124,7 +125,8 @@ public sealed partial class Workspace
     {
         if (lines.Count < 2 || lines.Sum(l => l.Amount) != row.Tx.Amount)
             throw new ArgumentException("The lines must add up to the transaction.", nameof(lines));
-        return Decide([row.Id], id => [Set(Assign, id, "split", lines)]);
+        // Each line says which event it is in, so the row as a whole no longer does.
+        return Decide([row.Id], id => [Set(Assign, id, "split", lines), Set<string>(Assign, id, "event", null)]);
     }
 
     /// <summary>
@@ -134,8 +136,50 @@ public sealed partial class Workspace
     public UndoStep Join(LedgerRow row)
     {
         var line = row.Split.MaxBy(l => Math.Abs(l.Amount)) ?? throw new ArgumentException("The transaction isn't split.", nameof(row));
-        return Decide([row.Id], id => Writes(id, row.Tx.Amount, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)));
+        return Decide([row.Id], id => Writes(id, row.Tx.Amount, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)).Concat(KeptEvent(row)));
     }
+
+    // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
+    private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => row.Split.All(l => l.EventId is null) ? []
+        : [Set(Assign, row.Id, "event", row.Parts.MaxBy(p => Math.Abs(p.Amount))!.EventId)];
+
+    // ---------------------------------------------------------------- events
+
+    public (UndoStep Undo, string Id) AddEvent(string name)
+    {
+        var id = AppRule.NewId();
+        return (Commit([Set(Event, id, "name", name.Trim()), Set(Event, id, "createdAt", _store.NextStamp())]), id);
+    }
+
+    public UndoStep RenameEvent(string id, string name) => Commit([Set(Event, id, "name", name.Trim())]);
+
+    /// <summary>Deletes an event. Its payments still name it, which comes to none, so undoing this puts them all back.</summary>
+    public UndoStep DeleteEvent(string id) => Commit([Delete(Event, id)]);
+
+    /// <summary>Makes one event of two. Payments that another PC adds to the first one later count for the second too.</summary>
+    public UndoStep MergeEvent(string id, string targetId) => Commit([Set(Event, id, "into", targetId)]);
+
+    /// <summary>
+    /// Puts rows in an event, all lines of a split one. Never transfers, which are left out. It isn't a decision about the
+    /// category or tag, so nothing is learned from it.
+    /// </summary>
+    public UndoStep SetEvent(IEnumerable<string> rowIds, string eventId)
+    {
+        var ids = rowIds.ToHashSet();
+        return Commit(Rows.Where(r => ids.Contains(r.Id) && r.CanBeInEvent).SelectMany(r => WithoutLineEvents(r, _ => true).Append(Set(Assign, r.Id, "event", eventId))).ToList());
+    }
+
+    /// <summary>Takes rows out of an event. A line of a split row that is in another one stays there.</summary>
+    public UndoStep TakeOut(IEnumerable<string> rowIds, string eventId)
+    {
+        var ids = rowIds.ToHashSet();
+        return Commit(Rows.Where(r => ids.Contains(r.Id)).SelectMany(r => WithoutLineEvents(r, e => Events.Resolve(e) == eventId)
+            .Concat(r.NamedEventId == eventId ? [Set<string>(Assign, r.Id, "event", null)] : [])).ToList());
+    }
+
+    private static IEnumerable<(Entry, string?)> WithoutLineEvents(LedgerRow row, Func<string, bool> goes) =>
+        !row.Split.Any(l => l.EventId is { } e && goes(e)) ? []
+            : [Set(Assign, row.Id, "split", row.Split.Select(l => l.EventId is { } e && goes(e) ? l with { EventId = null } : l).ToList())];
 
     public UndoStep SetSuggestions(IEnumerable<(string RowId, Suggestion Suggestion)> suggestions) =>
         Commit(suggestions.Select(s => Set(Assign, s.RowId, "suggestion", s.Suggestion)));

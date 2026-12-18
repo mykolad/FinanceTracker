@@ -74,7 +74,7 @@ internal sealed class Habits
             if (!isDecided && !(row.Source is RowSource.Rule or RowSource.Learned && reviewed.Contains(row.Month)))
                 continue;
             // A split is remembered as it was made, and offered next to what a later tag rule makes of it.
-            var choice = row.IsSplit ? new PastChoice(null, null, row.Split, 1) { DecidedAt = row.DecidedAt }
+            var choice = row.IsSplit ? new PastChoice(null, null, WithoutEvents(row.Split), 1) { DecidedAt = row.DecidedAt }
                 : Retagged(new PastChoice(row.CategoryId, row.Tag, [], 1) { DecidedAt = row.DecidedAt }, row.Tx, tagRule);
             var rule = isDecided ? ruleChoice(row) : null;
             // The category rule came later, so it is the user's newer word on the category.
@@ -101,6 +101,9 @@ internal sealed class Habits
         string? TagNow(string? categoryId, string? tag) =>
             tagRule(tx, categoryId) is { } rule && string.CompareOrdinal(rule.ChangedAt, choice.DecidedAt) > 0 ? rule.Tag : tag;
     }
+
+    // Which event a payment belongs to is never worked out from another one.
+    private static List<SplitLine> WithoutEvents(IReadOnlyList<SplitLine> lines) => lines.Select(l => l with { EventId = null }).ToList();
 
     private static bool IsOverruled(PastChoice choice, RuleChoice rule) =>
         choice.CategoryId != rule.Choice.CategoryId && string.CompareOrdinal(rule.ChangedAt, choice.DecidedAt) > 0;

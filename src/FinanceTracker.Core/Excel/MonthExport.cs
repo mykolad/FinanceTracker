@@ -10,12 +10,12 @@ public static class MonthExport
 {
     public static string FileName(YearMonth month) => $"FinanceTracker {month.Label}.xlsx";
 
-    public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month) =>
+    public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month, EventBook? events = null) =>
         new ReportWriter(tree.ToConfig(), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true)
-            .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree));
+            .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events));
 
     /// <summary>One transaction per row, or per line of a split one, with the classification filled in.</summary>
-    public static List<Transaction> ToTransactions(IReadOnlyList<LedgerRow> rows, CategoryTree tree)
+    public static List<Transaction> ToTransactions(IReadOnlyList<LedgerRow> rows, CategoryTree tree, EventBook? events = null)
     {
         var exported = rows.ToHashSet();
         return rows.SelectMany(row => row.Parts.Select(part =>
@@ -39,6 +39,7 @@ public static class MonthExport
                 Transfer = isTransfer ? pair : "",
                 MatchedRule = row.Source is RowSource.Rule or RowSource.Learned ? row.RuleName : row.Source == RowSource.None ? "" : row.Source.ToString(),
                 MatchedTagRule = row.TagRuleName,
+                Event = events?.Find(part.EventId)?.Name ?? "",
             };
         })).ToList();
     }

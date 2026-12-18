@@ -8,6 +8,13 @@ public readonly record struct SpendingSplit(decimal Shared, decimal Private, dec
     public decimal Total => Shared + Private + Untagged;
 
     public static SpendingSplit operator +(SpendingSplit a, SpendingSplit b) => new(a.Shared + b.Shared, a.Private + b.Private, a.Untagged + b.Untagged);
+
+    public static SpendingSplit Of(IEnumerable<LedgerPart> parts) => parts.Aggregate(new SpendingSplit(), (sum, p) => sum + p.Tag switch
+    {
+        Tags.Shared => new(-p.Amount, 0, 0),
+        Tags.Private => new(0, -p.Amount, 0),
+        _ => new(0, 0, -p.Amount),
+    });
 }
 
 /// <summary>One bar of the chart: a month, or a year when there are too many months to draw.</summary>
@@ -103,7 +110,7 @@ public sealed class HistorySummary
         var partsIn = starts.Select(s => parts.Where(p => p.Row.Month.CompareTo(s.From) >= 0 && p.Row.Month.CompareTo(s.To) <= 0).ToList()).ToList();
         var periods = starts.Select((s, i) => new HistoryPeriod(s.From, s.To, MonthsBetween(s.From, s.To).Count(withData.Contains),
             Section(partsIn[i], CategoryTree.Income), Section(partsIn[i], CategoryTree.Spending), Section(partsIn[i], CategoryTree.Investments),
-            Split(partsIn[i].Where(p => p.SectionId == CategoryTree.Spending)))).ToList();
+            SpendingSplit.Of(partsIn[i].Where(p => p.SectionId == CategoryTree.Spending)))).ToList();
 
         // A range of more than a year has the year before in it already.
         var compared = compare && months.Count <= 12 ? months.Where(m => withData.Contains(m) && withData.Contains(m.Add(-12))).ToHashSet() : [];
@@ -131,13 +138,6 @@ public sealed class HistorySummary
 
     private static decimal Section(IEnumerable<LedgerPart> parts, string section) => parts.Where(p => p.SectionId == section).Sum(p => p.Amount);
 
-    private static SpendingSplit Split(IEnumerable<LedgerPart> parts) => parts.Aggregate(new SpendingSplit(), (sum, p) => sum + p.Tag switch
-    {
-        Tags.Shared => new(-p.Amount, 0, 0),
-        Tags.Private => new(0, -p.Amount, 0),
-        _ => new(0, 0, -p.Amount),
-    });
-
     private static List<HistoryLine> Lines(CategoryTree tree, string parentId, List<List<LedgerPart>> periods, (List<LedgerPart> Now, List<LedgerPart> Then)? compared) =>
         tree.Children(parentId).Select(node =>
         {
@@ -145,11 +145,11 @@ public sealed class HistorySummary
             List<LedgerPart> Under(List<LedgerPart> parts) => parts.Where(p => leaves.Contains(p.CategoryId!)).ToList();
             var own = periods.Select(Under).ToList();
             (List<LedgerPart> Now, List<LedgerPart> Then)? ownCompared = compared is { } c ? (Under(c.Now), Under(c.Then)) : null;
-            return (HasAny: own.Any(p => p.Count > 0) || ownCompared is { Then.Count: > 0 }, Line: new HistoryLine(node.Id, node.Name, own.Select(p => Split(p)).ToList(),
-                ownCompared is { } o ? Split(o.Now).Total - Split(o.Then).Total : null, Lines(tree, node.Id, own, ownCompared)));
+            return (HasAny: own.Any(p => p.Count > 0) || ownCompared is { Then.Count: > 0 }, Line: new HistoryLine(node.Id, node.Name, own.Select(p => SpendingSplit.Of(p)).ToList(),
+                ownCompared is { } o ? SpendingSplit.Of(o.Now).Total - SpendingSplit.Of(o.Then).Total : null, Lines(tree, node.Id, own, ownCompared)));
         }).Where(x => x.HasAny).Select(x => x.Line).OrderByDescending(l => l.Total).ToList();
 
-    private static List<YearMonth> MonthsBetween(YearMonth from, YearMonth to)
+    internal static List<YearMonth> MonthsBetween(YearMonth from, YearMonth to)
     {
         var months = new List<YearMonth>();
         for (var month = from; month.CompareTo(to) <= 0; month = month.Add(1))

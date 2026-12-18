@@ -60,7 +60,7 @@ public sealed partial class Workspace : IDisposable
     // Rows of a single-account statement have a kind of their own. A version of the app that doesn't know
     // they can stand for another row would count both.
     private const string BriefTx = "briefTx";
-    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export";
+    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event";
     private const string Doc = "doc", Deleted = "deleted";
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
@@ -74,6 +74,8 @@ public sealed partial class Workspace : IDisposable
     private readonly Dictionary<string, AppRule> _rules = [];
     private readonly Dictionary<string, ImportRecord> _imports = [];
     private readonly Dictionary<string, CsvFormat> _formats = [];
+    private readonly Dictionary<string, LedgerEvent> _events = [];
+    private EventBook? _book;
     private CategoryTree? _tree;
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
@@ -98,6 +100,8 @@ public sealed partial class Workspace : IDisposable
 
     public CategoryTree Tree => _tree ??= new CategoryTree(_nodes.Values);
 
+    public EventBook Events => _book ??= new EventBook(_events.Values);
+
     public IReadOnlyCollection<AppRule> Rules => _rules.Values;
 
     public IReadOnlyCollection<ImportRecord> Imports => _imports.Values;
@@ -106,7 +110,7 @@ public sealed partial class Workspace : IDisposable
 
     public LedgerInput Input => _input ??= new LedgerInput(
         Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore);
+        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events };
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
@@ -368,19 +372,20 @@ public sealed partial class Workspace : IDisposable
             UndoUnlessUsed(first);
     }
 
-    /// <summary>Takes an added category out again, unless a row, a rule or another category needs it by now.</summary>
+    /// <summary>Takes an added category or event out again, unless something needs it by now.</summary>
     public void UndoUnlessUsed(UndoStep added)
     {
         if (!IsInUse(added))
             Undo(added);
     }
 
-    // Whether something has been filed under a category that a step added. Then it stays when the step is undone.
+    // Whether something has been filed under a category, or put in an event, that a step added. Then it stays when the step is undone.
     private bool IsInUse(UndoStep step)
     {
-        var added = step.Previous.Where(p => p.Entry.Kind == Node && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
+        var added = step.Previous.Where(p => p.Entry.Kind is Node or Event && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
         bool Is(string? id) => id is not null && added.Contains(id);
-        return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId)) == true)
+        return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId) || Is(l.EventId)) == true || Is(a.Event))
+            || _events.Values.Any(e => Is(e.Into) && !added.Contains(e.Id))
             || _rules.Values.Any(r => Is(r.CategoryId) || r.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(Is)))
             || _nodes.Values.Any(n => Is(n.ParentId) && !added.Contains(n.Id));
     }
@@ -410,6 +415,11 @@ public sealed partial class Workspace : IDisposable
                 Update(_nodes, id, isDeleted || Read<string>(Node, id, "name") is not { } name ? null
                     : new CategoryNode(id, Read<string>(Node, id, "parent"), name, Read<double?>(Node, id, "order") ?? 0, Read<string>(Node, id, "tag")));
                 _tree = null;
+                break;
+            case Event:
+                Update(_events, id, isDeleted || Read<string>(Event, id, "name") is not { } title ? null
+                    : new LedgerEvent(id, title, Read<string>(Event, id, "createdAt") ?? "", Read<string>(Event, id, "into")));
+                _book = null;
                 break;
             case RuleEntry:
                 var rule = isDeleted ? null : Read<AppRule>(RuleEntry, id, Doc);
@@ -444,6 +454,7 @@ public sealed partial class Workspace : IDisposable
             NotTransfer = Value<bool?>("notTransfer") == true,
             Suggestion = Value<Suggestion>("suggestion"),
             Split = Value<List<SplitLine>>("split"),
+            Event = Value<string>("event"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
         };
     }

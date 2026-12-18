@@ -63,6 +63,9 @@ public sealed class Transaction
     /// </summary>
     public string Transfer { get; set; } = "";
 
+    /// <summary>The name of the event it belongs to. Only the Windows app has events.</summary>
+    public string Event { get; init; } = "";
+
     /// <summary>Text the rules match against.</summary>
     public string MatchText => _matchText ??= $"{Description} {Counterparty} {BankCategory}";
 
