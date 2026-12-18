@@ -10,6 +10,9 @@ namespace FinanceTracker.App.Views;
 /// <param name="FromRow">A row of Review to make a new rule from.</param>
 internal sealed record RulesRequest(string? RuleId = null, LedgerRow? FromRow = null);
 
+/// <summary>How the list of rules was left.</summary>
+internal sealed record RulesViewState(string? SelectedId, bool IsTagKind, string Search);
+
 public sealed partial class RulesPage : Page, IKeepsViewState
 #if DEBUG
     , IDebugSteps
@@ -28,14 +31,14 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         Rules.Refresh();
     }
 
-    public string SaveViewState() => ViewStates.Write(new List<string?> { Rules.SelectedId });
+    public string SaveViewState() => ViewStates.Write(Rules.SaveViewState());
 
     public YearMonth ShownMonth => AppServices.Month;
 
     public void RestoreViewState(string state)
     {
-        if (ViewStates.Read<List<string?>>(state) is [{ } id])
-            Rules.Open(new RulesRequest(id));
+        if (ViewStates.Read<RulesViewState>(state) is { } view)
+            Rules.RestoreViewState(view);
     }
 
     private void OnDataChanged(object? sender, EventArgs e) => Rules.Refresh();

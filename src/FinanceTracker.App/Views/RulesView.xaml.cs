@@ -120,8 +120,14 @@ public sealed partial class RulesView : UserControl
 
     private RuleKind Kind => TagKind.IsChecked == true ? RuleKind.Tag : RuleKind.Category;
 
-    /// <summary>The saved rule that is open, if any.</summary>
-    public string? SelectedId => _isNew ? null : _draft?.Id;
+    internal RulesViewState SaveViewState() => new(_isNew ? null : _draft?.Id, TagKind.IsChecked == true, SearchBox.Text);
+
+    internal void RestoreViewState(RulesViewState view)
+    {
+        (view.IsTagKind ? TagKind : CategoryKind).IsChecked = true;
+        SearchBox.Text = view.Search;
+        Open(new RulesRequest(view.SelectedId));
+    }
 
     internal void Open(RulesRequest request)
     {

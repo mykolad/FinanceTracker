@@ -280,6 +280,8 @@ public sealed partial class MainWindow : Window
     {
         var scale = GetDpiForWindow(Handle) / 96.0;
         var wasMaximized = WindowPlacement.Restore(Handle, AppServices.Workspace.GetLocal("window"));
+        // The window can be on another monitor now.
+        scale = GetDpiForWindow(Handle) / 96.0;
         if (wasMaximized is null)
             AppWindow.Resize(new SizeInt32((int)(1280 * scale), (int)(800 * scale)));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
