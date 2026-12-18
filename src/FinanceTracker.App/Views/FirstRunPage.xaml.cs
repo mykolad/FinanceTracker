@@ -113,6 +113,7 @@ public sealed partial class FirstRunPage : Page
         if (_usual.Count > 0 && _filledFrom == Stored())
             return;
         // "No" said a moment ago, in this setup, leaves the categories still to be answered.
+        _saidNoHere &= !data.SharesCosts && data.Rows.Count == 0;
         var isAnswered = (data.HasSaidSharesCosts && !_saidNoHere) || data.Rows.Count > 0;
         _writesAll = !isAnswered;
         _filledFrom = Stored();
@@ -129,7 +130,10 @@ public sealed partial class FirstRunPage : Page
         _saidNoHere = ShareNo.IsChecked == true && (_saidNoHere || !data.HasSaidSharesCosts);
         data.SharesCosts = ShareYes.IsChecked == true;
         if (!data.SharesCosts)
+        {
+            _filledFrom = Stored();
             return;
+        }
         // Where this was answered before, only what is changed now: a category can hold both.
         var changed = _usual.Where(c => _writesAll || c.IsShared != c.WasShared).Select(c => (c.Id, c.Tag)).ToList();
         if (changed.Count > 0)
@@ -142,8 +146,9 @@ public sealed partial class FirstRunPage : Page
 
     private static string Stored()
     {
-        var tree = AppServices.Workspace.Tree;
-        return string.Join("\n", tree.Children(CategoryTree.Spending).Select(c => $"{c.Id}\t{c.Name}\t{tree.DefaultTag(c.Id)}"));
+        var data = AppServices.Workspace;
+        return $"{data.HasSaidSharesCosts} {data.SharesCosts} {data.Rows.Count > 0}\n"
+            + string.Join("\n", data.Tree.Children(CategoryTree.Spending).Select(c => $"{c.Id}\t{c.Name}\t{data.Tree.DefaultTag(c.Id)}"));
     }
 
     private async void OnPickFolder(object sender, RoutedEventArgs e)

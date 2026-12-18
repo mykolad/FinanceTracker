@@ -328,7 +328,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var chip = (ChoiceChip)((FrameworkElement)sender).Tag;
         _changed.Add(chip.Row.Id);
-        var undo = Data.Choose([chip.Row.Row], chip.Choice);
+        // While tags are hidden, a button can't say that it would change the one the user gave this row.
+        var choice = Data.SharesCosts || !chip.Row.Row.IsUserTag ? chip.Choice
+            : chip.Choice with { Tag = chip.Row.Row.Tag, Split = chip.Choice.Split.Select(l => l with { Tag = chip.Row.Row.Tag }).ToList() };
+        var undo = Data.Choose([chip.Row.Row], choice);
         if (_shown.Contains(chip.Row) && !chip.Choice.IsSplit)
             Ask(chip.Row, undo);
         else if (_shown.Contains(chip.Row))
