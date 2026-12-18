@@ -38,6 +38,18 @@ public sealed partial class BankTable : UserControl
     {
         if ((await Pickers.OpenFilesAsync(".csv", ".txt")).FirstOrDefault() is not { } path)
             return;
+        try
+        {
+            await EditFormatAsync(bank, path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await Ui.MessageAsync("The file can't be opened", $"Is {Path.GetFileName(path)} open in another program? Close it there and try again.");
+        }
+    }
+
+    private async Task EditFormatAsync(SupportedBank bank, string path)
+    {
         var formats = AppServices.Workspace.Formats.Where(f => bank.FormatIds.Contains(f.Key)).ToList();
         // The one this file is in. A file in a new layout can be for any of them.
         var known = formats.Where(f => new CsvFormatParser(f.Value).CanParse(path)).Take(1).ToList();

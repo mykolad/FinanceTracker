@@ -385,7 +385,17 @@ internal static class FormatDialog
             var readable = 0;
             if (Format() is { } format)
             {
-                var result = new CsvFormatParser(format).Read(path);
+                StatementParseResult result;
+                try
+                {
+                    result = new CsvFormatParser(format).Read(path);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    preview.Children.Add(Ui.Text("The file can't be opened. Is it open in another program?", "BadTextStyle"));
+                    dialog.IsPrimaryButtonEnabled = false;
+                    return;
+                }
                 readable = result.Transactions.Count;
                 foreach (var t in result.Transactions.Take(10))
                     preview.Children.Add(Ui.Text($"{Ui.ShortDate(t.Date)} {t.Date.Year}   {Money.Format(t.Amount, t.Currency)}   {t.Description}", "MonoStyle"));
