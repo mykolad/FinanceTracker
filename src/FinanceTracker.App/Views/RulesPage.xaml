@@ -98,8 +98,15 @@
                 </StackPanel>
             </Border>
             <Border Grid.Row="1" Style="{StaticResource CardStyle}" VerticalAlignment="Top">
-                <ListView x:Name="Ordered" ItemTemplate="{StaticResource OrderedTemplate}" ItemContainerStyle="{StaticResource PlainRowStyle}" SelectionMode="None"
-                          CanDragItems="True" CanReorderItems="True" AllowDrop="True" DragItemsCompleted="OnReordered" AutomationProperties.Name="Rules in order" />
+                <ListView x:Name="Ordered" ItemTemplate="{StaticResource OrderedTemplate}" SelectionMode="None"
+                          CanDragItems="True" CanReorderItems="True" AllowDrop="True" DragItemsCompleted="OnReordered" AutomationProperties.Name="Rules in order">
+                    <ListView.ItemContainerStyle>
+                        <!-- Reached with Tab, as Alt+Shift and the arrows move a row too. -->
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource PlainRowStyle}">
+                            <Setter Property="IsTabStop" Value="True" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                </ListView>
             </Border>
         </Grid>
     </Grid>

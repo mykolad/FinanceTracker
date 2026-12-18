@@ -179,6 +179,18 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Tagging_a_merchant_outside_spending_takes_its_refund_in_spending_along()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -50m, "QUIBBLE"), On(1, 2, 20m, "QUIBBLE"));
+        w.SetCategory(["r0"], w.Tree.LeavesUnder(CategoryTree.Investments).First().Id);
+        w.SetCategory(["r1"], Takeaway);
+        w.SetTag(["r0"], Tags.Private);
+        w.SetTag(["r1"], null);
+        Assert.NotEqual(CategoryTree.Spending, w.Row(0).SectionId);
+        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false, isTagOnly: true).Select(r => r.Id));
+    }
+
+    [Fact]
     public void A_refund_filed_by_the_old_rule_counts_among_what_a_new_one_changes()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"));

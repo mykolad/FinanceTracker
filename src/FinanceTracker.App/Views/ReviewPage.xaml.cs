@@ -132,7 +132,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             .ToList();
         if (isTransfers)
             wanted = PairsTogether(wanted);
-        var isGrouped = ByMerchant.IsChecked == true && !isTransfers;
+        var isGrouped = IsGrouped;
         Layout.IsGrouped = Ui.Show(isGrouped);
         if (isGrouped)
             wanted = MerchantsTogether(wanted);
@@ -199,6 +199,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     }
 
     // What stands above each merchant with more than one row. The buttons apply to its ticked rows when there are any.
+    // Transfers are shown in pairs, whatever the button said before.
+    private bool IsGrouped => ByMerchant.IsChecked == true && TransfersView.IsChecked != true;
+
     private void ShowHeaders()
     {
         foreach (var shown in _shown.GroupBy(r => Merchant.GroupKey(r.Row.Tx)))
@@ -267,7 +270,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         foreach (var row in rows.ToList())
             row.IsTicked = isTicked;
         _isTicking = false;
-        if (ByMerchant.IsChecked == true)
+        if (IsGrouped)
             ShowHeaders();
     }
 
@@ -296,7 +299,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 var added = new ReviewRow(wanted[i], Layout);
                 added.TickChanged += (_, _) =>
                 {
-                    if (ByMerchant.IsChecked == true && !_isTicking)
+                    if (IsGrouped && !_isTicking)
                         ShowHeaders();
                 };
                 _shown.Insert(i, added);

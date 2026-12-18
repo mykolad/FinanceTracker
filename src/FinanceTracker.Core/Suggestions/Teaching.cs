@@ -49,8 +49,8 @@ public static class Teaching
     /// <param name="isTagOnly">Only the tag was chosen, so rows of any category are alike that have another one.</param>
     public static IReadOnlyList<LedgerRow> Similar(IReadOnlyList<LedgerRow> rows, LedgerRow filed, bool isMixed, bool isTagOnly = false) =>
         !Merchant.IsNamed(filed.Tx) ? [] : rows.Where(r => r.Id != filed.Id
-            && (IsSameMerchant(r.Tx, filed.Tx) || (!isMixed && filed.SectionId == CategoryTree.Spending
-                && (isTagOnly ? r.SectionId == CategoryTree.Spending && IsRefund(r.Tx, filed.Tx) : IsOpenRefund(r, filed.Tx))))
+            && (IsSameMerchant(r.Tx, filed.Tx) || (!isMixed && (isTagOnly ? r.SectionId == CategoryTree.Spending && IsRefund(r.Tx, filed.Tx)
+                : filed.SectionId == CategoryTree.Spending && IsOpenRefund(r, filed.Tx))))
             && r is { IsUserTag: false, IsTransfer: false } && (isTagOnly || !r.IsUserCategory) && (!r.IsLeftOpen || r.LostCategory) && (!r.IsSplit || r.IsFromPastChoices)
             && (isTagOnly ? !r.IsSplit && r.Tag != filed.Tag : r.IsSplit || r.NeedsReview || r.CategoryId != filed.CategoryId || r.Tag != filed.Tag)
             && (!isMixed || (r.Tx.Currency == filed.Tx.Currency && IsAlike(r.Tx.Amount, filed.Tx.Amount)))).ToList();

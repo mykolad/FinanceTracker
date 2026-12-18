@@ -68,7 +68,17 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private const string NewRule = "new", Open = "open", TagGroup = "tag:";
 
     /// <summary>A change to a group that is shown before it is saved.</summary>
-    private sealed record Pending(string Group, string Title, IReadOnlyList<(LedgerRow Before, LedgerRow After)> Changes, Func<UndoStep> Save, string SavedText, RuleChip? Removed = null);
+    private sealed record Pending(Change Change, string Title, IReadOnlyList<(LedgerRow Before, LedgerRow After)> Rows);
+
+    /// <summary>What the user asked for, from the click until it is saved or dropped.</summary>
+    /// <param name="Rules">All rules as they would be.</param>
+    /// <param name="Added">How to take a category out again that was added for this.</param>
+    private sealed record Change(string Group, List<AppRule> Rules, Func<IReadOnlyList<(LedgerRow Before, LedgerRow After)>, string> Title, Func<UndoStep> Save, string SavedText,
+        RuleChip? Removed = null, UndoStep? Added = null, string? AddedId = null)
+    {
+        /// <summary>The rules it was asked for with.</summary>
+        public IReadOnlyList<AppRule> From { get; } = Data.Rules.ToList();
+    }
 
     /// <summary>The rules that file into one category, or give one tag.</summary>
     private sealed record Group(string Key, string Section, string Title, string? CategoryId, string? Tag, IReadOnlyList<AppRule> Rules);
@@ -80,15 +90,16 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     // Which group shows its conditions, the rule being edited in it, where a merchant is being added, and the group that was asked for.
     private string? _openGroup, _editedId, _addingTo, _asked;
     private string _adding = "";
+
+    // What was asked for, and what it does once that is worked out. While it is worked out again, the old answer is still shown.
+    private Change? _change;
     private Pending? _pending;
+    private bool _isWorking;
+    private Button? _savePreview;
     private (string Group, string Text)? _saved;
     private UndoStep? _undo;
     private int _previewNumber;
     private readonly HashSet<string> _shownGroups = [];
-
-    // The rules a preview was made with, and how to make it again when only rows have changed.
-    private IReadOnlyList<AppRule> _previewedRules = [];
-    private Func<Task>? _previewAgain;
 
     public RulesPage()
     {
@@ -143,6 +154,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         if (_asked is { } asked)
             Loaded += (_, _) => ScrollTo(asked);
     }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e) => DropPreview();
 
     // The bank's wording is all there is to go by: still worth a start, with the warning showing.
     private static AppRule GenericFromRow(LedgerRow row) => new()
@@ -214,9 +227,9 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         }
         // A preview made from the old data would say the wrong rows, so it is made again. With other rules, such as
         // from another PC, the change itself may no longer be what the user meant.
-        if (_pending is not null && _previewAgain is { } again && HasSameRules(_previewedRules))
+        if (_change is { } change && HasSameRules(change.From))
         {
-            _ = again();
+            _ = PreviewAsync(change);
             return;
         }
         DropPreview();
@@ -332,7 +345,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             content.Children.Add(Warning(group, generic));
         if (_openGroup == group.Key)
             AddConditions(content, group);
-        if (_pending is { } pending && pending.Group == group.Key)
+        if (_pending is { } pending && pending.Change.Group == group.Key)
             content.Children.Add(Preview(pending));
         if (_saved is { } saved && saved.Group == group.Key)
             content.Children.Add(SavedBar(saved.Text));
@@ -353,7 +366,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private Border Chip(Group group, AppRule rule, RuleChip chip, IEnumerable<LedgerRow> rows)
     {
-        var isGone = _pending?.Removed == chip;
+        var isGone = _pending?.Change.Removed == chip;
         var stats = _stats.GetValueOrDefault(rule.Id);
         var isWarned = rule.NeedsNewerApp || stats is { NeverApplies: true } || RuleAnalysis.NeedsOwnName(rule, Data.Tree);
         var matcher = new RuleMatcher();
@@ -440,9 +453,9 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     {
         var rule = RuleChip.RuleFor(_adding.Trim(), group.CategoryId, Data.Tree, Data.TopOrder(RuleKind.Category));
         _addingTo = null;
-        await PreviewAsync(group.Key, [.. Data.Rules, rule with { ChangedAt = AppRule.JustNow }],
+        await PreviewAsync(new Change(group.Key, [.. Data.Rules, rule with { ChangedAt = AppRule.JustNow }],
             changes => changes.Count == 0 ? $"Adding {rule.Name}: no payment has that name yet, so nothing changes now." : $"Adding {rule.Name}: {Ui.Rows(changes.Count)} {(changes.Count == 1 ? "moves" : "move")} to {group.Title}.",
-            () => Data.SaveRules([rule]), $"{rule.Name} added.");
+            () => Data.SaveRules([rule]), $"{rule.Name} added."));
     }
 
     // ------------------------------------------------------------- changes to a group
@@ -458,7 +471,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         }
         var rest = chip.Without(rule);
         var rules = Data.Rules.Where(r => r.Id != rule.Id).Concat(rest is null ? [] : [rest]).ToList();
-        await PreviewAsync(group.Key, rules, changes =>
+        await PreviewAsync(new Change(group.Key, rules, changes =>
             {
                 var open = changes.Count(c => c.After.NeedsReview && !c.Before.NeedsReview);
                 var elsewhere = changes.Count - open;
@@ -469,7 +482,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
                         elsewhere == 0 ? "" : $"{Ui.Rows(elsewhere)} {(elsewhere == 1 ? "is" : "are")} filed by other rules or your earlier choices",
                     }.Where(t => t != "")) + ".";
             },
-            () => Data.TrimRules(rest is null ? [] : [rest], rest is null ? [rule.Id] : []), $"{chip.Label} removed.", chip);
+            () => Data.TrimRules(rest is null ? [] : [rest], rest is null ? [rule.Id] : []), $"{chip.Label} removed.", chip));
     }
 
     private void ChangeCategory(Group group, FrameworkElement anchor) =>
@@ -487,9 +500,12 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             var moved = group.Rules.Select(r => r with { CategoryId = id, ChangedAt = AppRule.JustNow }).ToList();
             var ids = moved.Select(r => r.Id).ToHashSet();
             var place = id is null ? Categorizer.UncategorizedCategory : Data.Tree.ShortPath(id);
-            _ = PreviewAsync(group.Key, [.. Data.Rules.Where(r => !ids.Contains(r.Id)), .. moved],
+            // Chosen again: it was added for the change that this one replaces.
+            if (added is null && id is not null && _change is { } replaced && replaced.AddedId == id)
+                added = replaced.Added;
+            _ = PreviewAsync(new Change(group.Key, [.. Data.Rules.Where(r => !ids.Contains(r.Id)), .. moved],
                 changes => $"{Ui.Rows(changes.Count)} {(changes.Count == 1 ? "moves" : "move")} from {group.Title} to {place}.",
-                () => Data.SaveRules(moved).With(added), $"Moved to {place}.");
+                () => Data.SaveRules(moved).With(added), $"Moved to {place}.", Added: added, AddedId: added is null ? null : id));
         });
 
     // A sync changed or deleted one of its rules after the card was made.
@@ -513,33 +529,61 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     }
 
     // The user went on to something else. Also one that is being worked out right now must not appear any more.
-    private void DropPreview()
+    private void DropPreview(Change? next = null)
     {
-        _pending = null;
+        var dropped = _change;
+        ForgetPreview();
+        // A category that was added for it goes too, unless something uses it by now.
+        if (dropped is { Added: { } added, AddedId: { } id } && next?.AddedId != id && Data.Rules.All(r => r.CategoryId != id) && !Data.RowsUnder(id).Any())
+            Data.Undo(added);
+    }
+
+    private void ForgetPreview()
+    {
+        (_change, _pending, _isWorking) = (null, null, false);
         _previewNumber++;
     }
 
-    // Works out what a change does and shows that in the group, with Save.
-    private async Task PreviewAsync(string group, List<AppRule> rules, Func<IReadOnlyList<(LedgerRow Before, LedgerRow After)>, string> title, Func<UndoStep> save, string saved, RuleChip? removed = null)
+    private void SavePreview(Pending pending)
     {
-        var number = ++_previewNumber;
+        // Not while it is being worked out again: the rows shown are no longer the ones it would change.
+        if (_isWorking || _pending != pending)
+            return;
+        ForgetPreview();
+        _saved = (pending.Change.Group, pending.Change.SavedText + (pending.Rows.Count == 0 ? "" : $" {Ui.Rows(pending.Rows.Count)} updated."));
+        _undo = pending.Change.Save();
+        Refresh();
+    }
+
+    // Works out what a change does and shows that in the group, with Save.
+    private async Task PreviewAsync(Change change)
+    {
         (_saved, _openGroup, _editedId, _addingTo) = (null, null, null, null);
-        _previewedRules = Data.Rules.ToList();
-        _previewAgain = () => PreviewAsync(group, rules, title, save, saved, removed);
+        if (_change is not null && _change != change)
+        {
+            DropPreview(change);
+            Refresh();
+        }
+        var number = ++_previewNumber;
+        (_change, _isWorking) = (change, true);
+        _savePreview?.IsEnabled = false;
         var (input, rows) = (Data.Input, Data.Rows);
-        var changes = await Task.Run(() => RuleAnalysis.Changes(input, rows, rules));
+        var changes = await Task.Run(() => RuleAnalysis.Changes(input, rows, change.Rules));
         if (number != _previewNumber)
             return;
         if (!ReferenceEquals(input, Data.Input))
         {
             // Something came in while it was worked out.
-            if (HasSameRules(_previewedRules))
-                await PreviewAsync(group, rules, title, save, saved, removed);
-            else
-                Refresh();
+            if (HasSameRules(change.From))
+            {
+                await PreviewAsync(change);
+                return;
+            }
+            DropPreview();
+            Refresh();
             return;
         }
-        _pending = new Pending(group, title(changes), changes, save, saved, removed);
+        (_pending, _isWorking) = (new Pending(change, change.Title(changes), changes), false);
         Refresh();
     }
 
@@ -548,9 +592,9 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private Border Preview(Pending pending)
     {
-        var kind = pending.Group.StartsWith(TagGroup, StringComparison.Ordinal) ? RuleKind.Tag : RuleKind.Category;
+        var kind = pending.Change.Group.StartsWith(TagGroup, StringComparison.Ordinal) ? RuleKind.Tag : RuleKind.Category;
         var lines = new StackPanel();
-        foreach (var (before, after) in pending.Changes.Take(PreviewListed))
+        foreach (var (before, after) in pending.Rows.Take(PreviewListed))
         {
             var row = new PreviewRow(before, after, kind);
             var line = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 4, 0, 4), ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(72) }, new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) }, new ColumnDefinition { Width = new GridLength(96) }, new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star) } } };
@@ -566,13 +610,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             }
             lines.Children.Add(line);
         }
-        var save = new Button { Content = "Save", Style = Ui.Style("AccentButtonStyle") };
-        save.Click += (_, _) =>
-        {
-            (_pending, _saved) = (null, (pending.Group, pending.SavedText + (pending.Changes.Count == 0 ? "" : $" {Ui.Rows(pending.Changes.Count)} updated.")));
-            _undo = pending.Save();
-            Refresh();
-        };
+        var save = _savePreview = new Button { Content = "Save", Style = Ui.Style("AccentButtonStyle"), IsEnabled = !_isWorking };
+        save.Click += (_, _) => SavePreview(pending);
         var cancel = new Button { Content = "Cancel" };
         cancel.Click += (_, _) =>
         {
@@ -580,8 +619,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             Refresh();
         };
         var panel = new StackPanel { Spacing = 8, Children = { Ui.Text(pending.Title, "BodyStrongTextBlockStyle"), lines } };
-        if (pending.Changes.Count > PreviewListed)
-            panel.Children.Add(Ui.Text($"and {Ui.Rows(pending.Changes.Count - PreviewListed)} more", "MutedCaptionStyle"));
+        if (pending.Rows.Count > PreviewListed)
+            panel.Children.Add(Ui.Text($"and {Ui.Rows(pending.Rows.Count - PreviewListed)} more", "MutedCaptionStyle"));
         panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancel, save } });
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         return new Border { Style = Ui.Style("MonoBoxStyle"), Padding = new Thickness(14, 12, 14, 12), Child = panel };
@@ -830,11 +869,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             await AddAsync(groups[0]);
         }
         else if (step == "save" && _pending is { } pending)
-        {
-            (_pending, _saved) = (null, (pending.Group, pending.SavedText));
-            _undo = pending.Save();
-            Refresh();
-        }
+            SavePreview(pending);
         else if (step == "conditions")
         {
             var several = groups.First(g => g.Rules.Count > 1);
