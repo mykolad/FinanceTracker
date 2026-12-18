@@ -21,7 +21,7 @@ public sealed class SebCsvParser : IStatementParser
 
     public string Bank => "SEB";
     public string Statement => "Account statement";
-    public string FileToExport => "Account statement";
+    public string FileToExport => "Account statement from the internet bank";
     public string Covers => "One or more accounts in one file";
 
     public bool CanParse(string path)
