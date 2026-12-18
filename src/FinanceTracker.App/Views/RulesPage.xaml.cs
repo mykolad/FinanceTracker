@@ -642,6 +642,16 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void Edit(AppRule rule, bool isNew)
     {
+        if (!isNew)
+        {
+            // As it is now: the card that was clicked can be older.
+            if (Data.Rules.FirstOrDefault(r => r.Id == rule.Id) is not { } current)
+            {
+                Refresh();
+                return;
+            }
+            rule = current;
+        }
         // Asked for again while it is open: what has been changed in it stays.
         if (isNew || _editedId != rule.Id)
             _editor.Start(rule, isNew);
