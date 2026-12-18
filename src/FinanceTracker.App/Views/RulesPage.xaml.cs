@@ -1,5 +1,6 @@
 using FinanceTracker.App.Services;
 using FinanceTracker.Ledger;
+using FinanceTracker.Rules;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 
@@ -10,8 +11,10 @@ namespace FinanceTracker.App.Views;
 /// <param name="FromRow">A row of Review to make a new rule from.</param>
 internal sealed record RulesRequest(string? RuleId = null, LedgerRow? FromRow = null);
 
-/// <summary>How the list of rules was left.</summary>
-internal sealed record RulesViewState(string? SelectedId, bool IsTagKind, string Search);
+/// <summary>How the rules were left.</summary>
+/// <param name="Draft">A rule that was being made or changed and isn't saved.</param>
+/// <param name="NeedsCategory">It is new, and where it files hasn't been chosen yet.</param>
+internal sealed record RulesViewState(string? SelectedId, bool IsTagKind, string Search, AppRule? Draft = null, bool IsNew = false, bool NeedsCategory = false);
 
 public sealed partial class RulesPage : Page, IKeepsViewState
 #if DEBUG

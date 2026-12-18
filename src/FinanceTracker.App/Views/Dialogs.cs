@@ -250,8 +250,9 @@ internal static class RowDialogs
                 workspace.Split(row, lines.Select(l =>
                 {
                     Money.TryParse(l.Amount.Text, out var amount);
-                    // A line keeps its tag while tags are hidden: the user can't see it change.
-                    var tag = l.Saved is { } before && !workspace.SharesCosts ? before.Tag : (string)l.Tag.SelectedItem;
+                    // While tags are hidden the user can't see one change, so a line keeps its own, or the one the user gave the row.
+                    var tag = workspace.SharesCosts ? (string)l.Tag.SelectedItem
+                        : l.Saved is { } before ? before.Tag : row.IsUserTag ? row.Tag : (string)l.Tag.SelectedItem;
                     return new SplitLine(l.Category.SelectedId, tag, amount * sign);
                 }).ToList());
                 return true;

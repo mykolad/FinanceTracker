@@ -120,13 +120,21 @@ public sealed partial class RulesView : UserControl
 
     private RuleKind Kind => TagKind.IsChecked == true ? RuleKind.Tag : RuleKind.Category;
 
-    internal RulesViewState SaveViewState() => new(_isNew ? null : _draft?.Id, TagKind.IsChecked == true, SearchBox.Text);
+    internal RulesViewState SaveViewState() => new(_isNew ? null : _draft?.Id, TagKind.IsChecked == true, SearchBox.Text,
+        _isNew || _isDirty ? _draft : null, _isNew, _needsCategory);
 
     internal void RestoreViewState(RulesViewState view)
     {
         (view.IsTagKind ? TagKind : CategoryKind).IsChecked = true;
         SearchBox.Text = view.Search;
         Open(new RulesRequest(view.SelectedId));
+        // An unfinished edit, unless its rule is gone by now.
+        if (view.Draft is not { } draft || (!view.IsNew && Data.Rules.All(r => r.Id != draft.Id)))
+            return;
+        Start(draft, view.IsNew);
+        (_isDirty, _needsCategory) = (!view.IsNew, view.NeedsCategory);
+        FileAs.EmptyText = _needsCategory ? "Choose a category" : LeaveText;
+        Refresh();
     }
 
     internal void Open(RulesRequest request)

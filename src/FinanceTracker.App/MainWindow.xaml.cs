@@ -200,7 +200,7 @@ public sealed partial class MainWindow : Window
         var page = PageFrame.Content as IKeepsViewState;
         current.State = page?.SaveViewState();
         current.Scrolled = PageFrame.Content is Page shown ? Scrollers(shown).Select(s => s.VerticalOffset).ToList() : [];
-        current.Month = page?.ShownMonth ?? current.Month;
+        current.Month = page?.ShownMonth ?? AppServices.Month;
     }
 
     private void Navigate(string page)
