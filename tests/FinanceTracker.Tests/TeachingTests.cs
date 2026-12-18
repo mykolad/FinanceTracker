@@ -1,5 +1,7 @@
+using FinanceTracker.Categorization;
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
+using FinanceTracker.Rules;
 using FinanceTracker.Models;
 using FinanceTracker.Storage;
 using FinanceTracker.Suggestions;
@@ -27,17 +29,233 @@ public class TeachingTests
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(2, 1, -60m, "QUIBBLE 2"), On(2, 2, 60m, "QUIBBLE 2"));
         w.SetCategoryAndTag(["r0"], Takeaway, Tags.Private);
         var similar = Teaching.Similar(w.Rows, w.Row(0), isMixed: false);
-        Assert.Equal(["r1"], similar.Select(r => r.Id));
+        // The money back as well, since it goes the same way.
+        Assert.Equal(["r1", "r2"], similar.Select(r => r.Id).Order());
 
         var (undo, ruleId) = w.FileAlike([w.Row(0), .. similar], Takeaway, Tags.Private, forLater: true);
         Assert.NotNull(ruleId);
         ImportLater(w, On(3, 1, -7m, "QUIBBLE 3"));
         Assert.All(w.Rows.Where(r => r.Tx.Amount < 0), r => Assert.Equal((Takeaway, Tags.Private, false), (r.CategoryId, r.Tag, r.NeedsReview)));
-        Assert.Null(w.Row(2).CategoryId);
+        // Money back from the same shop goes there too, with the same tag.
+        Assert.Equal((Takeaway, Tags.Private), (w.Row(2).CategoryId, w.Row(2).Tag));
 
         w.Undo(undo);
         Assert.True(w.Row(1).NeedsReview);
         Assert.False(w.Row(0).NeedsReview);
+    }
+
+    [Fact]
+    public void Money_back_is_filed_by_a_shop_s_rule_and_not_by_one_about_bank_wording()
+    {
+        using var w = TestWorkspace.With(On(1, 1, 20m, "QUIBBLE"), On(1, 2, 30m, "MOBILE PAYMENT"), On(1, 3, 40m, "VOLTA"), On(1, 4, 500m, "QUIBBLE"));
+        static AppRule Out(string text, string? category, double order) => TestWorkspace.Rule(text, category, order) with { Direction = "out" };
+        w.SaveRules([Out("QUIBBLE", Takeaway, -10) with { AmountMax = 100 }, Out("MOBILE PAYMENT", Takeaway, -9), Out("VOLTA", CategoryTree.OwnAccounts, -8)]);
+        // A shop, bank wording, a transfer, and more than the rule is for.
+        Assert.Equal([Takeaway, null, null, null], Enumerable.Range(0, 4).Select(i => w.Row(i).CategoryId));
+        Assert.Contains("money back", w.Row(0).Reason);
+        Assert.Equal(1, RuleAnalysis.Analyse(w.Rows, w.Tree, w.Rules, RuleKind.Category)[w.Row(0).RuleId].Applies);
+
+        // Anything that does match money coming in is asked first.
+        var income = CategoryTree.SeedId("Income", "Income", "Other income");
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", income, 900) with { Direction = "in" }]);
+        Assert.Equal(income, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void Investing_counts_toward_a_goal_and_a_refund_lowers_its_category()
+    {
+        var clothes = CategoryTree.SeedId("Spending", "Shopping", "Clothing");
+        var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
+        using var w = TestWorkspace.With(On(11, 1, 3682.40m, "PAY"), On(11, 2, -3637.60m, "RENT"), On(11, 3, -60m, "SHIRT"), On(11, 4, 85m, "SHIRT"), On(11, 5, -400m, "FUND"), On(9, 5, -300m, "FUND"));
+        w.SetCategoryAndTag(["r0"], CategoryTree.SeedId("Income", "Income", "Salary"), Tags.Private);
+        w.SetCategoryAndTag(["r1"], CategoryTree.SeedId("Spending", "Home", "Rent"), Tags.Shared);
+        w.SetCategoryAndTag(["r2", "r3"], clothes, Tags.Private);
+        w.SetCategoryAndTag(["r4", "r5"], pension, Tags.Private);
+
+        var month = MonthSummary.For(w, w.Row(0).Month);
+        Assert.Equal((3682.40m, -3612.60m, 400m, -330.20m), (month.Income, month.Spending, month.Invested, month.Net));
+        var line = month.SpendingByCategory.Children.Single(c => c.Name == "Shopping").Children.Single();
+        Assert.Equal((-25m, 85m), (line.Total, line.Refunded));
+
+        var none = InvestingProgress.For(w, month);
+        Assert.Equal((null, null, 700m), (none.Percent, none.Goal, none.Total));
+        // September, a month without any rows, and November.
+        Assert.Equal([300m, null, 400m], none.Months.TakeLast(3).Select(m => m.Invested));
+
+        w.InvestingGoal = 15;
+        var progress = InvestingProgress.For(w, month);
+        Assert.Equal((552.36m, 152.36m), (progress.Goal, progress.Missing));
+        Assert.Equal(0.724m, Math.Round(progress.Reached, 3));
+    }
+
+    [Fact]
+    public void A_merchant_taken_out_of_a_rule_leaves_the_others_and_what_was_chosen_since()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -6m, "VOLTA"), On(1, 3, -7m, "VOLTA"), On(2, 1, -8m, "VOLTA"));
+        static string Money(decimal amount) => $"{amount}";
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE, VOLTA", Takeaway, -10)]);
+        var rule = w.Rules.Single(r => r.Name == "QUIBBLE, VOLTA");
+        // Two corrections after the rule was saved: the app files VOLTA by those.
+        w.SetCategory(["r1", "r2"], Fuel);
+        Assert.Equal(Fuel, w.Row(3).CategoryId);
+
+        var chips = RuleChip.Of(rule, w.Tree, Money);
+        Assert.Equal(["QUIBBLE", "VOLTA"], chips.Select(c => c.Label));
+        var rest = chips[0].Without(rule)!;
+        var change = Assert.Single(RuleAnalysis.Changes(w.Input, w.Rows, [.. w.Rules.Where(r => r.Id != rule.Id), rest]));
+        Assert.Equal(("r0", Takeaway, null), (change.Before.Id, change.Before.CategoryId, change.After.CategoryId));
+
+        var undo = w.TrimRules([rest], []);
+        Assert.Equal((null, Fuel), (w.Row(0).CategoryId, w.Row(3).CategoryId));
+        Assert.Null(chips[1].Without(rest));
+        w.Undo(undo);
+        Assert.Equal((Takeaway, Fuel), (w.Row(0).CategoryId, w.Row(3).CategoryId));
+    }
+
+    [Fact]
+    public void A_rule_with_more_than_names_is_one_chip_that_says_it_all()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        var rule = TestWorkspace.Rule("QUIBBLE, VOLTA", Takeaway) with { AmountMax = 20 };
+        var chip = Assert.Single(RuleChip.Of(rule, w.Tree, a => $"{a} EUR"));
+        Assert.Null(chip.Word);
+        Assert.EndsWith("contains any of QUIBBLE, VOLTA and amount is 20 EUR or less", chip.Label);
+        Assert.Null(chip.Without(rule));
+        Assert.Equal("out", RuleChip.RuleFor("QUIBBLE", Takeaway, w.Tree, 0).Direction);
+        Assert.Null(RuleChip.RuleFor("QUIBBLE", CategoryTree.OwnAccounts, w.Tree, 0).Direction);
+    }
+
+    [Fact]
+    public void Undo_also_takes_back_the_category_added_for_a_row()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        var (added, id) = w.AddNode(CategoryTree.SeedId("Spending", "Leisure"), "Motorcycling");
+        w.Undo(w.SetCategory(["r0"], id).With(added));
+        Assert.Null(w.Row(0).CategoryId);
+        Assert.Null(w.Tree.Find(id));
+    }
+
+    [Fact]
+    public void Undo_leaves_an_added_category_that_another_row_is_filed_under_by_now()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -6m, "VOLTA"));
+        var (added, id) = w.AddNode(CategoryTree.SeedId("Spending", "Leisure"), "Motorcycling");
+        var undo = w.SetCategory(["r0"], id).With(added);
+        w.SetCategory(["r1"], id);
+        w.Undo(undo);
+        Assert.Equal((null, id), (w.Row(0).CategoryId, w.Row(1).CategoryId));
+    }
+
+    [Fact]
+    public void No_rule_is_learned_that_would_take_money_from_another_merchant_as_a_refund()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(1, 2, -6m, "QUIBBLE 2"), On(1, 3, 90m, "QUIBBLE NORTH"));
+        Assert.False(w.WouldTeach(Rows(w, 0, 1), Takeaway, null));
+        Assert.Null(w.FileAlike(Rows(w, 0, 1), Takeaway, null, forLater: true).RuleId);
+        Assert.Null(w.Row(2).CategoryId);
+    }
+
+    [Fact]
+    public void Money_back_in_another_month_counts_as_one_more_row_that_changes()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -6m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"));
+        var chosen = new HashSet<string> { "r0", "r1" };
+        Assert.Equal(["r2"], Teaching.Others(w.Rows, w.Row(0).Tx, Takeaway, null, chosen, w.Tree).Select(r => r.Id));
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, CategoryTree.OwnAccounts, null, chosen, w.Tree));
+        Assert.False(w.WouldTeach(Rows(w, 0, 1), Takeaway, null));
+        Assert.True(w.WouldTeach(Rows(w, 0, 1, 2), Takeaway, null));
+    }
+
+    [Fact]
+    public void A_refund_that_keeps_its_category_and_gets_another_tag_counts_as_changed()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Takeaway, -10) with { Direction = "out" }]);
+        var other = w.Row(1).Tag == Tags.Shared ? Tags.Private : Tags.Shared;
+        var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
+        var chosen = new HashSet<string> { "r0" };
+        // The category alone doesn't reach a refund there, the tag does.
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, pension, null, chosen, w.Tree));
+        Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, pension, other, chosen, w.Tree).Select(r => r.Id));
+    }
+
+    [Fact]
+    public void A_category_added_for_a_dropped_change_stays_when_a_tag_rule_looks_for_it()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        var parent = w.Tree.Find(Takeaway)!.ParentId!;
+        var (unused, unusedId) = w.AddNode(parent, "Unused");
+        w.UndoUnlessUsed(unused);
+        Assert.Null(w.Tree.Find(unusedId));
+
+        var (added, id) = w.AddNode(parent, "Looked for");
+        w.SaveRules([new AppRule { Id = "t", Kind = RuleKind.Tag, Tag = Tags.Shared, Conditions = [new RuleCondition { Field = RuleFields.Category, Op = RuleOps.Is, Values = [id] }] }]);
+        w.UndoUnlessUsed(added);
+        Assert.NotNull(w.Tree.Find(id));
+    }
+
+    [Fact]
+    public void Tagging_a_merchant_outside_spending_takes_its_refund_in_spending_along()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -50m, "QUIBBLE"), On(1, 2, 20m, "QUIBBLE"));
+        w.SetCategory(["r0"], w.Tree.LeavesUnder(CategoryTree.Investments).First().Id);
+        w.SetCategory(["r1"], Takeaway);
+        w.SetTag(["r0"], Tags.Private);
+        w.SetTag(["r1"], null);
+        Assert.NotEqual(CategoryTree.Spending, w.Row(0).SectionId);
+        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false, isTagOnly: true).Select(r => r.Id));
+    }
+
+    [Fact]
+    public void A_refund_filed_by_the_old_rule_counts_among_what_a_new_one_changes()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Takeaway, -10) with { Direction = "out" }]);
+        Assert.Equal((Takeaway, true), (w.Row(1).CategoryId, w.Row(1).IsRefundByRule));
+        Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, new HashSet<string> { "r0" }, w.Tree).Select(r => r.Id));
+
+        w.SetCategory(["r0"], Fuel);
+        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false).Select(r => r.Id));
+        // Only the tag: the refund has one to change too.
+        w.SetTag(["r0"], w.Row(1).Tag == Tags.Shared ? Tags.Private : Tags.Shared);
+        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false, isTagOnly: true).Select(r => r.Id));
+
+        // One that a rule of its own files is left to that.
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", CategoryTree.SeedId("Income", "Income", "Refunds"), -20) with { Direction = "in" }]);
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, new HashSet<string> { "r0" }, w.Tree));
+    }
+
+    [Fact]
+    public void A_preview_lists_a_refund_that_another_rule_takes()
+    {
+        using var w = TestWorkspace.With(On(1, 1, 5m, "QUIBBLE NORTH"));
+        var first = TestWorkspace.Rule("QUIBBLE", Takeaway, -10) with { Direction = "out" };
+        var second = TestWorkspace.Rule("NORTH", Fuel, -9) with { Direction = "out" };
+        w.SaveRules([first]);
+        var preview = RuleAnalysis.Preview(w.Input, w.Rows, [.. w.Rules, second], second.Id);
+        Assert.Equal((1, 1, 0), (preview.Matches.Count, preview.Stats.Matches, preview.Stats.Applies));
+    }
+
+    [Fact]
+    public void A_refund_shows_which_rule_took_it_from_another()
+    {
+        using var w = TestWorkspace.With(On(1, 1, 5m, "QUIBBLE NORTH"));
+        AppRule[] rules = [TestWorkspace.Rule("QUIBBLE", Takeaway, -10) with { Direction = "out" }, TestWorkspace.Rule("NORTH", Fuel, -9) with { Direction = "out" }];
+        w.SaveRules(rules);
+        var stats = RuleAnalysis.Analyse(w.Rows, w.Tree, w.Rules, RuleKind.Category);
+        Assert.Equal((1, 1), (stats[rules[0].Id].Matches, stats[rules[0].Id].Applies));
+        Assert.Equal((true, rules[0].Id), (stats[rules[1].Id].NeverApplies, stats[rules[1].Id].BlockedBy));
+    }
+
+    [Fact]
+    public void Questions_turned_off_stay_off_until_asked_for_again()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        Assert.True(w.IsAsked("a"));
+        w.StopAsking("a");
+        Assert.Equal((false, true), (w.IsAsked("a"), w.IsAsked("b")));
+        w.AskAgain(["a", "b"]);
+        Assert.True(w.IsAsked("a"));
     }
 
     [Fact]
@@ -113,10 +331,11 @@ public class TeachingTests
         using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(2, 1, -60m, "QUIBBLE"), On(2, 2, -70m, "QUIBBLE"), On(2, 3, 5m, "QUIBBLE"), On(2, 4, -5m, "BOOKNOOK"));
         w.SetCategory(["r2"], Takeaway);
         var chosen = new HashSet<string> { "r0" };
-        Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen).Select(r => r.Id));
-        w.SetCategory(["r1"], Fuel);
-        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen));
-        Assert.NotEmpty(Teaching.Others(w.Rows, w.Row(0).Tx, null, "Other", chosen));
+        // The money back as well: a rule for the payments takes it along.
+        Assert.Equal(["r1", "r3"], Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen, w.Tree).Select(r => r.Id).Order());
+        w.SetCategory(["r1", "r3"], Fuel);
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, null, chosen, w.Tree));
+        Assert.NotEmpty(Teaching.Others(w.Rows, w.Row(0).Tx, null, "Other", chosen, w.Tree));
     }
 
     [Fact]

@@ -32,6 +32,16 @@ public sealed class UndoStep
 
     /// <summary>What was written to rules, to tell whether another version of the app has changed them since.</summary>
     internal Dictionary<Entry, string?> RuleDocs { get; } = [];
+
+    /// <summary>A step that came just before and is taken back with this one, such as adding the category a row was then filed under.</summary>
+    internal UndoStep? Earlier { get; private set; }
+
+    public UndoStep With(UndoStep? earlier)
+    {
+        Earlier = earlier;
+        return this;
+    }
+
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -191,6 +201,30 @@ public sealed partial class Workspace : IDisposable
         set => SetSetting("splitLikeBefore", value ? null : "off");
     }
 
+    /// <summary>Whether spending is split into Shared and Private. Off hides both; what was tagged stays stored.</summary>
+    public bool SharesCosts
+    {
+        get => GetSetting("sharesCosts") != "no";
+        set => SetSetting("sharesCosts", value ? "yes" : "no");
+    }
+
+    /// <summary>Whether the user, on this PC or another, has said if they share costs.</summary>
+    public bool HasSaidSharesCosts => GetSetting("sharesCosts") is not null;
+
+    /// <summary>The percentage of income the user wants to invest each month, or null for no goal, as it is to begin with.</summary>
+    public int? InvestingGoal
+    {
+        get => int.TryParse(GetSetting("investingGoal"), CultureInfo.InvariantCulture, out var goal) && goal is > 0 and <= 100 ? goal : null;
+        set => SetSetting("investingGoal", value?.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The questions the user chose not to see again. Each is a setting of its own, so two PCs can each add one.</summary>
+    public bool IsAsked(string question) => GetSetting("ask:" + question) != "off";
+
+    public void StopAsking(string question) => SetSetting("ask:" + question, "off");
+
+    public void AskAgain(IEnumerable<string> questions) => Commit(questions.Select(q => Set<string>(Setting, "ask:" + q, "value", null)).ToList());
+
     /// <summary>The month each PC exported first in the trial, by when it did.</summary>
     public IEnumerable<(YearMonth Month, string Stamp)> FirstExports =>
         _store.Ids(Export).Select(id => (Month: Read<string>(Export, id, "month"), Stamp: _store.StampOf(new Entry(Export, id, "month"))!))
@@ -330,6 +364,25 @@ public sealed partial class Workspace : IDisposable
             }
         }
         Refresh(written);
+        if (step.Earlier is { } first)
+            UndoUnlessUsed(first);
+    }
+
+    /// <summary>Takes an added category out again, unless a row, a rule or another category needs it by now.</summary>
+    public void UndoUnlessUsed(UndoStep added)
+    {
+        if (!IsInUse(added))
+            Undo(added);
+    }
+
+    // Whether something has been filed under a category that a step added. Then it stays when the step is undone.
+    private bool IsInUse(UndoStep step)
+    {
+        var added = step.Previous.Where(p => p.Entry.Kind == Node && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
+        bool Is(string? id) => id is not null && added.Contains(id);
+        return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId)) == true)
+            || _rules.Values.Any(r => Is(r.CategoryId) || r.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(Is)))
+            || _nodes.Values.Any(n => Is(n.ParentId) && !added.Contains(n.Id));
     }
 
     private void Refresh(IReadOnlyList<Change> changes)

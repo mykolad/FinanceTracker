@@ -71,10 +71,14 @@ internal static class DebugCapture
                 await Task.Delay(700);
                 break;
             case "quit":
-                window.Close();
+                // As the user closes it: Close alone doesn't say that the window is closing.
+                SendMessage(window.Handle, 0x0010, 0, 0);
                 break;
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessage(IntPtr window, uint message, nint wParam, nint lParam);
 
     private static async Task SaveAsync(FrameworkElement root, string path)
     {

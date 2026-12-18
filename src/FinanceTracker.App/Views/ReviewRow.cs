@@ -20,7 +20,7 @@ public sealed class ChoiceChip
         var tree = AppServices.Workspace.Tree;
         var currency = row.Row.Tx.Currency;
         string Name(string? id) => tree.Leaf(id)?.Name ?? Categorizer.UncategorizedCategory;
-        string Tagged(string? tag) => tag is null ? "" : $", {tag}";
+        string Tagged(string? tag) => tag is null || !AppServices.Workspace.SharesCosts ? "" : $", {tag}";
         Label = (choice.IsSplit ? $"Split {string.Join(" + ", choice.Split.Select(l => Money.Format(Math.Abs(l.Amount), currency)))}" : Name(choice.CategoryId) + Tagged(choice.Tag))
             + (choice.Times > 1 ? $" · {choice.Times}×" : "");
         Details = choice.IsSplit
@@ -38,10 +38,44 @@ public sealed class ChoiceChip
     public string Spoken => $"File as {Details}";
 }
 
+/// <summary>What stands above a merchant's rows: who it is, and what its buttons would do right now.</summary>
+public sealed class GroupHeader
+{
+    internal static readonly GroupHeader None = new();
+
+    public string Title { get; init; } = "";
+    public string Sum { get; init; } = "";
+    public string More { get; init; } = "";
+
+    /// <summary>Null when only some of the rows are ticked.</summary>
+    public bool? IsTicked { get; init; } = false;
+    public bool HasTicks { get; init; }
+
+    /// <summary>"All 4 rows:" or "2 of 4 ticked:".</summary>
+    public string Scope { get; init; } = "";
+
+    /// <summary>All of it looks like transfers to the user's own account, which is then what is asked.</summary>
+    public bool IsTransfer { get; init; }
+    public string Confirm { get; init; } = "";
+
+    public string TickName => $"Tick all rows of {Title}";
+    public string CategoryTip { get; init; } = "";
+    public string SharedTip { get; init; } = "";
+    public string PrivateTip { get; init; } = "";
+    public string ConfirmTip { get; init; } = "";
+
+    public Visibility HasMore => Ui.Show(More != "");
+    public Visibility CanClear => Ui.Show(HasTicks);
+    public Visibility HasActions => Ui.Show(!IsTransfer);
+    public Visibility AsksTransfer => Ui.Show(IsTransfer);
+    public Visibility HasTagActions => Ui.Show(!IsTransfer && AppServices.Workspace.SharesCosts);
+}
+
 /// <summary>Column widths shared by every row: on a narrow window the account moves under the description.</summary>
 public sealed partial class ReviewLayout : ObservableObject
 {
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TagWidth))]
     public partial bool IsNarrow { get; set; }
 
     /// <summary>Rows are grouped by merchant and can be ticked to set them together.</summary>
@@ -55,15 +89,25 @@ public sealed partial class ReviewLayout : ObservableObject
     [ObservableProperty]
     public partial GridLength AccountWidth { get; set; } = new(92);
 
+    /// <summary>Whether spending is split into Shared and Private at all.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TagWidth), nameof(HasTags))]
+    public partial bool SharesCosts { get; set; } = true;
+
+    public GridLength TagWidth => new(!SharesCosts ? 0 : IsNarrow ? 76 : 158);
+    public Visibility HasTags => Ui.Show(SharesCosts);
+
     [ObservableProperty]
     public partial double DescriptionWidth { get; set; } = 300;
 
     public void Fit(double pageWidth)
     {
+        if (pageWidth == 0)
+            return;
         IsNarrow = pageWidth < 1040;
         AccountWidth = new GridLength(IsNarrow ? 0 : 92);
         // What the fixed columns, the gaps and the margins leave.
-        DescriptionWidth = Math.Max(120, pageWidth - 734 - AccountWidth.Value);
+        DescriptionWidth = Math.Max(120, pageWidth - 618 - AccountWidth.Value - TagWidth.Value);
     }
 }
 
@@ -94,7 +138,7 @@ public sealed partial class ReviewRow : ObservableObject
     public string Date => Ui.ShortDate(Row.Tx.Date) + (Row.Tx.Date.Year == AppServices.Month.Year ? "" : $"\n{Row.Tx.Date.Year}");
     public string Description => Row.Tx.Description;
     public string Account => Row.Tx.Account;
-    public string Amount => Money.Format(Row.Tx.Amount, Row.Tx.Currency);
+    public string Amount => Money.Signed(Row.Tx.Amount, Row.Tx.Currency);
     public Style AmountStyle => Ui.Style(Row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
     /// <summary>Room for the description, less the pair's label next to it.</summary>
     public double NameWidth(double width) => Row.PairId is null ? width : width - 72;
@@ -124,8 +168,8 @@ public sealed partial class ReviewRow : ObservableObject
     public string CategoryName => $"Category: {CategoryPath}. Change";
     public Visibility IsUncategorized => Ui.Show(Row is { CategoryId: null, IsSplit: false, LikelyTransfer: null });
 
-    public Visibility HasTag => Ui.Show(!Row.IsTransfer && !Row.IsSplit);
-    public Visibility HasNoTag => Ui.Show(Row.IsTransfer || Row.IsSplit);
+    public Visibility HasTag => Ui.Show(Layout.SharesCosts && !Row.IsTransfer && !Row.IsSplit);
+    public Visibility HasNoTag => Ui.Show(Layout.SharesCosts && (Row.IsTransfer || Row.IsSplit));
     public string NoTagText => Row.IsSplit ? "Per line" : "Not tagged";
     public bool IsShared => Row.Tag == Tags.Shared;
     public bool IsPrivate => Row.Tag == Tags.Private;
@@ -153,7 +197,7 @@ public sealed partial class ReviewRow : ObservableObject
     {
         get
         {
-            var tag = Row.IsTransfer || Row.IsSplit || Row.Tag is null ? ""
+            var tag = !Layout.SharesCosts || Row.IsTransfer || Row.IsSplit || Row.Tag is null ? ""
                 : Row.IsUserTag ? $" You tagged it {Row.Tag}."
                 : Row.TagRuleName != "" ? $" Tagged {Row.Tag} by rule '{Row.TagRuleName}'." : "";
             return Row.Reason.TrimEnd('.') + (Row.Reason == "" ? "" : ".") + tag;
@@ -189,30 +233,26 @@ public sealed partial class ReviewRow : ObservableObject
     /// <summary>A tick was set or taken away, which changes what the group's buttons apply to.</summary>
     public event EventHandler? TickChanged;
 
-    /// <summary>On a group's first row: "Only the 2 ticked:" when some are, as the buttons then apply to those.</summary>
-    [ObservableProperty]
-    public partial string TickedText { get; set; } = "";
-
-    /// <summary>"RIVERSTOP · 5 rows · −82.10 €" on the first row of a merchant's group, else empty.</summary>
+    /// <summary>On the first row of a merchant's group, what stands above it.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasGroup))]
-    public partial string GroupTitle { get; set; } = "";
+    public partial GroupHeader Header { get; set; } = GroupHeader.None;
 
-    public Visibility HasGroup => Ui.Show(GroupTitle != "");
+    public Visibility HasGroup => Ui.Show(Header != GroupHeader.None);
 
-    /// <summary>"Show all 55" while only the first rows of the group are shown, else empty.</summary>
+    /// <summary>The question whether these are transfers is asked above the group, for all of it.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasGroupMore))]
-    public partial string GroupMore { get; set; } = "";
-
-    public Visibility HasGroupMore => Ui.Show(GroupMore != "");
+    [NotifyPropertyChangedFor(nameof(IsLikelyTransfer), nameof(IsLikelyInGroup))]
+    public partial bool IsAskedInGroup { get; set; }
 
     // ----------------------------------------------------------------- transfers
 
     public string PairId => Row.PairId ?? "";
     public Visibility HasPair => Ui.Show(Row.PairId is not null);
     public Visibility IsOneSided => Ui.Show(Row.IsOneSided);
-    public Visibility IsLikelyTransfer => Ui.Show(Row.LikelyTransfer is not null && Row.NeedsReview);
+    public Visibility IsLikelyTransfer => Ui.Show(IsLikely && !IsAskedInGroup);
+    public Visibility IsLikelyInGroup => Ui.Show(IsLikely && IsAskedInGroup);
+    internal bool IsLikely => Row.LikelyTransfer is not null && Row.NeedsReview;
     public string LikelyReason => Row.LikelyTransfer ?? "";
 
     // ---------------------------------------------------- what follows a change
@@ -230,6 +270,7 @@ public sealed partial class ReviewRow : ObservableObject
     internal string? NewRuleId { get; private set; }
     private bool _isAsking;
 
+    public string InfoTitle { get; private set; } = "";
     public string InfoText { get; private set; } = "";
     public Visibility HasInfo => Ui.Show(InfoText != "");
     public Visibility IsAsking => Ui.Show(_isAsking);
@@ -240,20 +281,23 @@ public sealed partial class ReviewRow : ObservableObject
     public string RelatedLabel => Related.Count == 1 ? $"'{Related[0].Name}' too?" : $"{Related.Count:N0} similar names too?";
     public InfoBarSeverity InfoSeverity => _isAsking ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
 
-    internal void Ask(string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, bool isTagOnly, UndoStep change)
+    internal void Ask(string title, string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, bool isTagOnly, UndoStep change)
     {
+        InfoTitle = title;
         (_isAsking, InfoText, AskLabel, Similar, IsForLater, IsTagOnly, Related, LastChange, NewRuleId) = (true, text, label, similar, isForLater, isTagOnly, [], change, null);
         OnPropertyChanged(string.Empty);
     }
 
     internal void Say(string text, UndoStep change, string? newRuleId = null, IReadOnlyList<RelatedMerchant>? related = null)
     {
+        InfoTitle = "";
         (_isAsking, InfoText, Similar, Related, LastChange, NewRuleId) = (false, text, [], related ?? [], change, newRuleId);
         OnPropertyChanged(string.Empty);
     }
 
     internal void ClearInfo()
     {
+        InfoTitle = "";
         (_isAsking, InfoText, Similar, Related, LastChange, NewRuleId) = (false, "", [], [], null, null);
         OnPropertyChanged(string.Empty);
     }

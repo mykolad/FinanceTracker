@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.Categorization;
@@ -10,41 +9,8 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Documents;
 
 namespace FinanceTracker.App.Views;
-
-/// <summary>A rule in the list, as a sentence.</summary>
-public sealed class RuleCard
-{
-    internal RuleCard(AppRule rule, int number, RuleStats? stats, bool isSelected, bool isNew)
-    {
-        var tree = AppServices.Workspace.Tree;
-        Rule = rule;
-        Number = number.ToString();
-        CardStyle = Ui.Style(isSelected ? "SelectedRuleCardStyle" : "RuleCardStyle");
-        Sentence = RuleText.Sentence(rule, tree, Money.Base);
-        Matches = stats is null ? "" : $"Matches {Ui.Rows(stats.Applies)}";
-        (Badge, BadgeStyle) = isNew ? ("New · not saved", Ui.Style("PillStyle"))
-            : rule.NeedsNewerApp ? ("Update needed", Ui.Style("CautionPillStyle"))
-            : stats is { NeverApplies: true } ? ("Never applies", Ui.Style("CautionPillStyle"))
-            : RuleAnalysis.NeedsOwnName(rule, tree) ? ("Check wording", Ui.Style("CautionPillStyle"))
-            : rule.Learned ? ("Learned", Ui.Style("PillStyle")) : ("", Ui.Style("PillStyle"));
-    }
-
-    internal AppRule Rule { get; }
-    internal IReadOnlyList<SentencePart> Sentence { get; }
-    public string Number { get; }
-    public string Name => Rule.Name == "" ? "New rule" : Rule.Name;
-    public string Matches { get; }
-    public string Badge { get; }
-    public Style BadgeStyle { get; }
-    public Visibility HasBadge => Ui.Show(Badge != "");
-    public Style CardStyle { get; }
-
-    // What Narrator reads for the card.
-    public override string ToString() => $"Rule {Number}, {Name}. {string.Concat(Sentence.Select(p => p.Text))}. {Matches}. {Badge}";
-}
 
 /// <summary>A row the edited rule matches: where it is now, and where it goes.</summary>
 public sealed class PreviewRow
@@ -59,6 +25,8 @@ public sealed class PreviewRow
         var (now, then) = (Place(before), Place(after));
         Now = now == then ? $"{now} · no change" : $"{now} → ";
         After = now == then ? "" : then;
+        if (now == then && after.NeedsReview != before.NeedsReview)
+            (Now, After) = ($"{now} → ", after.NeedsReview ? "needs your review" : "no review needed");
         Full = Now + After;
     }
 
@@ -70,15 +38,15 @@ public sealed class PreviewRow
     public string Full { get; }
 }
 
-public sealed partial class RulesView : UserControl
+/// <summary>A rule's conditions and where it files, with what it would change. Hosted by the card of the rule's category.</summary>
+public sealed partial class RuleEditor : UserControl
 {
-    private const int PreviewListed = 8;
+    private const int PreviewListed = 5;
     private const string LeaveText = "Leave Uncategorized";
 
     private sealed record ConditionRow(Grid View, ComboBox Field, ComboBox Op, TextBox Words);
 
     private readonly List<ConditionRow> _conditions = [];
-    private readonly ObservableCollection<RuleCard> _cards = [];
     private readonly DispatcherQueueTimer _previewTimer;
     private AppRule? _draft;
     private bool _isNew;
@@ -89,13 +57,10 @@ public sealed partial class RulesView : UserControl
     private bool _needsCategory;
     private int _previewNumber;
     private RuleStats? _draftStats;
-    private UndoStep? _undo;
-    private IReadOnlyDictionary<string, RuleStats> _stats = new Dictionary<string, RuleStats>();
 
-    public RulesView()
+    public RuleEditor()
     {
         InitializeComponent();
-        Cards.ItemsSource = _cards;
         Direction.ItemsSource = RuleText.Directions.Select(d => d.Label).ToList();
         FromBox.PlaceholderText = Money.ForBox(0);
         FileAs.Options = new PickerOptions(AllowUncategorized: true);
@@ -110,118 +75,69 @@ public sealed partial class RulesView : UserControl
             Edited();
         };
         WhenCategory.Picked += (_, _) => Edited();
+        // A closed bar still takes the space between its neighbours.
+        foreach (var bar in new[] { NeverBar, WordingBar })
+        {
+            bar.Visibility = Ui.Show(bar.IsOpen);
+            bar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => bar.Visibility = Ui.Show(bar.IsOpen));
+        }
         _previewTimer = DispatcherQueue.CreateTimer();
         _previewTimer.Interval = TimeSpan.FromMilliseconds(250);
         _previewTimer.IsRepeating = false;
         _previewTimer.Tick += async (_, _) => await PreviewAsync();
     }
 
+    /// <summary>The rule was saved or deleted: what to say, and how to take it back.</summary>
+    internal event Action<AppRule, string, UndoStep>? Done;
+
+    internal event Action? Cancelled;
+
     private static Workspace Data => AppServices.Workspace;
 
-    private RuleKind Kind => TagKind.IsChecked == true ? RuleKind.Tag : RuleKind.Category;
+    internal AppRule? Draft => _draft;
 
-    internal void Open(RulesRequest request)
+    internal bool IsNew => _isNew;
+
+    /// <summary>Something is written that would be lost.</summary>
+    internal bool IsUnsaved => _draft is not null && (_isNew || _isDirty || HasUnreadAmount);
+
+    // Something is typed in an amount box that isn't in the rule, as it isn't a number.
+    private bool HasUnreadAmount => (FromBox.Text != "" && _draft?.AmountMin is null) || (ToBox.Text != "" && _draft?.AmountMax is null);
+
+    internal RuleEditorState? Save() => _draft is null ? null : new(_draft, _isNew, _isDirty || HasUnreadAmount, _needsCategory, FromBox.Text, ToBox.Text);
+
+    internal void Restore(RuleEditorState state)
     {
-        FromReviewBar.IsOpen = false;
-        if (request.FromRow is { } row)
-        {
-            CategoryKind.IsChecked = true;
-            var rule = RuleAnalysis.FromRow(row, Data.TopOrder(RuleKind.Category), learned: false) ?? GenericFromRow(row);
-            Start(rule, isNew: true);
-            FromReviewBar.Title = $"New rule from {Merchant.Text(row.Tx)}, {Ui.ShortDate(row.Tx.Date)}";
-            FromReviewBar.IsOpen = true;
-        }
-        else if (Data.Rules.FirstOrDefault(r => r.Id == request.RuleId) is { } rule)
-        {
-            (rule.Kind == RuleKind.Tag ? TagKind : CategoryKind).IsChecked = true;
-            Start(rule, isNew: false);
-        }
-        Refresh();
-        if (_draft is not null && _cards.FirstOrDefault(c => c.Rule.Id == _draft.Id) is { } card)
-            DispatcherQueue.TryEnqueue(() => Cards.ScrollIntoView(card));
+        Start(state.Draft, state.IsNew);
+        (_isDirty, _needsCategory) = (state.IsDirty, state.NeedsCategory);
+        (FromBox.Text, ToBox.Text) = (state.From, state.To);
+        Advanced.IsExpanded |= state.From + state.To != "";
+        FileAs.EmptyText = _needsCategory ? "Choose a category" : LeaveText;
     }
 
-    // The bank's wording is all there is to go by: still worth a start, with the warning showing.
-    private static AppRule GenericFromRow(LedgerRow row) => new()
+    /// <summary>The data has changed. An edit in progress stays; a rule changed elsewhere is shown as it is now.</summary>
+    internal void Refresh()
     {
-        Id = AppRule.NewId(),
-        Name = row.Tx.Description,
-        Order = Data.TopOrder(RuleKind.Category),
-        Conditions = [new RuleCondition { Field = RuleFields.Description, Op = RuleOps.Is, Values = [row.Tx.Description] }],
-        Direction = row.Tx.Amount < 0 ? "out" : "in",
-        CategoryId = row.CategoryId,
-    };
-
-    /// <summary>Shows the rules as they are now, keeping an edit in progress.</summary>
-    public void Refresh()
-    {
-        if (_draft is null || (!_isNew && Data.Rules.All(r => r.Id != _draft.Id)) || _draft.Kind != Kind)
-        {
-            var first = LedgerBuilder.InOrder(Data.Rules, Kind).FirstOrDefault();
-            if (first is null)
-                _draft = null;
-            else
-                Start(first, isNew: false);
-        }
-        else if (!_isDirty && !_isNew)
-        {
-            // Changed elsewhere, such as on another PC: the boxes have to show it too, or the next
-            // edit would write the old conditions back.
-            var stored = Data.Rules.First(r => r.Id == _draft.Id);
-            if (!stored.SameAs(_draft))
-                Start(stored, isNew: false);
-        }
-        _stats = RuleAnalysis.Analyse(Data.Rows, Data.Tree, Data.Rules, Kind);
-        CategoryKind.Content = $"Category rules ({Data.Rules.Count(r => r.Kind == RuleKind.Category)})";
-        TagKind.Content = $"Shared/Private rules ({Data.Rules.Count(r => r.Kind == RuleKind.Tag)})";
-        ShowCards();
+        // Or the next edit would write the old conditions back.
+        if (_draft is { } draft && !_isDirty && !_isNew && Data.Rules.FirstOrDefault(r => r.Id == draft.Id) is { } stored && !stored.SameAs(draft))
+            Start(stored, isNew: false);
         _previewTimer.Start();
     }
 
-    private void ShowCards()
-    {
-        Pane.Visibility = Ui.Show(_draft is not null);
-        NoRules.Visibility = Ui.Show(_draft is null);
-        NoRules.Text = Kind == RuleKind.Tag ? "No rules yet. Rows get the tag their category usually has." : "No rules yet.";
-        var words = SearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var cards = LedgerBuilder.InOrder(WithDraft(), Kind)
-            .Select((rule, i) => new RuleCard(rule, i + 1, rule.Id == _draft?.Id ? _draftStats ?? _stats.GetValueOrDefault(rule.Id) : _stats.GetValueOrDefault(rule.Id),
-                rule.Id == _draft?.Id, _isNew && rule.Id == _draft?.Id))
-            .Where(c => words.All(w => c.ToString().Contains(w, StringComparison.CurrentCultureIgnoreCase)))
-            .ToList();
-        // In place, one by one: refilling the list would scroll it back to the top on every keystroke.
-        for (var i = 0; i < cards.Count; i++)
-        {
-            if (i >= _cards.Count)
-                _cards.Add(cards[i]);
-            else if (_cards[i].ToString() != cards[i].ToString() || _cards[i].CardStyle != cards[i].CardStyle || _cards[i].Rule != cards[i].Rule)
-                _cards[i] = cards[i];
-        }
-        while (_cards.Count > cards.Count)
-            _cards.RemoveAt(_cards.Count - 1);
-        // While a search hides some, an order by dragging wouldn't say where the hidden ones go.
-        Cards.CanDragItems = Cards.CanReorderItems = words.Length == 0;
-    }
+    /// <summary>The rule got another place in the order while it was being changed.</summary>
+    internal void MoveTo(double order) => _draft = _draft is null ? null : _draft with { Order = order };
+
+    internal void FocusName() => NameBox.Focus(FocusState.Programmatic);
 
     private List<AppRule> WithDraft() =>
         _draft is null ? Data.Rules.ToList() : [.. Data.Rules.Where(r => r.Id != _draft.Id), _draft];
 
     // ------------------------------------------------------------------ the editor
 
-    private void StartNew() => Start(new AppRule
-    {
-        Id = AppRule.NewId(),
-        Kind = Kind,
-        Order = Data.TopOrder(Kind),
-        Conditions = Kind == RuleKind.Category ? [new RuleCondition()] : [],
-        Direction = Kind == RuleKind.Category ? "out" : null,
-        Tag = Kind == RuleKind.Tag ? Tags.Shared : null,
-    }, isNew: true);
-
-    private void Start(AppRule rule, bool isNew)
+    /// <summary>Shows a rule. One that isn't new is as saved until something is changed.</summary>
+    internal void Start(AppRule rule, bool isNew)
     {
         (_draft, _isNew, _isDirty, _draftStats) = (rule, isNew, false, null);
-        SavedBar.IsOpen = false;
         _isFilling = true;
         NameBox.Text = rule.Name;
         var isTag = rule.Kind == RuleKind.Tag;
@@ -345,7 +261,6 @@ public sealed partial class RulesView : UserControl
         }
         _draft = rule;
         _isDirty = true;
-        SavedBar.IsOpen = false;
         _previewTimer.Start();
     }
 
@@ -365,8 +280,7 @@ public sealed partial class RulesView : UserControl
         if (_draft is not { } rule)
             return;
         var number = ++_previewNumber;
-        var position = LedgerBuilder.InOrder(WithDraft(), rule.Kind).ToList().FindIndex(r => r.Id == rule.Id) + 1;
-        PaneTitle.Text = _isNew ? "New rule" : $"Edit rule {position}";
+        PaneTitle.Text = _isNew ? "New rule" : "Edit rule";
         var problem = Problem(rule);
         AdvancedProblem.Text = problem ?? "";
         // A condition with no words would never hold, which nobody means.
@@ -381,7 +295,6 @@ public sealed partial class RulesView : UserControl
             DiffBar.Severity = InfoBarSeverity.Informational;
             DiffBar.Message = problem ?? "Enter the words to look for to see which rows match.";
             PreviewCard.Visibility = MoreText.Visibility = Visibility.Collapsed;
-            ShowCards();
             return;
         }
 
@@ -392,7 +305,6 @@ public sealed partial class RulesView : UserControl
             return;
 
         _draftStats = preview.Stats;
-        ShowCards();
         var blocker = preview.Stats.BlockedBy is { } id ? rules.FirstOrDefault(r => r.Id == id) : null;
         NeverBar.IsOpen = blocker is not null;
         if (blocker is not null)
@@ -462,139 +374,22 @@ public sealed partial class RulesView : UserControl
             return;
         var before = Data.Rows.ToDictionary(r => r.Id);
         (_isNew, _isDirty) = (false, false);
-        _undo = Data.SaveRules([rule]);
+        var undo = Data.SaveRules([rule]);
         var changed = Data.Rows.Count(r => !before[r.Id].IsFiledLike(r));
-        DeleteButton.Visibility = Visibility.Visible;
-        SavedBar.Message = $"Saved. {Ui.Rows(changed)} updated.";
-        SavedBar.IsOpen = true;
-        Refresh();
+        Done?.Invoke(rule, $"Saved. {Ui.Rows(changed)} updated.", undo);
     }
 
-    private void OnUndo(object sender, RoutedEventArgs e)
+    private void OnCancel(object sender, RoutedEventArgs e) => Cancelled?.Invoke();
+
+    private async void OnDelete(object sender, RoutedEventArgs e)
     {
-        SavedBar.IsOpen = false;
-        if (_undo is not { } undo)
+        if (_draft is not { } rule || !await Question.DeleteRule.AskAsync($"Delete the rule '{rule.Name}'?", "Payments it files go back to what other rules, or your earlier choices, say. What you filed yourself stays.", "Delete"))
             return;
-        _undo = null;
-        var id = _draft?.Id;
-        _draft = null;
-        Data.Undo(undo);
-        if (Data.Rules.FirstOrDefault(r => r.Id == id) is { } rule)
-            Start(rule, isNew: false);
-        Refresh();
-    }
-
-    private void OnCancel(object sender, RoutedEventArgs e)
-    {
-        var id = _draft?.Id;
-        _draft = null;
         _isDirty = _isNew = false;
-        if (Data.Rules.FirstOrDefault(r => r.Id == id) is { } rule)
-            Start(rule, isNew: false);
-        Refresh();
-    }
-
-    private void OnDelete(object sender, RoutedEventArgs e)
-    {
-        if (_draft is not { } rule)
-            return;
-        _draft = null;
-        _isDirty = false;
-        var undo = Data.DeleteRule(rule.Id);
-        Refresh();
-        _undo = undo;
-        SavedBar.Message = $"Deleted rule '{rule.Name}'.";
-        SavedBar.IsOpen = true;
-    }
-
-    private void OnAdd(object sender, RoutedEventArgs e)
-    {
-        StartNew();
-        Refresh();
-        NameBox.Focus(FocusState.Programmatic);
-        if (_cards.Count > 0)
-            Cards.ScrollIntoView(_cards[0]);
-    }
-
-    private void OnCardClick(object sender, ItemClickEventArgs e)
-    {
-        var card = (RuleCard)e.ClickedItem;
-        if (card.Rule.Id == _draft?.Id)
-            return;
-        Start(card.Rule, isNew: false);
-        Refresh();
-    }
-
-    private void OnReordered(ListViewBase sender, DragItemsCompletedEventArgs args)
-    {
-        // A new rule isn't saved yet, so it keeps its place through its order alone.
-        var ids = _cards.Select(c => c.Rule.Id).ToList();
-        if (_isNew && _draft is not null)
-            _draft = _draft with { Order = ids.IndexOf(_draft.Id) - 0.5 };
-        var undo = Data.Reorder(ids);
-        if (undo.IsEmpty)
-            return;
-        if (!_isNew && _draft is not null)
-            _draft = _draft with { Order = ids.IndexOf(_draft.Id) };
-        _undo = undo;
-        SavedBar.Message = "Order saved.";
-        SavedBar.IsOpen = true;
-        Refresh();
-    }
-
-    private void OnKindChanged(object sender, RoutedEventArgs e)
-    {
-        _draft = null;
-        _isNew = _isDirty = false;
-        FromReviewBar.IsOpen = false;
-        Refresh();
-    }
-
-    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ShowCards();
-
-    private void OnBackToReview(object sender, RoutedEventArgs e) => App.MainWindow.Go("review");
-
-    // ------------------------------------------------------------------- sentences
-
-    private void OnSentenceLoaded(object sender, RoutedEventArgs e) => ShowSentence((TextBlock)sender);
-
-    // The list reuses its elements for other rules as it scrolls.
-    private void OnSentenceContextChanged(FrameworkElement sender, DataContextChangedEventArgs args) => ShowSentence((TextBlock)sender);
-
-    private static void ShowSentence(TextBlock block)
-    {
-        if ((block.DataContext ?? block.Tag) is not RuleCard card)
-            return;
-        block.Inlines.Clear();
-        foreach (var part in card.Sentence)
-            block.Inlines.Add(new Run { Text = part.Text, FontWeight = part.IsToken ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal });
+        Done?.Invoke(rule, $"Deleted rule '{rule.Name}'.", Data.DeleteRule(rule.Id));
     }
 
 #if DEBUG
-    public async Task DebugStepAsync(string step)
-    {
-        if (step == "tags")
-        {
-            TagKind.IsChecked = true;
-            OnKindChanged(this, new RoutedEventArgs());
-        }
-        else if (step == "save")
-        {
-            OnSave(this, new RoutedEventArgs());
-        }
-        else if (step == "never")
-        {
-            // A rule under a wider one that takes all its rows.
-            var wide = LedgerBuilder.InOrder(Data.Rules, RuleKind.Category).First(r => r.Name == "Groceries");
-            Start(new AppRule { Id = AppRule.NewId(), Name = "Lidl only", Order = wide.Order + 0.5, Direction = "out", CategoryId = wide.CategoryId, Conditions = [new RuleCondition { Field = RuleFields.Description, Values = ["LIDL"] }] }, isNew: true);
-            Refresh();
-        }
-        else if (step == "wording")
-        {
-            Start(new AppRule { Id = AppRule.NewId(), Name = "Mobile payments to me", Order = Data.TopOrder(RuleKind.Category), CategoryId = CategoryTree.OwnAccounts, Conditions = [new RuleCondition { Field = RuleFields.Description, Op = RuleOps.Contains, Values = ["MOBILE PAYMENT"] }] }, isNew: true);
-            Refresh();
-        }
-        await Task.Delay(900);
-    }
+    internal void DebugSave() => OnSave(this, new RoutedEventArgs());
 #endif
 }

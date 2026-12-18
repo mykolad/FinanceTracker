@@ -160,8 +160,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     public HistoryPage()
     {
         InitializeComponent();
-        (_tag switch { Tags.Shared => SharedTag, Tags.Private => PrivateTag, _ => AllTags }).IsChecked = true;
-        (_view switch { "accounts" => AccountsView, "transactions" => TransactionsView, _ => CategoriesView }).IsChecked = true;
+        ShowChoices();
         Refresh();
         Data.Changed += OnDataChanged;
         StoreLicense.Changed += OnDataChanged;
@@ -172,20 +171,31 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         };
     }
 
+    private void ShowChoices()
+    {
+        (_tag switch { Tags.Shared => SharedTag, Tags.Private => PrivateTag, _ => AllTags }).IsChecked = true;
+        (_view switch { "accounts" => AccountsView, "transactions" => TransactionsView, _ => CategoriesView }).IsChecked = true;
+    }
+
     private static Workspace Data => AppServices.Workspace;
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
     private static bool MayShow(YearMonth from) => TrialAllowance.MayShowHistory(from, Data.Months[0], StoreLicense.IsPurchased);
 
-    // The range, month and view are kept while the app runs anyway; these two are per visit.
-    public object SaveViewState() => (_selected, _account);
+    private sealed record ViewState(string? Range, string? Tag, YearMonth? PickedFrom, string View, string? Selected, string? Account, string? Currency);
+
+    public string SaveViewState() => ViewStates.Write(new ViewState(_rangeName, _tag, _pickedFrom, _view, _selected, _account?.Name, _account?.Currency));
 
     public YearMonth ShownMonth => AppServices.Month;
 
-    public void RestoreViewState(object state)
+    public void RestoreViewState(string state)
     {
-        (_selected, _account) = ((string?, (string, string)?))state;
+        if (ViewStates.Read<ViewState>(state) is not { } view)
+            return;
+        (_rangeName, _tag, _pickedFrom, _view, _selected) = (view.Range, view.Tag, view.PickedFrom, view.View, view.Selected);
+        _account = view is { Account: { } account, Currency: { } currency } ? (account, currency) : null;
+        ShowChoices();
         Refresh();
     }
 
@@ -193,8 +203,14 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     {
         _ranges = HistoryRange.For(Data.Months);
         var hasData = _ranges.Count > 0;
+        if (!Data.SharesCosts)
+        {
+            _tag = null;
+            AllTags.IsChecked = true;
+        }
         Empty.Visibility = Ui.Show(!hasData);
-        Body.Visibility = Subtitle.Visibility = TagChoice.Visibility = Ranges.Visibility = Ui.Show(hasData);
+        Body.Visibility = Subtitle.Visibility = Ranges.Visibility = Ui.Show(hasData);
+        TagChoice.Visibility = Ui.Show(hasData && Data.SharesCosts);
         Foot.Visibility = Visibility.Collapsed;
         if (!hasData)
             return;
@@ -265,7 +281,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             {
                 One("Income", picked.Income, history.Income),
                 One("Spending", picked.Spending, history.Spending, isOutflow: true),
-                One("Investments", picked.Investments, history.Investments, isOutflow: true),
+                One("Invested", -picked.Investments, -history.Investments),
                 One("Net", picked.Net, history.Net),
             };
             return;
@@ -280,7 +296,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         {
             Kpi("Income", history.Income, before?.Income),
             Kpi("Spending", history.Spending, before?.Spending, isOutflow: true),
-            Kpi("Investments", history.Investments, before?.Investments, isOutflow: true),
+            Kpi("Invested", -history.Investments, -before?.Investments),
             Kpi("Net (excl. transfers)", history.Net, before?.Net),
         };
     }
@@ -335,11 +351,16 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         var history = _history!;
         var line = _selected is { } id ? history.Find(id) : null;
         var split = line?.Periods ?? history.Periods.Select(p => p.Split).ToList();
+        // Spending as one amount, when it isn't split into Shared and Private.
+        if (!Data.SharesCosts)
+            split = split.Select(s => new SpendingSplit(s.Total, 0, 0)).ToList();
+        SharedLegendText.Text = Data.SharesCosts ? "Shared spending" : "Spending";
+        SharedLegendMark.Style = Ui.Style(Data.SharesCosts ? "SharedBarStyle" : "SpendBarStyle");
         ChartTitle.Text = $"{line?.Name ?? "Income and spending"} per {(history.IsByYear ? "year" : "month")}";
         AllSpending.Visibility = Ui.Show(line is not null);
         IncomeLegend.Visibility = Ui.Show(line is null);
         SharedLegend.Visibility = Ui.Show(_tag != Tags.Private);
-        PrivateLegend.Visibility = Ui.Show(_tag != Tags.Shared);
+        PrivateLegend.Visibility = Ui.Show(Data.SharesCosts && _tag != Tags.Shared);
         UntaggedLegend.Visibility = Ui.Show(split.Any(s => s.Untagged != 0));
 
         Chart.Show(history.Periods.Select((p, i) =>
@@ -356,7 +377,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private static string Spent(SpendingSplit split)
     {
         var parts = new[] { ("Shared", split.Shared), ("Private", split.Private), ("not tagged", split.Untagged) }.Where(p => p.Item2 != 0).ToList();
-        return $"{Money.Base(split.Total)} spent" + (parts.Count == 0 ? "" : $" ({string.Join(", ", parts.Select(p => $"{Money.Base(p.Item2)} {p.Item1}"))})");
+        return $"{Money.Base(split.Total)} spent" + (parts.Count == 0 || !Data.SharesCosts ? "" : $" ({string.Join(", ", parts.Select(p => $"{Money.Base(p.Item2)} {p.Item1}"))})");
     }
 
     // Picking the picked one again goes back to the whole range.

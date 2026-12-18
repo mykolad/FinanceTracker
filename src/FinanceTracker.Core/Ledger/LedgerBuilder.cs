@@ -89,6 +89,7 @@ public static class LedgerBuilder
             RuleName = keepsRow ? row.RuleName : "",
             RuleId = keepsRow ? row.RuleId : "",
             RuleChangedAt = keepsRow ? row.RuleChangedAt : "",
+            IsRefundByRule = row.IsRefundByRule,
             TagRuleName = keepsRow ? row.TagRuleName : "",
             IsUserTag = row.IsUserTag,
             Suggestion = row.Suggestion,
@@ -122,18 +123,23 @@ public static class LedgerBuilder
         var reason = userChose ? "You chose this category." : isLost ? "The category you chose was deleted." : "";
         var ruleName = "";
         var (ruleId, ruleChangedAt) = ("", "");
+        var isRefundByRule = false;
         var confidence = Confidence.High;
 
         if (!userChose && !isLeftOpen)
         {
-            if (categoryRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, null))?.Rule is { } rule)
+            var matched = categoryRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, null))?.Rule;
+            // Money back from a shop goes where the shop's payments go, when nothing is said about it.
+            var refunded = matched is null ? categoryRules.FirstOrDefault(r => r.MatchesRefund(matcher, tx, tree, null))?.Rule : null;
+            if ((matched ?? refunded) is { } rule)
             {
                 // A rule with no category leaves the row Uncategorized on purpose, so that also
                 // keeps a suggestion out: the user asked to decide these by hand.
                 categoryId = tree.Leaf(rule.CategoryId)?.Id;
                 ruleName = rule.Name;
                 (ruleId, ruleChangedAt) = (rule.Id, rule.ChangedAt);
-                reason = $"{(rule.Learned ? "Learned rule" : "Rule")} '{rule.Name}'";
+                isRefundByRule = refunded is not null;
+                reason = $"{(rule.Learned ? "Learned rule" : "Rule")} '{rule.Name}'{(refunded is null ? "" : ", as money back")}";
                 if (categoryId is not null)
                     source = rule.Learned ? RowSource.Learned : RowSource.Rule;
             }
@@ -161,6 +167,7 @@ public static class LedgerBuilder
             TagRuleName = tagRule?.Name ?? "",
             RuleId = ruleId,
             RuleChangedAt = ruleChangedAt,
+            IsRefundByRule = isRefundByRule,
             DecidedAt = assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
@@ -193,6 +200,8 @@ public static class LedgerBuilder
             return (chosen, null);
         if (tagRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, categoryId))?.Rule is { } rule)
             return (rule.Tag, rule);
+        if (sectionId == CategoryTree.Spending && tagRules.FirstOrDefault(r => r.MatchesRefund(matcher, tx, tree, categoryId))?.Rule is { } refund)
+            return (refund.Tag, refund);
         return (categoryId is null ? null : tree.DefaultTag(categoryId), null);
     }
 

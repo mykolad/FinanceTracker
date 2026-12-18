@@ -33,9 +33,12 @@ public static class RuleAnalysis
             if (kind == RuleKind.Tag && row.SectionId == CategoryTree.Transfers)
                 continue;
             var winner = -1;
+            // As when filing: money back is asked of the rules once none matches it as it is.
+            var isRefund = row.Tx.Amount > 0 && (kind == RuleKind.Category || row.SectionId == CategoryTree.Spending)
+                && !compiled.Any(c => c.Matches(matcher, row.Tx, tree, row.CategoryId));
             for (var i = 0; i < compiled.Count; i++)
             {
-                if (!compiled[i].Matches(matcher, row.Tx, tree, row.CategoryId))
+                if (!(isRefund ? compiled[i].MatchesRefund(matcher, row.Tx, tree, row.CategoryId) : compiled[i].Matches(matcher, row.Tx, tree, row.CategoryId)))
                     continue;
                 matches[i]++;
                 if (winner < 0)
@@ -68,12 +71,17 @@ public static class RuleAnalysis
         var after = LedgerBuilder.Build(input with { Rules = rules });
         var stats = Analyse(after, input.Tree, rules, edited.Kind)[editedId];
         var rule = new CompiledRule(edited);
+        var all = LedgerBuilder.Compile(rules, edited.Kind);
         var matcher = new RuleMatcher();
         var matches = new List<(LedgerRow, LedgerRow)>();
         var changes = new Dictionary<string, int>();
         for (var i = 0; i < after.Count; i++)
         {
-            if (rule.Matches(matcher, after[i].Tx, input.Tree, after[i].CategoryId))
+            var row = after[i];
+            // The same rows as Analyse counts: money back is asked of the rules once none matches it as it is.
+            if (rule.Matches(matcher, row.Tx, input.Tree, row.CategoryId)
+                || ((edited.Kind == RuleKind.Category || row.SectionId == CategoryTree.Spending) && rule.MatchesRefund(matcher, row.Tx, input.Tree, row.CategoryId)
+                    && !all.Any(r => r.Matches(matcher, row.Tx, input.Tree, row.CategoryId))))
                 matches.Add((before[i], after[i]));
             var isChanged = edited.Kind == RuleKind.Category ? before[i].CategoryId != after[i].CategoryId : before[i].Tag != after[i].Tag;
             isChanged |= !before[i].Split.SequenceEqual(after[i].Split);
@@ -85,6 +93,12 @@ public static class RuleAnalysis
         return new RulePreview(stats, matches, changes.Values.Sum(),
             changes.OrderByDescending(c => c.Value).Select(c => (c.Key, c.Value)).ToList());
     }
+
+    /// <summary>Every row that would be filed otherwise with these rules, newest first. Nothing is saved.</summary>
+    public static IReadOnlyList<(LedgerRow Before, LedgerRow After)> Changes(LedgerInput input, IReadOnlyList<LedgerRow> before, IReadOnlyList<AppRule> rules) =>
+        before.Zip(LedgerBuilder.Build(input with { Rules = rules }))
+            // One that stays where it is can still go back to being a guess for the user to confirm.
+            .Where(p => !p.First.IsFiledLike(p.Second) || p.First.NeedsReview != p.Second.NeedsReview).ToList();
 
     private static string CategoryName(CategoryTree tree, string? leafId) =>
         leafId is null ? Categorizer.UncategorizedCategory : tree.SelfAndAncestors(leafId).ElementAt(1).Name;

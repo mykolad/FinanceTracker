@@ -58,9 +58,14 @@ public sealed partial class SettingsPage : Page
         ShowSync();
         ShowModel();
         SplitSwitch.IsOn = Data.SplitsLikeBefore;
+        SharesSwitch.IsOn = Data.SharesCosts;
+        GoalBox.ItemsSource = Goals.Select(g => g is null ? "No goal" : $"{g}% of income").ToList();
+        GoalBox.SelectedIndex = Goals.ToList().IndexOf(Data.InvestingGoal);
+        ShowQuestions();
         OwnNameBox.Text = Data.OwnName ?? "";
         var added = Data.Formats.Count;
-        FormatsText.Text = added == 0 ? "SEB, Revolut" : $"SEB, Revolut, and {(added == 1 ? "1 format" : $"{added} formats")} you added";
+        var builtIn = string.Join(", ", Importing.SupportedBank.All([]).Select(b => b.Name));
+        FormatsText.Text = added == 0 ? builtIn : $"{builtIn}, and {(added == 1 ? "1 format" : $"{added} formats")} you added";
         FormatsButton.IsEnabled = added > 0;
         ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == (Data.GetLocal("theme") ?? "windows"));
         VersionText.Text = $"Version {typeof(SettingsPage).Assembly.GetName().Version!.ToString(2)}";
@@ -209,6 +214,37 @@ public sealed partial class SettingsPage : Page
             Data.SplitsLikeBefore = SplitSwitch.IsOn;
     }
 
+    private static IEnumerable<int?> Goals => [null, .. InvestingGoals.Choices];
+
+    private void OnGoalChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isFilling && GoalBox.SelectedIndex >= 0)
+            Data.InvestingGoal = Goals.ElementAt(GoalBox.SelectedIndex);
+    }
+
+    private static List<Question> TurnedOff => Question.All.Where(q => !Data.IsAsked(q.Key)).ToList();
+
+    private void ShowQuestions()
+    {
+        var off = TurnedOff;
+        QuestionsTitle.Text = off.Count == 0 ? "All questions are on" : $"You turned off {(off.Count == 1 ? "1 question" : $"{off.Count} questions")}";
+        QuestionsText.Text = "FinanceTracker asks before changes to several rows or rules at once." + (off.Count == 0 ? "" : " These are the questions you chose not to see.");
+        QuestionsOff.Text = string.Join(Environment.NewLine, off.Select(q => $"•  {q.Label}"));
+        QuestionsOff.Visibility = AskAgainButton.Visibility = Ui.Show(off.Count > 0);
+    }
+
+    private void OnAskAgain(object sender, RoutedEventArgs e)
+    {
+        Data.AskAgain(TurnedOff.Select(q => q.Key));
+        ShowQuestions();
+    }
+
+    private void OnSharesToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isFilling)
+            Data.SharesCosts = SharesSwitch.IsOn;
+    }
+
     private void OnDownload(object sender, RoutedEventArgs e)
     {
         if (AppServices.Model.IsDownloading)
@@ -264,7 +300,7 @@ public sealed partial class SettingsPage : Page
     {
         if (Data.Tree.NameCollision is { } collision)
         {
-            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one under Rules › Categories, then export again.");
+            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one in Categories, then export again.");
             return;
         }
         if (await Pickers.FolderAsync() is not { } folder)
@@ -332,6 +368,8 @@ public sealed partial class SettingsPage : Page
             await AppServices.Model.LoadAsync(default);
         else if (step == "delete")
             await AppServices.Model.RemoveAllAsync();
+        else if (step == "alone")
+            SharesSwitch.IsOn = false;
         else if (step == "off")
             ModelSwitch.IsOn = false;
         else if (step == "download")

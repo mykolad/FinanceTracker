@@ -10,18 +10,32 @@
         <DataTemplate x:Key="RowTemplate" x:DataType="views:ReviewRow">
             <StackPanel>
                 <Border Style="{StaticResource RowStyle}" Padding="12,10" Visibility="{x:Bind HasGroup, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
-                    <Grid ColumnSpacing="8">
+                    <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="{x:Bind GroupTitle, Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                            <HyperlinkButton Content="{x:Bind GroupMore, Mode=OneWay}" FontSize="12" Style="{StaticResource LinkStyle}" Click="OnShowGroup" Tag="{x:Bind}" Visibility="{x:Bind HasGroupMore, Mode=OneWay}" />
-                            <TextBlock Text="{x:Bind TickedText, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
-                            <Button Content="Set category…" FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" />
-                            <Button Content="Shared" FontSize="12" Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Shared" />
-                            <Button Content="Private" FontSize="12" Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" AutomationProperties.Name="Tag the group Private" />
+                        <CheckBox IsThreeState="True" IsChecked="{x:Bind Header.IsTicked, Mode=OneWay}" Click="OnTickGroup" Tag="{x:Bind}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center"
+                                  AutomationProperties.Name="{x:Bind Header.TickName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.TickName, Mode=OneWay}" />
+                        <TextBlock Grid.Column="1" Text="{x:Bind Header.Title, Mode=OneWay}" MaxWidth="260" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{x:Bind Header.Sum, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                        <HyperlinkButton Grid.Column="3" Content="{x:Bind Header.More, Mode=OneWay}" FontSize="12" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnShowGroup" Tag="{x:Bind}" Visibility="{x:Bind Header.HasMore, Mode=OneWay}" />
+                        <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{x:Bind Header.Scope, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" />
+                            <Button Content="Set category…" FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.CategoryTip, Mode=OneWay}" />
+                            <Button Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" Visibility="{x:Bind Header.HasTagActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.SharedTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.SharedTip, Mode=OneWay}">
+                                <controls:TagLabel Text="Shared" FontSize="12" />
+                            </Button>
+                            <Button Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" Visibility="{x:Bind Header.HasTagActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.PrivateTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.PrivateTip, Mode=OneWay}">
+                                <controls:TagLabel Text="Private" FontSize="12" />
+                            </Button>
+                            <TextBlock Text="These look like transfers to your own account." Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" />
+                            <Button Content="{x:Bind Header.Confirm, Mode=OneWay}" FontSize="12" Padding="10,4" Style="{StaticResource AccentButtonStyle}" Click="OnGroupTransfer" Tag="{x:Bind}" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.ConfirmTip, Mode=OneWay}" />
+                            <Button Content="Not transfers" FontSize="12" Padding="10,4" Click="OnGroupNotTransfer" Tag="{x:Bind}" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" ToolTipService.ToolTip="Treat them as ordinary payments. They stay in Needs review until you choose a category." />
+                            <HyperlinkButton Content="Clear" FontSize="12" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnClearTicks" Tag="{x:Bind}" Visibility="{x:Bind Header.CanClear, Mode=OneWay}" ToolTipService.ToolTip="Untick these rows. Nothing is changed." />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -33,7 +47,7 @@
                             <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="90" />
                             <ColumnDefinition Width="212" />
-                            <ColumnDefinition Width="116" />
+                            <ColumnDefinition Width="{x:Bind Layout.TagWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="112" />
                             <ColumnDefinition Width="28" />
                         </Grid.ColumnDefinitions>
@@ -69,6 +83,7 @@
                                 </Border>
                             </Grid>
                             <TextBlock Text="{x:Bind SecondLine(Layout.IsNarrow), Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            <TextBlock Text="Likely a transfer to your own account" Style="{StaticResource CaptionTextBlockStyle}" Visibility="{x:Bind IsLikelyInGroup, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind LikelyReason, Mode=OneWay}" />
                         </StackPanel>
 
                         <TextBlock Grid.Column="2" Text="{x:Bind Account}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center"
@@ -94,8 +109,12 @@
 
                         <Border Grid.Column="5" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasTag, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal">
-                                <RadioButton Content="Shared" Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsShared, Mode=OneWay}" Click="OnSharedClick" Tag="{x:Bind}" />
-                                <RadioButton Content="Private" Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsPrivate, Mode=OneWay}" Click="OnPrivateClick" Tag="{x:Bind}" />
+                                <RadioButton Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsShared, Mode=OneWay}" Click="OnSharedClick" Tag="{x:Bind}" AutomationProperties.Name="Shared" ToolTipService.ToolTip="Shared: you pay for it together">
+                                    <controls:TagLabel Text="Shared" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
+                                </RadioButton>
+                                <RadioButton Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsPrivate, Mode=OneWay}" Click="OnPrivateClick" Tag="{x:Bind}" AutomationProperties.Name="Private" ToolTipService.ToolTip="Private: it is only yours">
+                                    <controls:TagLabel Text="Private" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
+                                </RadioButton>
                             </StackPanel>
                         </Border>
                         <TextBlock Grid.Column="5" Text="{x:Bind NoTagText, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasNoTag, Mode=OneWay}" />
@@ -110,7 +129,7 @@
                             </StackPanel>
                         </Button>
 
-                        <Button Grid.Column="7" Style="{StaticResource IconButtonStyle}" Width="28" Click="OnMoreClick" Tag="{x:Bind}" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind MoreName}">
+                        <Button Grid.Column="7" Style="{StaticResource IconButtonStyle}" Width="28" Click="OnMoreClick" Tag="{x:Bind}" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind MoreName}" ToolTipService.ToolTip="Split, make a rule, see the bank's own line">
                             <FontIcon Glyph="&#xE712;" FontSize="14" />
                         </Button>
 
@@ -138,7 +157,7 @@
                         <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="7" Orientation="Horizontal" Spacing="8" Margin="0,6,0,0" Visibility="{x:Bind IsLikelyTransfer, Mode=OneWay}">
                             <TextBlock Text="Looks like a transfer to your own account – confirm?" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold" VerticalAlignment="Center"
                                        ToolTipService.ToolTip="{x:Bind LikelyReason, Mode=OneWay}" />
-                            <Button Content="Confirm transfer" FontSize="12" Padding="8,3" Click="OnConfirmTransfer" Tag="{x:Bind}" />
+                            <Button Content="Confirm transfer" FontSize="12" Padding="8,3" ToolTipService.ToolTip="Files it under Transfers › Between own accounts, so it is left out of spending. Only this row." Click="OnConfirmTransfer" Tag="{x:Bind}" />
                             <HyperlinkButton Content="Not a transfer" FontSize="12" Style="{StaticResource LinkStyle}" Click="OnNotTransfer" Tag="{x:Bind}" />
                         </StackPanel>
                     </Grid>
@@ -146,12 +165,12 @@
 
                 <!-- After a change: offer to remember it, then say what was done. -->
                 <InfoBar IsOpen="True" Margin="66,8,12,12" IsClosable="True" CloseButtonClick="OnInfoClosed" Tag="{x:Bind}" Severity="{x:Bind InfoSeverity, Mode=OneWay}"
-                         Message="{x:Bind InfoText, Mode=OneWay}" Visibility="{x:Bind HasInfo, Mode=OneWay}">
+                         Title="{x:Bind InfoTitle, Mode=OneWay}" Message="{x:Bind InfoText, Mode=OneWay}" Visibility="{x:Bind HasInfo, Mode=OneWay}">
                     <InfoBar.Content>
                         <Grid>
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsAsking, Mode=OneWay}">
                                 <Button Content="{x:Bind AskLabel, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="OnFileAlike" Tag="{x:Bind}" />
-                                <Button Content="Only this one" Click="OnJustOnce" Tag="{x:Bind}" />
+                                <Button Content="Only this row" Click="OnJustOnce" Tag="{x:Bind}" />
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsDoneInfo, Mode=OneWay}">
                                 <Button Content="Undo" Click="OnUndo" Tag="{x:Bind}" />
@@ -198,9 +217,9 @@
                     </StackPanel>
                 </Border>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                    <ToggleButton x:Name="OnlyReview" IsChecked="True" Click="OnFilterChanged" />
-                    <ToggleButton x:Name="ByMerchant" Content="Group by merchant" Click="OnFilterChanged" />
-                    <ToggleButton x:Name="AllMonths" Content="All months" Click="OnFilterChanged" />
+                    <ToggleButton x:Name="OnlyReview" ToolTipService.ToolTip="Show only the rows that wait for your decision" IsChecked="True" Click="OnFilterChanged" />
+                    <ToggleButton x:Name="ByMerchant" ToolTipService.ToolTip="Put each merchant's rows together, to change several at once" Content="Group by merchant" Click="OnFilterChanged" />
+                    <ToggleButton x:Name="AllMonths" ToolTipService.ToolTip="Show the rows of every month, not only the one above" Content="All months" Click="OnFilterChanged" />
                 </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, note, category" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
             </Grid>
@@ -221,7 +240,7 @@
                             <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="90" />
                             <ColumnDefinition Width="212" />
-                            <ColumnDefinition Width="116" />
+                            <ColumnDefinition Width="{x:Bind Layout.TagWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="112" />
                             <ColumnDefinition Width="28" />
                         </Grid.ColumnDefinitions>
@@ -230,7 +249,7 @@
                         <TextBlock Grid.Column="2" Text="Account" Style="{StaticResource ColumnHeadStyle}" />
                         <TextBlock Grid.Column="3" Text="Amount" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                         <TextBlock Grid.Column="4" Text="Category" Style="{StaticResource ColumnHeadStyle}" />
-                        <TextBlock Grid.Column="5" Text="Tag" Style="{StaticResource ColumnHeadStyle}" />
+                        <TextBlock Grid.Column="5" Text="Tag" Style="{StaticResource ColumnHeadStyle}" Visibility="{x:Bind Layout.HasTags, Mode=OneWay}" />
                         <TextBlock Grid.Column="6" Text="Source" Style="{StaticResource ColumnHeadStyle}" />
                     </Grid>
                 </Border>
@@ -252,7 +271,7 @@
             <Grid>
                 <TextBlock x:Name="FootText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                    <Button x:Name="ApproveButton" Click="OnApprove" />
+                    <Button x:Name="ApproveButton" ToolTipService.ToolTip="Accept the suggestions the app is sure of. You can undo it." Click="OnApprove" />
                     <Button Content="See summary" Style="{StaticResource AccentButtonStyle}" Click="OnSeeSummary" />
                 </StackPanel>
             </Grid>

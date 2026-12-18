@@ -387,6 +387,9 @@ public sealed partial class ImportPage : Page
         // What is left to review can all be in an earlier month than the newest one.
         if (months is [var only])
             AppServices.Month = only;
+        // Otherwise the newest that came in, as the month looked at before can be any.
+        else if (AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id)).Select(r => (YearMonth?)r.Month).Max() is { } newest)
+            AppServices.Month = newest;
         App.MainWindow.Go("review", months.Count > 1 ? ReviewPage.EveryMonthByMerchant : null);
     }
 

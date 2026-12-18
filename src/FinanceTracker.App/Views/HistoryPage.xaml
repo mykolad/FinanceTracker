@@ -135,8 +135,8 @@
                                     <TextBlock Text="Income" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel x:Name="SharedLegend" Orientation="Horizontal" Spacing="6">
-                                    <Rectangle Width="10" Height="10" Style="{StaticResource SharedBarStyle}" />
-                                    <TextBlock Text="Shared spending" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                    <Rectangle x:Name="SharedLegendMark" Width="10" Height="10" Style="{StaticResource SharedBarStyle}" />
+                                    <TextBlock x:Name="SharedLegendText" Text="Shared spending" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                                 <StackPanel x:Name="PrivateLegend" Orientation="Horizontal" Spacing="6">
                                     <Rectangle Width="10" Height="10" Style="{StaticResource PrivateBarStyle}" />

@@ -12,6 +12,9 @@
             <ResourceDictionary.ThemeDictionaries>
                 <!-- Shared and Private bars: two shades of the accent, far apart in lightness. -->
                 <ResourceDictionary x:Key="Light">
+                    <!-- Spending is neutral; green is for money that comes in or is put aside, the softer one for what is left over and for past months. -->
+                    <SolidColorBrush x:Key="SpendBrush" Color="#8A94A3" />
+                    <SolidColorBrush x:Key="GrowSoftBrush" Color="{ThemeResource SystemFillColorSuccess}" Opacity="0.45" />
                     <SolidColorBrush x:Key="SharedBarBrush" Color="{ThemeResource SystemAccentColorDark1}" />
                     <SolidColorBrush x:Key="PrivateBarBrush" Color="{ThemeResource SystemAccentColorLight2}" />
                     <SolidColorBrush x:Key="UntaggedBarBrush" Color="{ThemeResource SystemAccentColor}" Opacity="0.15" />
@@ -20,6 +23,9 @@
                     <SolidColorBrush x:Key="SegmentTrackBackground" Color="{ThemeResource SubtleFillColorSecondary}" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
+                    <!-- Spending is neutral; green is for money that comes in or is put aside, the softer one for what is left over and for past months. -->
+                    <SolidColorBrush x:Key="SpendBrush" Color="#6E7785" />
+                    <SolidColorBrush x:Key="GrowSoftBrush" Color="{ThemeResource SystemFillColorSuccess}" Opacity="0.45" />
                     <SolidColorBrush x:Key="SharedBarBrush" Color="{ThemeResource SystemAccentColorLight2}" />
                     <SolidColorBrush x:Key="PrivateBarBrush" Color="{ThemeResource SystemAccentColorDark1}" />
                     <SolidColorBrush x:Key="UntaggedBarBrush" Color="#FFFFFF" Opacity="0.15" />
@@ -28,6 +34,9 @@
                     <SolidColorBrush x:Key="SegmentTrackBackground" Color="{ThemeResource SubtleFillColorSecondary}" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
+                    <!-- Spending is neutral; green is for money that comes in or is put aside, the softer one for what is left over and for past months. -->
+                    <SolidColorBrush x:Key="SpendBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="GrowSoftBrush" Color="{ThemeResource SystemColorGrayTextColor}" Opacity="1" />
                     <SolidColorBrush x:Key="SharedBarBrush" Color="{ThemeResource SystemColorHighlightColor}" />
                     <SolidColorBrush x:Key="PrivateBarBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
                     <SolidColorBrush x:Key="UntaggedBarBrush" Color="{ThemeResource SystemColorGrayTextColor}" />
@@ -47,6 +56,16 @@
             <!-- Parts of the charts. Income is the green that incoming money has everywhere. -->
             <Style x:Key="IncomeBarStyle" TargetType="Rectangle">
                 <Setter Property="Fill" Value="{ThemeResource SystemFillColorSuccessBrush}" />
+                <Setter Property="RadiusX" Value="2" />
+                <Setter Property="RadiusY" Value="2" />
+            </Style>
+            <Style x:Key="SpendBarStyle" TargetType="Rectangle">
+                <Setter Property="Fill" Value="{ThemeResource SpendBrush}" />
+                <Setter Property="RadiusX" Value="2" />
+                <Setter Property="RadiusY" Value="2" />
+            </Style>
+            <Style x:Key="GrowSoftBarStyle" TargetType="Rectangle">
+                <Setter Property="Fill" Value="{ThemeResource GrowSoftBrush}" />
                 <Setter Property="RadiusX" Value="2" />
                 <Setter Property="RadiusY" Value="2" />
             </Style>
@@ -186,12 +205,40 @@
                 </Setter>
             </Style>
 
+            <!-- The numbers of the setup's steps. -->
+            <Style x:Key="StepStyle" TargetType="Border">
+                <Setter Property="Width" Value="22" />
+                <Setter Property="Height" Value="22" />
+                <Setter Property="CornerRadius" Value="11" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+            </Style>
+            <Style x:Key="StepOnStyle" TargetType="Border" BasedOn="{StaticResource StepStyle}">
+                <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+            </Style>
+            <Style x:Key="StepOnTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+            </Style>
+
             <!-- A pill for a state worth noticing. -->
             <Style x:Key="PillStyle" TargetType="Border">
                 <Setter Property="CornerRadius" Value="10" />
                 <Setter Property="Padding" Value="8,2" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
+            </Style>
+
+            <!-- A merchant of a rule. -->
+            <Style x:Key="ChipStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="14" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+                <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="CautionChipStyle" TargetType="Border" BasedOn="{StaticResource ChipStyle}">
+                <Setter Property="BorderBrush" Value="{ThemeResource SystemFillColorCautionBrush}" />
+                <Setter Property="Background" Value="{ThemeResource SystemFillColorCautionBackgroundBrush}" />
             </Style>
 
             <!-- Rows that fill the list's width and have no selection look. -->
@@ -216,6 +263,9 @@
                 <Setter Property="HorizontalAlignment" Value="Right" />
                 <Setter Property="TextWrapping" Value="NoWrap" />
                 <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
+            </Style>
+            <Style x:Key="RefundFigureStyle" TargetType="TextBlock" BasedOn="{StaticResource FigureStyle}">
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorSuccessBrush}" />
             </Style>
             <Style x:Key="MutedFigureStyle" TargetType="TextBlock" BasedOn="{StaticResource FigureStyle}">
                 <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />

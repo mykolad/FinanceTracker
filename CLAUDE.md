@@ -114,6 +114,10 @@ asking, or a correction today would quietly refile last spring. A rule saved aft
 the choices outranks them. Accepting a guess writes it down
 (`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
 
+**Taking a merchant out of a rule isn't a new decision** (`Workspace.TrimRules`): the
+rule keeps the time it was saved, or it would outrank every choice made since about
+the merchants that are left.
+
 **Filing a merchant's rows alike saves a rule only when it fits that merchant alone**
 (`Workspace.FileAlike`, `Teaching.ExactRule`). "QUIBBLE 1" would make one for
 everything that starts with QUIBBLE. Otherwise, and for a merchant the user files
@@ -140,6 +144,11 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 **Transfers and Investments are never filed on a suggestion alone**
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
 unnoticed.
+
+**Money back from a shop goes into the shop's spending category**, not Income
+(`CompiledRule.MatchesRefund`). Only where no rule matches the incoming row itself,
+only for rules into Spending, and never for a rule on bank wording such as
+"MOBILE PAYMENT": that coming in can be from anyone. The console app doesn't do this.
 
 **The AI model's answers always need review.** Measured on a real month with no
 rules, Phi-3.5-mini got 51 of 122 spending rows into the right category and

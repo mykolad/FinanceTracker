@@ -89,6 +89,7 @@ public sealed class CsvFormatParser(CsvFormat format, string? account = null) : 
     public CsvFormat Format => format;
 
     public string Bank => format.Bank;
+    public string Statement => "Added by you";
 
     public bool CanParse(string path) =>
         Normalise(File.ReadLines(path, Encoding.UTF8).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "") == Normalise(format.Header);
