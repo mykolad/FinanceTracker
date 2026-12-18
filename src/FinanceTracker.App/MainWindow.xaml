@@ -15,11 +15,22 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <Grid x:Name="AppTitleBar" Padding="16,0,0,0">
-            <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                <Image Source="ms-appx:///Assets/AppIcon.32.png" Width="16" Height="16" />
-                <TextBlock Text="FinanceTracker" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
-            </StackPanel>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- Beside the part the window is dragged by, which takes every click on it. -->
+            <Button x:Name="BackButton" Style="{StaticResource IconButtonStyle}" Width="40" Margin="4,0,-8,0" VerticalAlignment="Center" Visibility="Collapsed" Click="OnBack"
+                    AutomationProperties.Name="Back" ToolTipService.ToolTip="Back (Alt+Left or the mouse back button)">
+                <FontIcon Glyph="&#xE72B;" FontSize="14" />
+            </Button>
+            <Grid x:Name="AppTitleBar" Grid.Column="1" Padding="16,0,0,0" Background="Transparent">
+                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <Image Source="ms-appx:///Assets/AppIcon.32.png" Width="16" Height="16" />
+                    <TextBlock Text="FinanceTracker" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                </StackPanel>
+            </Grid>
         </Grid>
 
         <NavigationView
@@ -63,6 +74,9 @@
             <NavigationView.FooterMenuItems>
                 <NavigationViewItem Content="Rules" Tag="rules">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE9F9;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Categories" Tag="categories">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8B7;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Settings" Tag="settings">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>

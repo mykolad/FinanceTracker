@@ -103,6 +103,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Empty.Visibility = Ui.Show(isEmpty);
         ListCard.Visibility = Foot.Visibility = Filters.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
         EmptyTitle.Text = $"Nothing to review for {month.Label}";
+        Months.IsAnyMonth = isAnyMonth;
+        RequestChip.Visibility = Ui.Show(_request is not null);
+        RequestText.Text = _request is null ? "" : _request.IsAnyMonth ? $"{_request.Label} · All months" : _request.Label;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RequestChip, $"Only {RequestText.Text}. Close");
         if (isEmpty)
         {
             _shown.Clear();
@@ -135,8 +139,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
         NothingText.Text = words.Length > 0 ? "No row matches your search." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
-        FootText.Text = (_request is null ? "" : $"{_request.Label} · ")
-            + $"{wanted.Count:N0} of {(isTransfers ? view.Count == 1 ? "1 transfer row" : $"{view.Count:N0} transfer rows" : Count(view.Count))}";
+        FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? view.Count == 1 ? "1 transfer row" : $"{view.Count:N0} transfer rows" : Count(view.Count))}";
         var approvable = Approvable(rows).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         ApproveButton.Visibility = Ui.Show(approvable > 0);
@@ -229,11 +232,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             }
             else
             {
-            {
                 var added = new ReviewRow(wanted[i], Layout);
                 added.TickChanged += (_, _) => ShowTicked();
                 _shown.Insert(i, added);
-            }
             }
         }
     }
@@ -257,6 +258,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // Rows from any month stay the ones looked at until a month is picked: without them this would be another month.
         if (_request is { IsAnyMonth: false })
             _request = null;
+        StartOver();
+    }
+
+    private void OnCloseRequest(object sender, RoutedEventArgs e)
+    {
+        _request = null;
+        AllMonths.IsChecked = false;
+        OnlyReview.IsChecked = true;
         StartOver();
     }
 

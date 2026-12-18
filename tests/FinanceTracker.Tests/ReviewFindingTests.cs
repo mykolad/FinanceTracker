@@ -179,6 +179,37 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void A_category_s_usual_tag_is_for_all_its_subcategories_or_only_for_new_ones()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "LIDL"));
+        var groceries = w.Tree.Find(TestWorkspace.Supermarket)!.ParentId!;
+        w.SetDefaultTag(groceries, Tags.Shared);
+        w.SetCategory([w.Row(0).Id], TestWorkspace.Supermarket);
+
+        // The one there is went along with its category, and keeps what that said.
+        var undo = w.SetUsualTag(groceries, Tags.Private, alsoExisting: false);
+        var added = w.AddNode(groceries, "Market").Id;
+        Assert.Equal((Tags.Shared, Tags.Private), (w.Row(0).Tag, w.Tree.DefaultTag(added)));
+
+        w.SetUsualTag(groceries, Tags.Private, alsoExisting: true);
+        Assert.Equal(Tags.Private, w.Row(0).Tag);
+
+        w.Undo(undo);
+        w.SetTag([w.Row(0).Id], Tags.Private);
+        w.SetUsualTag(groceries, Tags.Shared, alsoExisting: true);
+        Assert.Equal(Tags.Private, w.Row(0).Tag);
+    }
+
+    [Fact]
+    public void A_subcategory_with_no_usual_tag_gets_none_from_a_choice_for_new_ones()
+    {
+        using var w = TestWorkspace.With(Tx(-10m, "LIDL"));
+        var (_, category) = w.AddNode(CategoryTree.Spending, "Hobby");
+        w.SetUsualTag(category, Tags.Private, alsoExisting: false);
+        Assert.Null(w.Tree.DefaultTag(w.Tree.Children(category).Single().Id));
+    }
+
+    [Fact]
     public void It_depends_survives_the_JSON_files()
     {
         using var w = TestWorkspace.With(Tx(-10m, "LIDL"), Tx(-10m, "PIZZA"));

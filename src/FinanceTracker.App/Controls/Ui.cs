@@ -77,6 +77,8 @@ internal static class Ui
 
     public static string Rows(int count) => count == 1 ? "1 row" : $"{count:N0} rows";
 
+    public static string Transactions(int count) => count == 1 ? "1 transaction" : $"{count:N0} transactions";
+
     public static string Rules(int count) => count == 1 ? "1 rule" : $"{count:N0} rules";
 
     /// <summary>"3 Nov".</summary>

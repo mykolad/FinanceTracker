@@ -9,14 +9,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <StackPanel Padding="24,20,24,8" Spacing="4">
-            <TextBlock Text="Rules &amp; categories" Style="{StaticResource TitleTextBlockStyle}" />
-            <SelectorBar x:Name="Tabs" SelectionChanged="OnTabChanged" Margin="-12,0,0,0">
-                <SelectorBarItem x:Name="CategoriesTab" Text="Categories" />
-                <SelectorBarItem x:Name="RulesTab" Text="Rules" />
-            </SelectorBar>
-        </StackPanel>
-        <views:CategoriesView x:Name="Categories" Grid.Row="1" Visibility="Collapsed" />
-        <views:RulesView x:Name="Rules" Grid.Row="1" Visibility="Collapsed" />
+        <TextBlock Text="Rules" Style="{StaticResource TitleTextBlockStyle}" Margin="24,20,24,8" />
+        <views:RulesView x:Name="Rules" Grid.Row="1" />
     </Grid>
 </Page>
