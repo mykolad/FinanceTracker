@@ -59,6 +59,7 @@ public sealed partial class SettingsPage : Page
         ShowModel();
         SplitSwitch.IsOn = Data.SplitsLikeBefore;
         SharesSwitch.IsOn = Data.SharesCosts;
+        ShowQuestions();
         OwnNameBox.Text = Data.OwnName ?? "";
         var added = Data.Formats.Count;
         var builtIn = string.Join(", ", Importing.SupportedBank.All([]).Select(b => b.Name));
@@ -209,6 +210,23 @@ public sealed partial class SettingsPage : Page
     {
         if (!_isFilling)
             Data.SplitsLikeBefore = SplitSwitch.IsOn;
+    }
+
+    private static List<Question> TurnedOff => Question.All.Where(q => !Data.IsAsked(q.Key)).ToList();
+
+    private void ShowQuestions()
+    {
+        var off = TurnedOff;
+        QuestionsTitle.Text = off.Count == 0 ? "All questions are on" : $"You turned off {(off.Count == 1 ? "1 question" : $"{off.Count} questions")}";
+        QuestionsText.Text = "FinanceTracker asks before changes to several rows or rules at once." + (off.Count == 0 ? "" : " These are the questions you chose not to see.");
+        QuestionsOff.Text = string.Join(Environment.NewLine, off.Select(q => $"•  {q.Label}"));
+        QuestionsOff.Visibility = AskAgainButton.Visibility = Ui.Show(off.Count > 0);
+    }
+
+    private void OnAskAgain(object sender, RoutedEventArgs e)
+    {
+        Data.AskAgain(TurnedOff.Select(q => q.Key));
+        ShowQuestions();
     }
 
     private void OnSharesToggled(object sender, RoutedEventArgs e)

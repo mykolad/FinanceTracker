@@ -126,14 +126,17 @@ public static class LedgerBuilder
 
         if (!userChose && !isLeftOpen)
         {
-            if (categoryRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, null))?.Rule is { } rule)
+            var matched = categoryRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, null))?.Rule;
+            // Money back from a shop goes where the shop's payments go, when nothing is said about it.
+            var refunded = matched is null ? categoryRules.FirstOrDefault(r => r.MatchesRefund(matcher, tx, tree, null))?.Rule : null;
+            if ((matched ?? refunded) is { } rule)
             {
                 // A rule with no category leaves the row Uncategorized on purpose, so that also
                 // keeps a suggestion out: the user asked to decide these by hand.
                 categoryId = tree.Leaf(rule.CategoryId)?.Id;
                 ruleName = rule.Name;
                 (ruleId, ruleChangedAt) = (rule.Id, rule.ChangedAt);
-                reason = $"{(rule.Learned ? "Learned rule" : "Rule")} '{rule.Name}'";
+                reason = $"{(rule.Learned ? "Learned rule" : "Rule")} '{rule.Name}'{(refunded is null ? "" : ", as money back")}";
                 if (categoryId is not null)
                     source = rule.Learned ? RowSource.Learned : RowSource.Rule;
             }
@@ -193,6 +196,8 @@ public static class LedgerBuilder
             return (chosen, null);
         if (tagRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, categoryId))?.Rule is { } rule)
             return (rule.Tag, rule);
+        if (sectionId == CategoryTree.Spending && tagRules.FirstOrDefault(r => r.MatchesRefund(matcher, tx, tree, categoryId))?.Rule is { } refund)
+            return (refund.Tag, refund);
         return (categoryId is null ? null : tree.DefaultTag(categoryId), null);
     }
 

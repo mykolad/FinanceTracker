@@ -48,6 +48,12 @@ public static class RuleAnalysis
                     takenBy[i][winner] = takenBy[i].GetValueOrDefault(winner) + 1;
                 }
             }
+            if (winner < 0 && (kind == RuleKind.Category || row.SectionId == CategoryTree.Spending)
+                && compiled.FindIndex(c => c.MatchesRefund(matcher, row.Tx, tree, row.CategoryId)) is >= 0 and var refund)
+            {
+                matches[refund]++;
+                applies[refund]++;
+            }
         }
         return compiled.Select((c, i) => (c.Rule.Id, Stats: new RuleStats(matches[i], applies[i],
                 matches[i] > 0 && applies[i] == 0 ? compiled[takenBy[i].MaxBy(t => t.Value).Key].Rule.Id : null)))
@@ -73,7 +79,7 @@ public static class RuleAnalysis
         var changes = new Dictionary<string, int>();
         for (var i = 0; i < after.Count; i++)
         {
-            if (rule.Matches(matcher, after[i].Tx, input.Tree, after[i].CategoryId))
+            if (rule.Matches(matcher, after[i].Tx, input.Tree, after[i].CategoryId) || (edited.Kind == RuleKind.Category && after[i].RuleId == edited.Id))
                 matches.Add((before[i], after[i]));
             var isChanged = edited.Kind == RuleKind.Category ? before[i].CategoryId != after[i].CategoryId : before[i].Tag != after[i].Tag;
             isChanged |= !before[i].Split.SequenceEqual(after[i].Split);

@@ -32,6 +32,16 @@ public sealed class UndoStep
 
     /// <summary>What was written to rules, to tell whether another version of the app has changed them since.</summary>
     internal Dictionary<Entry, string?> RuleDocs { get; } = [];
+
+    /// <summary>A step that came just before and is taken back with this one, such as adding the category a row was then filed under.</summary>
+    internal UndoStep? Earlier { get; private set; }
+
+    public UndoStep With(UndoStep? earlier)
+    {
+        Earlier = earlier;
+        return this;
+    }
+
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -201,6 +211,13 @@ public sealed partial class Workspace : IDisposable
     /// <summary>Whether the user, on this PC or another, has said if they share costs.</summary>
     public bool HasSaidSharesCosts => GetSetting("sharesCosts") is not null;
 
+    /// <summary>The questions the user chose not to see again. Each is a setting of its own, so two PCs can each add one.</summary>
+    public bool IsAsked(string question) => GetSetting("ask:" + question) != "off";
+
+    public void StopAsking(string question) => SetSetting("ask:" + question, "off");
+
+    public void AskAgain(IEnumerable<string> questions) => Commit(questions.Select(q => Set<string>(Setting, "ask:" + q, "value", null)).ToList());
+
     /// <summary>The month each PC exported first in the trial, by when it did.</summary>
     public IEnumerable<(YearMonth Month, string Stamp)> FirstExports =>
         _store.Ids(Export).Select(id => (Month: Read<string>(Export, id, "month"), Stamp: _store.StampOf(new Entry(Export, id, "month"))!))
@@ -340,6 +357,8 @@ public sealed partial class Workspace : IDisposable
             }
         }
         Refresh(written);
+        if (step.Earlier is { } first)
+            Undo(first);
     }
 
     private void Refresh(IReadOnlyList<Change> changes)

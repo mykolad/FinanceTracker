@@ -110,7 +110,15 @@ public sealed partial class Workspace
         return [Set(Assign, rowId, "split", choice.Split.ToList())];
     }
 
-    public UndoStep SetNotTransfer(string rowId) => Commit([Set<bool?>(Assign, rowId, "notTransfer", true)]);
+    public UndoStep SetNotTransfer(params IEnumerable<string> rowIds) => Commit(rowIds.Select(id => Set<bool?>(Assign, id, "notTransfer", true)).ToList());
+
+    /// <summary>Whether <see cref="FileAlike"/> would make a rule for every merchant among these rows, so that later ones go the same way.</summary>
+    public bool WouldTeach(IReadOnlyList<LedgerRow> rows, string? categoryId, string? tag)
+    {
+        var ids = rows.Select(r => r.Id).ToHashSet();
+        return rows.Count > 0 && rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)).Select(g => g.First().Tx)
+            .All(of => !Teaching.IsMixed(Rows, of, categoryId, tag, ids) && Teaching.Others(Rows, of, categoryId, tag, ids).Count == 0 && Teaching.ExactRule(Rows, of, Tree) is not null);
+    }
 
     public UndoStep Split(LedgerRow row, List<SplitLine> lines)
     {

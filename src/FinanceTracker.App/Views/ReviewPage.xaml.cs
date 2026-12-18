@@ -188,30 +188,77 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void TitleGroups(bool isGrouped)
     {
-        var titled = new HashSet<string>();
-        foreach (var row in _shown)
+        if (!isGrouped)
         {
-            var key = Merchant.GroupKey(row.Row.Tx);
-            var group = _groups[key];
-            var currencies = group.Select(r => r.Tx.Currency).Distinct().ToList();
-            var isFirst = isGrouped && group.Count > 1 && titled.Add(key);
-            row.GroupTitle = !isFirst ? ""
-                : $"{Merchant.Stem(Merchant.Text(row.Row.Tx))} · {Ui.Rows(group.Count)}{(currencies.Count == 1 ? $" · {Money.Format(group.Sum(r => r.Tx.Amount), currencies[0])}" : "")}";
-            row.GroupMore = isFirst && group.Count > MostInGroup && !_open.Contains(key) ? $"Show all {group.Count:N0}" : "";
-            if (!isGrouped)
-                row.IsTicked = false;
+            foreach (var row in _shown)
+                (row.IsTicked, row.Header, row.IsAskedInGroup) = (false, GroupHeader.None, false);
+            return;
         }
-        ShowTicked();
+        ShowHeaders();
     }
 
-    // The group's buttons apply to its ticked rows when there are any, and the header says so.
-    private void ShowTicked()
+    // What stands above each merchant with more than one row. The buttons apply to its ticked rows when there are any.
+    private void ShowHeaders()
     {
-        foreach (var group in _shown.GroupBy(r => Merchant.GroupKey(r.Row.Tx)))
+        foreach (var shown in _shown.GroupBy(r => Merchant.GroupKey(r.Row.Tx)))
         {
-            var ticked = group.Count(r => r.IsTicked);
-            group.First().TickedText = ticked == 0 ? "" : ticked == 1 ? "Only the ticked row:" : $"Only the {ticked} ticked:";
+            var first = shown.First();
+            var group = _groups.GetValueOrDefault(shown.Key) ?? [];
+            foreach (var row in shown.Skip(1))
+                row.Header = GroupHeader.None;
+            if (group.Count < 2)
+            {
+                (first.Header, first.IsAskedInGroup) = (GroupHeader.None, false);
+                continue;
+            }
+            var name = NameOf(first.Row);
+            var currencies = group.Select(r => r.Tx.Currency).Distinct().ToList();
+            var ticked = shown.Count(r => r.IsTicked);
+            var count = ticked > 0 ? ticked : group.Count;
+            var which = $"the {(ticked > 0 ? $"{(count == 1 ? "" : $"{count:N0} ")}ticked {(count == 1 ? "row" : "rows")}" : $"{count:N0} rows of {name}")}";
+            var isTransfer = group.All(r => r.LikelyTransfer is not null && r.NeedsReview);
+            foreach (var row in shown)
+                row.IsAskedInGroup = isTransfer;
+            first.Header = new GroupHeader
+            {
+                Title = name,
+                Sum = Ui.Rows(group.Count) + (currencies.Count == 1 ? $" · {Money.Format(group.Sum(r => r.Tx.Amount), currencies[0])}" : ""),
+                More = group.Count > MostInGroup && !_open.Contains(shown.Key) ? $"Show all {group.Count:N0}" : "",
+                IsTicked = ticked == 0 ? false : ticked == group.Count ? true : null,
+                HasTicks = ticked > 0,
+                Scope = ticked > 0 ? $"{ticked:N0} of {group.Count:N0} ticked:" : $"All {group.Count:N0} rows:",
+                IsTransfer = isTransfer,
+                Confirm = ticked > 0 ? $"Confirm {ticked:N0} as {(ticked == 1 ? "a transfer" : "transfers")}" : $"Confirm all {group.Count:N0} as transfers",
+                CategoryTip = $"Choose one category for {which}.",
+                SharedTip = $"Mark {which} as Shared.",
+                PrivateTip = $"Mark {which} as Private.",
+                ConfirmTip = $"Files {which} under {Data.Tree.Path(CategoryTree.OwnAccounts)}, so {(count == 1 ? "it is" : "they are")} left out of spending.",
+            };
         }
+    }
+
+    private static string NameOf(LedgerRow row) => Merchant.Stem(Merchant.Text(row.Tx));
+
+    private void OnTickGroup(object sender, RoutedEventArgs e)
+    {
+        var key = Merchant.GroupKey(RowOf(sender).Row.Tx);
+        if (_groups.GetValueOrDefault(key) is not { } group)
+            return;
+        var isTicked = _shown.Count(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key) == group.Count;
+        // All of it is ticked, so all of it is shown.
+        if (!isTicked && group.Count > MostInGroup && _open.Add(key))
+            Refresh();
+        foreach (var row in _shown.Where(r => Merchant.GroupKey(r.Row.Tx) == key).ToList())
+            row.IsTicked = !isTicked;
+        // The box has changed by itself on the click, perhaps to the state between the two.
+        ((CheckBox)sender).IsChecked = !isTicked;
+    }
+
+    private void OnClearTicks(object sender, RoutedEventArgs e)
+    {
+        var key = Merchant.GroupKey(RowOf(sender).Row.Tx);
+        foreach (var row in _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).ToList())
+            row.IsTicked = false;
     }
 
     // Changes the list in place rather than refilling it, so the scroll position, the focus and the
@@ -237,7 +284,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             else
             {
                 var added = new ReviewRow(wanted[i], Layout);
-                added.TickChanged += (_, _) => ShowTicked();
+                added.TickChanged += (_, _) =>
+                {
+                    if (ByMerchant.IsChecked == true)
+                        ShowHeaders();
+                };
                 _shown.Insert(i, added);
             }
         }
@@ -300,14 +351,24 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             (suggestion.CategoryId, suggestion.Confidence),
             .. suggestion.Alternatives.Select(a => (a, Confidence.Low)),
         ]);
-        CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, options, id => SetCategory(row, id));
+        CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, options, (id, added) => SetCategory(row, id, added));
     }
 
-    private void SetCategory(ReviewRow row, string? categoryId)
+    private void SetCategory(ReviewRow row, string? categoryId, UndoStep? added = null)
     {
         if (categoryId is null)
             return;
         _changed.Add(row.Id);
+        if (added is not null)
+        {
+            var undo = Data.SetCategory([row.Id], categoryId).With(added);
+            var done = $"Added {Data.Tree.Path(categoryId)} and filed this payment there.";
+            if (_shown.Contains(row))
+                row.Say(done, undo);
+            else
+                TellAbove(done, undo);
+            return;
+        }
         // Also when it's the category already shown: choosing it makes it the user's own.
         Ask(row, Data.SetCategory([row.Id], categoryId));
     }
@@ -342,39 +403,77 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnGroupCategory(object sender, RoutedEventArgs e)
     {
         var first = RowOf(sender);
-        CategoryPicker.Show((FrameworkElement)sender, null, new PickerOptions(), id =>
+        CategoryPicker.Show((FrameworkElement)sender, null, new PickerOptions(), (id, added) =>
         {
             if (id is not null)
-                FileGroup(first, id, null);
+                _ = FileGroupAsync(first, id, null, added);
         });
     }
 
-    private void OnGroupShared(object sender, RoutedEventArgs e) => FileGroup(RowOf(sender), null, Tags.Shared);
+    private void OnGroupShared(object sender, RoutedEventArgs e) => _ = FileGroupAsync(RowOf(sender), null, Tags.Shared);
 
-    private void OnGroupPrivate(object sender, RoutedEventArgs e) => FileGroup(RowOf(sender), null, Tags.Private);
+    private void OnGroupPrivate(object sender, RoutedEventArgs e) => _ = FileGroupAsync(RowOf(sender), null, Tags.Private);
+
+    private void OnGroupTransfer(object sender, RoutedEventArgs e) => _ = FileGroupAsync(RowOf(sender), CategoryTree.OwnAccounts, null);
 
     // The ticked rows of a merchant's group, or all of it when none is ticked. A split row keeps its lines.
-    private void FileGroup(ReviewRow first, string? categoryId, string? tag)
+    private (List<LedgerRow> Rows, bool IsTicked) GroupRows(ReviewRow first)
     {
         var key = Merchant.GroupKey(first.Row.Tx);
-        var ticked = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).ToList();
+        var ticked = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).Select(r => r.Row).ToList();
         // Ticks first: with only a split row ticked nothing is changed, rather than everything else.
         // The group can be gone by now: the AI goes on while a category is being picked.
-        var rows = (ticked.Count > 0 ? ticked.Select(r => r.Row) : _groups.GetValueOrDefault(key) ?? []).Where(r => !r.IsSplit).ToList();
+        return ((ticked.Count > 0 ? ticked : _groups.GetValueOrDefault(key) ?? []).Where(r => !r.IsSplit).ToList(), ticked.Count > 0);
+    }
+
+    private async Task FileGroupAsync(ReviewRow first, string? categoryId, string? tag, UndoStep? added = null)
+    {
+        var (rows, isTicked) = GroupRows(first);
         if (rows.Count == 0)
             return;
-        foreach (var row in ticked)
-            row.IsTicked = false;
         var ids = rows.Select(r => r.Id).ToHashSet();
-        _changed.UnionWith(ids);
         // All of a merchant that goes one way teaches the app; ticked rows are about themselves. The search and the
         // month can keep some of it out of sight, and a rule would change those unseen.
         // Payments and refunds are in one group, and each gets a rule of its own.
         var kinds = rows.GroupBy(r => r.Tx.Amount < 0).Select(g => g.First().Tx).ToList();
-        var others = ticked.Count > 0 ? 0 : kinds.Sum(of => Teaching.Others(Data.Rows, of, categoryId, tag, ids).Count);
-        var forLater = ticked.Count == 0 && others == 0 && !kinds.Any(of => Teaching.IsMixed(Data.Rows, of, categoryId, tag, ids));
-        var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, forLater);
-        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo);
+        var others = isTicked ? 0 : kinds.Sum(of => Teaching.Others(Data.Rows, of, categoryId, tag, ids).Count);
+        var isTaught = !isTicked && Data.WouldTeach(rows, categoryId, tag);
+        if (rows.Count > 1)
+        {
+            var isTransfer = categoryId == CategoryTree.OwnAccounts;
+            var place = categoryId is null ? "" : Data.Tree.ShortPath(categoryId);
+            var them = $"The {rows.Count:N0} {(isTicked ? "ticked " : "")}{NameOf(first.Row)} rows{(isTicked || IsAnyMonth ? "" : $" in {AppServices.Month.Label}")}";
+            var what = isTransfer ? $"{them} are filed under {Data.Tree.Path(categoryId!)} and left out of spending."
+                : categoryId is null ? $"{them} become {tag}." : $"{them} go to {place}.";
+            var rest = isTaught ? " Future ones are filed the same way." : isTicked || others > 0 ? " Its other rows stay as they are." : "";
+            var isGoing = await Question.BulkChange.AskAsync(
+                isTransfer ? $"Confirm {rows.Count:N0} rows as transfers?" : categoryId is null ? $"Mark {rows.Count:N0} rows as {tag}?" : $"File {rows.Count:N0} rows as {place}?",
+                what + (categoryId is null && isTaught ? rest.Replace("filed the same way", $"{tag} too") : rest),
+                isTransfer ? $"Confirm {rows.Count:N0} transfers" : categoryId is null ? $"Mark {rows.Count:N0} as {tag}" : $"File {rows.Count:N0} rows");
+            if (!isGoing)
+            {
+                if (added is not null)
+                    Data.Undo(added);
+                return;
+            }
+            // As they are now: something can have changed while the question was open.
+            rows = Data.Rows.Where(r => ids.Contains(r.Id) && !r.IsSplit).ToList();
+        }
+        foreach (var row in _shown.Where(r => ids.Contains(r.Id)).ToList())
+            row.IsTicked = false;
+        _changed.UnionWith(ids);
+        var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught);
+        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo.With(added));
+    }
+
+    private async void OnGroupNotTransfer(object sender, RoutedEventArgs e)
+    {
+        var first = RowOf(sender);
+        var rows = GroupRows(first).Rows;
+        if (rows.Count == 0 || (rows.Count > 1 && !await Question.BulkChange.AskAsync($"Treat {rows.Count:N0} rows as payments?",
+                $"The {rows.Count:N0} {NameOf(first.Row)} rows are no longer offered as transfers. They stay in Needs review until you choose a category.", "Not transfers")))
+            return;
+        TellAbove($"{Ui.Rows(rows.Count)} of {NameOf(first.Row)} {(rows.Count == 1 ? "isn't a transfer" : "aren't transfers")}. Choose a category for {(rows.Count == 1 ? "it" : "them")}.", Data.SetNotTransfer(rows.Select(r => r.Id)));
     }
 
     private void OnShowGroup(object sender, RoutedEventArgs e)
@@ -415,15 +514,20 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             row.Say(done, change);
             return;
         }
-        var name = Merchant.Stem(Merchant.Text(filed.Tx));
-        var more = similar.Count == 1 ? "the other row" : $"the other {similar.Count:N0} rows";
-        var all = similar.Count == 0 ? "Yes" : $"Yes, {more} too";
+        var name = NameOf(filed);
+        var here = similar.Count(r => r.Month == filed.Month);
+        var elsewhere = similar.Count - here;
+        var others = here == 0 ? $"{elsewhere:N0} in other months"
+            : $"the other {(here == 1 ? "row" : $"{here:N0} rows")} here" + (elsewhere == 0 ? "" : $" and {elsewhere:N0} in other months");
         if (isMixed)
-            row.Ask($"{done} '{name}' goes different ways, so only rows with a similar amount are offered. Do the same with {more}?", all, similar, false, isTagOnly, change);
-        else if (similar.Count > 0)
-            row.Ask($"{done} Do the same with {more} of '{name}', and with later ones?", all, similar, true, isTagOnly, change);
-        else
-            row.Ask($"{done} Do the same with later rows of '{name}'?", "Yes, always", similar, true, isTagOnly, change);
+        {
+            row.Ask($"Do the same with {(similar.Count == 1 ? "1 row" : $"{similar.Count:N0} rows")} of {name} with a similar amount?",
+                $"{done} {name} goes different ways, so only similar amounts are offered: {others}.", $"Apply to {(similar.Count == 1 ? "that row" : $"those {similar.Count:N0} rows")}", similar, false, isTagOnly, change);
+            return;
+        }
+        row.Ask(isTagOnly ? $"Mark every {name} payment as {filed.Tag}?" : $"Use this category for every {name} payment?",
+            $"{done} {(similar.Count == 0 ? $"New {name} payments will get {(isTagOnly ? "the same tag" : "this category")} too." : $"That changes {others}. New {name} payments will get it too.")}",
+            $"Apply to all {name} payments", similar, true, isTagOnly, change);
     }
 
     private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
@@ -500,9 +604,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnOpenInRules(object sender, RoutedEventArgs e) =>
         App.MainWindow.Go("rules", new RulesRequest(RuleId: RowOf(sender).NewRuleId));
 
-    private void OnConfirmTransfer(object sender, RoutedEventArgs e)
+    private void OnConfirmTransfer(object sender, RoutedEventArgs e) => ConfirmTransfer(RowOf(sender));
+
+    private void ConfirmTransfer(ReviewRow row)
     {
-        var row = RowOf(sender);
         _changed.Add(row.Id);
         var undo = Data.SetCategory([row.Id], CategoryTree.OwnAccounts);
         // It moves to the Transfers view, so the note goes on the bar above the list.
@@ -541,6 +646,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             menu.Items.Add(item);
         }
         Add(row.Row.IsSplit ? "Change split…" : "Split transaction…", "", () => _ = SplitAsync(row));
+        if (row.IsLikely)
+            Add("Confirm only this one as a transfer", "\uE8AB", () => ConfirmTransfer(row));
         Add("Mark as reviewed", "", () =>
         {
             _changed.Add(row.Id);
@@ -617,8 +724,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "pick":
                 // In a dialog: a flyout closes itself when the window isn't in front.
                 var (picker, _) = CategoryPicker.Content(_shown[0].Row.CategoryId,
-                    new PickerOptions([(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Confidence.High), (CategoryTree.SeedId("Spending", "Eating out", "Takeaway"), Confidence.Low)]), () => { }, _ => { });
+                    new PickerOptions([(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Confidence.High), (CategoryTree.SeedId("Spending", "Eating out", "Takeaway"), Confidence.Low)]), () => { }, (_, _) => { });
                 _ = Ui.ShowAsync(Ui.Dialog("Picker", picker));
+                if (step.Length > 5)
+                    picker.Loaded += (_, _) => ((TextBox)((StackPanel)picker).Children[0]).Text = step[5..];
+                break;
+            case "shop":
+                SetCategory(_shown.First(r => r.Description == "CORNER SHOP" && r.Row.Tx.Amount < 0), CategoryTree.SeedId("Spending", "Shopping", "Clothing"));
                 break;
             case "search":
                 SearchBox.Text = step[7..];
@@ -626,6 +738,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "tick":
                 _shown.Skip(1).First().IsTicked = true;
                 _shown.Skip(2).First().IsTicked = true;
+                break;
+            case "shared":
+                _ = FileGroupAsync(_shown[0], null, Tags.Shared);
+                break;
+            case "confirm":
+                _ = FileGroupAsync(_shown.First(r => r.IsAskedInGroup), CategoryTree.OwnAccounts, null);
                 break;
             case "group":
                 ByMerchant.IsChecked = true;

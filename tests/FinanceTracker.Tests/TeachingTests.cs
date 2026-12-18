@@ -1,5 +1,6 @@
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
+using FinanceTracker.Rules;
 using FinanceTracker.Models;
 using FinanceTracker.Storage;
 using FinanceTracker.Suggestions;
@@ -33,11 +34,50 @@ public class TeachingTests
         Assert.NotNull(ruleId);
         ImportLater(w, On(3, 1, -7m, "QUIBBLE 3"));
         Assert.All(w.Rows.Where(r => r.Tx.Amount < 0), r => Assert.Equal((Takeaway, Tags.Private, false), (r.CategoryId, r.Tag, r.NeedsReview)));
-        Assert.Null(w.Row(2).CategoryId);
+        // Money back from the same shop goes there too, with the same tag.
+        Assert.Equal((Takeaway, Tags.Private), (w.Row(2).CategoryId, w.Row(2).Tag));
 
         w.Undo(undo);
         Assert.True(w.Row(1).NeedsReview);
         Assert.False(w.Row(0).NeedsReview);
+    }
+
+    [Fact]
+    public void Money_back_is_filed_by_a_shop_s_rule_and_not_by_one_about_bank_wording()
+    {
+        using var w = TestWorkspace.With(On(1, 1, 20m, "QUIBBLE"), On(1, 2, 30m, "MOBILE PAYMENT"), On(1, 3, 40m, "VOLTA"), On(1, 4, 500m, "QUIBBLE"));
+        static AppRule Out(string text, string? category, double order) => TestWorkspace.Rule(text, category, order) with { Direction = "out" };
+        w.SaveRules([Out("QUIBBLE", Takeaway, -10) with { AmountMax = 100 }, Out("MOBILE PAYMENT", Takeaway, -9), Out("VOLTA", CategoryTree.OwnAccounts, -8)]);
+        // A shop, bank wording, a transfer, and more than the rule is for.
+        Assert.Equal([Takeaway, null, null, null], Enumerable.Range(0, 4).Select(i => w.Row(i).CategoryId));
+        Assert.Contains("money back", w.Row(0).Reason);
+        Assert.Equal(1, RuleAnalysis.Analyse(w.Rows, w.Tree, w.Rules, RuleKind.Category)[w.Row(0).RuleId].Applies);
+
+        // Anything that does match money coming in is asked first.
+        var income = CategoryTree.SeedId("Income", "Income", "Other income");
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", income, 900) with { Direction = "in" }]);
+        Assert.Equal(income, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void Undo_also_takes_back_the_category_added_for_a_row()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        var (added, id) = w.AddNode(CategoryTree.SeedId("Spending", "Leisure"), "Motorcycling");
+        w.Undo(w.SetCategory(["r0"], id).With(added));
+        Assert.Null(w.Row(0).CategoryId);
+        Assert.Null(w.Tree.Find(id));
+    }
+
+    [Fact]
+    public void Questions_turned_off_stay_off_until_asked_for_again()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        Assert.True(w.IsAsked("a"));
+        w.StopAsking("a");
+        Assert.Equal((false, true), (w.IsAsked("a"), w.IsAsked("b")));
+        w.AskAgain(["a", "b"]);
+        Assert.True(w.IsAsked("a"));
     }
 
     [Fact]

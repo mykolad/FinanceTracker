@@ -33,6 +33,13 @@ public sealed partial class TagLabel : StackPanel
         }
     }
 
+    /// <summary>Without the words, where there is no room for them. Whoever uses it gives the tooltip.</summary>
+    public bool IsIconOnly
+    {
+        get => _text.Visibility == Visibility.Collapsed;
+        set => _text.Visibility = Ui.Show(!value);
+    }
+
     public double FontSize
     {
         get => _text.FontSize;
