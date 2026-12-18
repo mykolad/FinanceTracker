@@ -77,7 +77,7 @@ public sealed class SummaryLine
         if (line.Total < 0)
             (Note, NoteStyle) = ("More refunded than spent", Ui.Style("RefundFigureStyle"));
         else if (level > 0 && line.Refunded > 0)
-            Note = $"includes {Money.Base(line.Refunded)} refunded";
+            NameNote = $"includes {Money.Base(line.Refunded)} refunded";
         // A category that came out ahead on refunds has no bar to draw.
         static double Positive(decimal amount) => (double)Math.Max(0, amount);
         // One bar of its own when spending isn't split into Shared and Private.
@@ -127,7 +127,8 @@ public sealed class SummaryLine
     public Style SharedStyle { get; } = Ui.Style("MutedFigureStyle");
     public Style PrivateStyle { get; } = Ui.Style("MutedFigureStyle");
 
-    /// <summary>About refunds, beside the bar.</summary>
+    /// <summary>About refunds: after the name, as there is a bar, or where the bar would be.</summary>
+    public string NameNote { get; } = "";
     public string Note { get; } = "";
     public Style NoteStyle { get; } = Ui.Style("MutedFigureStyle");
     public Visibility HasNote => Ui.Show(Note != "");
@@ -254,17 +255,22 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowFlow(MonthSummary s)
     {
         var (spent, invested, left) = (Math.Max(0, -s.Spending), Math.Max(0, s.Invested), Math.Max(0, s.Net));
-        FlowTotal.Text = $"{Money.Signed(s.Income, s.Currency)} in";
+        // Money also comes from what was taken out of investments, or when shops gave back more than was spent.
+        // Then it is part of what there was to spend, or the parts would add up to more than the income.
+        var (withdrawn, refunded) = (Math.Max(0, -s.Invested), Math.Max(0, s.Spending));
+        var available = Math.Max(0, s.Income) + withdrawn + refunded;
+        FlowTotal.Text = $"{Money.Signed(s.Income, s.Currency)} in" + (withdrawn == 0 ? "" : $", {Money.Signed(withdrawn, s.Currency)} from investments")
+            + (refunded == 0 ? "" : $", {Money.Signed(refunded, s.Currency)} refunded");
         SpentColumn.Width = SummaryLine.Star((double)spent);
         InvestedColumn.Width = SummaryLine.Star((double)invested);
         LeftColumn.Width = SummaryLine.Star((double)left);
         FlowBar.Visibility = Ui.Show(spent + invested + left > 0);
-        string Percent(decimal part) => s.Income <= 0 ? "" : part / s.Income < 0.1m && part > 0 ? $"{part / s.Income:P1}" : $"{part / s.Income:P0}";
+        string Percent(decimal part) => available <= 0 ? "" : part / available < 0.1m && part > 0 ? $"{part / available:P1}" : $"{part / available:P0}";
         (SpentText.Text, SpentPercent.Text) = ($"Spent {Money.Base(spent)}", Percent(spent));
         (InvestedText.Text, InvestedPercent.Text) = ($"Invested {Money.Base(invested)}", Percent(invested));
         (LeftText.Text, LeftPercent.Text) = ($"Left over {Money.Base(left)}", Percent(left));
         LeftLegend.Visibility = Ui.Show(left > 0);
-        AutomationProperties.SetName(FlowBar, $"Of {Money.Base(s.Income)} income: {SpentText.Text}, {InvestedText.Text}, {LeftText.Text}.");
+        AutomationProperties.SetName(FlowBar, $"{FlowTotal.Text}: {SpentText.Text}, {InvestedText.Text}, {LeftText.Text}.");
     }
 
     private void ShowInvesting(MonthSummary s)
@@ -281,15 +287,17 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             : s.Net >= progress.Missing ? $"Investing {Money.Base(progress.Missing)} of what's left over would reach it."
             : $"{Money.Base(progress.Missing)} more would reach it.";
 
-        Goals.Children.Clear();
+        // Made once: choosing one refreshes the page, and the keyboard's place has to stay on it.
         int?[] goals = [null, .. InvestingGoals.Choices];
-        foreach (var percent in goals)
+        foreach (var percent in Goals.Children.Count == 0 ? goals : [])
         {
-            var choice = new RadioButton { Content = percent is null ? "None" : $"{percent}%", Style = Ui.Style("SegmentStyle"), GroupName = "goal", IsChecked = percent == progress.Percent };
+            var choice = new RadioButton { Content = percent is null ? "None" : $"{percent}%", Style = Ui.Style("SegmentStyle"), GroupName = "goal" };
             AutomationProperties.SetName(choice, percent is null ? "No investing goal" : $"Invest {percent}% of income");
             choice.Click += (_, _) => Data.InvestingGoal = percent;
             Goals.Children.Add(choice);
         }
+        for (var i = 0; i < goals.Length; i++)
+            ((RadioButton)Goals.Children[i]).IsChecked = goals[i] == progress.Percent;
 
         InvestingMonths.Children.Clear();
         InvestingMonths.ColumnDefinitions.Clear();
