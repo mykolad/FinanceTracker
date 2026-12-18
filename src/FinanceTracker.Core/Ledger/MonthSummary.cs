@@ -7,6 +7,9 @@ public sealed record SpendingLine(string Id, string Name, decimal Shared, decima
     IReadOnlyList<SpendingLine> Children, IReadOnlyList<LedgerPart> Parts)
 {
     public decimal Total => Shared + Private + Untagged;
+
+    /// <summary>What came back from shops, which the amounts here already have taken off.</summary>
+    public decimal Refunded => Parts.Where(p => p.Amount > 0).Sum(p => p.Amount);
 }
 
 /// <summary>
@@ -24,6 +27,9 @@ public sealed class MonthSummary
     /// <summary>Negative, as money out.</summary>
     public required decimal Spending { get; init; }
     public required decimal Investments { get; init; }
+
+    /// <summary>What was put aside, positive. Negative when more was taken out than put in.</summary>
+    public decimal Invested => -Investments;
     public decimal Net => Income + Spending + Investments;
 
     public required SpendingLine SpendingByCategory { get; init; }

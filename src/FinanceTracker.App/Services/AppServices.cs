@@ -73,6 +73,9 @@ internal static class Money
     /// <summary>In the currency the totals are in.</summary>
     public static string Base(decimal amount) => Format(amount, AppServices.Workspace.BaseCurrency);
 
+    /// <summary>Spending, which is shown without a sign. What came back has a plus.</summary>
+    public static string Spent(decimal amount) => amount < 0 ? "+" + Base(-amount) : Base(amount);
+
     /// <summary>Without cents, for the scale of a chart.</summary>
     public static string Whole(decimal amount) => Format(amount, AppServices.Workspace.BaseCurrency, decimals: 0);
 

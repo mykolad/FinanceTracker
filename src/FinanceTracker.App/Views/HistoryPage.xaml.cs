@@ -281,7 +281,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             {
                 One("Income", picked.Income, history.Income),
                 One("Spending", picked.Spending, history.Spending, isOutflow: true),
-                One("Investments", picked.Investments, history.Investments, isOutflow: true),
+                One("Invested", -picked.Investments, -history.Investments),
                 One("Net", picked.Net, history.Net),
             };
             return;
@@ -296,7 +296,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         {
             Kpi("Income", history.Income, before?.Income),
             Kpi("Spending", history.Spending, before?.Spending, isOutflow: true),
-            Kpi("Investments", history.Investments, before?.Investments, isOutflow: true),
+            Kpi("Invested", -history.Investments, -before?.Investments),
             Kpi("Net (excl. transfers)", history.Net, before?.Net),
         };
     }
@@ -355,6 +355,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         if (!Data.SharesCosts)
             split = split.Select(s => new SpendingSplit(s.Total, 0, 0)).ToList();
         SharedLegendText.Text = Data.SharesCosts ? "Shared spending" : "Spending";
+        SharedLegendMark.Style = Ui.Style(Data.SharesCosts ? "SharedBarStyle" : "SpendBarStyle");
         ChartTitle.Text = $"{line?.Name ?? "Income and spending"} per {(history.IsByYear ? "year" : "month")}";
         AllSpending.Visibility = Ui.Show(line is not null);
         IncomeLegend.Visibility = Ui.Show(line is null);
