@@ -85,14 +85,14 @@ internal static class CategoryDialogs
         {
             Spacing = 12,
             Width = 420,
-            Children = { Ui.Text($"Its {Ui.Rows(rows)} and {Ui.Rules(workspace.RulesUnder(node.Id).Count())} go there, and '{node.Name}' is removed."), Ui.Labelled("Merge into", box) },
+            Children = { Ui.Text($"Its {Ui.Transactions(rows)} and {Ui.Rules(workspace.RulesUnder(node.Id).Count())} go there, and '{node.Name}' is removed."), Ui.Labelled("Merge into", box) },
         }, "Merge");
         dialog.IsPrimaryButtonEnabled = false;
         box.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.SelectedIndex >= 0;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
         var target = targets[box.SelectedIndex];
-        return ($"Merged '{node.Name}' into {tree.ShortPath(target.Id)}. {Ui.Rows(rows)} moved.", workspace.MergeInto(node.Id, target.Id));
+        return ($"Merged '{node.Name}' into {tree.ShortPath(target.Id)}. {Ui.Transactions(rows)} moved.", workspace.MergeInto(node.Id, target.Id));
     }
 
     public static async Task<(string Message, UndoStep Undo)?> DeleteAsync(CategoryNode node)
@@ -120,17 +120,17 @@ internal static class CategoryDialogs
 
         if (rows > 0 || rules > 0)
         {
-            content.Children.Add(Ui.Text($"It has {Ui.Rows(rows)} and {Ui.Rules(rules)}. Where should {(rows + rules == 1 ? "it" : "they")} go?"));
-            content.Children.Add(Ui.Labelled(rows > 0 ? $"Move its {Ui.Rows(rows)} to" : "File into", target));
+            content.Children.Add(Ui.Text($"It has {Ui.Transactions(rows)} and {Ui.Rules(rules)}. Where should {(rows + rules == 1 ? "it" : "they")} go?"));
+            content.Children.Add(Ui.Labelled(rows > 0 ? $"Move its {Ui.Transactions(rows)} to" : "File into", target));
         }
         else
         {
-            content.Children.Add(Ui.Text("It has no rows and no rules."));
+            content.Children.Add(Ui.Text("It has no transactions and no rules."));
         }
         if (rules > 0)
             content.Children.Add(new StackPanel { Children = { Ui.Text($"Its {Ui.Rules(rules)}", "MutedCaptionStyle"), keep, drop } });
 
-        var dialog = Ui.Dialog($"Delete '{node.Name}'?", content, rows > 0 ? "Delete and move rows" : "Delete");
+        var dialog = Ui.Dialog($"Delete '{node.Name}'?", content, rows > 0 ? "Delete and move" : "Delete");
         dialog.DefaultButton = ContentDialogButton.Close;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
@@ -138,7 +138,7 @@ internal static class CategoryDialogs
         var keepRules = keep.IsChecked == true;
         var targetId = target.SelectedIndex < targets.Count ? targets[target.SelectedIndex].Id : null;
         var message = $"Deleted '{node.Name}'."
-            + (rows > 0 ? $" {Ui.Rows(rows)} moved to {target.SelectedItem}." : "")
+            + (rows > 0 ? $" {Ui.Transactions(rows)} moved to {target.SelectedItem}." : "")
             + (rules == 0 ? "" : keepRules ? $" Its {Ui.Rules(rules)} now {(rules == 1 ? "files" : "file")} there too." : $" Its {Ui.Rules(rules)} {(rules == 1 ? "was" : "were")} deleted.");
         return (message, workspace.DeleteNode(node.Id, targetId, keepRules));
     }

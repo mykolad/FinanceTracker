@@ -178,6 +178,13 @@
                 <TextBlock Text="Review" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
             </StackPanel>
+            <!-- What another page opened Review with. Closing it goes back to the month. -->
+            <Button x:Name="RequestChip" Click="OnCloseRequest" CornerRadius="14" Padding="12,4" HorizontalAlignment="Left" ToolTipService.ToolTip="Stop showing only these">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock x:Name="RequestText" FontSize="13" />
+                    <FontIcon Glyph="&#xE711;" FontSize="10" />
+                </StackPanel>
+            </Button>
             <Grid x:Name="Filters" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />

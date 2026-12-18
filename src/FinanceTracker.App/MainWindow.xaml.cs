@@ -4,6 +4,7 @@ using FinanceTracker.App.Views;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Graphics;
 
@@ -19,8 +20,9 @@ public sealed partial class MainWindow : Window
         public string Page { get; } = page;
         public object? Parameter { get; } = parameter;
 
-        /// <summary>How the page was left, and the month it showed: it is shown that way again.</summary>
+        /// <summary>How the page was left, how far it was scrolled, and the month it showed: it is shown that way again.</summary>
         public object? State { get; set; }
+        public double Scrolled { get; set; }
         public Ledger.YearMonth? Month { get; set; }
     }
 
@@ -52,7 +54,6 @@ public sealed partial class MainWindow : Window
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerPressed), handledEventsToo: true);
         AddKey(Windows.System.VirtualKey.Left, GoBack);
         AddKey(Windows.System.VirtualKey.Right, GoForward);
-        Nav.BackRequested += (_, _) => GoBack();
 #if DEBUG
         DebugCapture.Start(this, RootGrid);
 #endif
@@ -110,6 +111,8 @@ public sealed partial class MainWindow : Window
             GoForward();
     }
 
+    private void OnBack(object sender, RoutedEventArgs e) => GoBack();
+
     public void GoBack() => GoThroughHistory(_back, _forward);
 
     public void GoForward() => GoThroughHistory(_forward, _back);
@@ -142,6 +145,7 @@ public sealed partial class MainWindow : Window
             return;
         var page = PageFrame.Content as IKeepsViewState;
         current.State = page?.SaveViewState();
+        current.Scrolled = PageFrame.Content is Page shown ? Scroller(shown)?.VerticalOffset ?? 0 : 0;
         current.Month = page?.ShownMonth ?? current.Month;
     }
 
@@ -154,6 +158,7 @@ public sealed partial class MainWindow : Window
             "summary" => typeof(SummaryPage),
             "history" => typeof(HistoryPage),
             "rules" => typeof(RulesPage),
+            "categories" => typeof(CategoriesPage),
             _ => typeof(SettingsPage),
         };
         var parameter = _pendingParameter;
@@ -166,10 +171,25 @@ public sealed partial class MainWindow : Window
             _forward.Clear();
         }
         _current = _returningTo ?? new Visit(page, parameter) { Month = AppServices.Month };
-        Nav.IsBackEnabled = _back.Count > 0;
+        BackButton.Visibility = Ui.Show(_back.Count > 0);
         PageFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
         if (_returningTo?.State is { } state && PageFrame.Content is IKeepsViewState restored)
             restored.RestoreViewState(state);
+        if (_returningTo is { Scrolled: > 0 and var scrolled } && PageFrame.Content is Page opened)
+        {
+            // Once the list has its rows: until then there is nothing to scroll.
+            opened.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () => Scroller(opened)?.ChangeView(null, scrolled, null, disableAnimation: true));
+        }
+    }
+
+    // The part of a page that scrolls: the tallest, as text boxes have a scroller of their own.
+    private static ScrollViewer? Scroller(DependencyObject parent)
+    {
+        IEnumerable<ScrollViewer> All(DependencyObject under) =>
+            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(under)).Select(i => VisualTreeHelper.GetChild(under, i))
+                .SelectMany(c => c is ScrollViewer scroller ? [scroller] : All(c));
+        return All(parent).MaxBy(s => s.ActualHeight);
     }
 
     public void ApplyTheme()

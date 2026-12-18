@@ -1,0 +1,370 @@
+using System.Collections.ObjectModel;
+using FinanceTracker.App.Controls;
+using FinanceTracker.App.Services;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using Microsoft.UI.Text;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Navigation;
+using Windows.UI.Text;
+
+namespace FinanceTracker.App.Views;
+
+/// <summary>A node of the category tree.</summary>
+public sealed class CategoryItem
+{
+    internal CategoryItem(CategoryNode node) => Node = node;
+
+    internal CategoryNode Node { get; }
+    public required string Counts { get; init; }
+
+    /// <summary>What its rows are usually tagged, "Mixed" when its subcategories differ, or empty.</summary>
+    public required string Tag { get; init; }
+    public required ObservableCollection<CategoryItem> Children { get; init; }
+    public bool IsExpanded { get; set; }
+    public string Name => Node.Name;
+    public bool IsMovable => Node.ParentId is not null;
+    public Visibility IsLocked => Ui.Show(!IsMovable);
+    public FontWeight Weight => IsMovable ? FontWeights.Normal : FontWeights.SemiBold;
+    public string Spoken => $"{Name}{(Tag == "" ? "" : $", {Tag}")}, {Counts}";
+}
+
+public sealed partial class CategoriesPage : Page, IKeepsViewState
+#if DEBUG
+    , IDebugSteps
+#endif
+{
+    private readonly HashSet<string> _collapsed = [];
+    private string _selectedId = CategoryTree.Spending;
+    private UndoStep? _undo, _undoTag;
+
+    // What was picked for a category whose subcategories differ, until the user says which of them it is for.
+    private string? _asked;
+    private bool _isFilling;
+    private bool _hasOpened;
+
+    public CategoriesPage()
+    {
+        InitializeComponent();
+        AppServices.Workspace.Changed += OnDataChanged;
+        Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
+        foreach (var bar in new[] { AskBar, TaggedBar })
+            bar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => bar.Visibility = Ui.Show(bar.IsOpen));
+        AskBar.Visibility = TaggedBar.Visibility = Visibility.Collapsed;
+    }
+
+    protected override void OnNavigatedTo(NavigationEventArgs e) => Refresh();
+
+    private void OnDataChanged(object? sender, EventArgs e) => Refresh();
+
+    private sealed record ViewState(string SelectedId, List<string> Collapsed);
+
+    public YearMonth ShownMonth => AppServices.Month;
+
+    public object SaveViewState()
+    {
+        if (Tree.ItemsSource is IEnumerable<CategoryItem> items)
+            RememberExpanded(items);
+        return new ViewState(_selectedId, [.. _collapsed]);
+    }
+
+    public void RestoreViewState(object state)
+    {
+        var view = (ViewState)state;
+        _selectedId = view.SelectedId;
+        _collapsed.Clear();
+        _collapsed.UnionWith(view.Collapsed);
+        Tree.ItemsSource = null;
+        Refresh();
+    }
+
+    private static Workspace Data => AppServices.Workspace;
+
+    private CategoryNode Selected => Data.Tree.Find(_selectedId) ?? Data.Tree.Find(CategoryTree.Spending)!;
+
+    private void Refresh()
+    {
+        _isFilling = true;
+        if (Tree.ItemsSource is IEnumerable<CategoryItem> old)
+            RememberExpanded(old);
+        else if (!_hasOpened)
+            // Opens on the sections and their categories; subcategories are a click away.
+            _collapsed.UnionWith(Data.Tree.Sections.SelectMany(s => Data.Tree.Children(s.Id)).Select(c => c.Id));
+        _hasOpened = true;
+
+        var rows = Data.Rows.SelectMany(r => r.Parts.Select(p => p.CategoryId).OfType<string>().Distinct()).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
+        var rules = Data.Rules.Where(r => r.CategoryId is not null).GroupBy(r => r.CategoryId!).ToDictionary(g => g.Key, g => g.Count());
+        CategoryItem Item(CategoryNode node)
+        {
+            var leaves = Data.Tree.LeavesUnder(node.Id).Select(l => l.Id).ToList();
+            return new CategoryItem(node)
+            {
+                Tag = TagOf(node) ?? "",
+                Counts = $"{Ui.Transactions(leaves.Sum(l => rows.GetValueOrDefault(l)))} · {Ui.Rules(leaves.Sum(l => rules.GetValueOrDefault(l)))}",
+                Children = new(Data.Tree.Children(node.Id).Select(Item)),
+                IsExpanded = !_collapsed.Contains(node.Id),
+            };
+        }
+        var items = new ObservableCollection<CategoryItem>(Data.Tree.Sections.Select(Item));
+        Tree.ItemsSource = items;
+        Tree.SelectedItem = Find(items, Selected.Id);
+        _isFilling = false;
+        ShowDetails();
+    }
+
+    // Only spending is split between Shared and Private.
+    private static string? TagOf(CategoryNode node)
+    {
+        if (CategoryTree.IsSection(node.Id) || Data.Tree.SectionOf(node.Id) != CategoryTree.Spending)
+            return null;
+        var tags = Data.Tree.LeavesUnder(node.Id).Select(l => Data.Tree.DefaultTag(l.Id)).Distinct().ToList();
+        return tags.Count == 0 ? Data.Tree.DefaultTag(node.Id) : tags.Count == 1 ? tags[0] : TagLabel.Mixed;
+    }
+
+    private void RememberExpanded(IEnumerable<CategoryItem> items)
+    {
+        foreach (var item in items)
+        {
+            if (item.IsExpanded)
+                _collapsed.Remove(item.Node.Id);
+            else
+                _collapsed.Add(item.Node.Id);
+            RememberExpanded(item.Children);
+        }
+    }
+
+    private static CategoryItem? Find(IEnumerable<CategoryItem> items, string id) =>
+        items.Select(i => i.Node.Id == id ? i : Find(i.Children, id)).FirstOrDefault(i => i is not null);
+
+    private void OnSelectionChanged(TreeView sender, TreeViewSelectionChangedEventArgs args)
+    {
+        if (_isFilling || sender.SelectedItem is not CategoryItem item)
+            return;
+        _selectedId = item.Node.Id;
+        _asked = null;
+        TaggedBar.IsOpen = false;
+        ShowDetails();
+    }
+
+    private void ShowDetails()
+    {
+        var node = Selected;
+        var isSection = CategoryTree.IsSection(node.Id);
+        var isCategory = !isSection && Data.Tree.Leaf(node.Id) is null;
+        var rows = Data.RowsUnder(node.Id).Count();
+        var rules = Data.RulesUnder(node.Id).Count();
+        DetailPath.Text = isSection ? "Section" : Data.Tree.Path(node.ParentId!);
+        DetailName.Text = node.Name;
+        DetailRows.Text = $"{rows:N0}";
+        RowsLabel.Text = rows == 1 ? "transaction in Review ›" : "transactions in Review ›";
+        DetailRules.Text = $"{rules:N0}";
+        RulesLabel.Text = rules == 1 ? "rule in Rules ›" : "rules in Rules ›";
+        AutomationProperties.SetName(RowsLink, $"{Ui.Transactions(rows)} in Review");
+        AutomationProperties.SetName(RulesLink, $"{Ui.Rules(rules)} in Rules");
+        ToolTipService.SetToolTip(RowsLink, $"Show the transactions filed under {node.Name}, from all months");
+        ToolTipService.SetToolTip(RulesLink, $"Show the rules that file into {node.Name}");
+        RowsLink.IsEnabled = rows > 0;
+        RulesLink.IsEnabled = rules > 0;
+        LockedText.Visibility = Ui.Show(isSection);
+        RenameButton.IsEnabled = MergeButton.IsEnabled = DeleteButton.IsEnabled = !isSection;
+
+        var beside = isSection || isCategory ? node : Data.Tree.Find(node.ParentId)!;
+        ToolTipService.SetToolTip(AddButton, $"Add a {(isSection ? "category" : "subcategory")} to {beside.Name}.");
+        ToolTipService.SetToolTip(RenameButton, $"Rename {node.Name}. Its transactions and rules stay with it.");
+        ToolTipService.SetToolTip(MergeButton, $"Move {(rows == 1 ? "the 1 transaction" : $"all {Ui.Transactions(rows)}")} and {Ui.Rules(rules)} of {node.Name} into another category, then remove {node.Name}.");
+        ToolTipService.SetToolTip(DeleteButton, $"Remove {node.Name}. You choose where its transactions and rules go.");
+
+        var tag = TagOf(node);
+        UsuallyPanel.Visibility = Ui.Show(!isSection && Data.Tree.SectionOf(node.Id) == CategoryTree.Spending);
+        UsuallyTitle.Text = isCategory ? "Usually, for its subcategories" : "Usually";
+        UsuallyShared.IsChecked = (_asked ?? tag) == Tags.Shared;
+        UsuallyPrivate.IsChecked = (_asked ?? tag) == Tags.Private;
+        var children = Data.Tree.Children(node.Id).ToList();
+        UsuallyNote.Text = !isCategory ? $"New {node.Name} transactions start this way. Payments you tagged yourself stay as they are."
+            : tag == TagLabel.Mixed ? $"Mixed now: {string.Join(", ", children.Select(c => $"{c.Name} {Data.Tree.DefaultTag(c.Id) ?? "not set"}"))}. Pick one to set them together."
+            : "New subcategories start this way. Payments you tagged yourself stay as they are.";
+
+        AskBar.IsOpen = _asked is not null;
+        if (_asked is null)
+            return;
+        var all = children.Count == 2 ? "both" : $"all {children.Count}";
+        var others = children.Where(c => Data.Tree.DefaultTag(c.Id) != _asked).ToList();
+        AskBar.Title = children.Count == 1 ? $"Make {children[0].Name} {_asked} too?" : $"Make {all} subcategories of {node.Name} {_asked}?";
+        AskBar.Message = $"{string.Join(", ", others.Select(c => $"{c.Name} is {Data.Tree.DefaultTag(c.Id) ?? "not set"}"))} now. Payments you tagged yourself stay as they are.";
+        ApplyAllButton.Content = children.Count == 1 ? $"Apply to {children[0].Name}" : $"Apply to {all}";
+        ToolTipService.SetToolTip(ApplyAllButton, $"{string.Join(", ", others.Select(c => c.Name))} {(others.Count == 1 ? "becomes" : "become")} {_asked}, in all months.");
+    }
+
+    private void OnOpenRows(object sender, RoutedEventArgs e) =>
+        App.MainWindow.Go("review", new ReviewRequest(Data.RowsUnder(_selectedId).Select(r => r.Id).ToList(), $"Category: {Selected.Name}", IsAnyMonth: true));
+
+    private void OnOpenRules(object sender, RoutedEventArgs e) =>
+        App.MainWindow.Go("rules", new RulesRequest(LedgerBuilder.InOrder(Data.RulesUnder(_selectedId), Rules.RuleKind.Category).First().Id));
+
+    // ------------------------------------------------------------ Shared or Private
+
+    private void OnUsuallyClick(object sender, RoutedEventArgs e) => PickUsual(ReferenceEquals(sender, UsuallyShared) ? Tags.Shared : Tags.Private);
+
+    private void PickUsual(string tag)
+    {
+        var node = Selected;
+        TaggedBar.IsOpen = false;
+        _asked = null;
+        if (Data.Tree.Leaf(node.Id) is not null)
+        {
+            if (Data.Tree.DefaultTag(node.Id) != tag)
+                Tagged($"{node.Name} transactions start as {tag} now.", () => Data.SetDefaultTag(node.Id, tag));
+        }
+        else if (Data.Tree.Children(node.Id).Any(c => Data.Tree.DefaultTag(c.Id) != tag))
+        {
+            _asked = tag;
+            ShowDetails();
+        }
+        else if (Data.Tree.DefaultTag(node.Id) != tag)
+        {
+            ApplyToNew(tag);
+        }
+        else
+        {
+            ShowDetails();
+        }
+    }
+
+    private void OnApplyToAll(object sender, RoutedEventArgs e)
+    {
+        if (_asked is not { } tag)
+            return;
+        _asked = null;
+        var count = Data.Tree.Children(_selectedId).Count();
+        Tagged($"{Selected.Name} and its {(count == 1 ? "subcategory" : $"{count} subcategories")} are now {tag}.", () => Data.SetUsualTag(_selectedId, tag, alsoExisting: true));
+    }
+
+    private void OnApplyToNew(object sender, RoutedEventArgs e)
+    {
+        if (_asked is not { } tag)
+            return;
+        _asked = null;
+        ApplyToNew(tag);
+    }
+
+    private void ApplyToNew(string tag) =>
+        Tagged($"New subcategories of {Selected.Name} will start as {tag}. Existing ones stay as they are.", () => Data.SetUsualTag(_selectedId, tag, alsoExisting: false));
+
+    private void Tagged(string message, Func<UndoStep> change)
+    {
+        var before = Data.RowsUnder(_selectedId).ToDictionary(r => r.Id, r => r.Tag);
+        _undoTag = change();
+        var changed = Data.RowsUnder(_selectedId).Count(r => before.GetValueOrDefault(r.Id) != r.Tag);
+        TaggedBar.Message = message + (changed == 0 ? "" : $" That changed {Ui.Transactions(changed)}.");
+        TaggedBar.IsOpen = true;
+        ShowDetails();
+    }
+
+    private void OnUndoTag(object sender, RoutedEventArgs e)
+    {
+        TaggedBar.IsOpen = false;
+        if (_undoTag is { } undo)
+            Data.Undo(undo);
+        _undoTag = null;
+    }
+
+    // ---------------------------------------------------------------------- edits
+
+    private void Done(string message, UndoStep undo)
+    {
+        _undo = undo;
+        DoneBar.Message = message;
+        DoneBar.IsOpen = true;
+    }
+
+    private void OnUndo(object sender, RoutedEventArgs e)
+    {
+        DoneBar.IsOpen = false;
+        if (_undo is { } undo)
+            Data.Undo(undo);
+        _undo = null;
+    }
+
+    private async void OnAdd(object sender, RoutedEventArgs e)
+    {
+        if (await CategoryDialogs.AddAsync(underId: _selectedId) is not { } id)
+            return;
+        _collapsed.ExceptWith(Data.Tree.SelfAndAncestors(id).Select(n => n.Id));
+        _selectedId = id;
+        // Forgotten first, so what was just opened isn't closed again by how the tree looked before.
+        Tree.ItemsSource = null;
+        Refresh();
+    }
+
+    private async void OnRename(object sender, RoutedEventArgs e) => await CategoryDialogs.RenameAsync(Selected);
+
+    private async void OnMerge(object sender, RoutedEventArgs e) => await RunAsync(CategoryDialogs.MergeAsync);
+
+    private async void OnDelete(object sender, RoutedEventArgs e) => await RunAsync(CategoryDialogs.DeleteAsync);
+
+    private async Task RunAsync(Func<CategoryNode, Task<(string Message, UndoStep Undo)?>> edit)
+    {
+        var node = Selected;
+        // Where to be once it's gone.
+        var parent = node.ParentId!;
+        if (await edit(node) is not var (message, undo))
+            return;
+        _selectedId = parent;
+        Done(message, undo);
+        Refresh();
+    }
+
+    private void OnMoved(TreeView sender, TreeViewDragItemsCompletedEventArgs args)
+    {
+        if (args.Items.FirstOrDefault() is not CategoryItem item || args.DropResult == Windows.ApplicationModel.DataTransfer.DataPackageOperation.None)
+            return;
+        var tree = Data.Tree;
+        var parent = (args.NewParentItem as CategoryItem)?.Node;
+        // A category goes under a section and a subcategory under a category; anything else snaps back.
+        var isCategory = CategoryTree.IsSection(item.Node.ParentId!);
+        if (parent is not null && isCategory == CategoryTree.IsSection(parent.Id) && tree.Leaf(parent.Id) is null
+            && tree.NameProblem(item.Name, parent.Id, item.Node.Id) is null)
+        {
+            var index = ((CategoryItem)args.NewParentItem!).Children.ToList().FindIndex(c => c.Node.Id == item.Node.Id);
+            var undo = Data.MoveNode(item.Node.Id, parent.Id, Math.Max(0, index));
+            if (parent.Id != item.Node.ParentId)
+                Done($"Moved '{item.Name}' to {tree.Path(parent.Id)}.", undo);
+        }
+        // Once the drag is over: the tree can't be refilled from inside its own event.
+        DispatcherQueue.TryEnqueue(Refresh);
+    }
+
+#if DEBUG
+    public async Task DebugStepAsync(string step)
+    {
+        if (step.StartsWith("usual ", StringComparison.Ordinal))
+        {
+            _selectedId = CategoryTree.SeedId("Spending", "Eating out");
+            Tree.ItemsSource = null;
+            _collapsed.Remove(_selectedId);
+            Refresh();
+            PickUsual(step[6..]);
+            return;
+        }
+        if (step == "apply")
+        {
+            OnApplyToAll(this, new RoutedEventArgs());
+            return;
+        }
+        if (step == "rows")
+        {
+            OnOpenRows(this, new RoutedEventArgs());
+            return;
+        }
+        _selectedId = CategoryTree.SeedId("Spending", "Eating out", "Takeaway");
+        _collapsed.Remove(CategoryTree.SeedId("Spending", "Eating out"));
+        Tree.ItemsSource = null;
+        Refresh();
+        if (step == "delete")
+            _ = RunAsync(CategoryDialogs.DeleteAsync);
+        await Task.Delay(100);
+    }
+#endif
+}

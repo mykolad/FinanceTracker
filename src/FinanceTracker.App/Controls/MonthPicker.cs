@@ -28,10 +28,22 @@ public sealed partial class MonthPicker : UserControl
 
     public event EventHandler? Changed;
 
+    /// <summary>The page shows every month for now. Picking one goes back to a single month.</summary>
+    public bool IsAnyMonth
+    {
+        get;
+        set
+        {
+            field = value;
+            Show();
+        }
+    }
+
     private void Show()
     {
-        _label.Content = AppServices.Month.Label;
-        AutomationProperties.SetName(_label, $"Month: {AppServices.Month.Label}. Choose another");
+        var label = IsAnyMonth ? "All months" : AppServices.Month.Label;
+        _label.Content = label;
+        AutomationProperties.SetName(_label, $"Month: {label}. Choose another");
     }
 
     private void Pick(Ledger.YearMonth month)
@@ -46,7 +58,7 @@ public sealed partial class MonthPicker : UserControl
         var flyout = new MenuFlyout();
         foreach (var month in AppServices.Workspace.Months)
         {
-            var item = new ToggleMenuFlyoutItem { Text = month.Label, IsChecked = month == AppServices.Month };
+            var item = new ToggleMenuFlyoutItem { Text = month.Label, IsChecked = !IsAnyMonth && month == AppServices.Month };
             item.Click += (_, _) => Pick(month);
             flyout.Items.Add(item);
         }
@@ -58,7 +70,8 @@ public sealed partial class MonthPicker : UserControl
     {
         var button = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = glyph, FontSize = 12 } };
         AutomationProperties.SetName(button, name);
-        button.Click += (_, _) => Pick(AppServices.Month.Add(step));
+        ToolTipService.SetToolTip(button, name);
+        button.Click += (_, _) => Pick(IsAnyMonth ? AppServices.Month : AppServices.Month.Add(step));
         return button;
     }
 }
