@@ -146,6 +146,8 @@ internal static class CategoryPicker
     {
         var name = new TextBox();
         var parents = tree.Sections.SelectMany(s => tree.Children(s.Id)).ToList();
+        if (parents.Count == 0)
+            return (Ui.Text("There is no category to add it to. Add one in Categories first.", "MutedCaptionStyle"), name);
         var under = new ComboBox { ItemsSource = parents.Select(p => tree.Path(p.Id)).ToList(), HorizontalAlignment = HorizontalAlignment.Stretch, MaxDropDownHeight = 320 };
         // Next to what the row is filed as, or is thought to be.
         var near = nearId is null ? null : tree.SelfAndAncestors(nearId).Reverse().ElementAtOrDefault(1)?.Id;

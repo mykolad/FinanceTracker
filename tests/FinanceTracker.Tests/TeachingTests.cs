@@ -70,6 +70,37 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Undo_leaves_an_added_category_that_another_row_is_filed_under_by_now()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -6m, "VOLTA"));
+        var (added, id) = w.AddNode(CategoryTree.SeedId("Spending", "Leisure"), "Motorcycling");
+        var undo = w.SetCategory(["r0"], id).With(added);
+        w.SetCategory(["r1"], id);
+        w.Undo(undo);
+        Assert.Equal((null, id), (w.Row(0).CategoryId, w.Row(1).CategoryId));
+    }
+
+    [Fact]
+    public void No_rule_is_learned_that_would_take_money_from_another_merchant_as_a_refund()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(1, 2, -6m, "QUIBBLE 2"), On(1, 3, 90m, "QUIBBLE NORTH"));
+        Assert.False(w.WouldTeach(Rows(w, 0, 1), Takeaway, null));
+        Assert.Null(w.FileAlike(Rows(w, 0, 1), Takeaway, null, forLater: true).RuleId);
+        Assert.Null(w.Row(2).CategoryId);
+    }
+
+    [Fact]
+    public void A_refund_shows_which_rule_took_it_from_another()
+    {
+        using var w = TestWorkspace.With(On(1, 1, 5m, "QUIBBLE NORTH"));
+        AppRule[] rules = [TestWorkspace.Rule("QUIBBLE", Takeaway, -10) with { Direction = "out" }, TestWorkspace.Rule("NORTH", Fuel, -9) with { Direction = "out" }];
+        w.SaveRules(rules);
+        var stats = RuleAnalysis.Analyse(w.Rows, w.Tree, w.Rules, RuleKind.Category);
+        Assert.Equal((1, 1), (stats[rules[0].Id].Matches, stats[rules[0].Id].Applies));
+        Assert.Equal((true, rules[0].Id), (stats[rules[1].Id].NeverApplies, stats[rules[1].Id].BlockedBy));
+    }
+
+    [Fact]
     public void Questions_turned_off_stay_off_until_asked_for_again()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
