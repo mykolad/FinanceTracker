@@ -30,8 +30,17 @@ public static class Teaching
     /// </summary>
     /// <param name="categoryId">Null when the category isn't part of the choice, and the same for the tag.</param>
     public static IReadOnlyList<LedgerRow> Others(IReadOnlyList<LedgerRow> rows, Transaction of, string? categoryId, string? tag, IReadOnlySet<string> chosen, CategoryTree tree) =>
-        rows.Where(r => !chosen.Contains(r.Id) && (IsSameMerchant(r.Tx, of) || TakesRefund(r, of, categoryId, tag, tree)) && (!r.IsSplit || r.IsFromPastChoices)
-            && ((categoryId is not null && !r.IsUserCategory && !r.IsLeftOpen && r.CategoryId != categoryId) || (tag is not null && !r.IsUserTag && r.Tag != tag))).ToList();
+        rows.Where(r => !chosen.Contains(r.Id) && (!r.IsSplit || r.IsFromPastChoices) && IsChanged(r, of, categoryId, tag, tree)).ToList();
+
+    // The category and the tag each get a rule, and money back goes by either of them.
+    private static bool IsChanged(LedgerRow row, Transaction of, string? categoryId, string? tag, CategoryTree tree)
+    {
+        var isSame = IsSameMerchant(row.Tx, of);
+        var isRefiled = isSame || (tree.Leaf(categoryId) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Spending && IsOpenRefund(row, of));
+        var isRetagged = isSame || (IsRefund(row.Tx, of) && (isRefiled || row.SectionId == CategoryTree.Spending));
+        return (categoryId is not null && isRefiled && !row.IsUserCategory && !row.IsLeftOpen && row.CategoryId != categoryId)
+            || (tag is not null && isRetagged && !row.IsUserTag && row.Tag != tag);
+    }
 
     /// <summary>
     /// Rows like one the user just filed, in any month, that are filed otherwise and not by the user's own hand.
@@ -84,11 +93,6 @@ public static class Teaching
         }
         return null;
     }
-
-    // Money back goes by the rule for the payments, so it is changed along with them.
-    private static bool TakesRefund(LedgerRow row, Transaction of, string? categoryId, string? tag, CategoryTree tree) =>
-        categoryId is not null ? tree.Leaf(categoryId) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Spending && IsOpenRefund(row, of)
-            : tag is not null && row.SectionId == CategoryTree.Spending && IsRefund(row.Tx, of);
 
     // One that the user, or a rule about incoming money, has an answer for stays as it is. A rule for the payments
     // that filed it until now gives way to the new one.

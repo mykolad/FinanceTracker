@@ -129,6 +129,19 @@ public class TeachingTests
     }
 
     [Fact]
+    public void A_refund_that_keeps_its_category_and_gets_another_tag_counts_as_changed()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Takeaway, -10) with { Direction = "out" }]);
+        var other = w.Row(1).Tag == Tags.Shared ? Tags.Private : Tags.Shared;
+        var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
+        var chosen = new HashSet<string> { "r0" };
+        // The category alone doesn't reach a refund there, the tag does.
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, pension, null, chosen, w.Tree));
+        Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, pension, other, chosen, w.Tree).Select(r => r.Id));
+    }
+
+    [Fact]
     public void A_refund_filed_by_the_old_rule_counts_among_what_a_new_one_changes()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"));
