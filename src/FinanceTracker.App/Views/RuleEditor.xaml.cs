@@ -119,6 +119,9 @@ public sealed partial class RuleEditor : UserControl
         _previewTimer.Start();
     }
 
+    /// <summary>The rule got another place in the order while it was being changed.</summary>
+    internal void MoveTo(double order) => _draft = _draft is null ? null : _draft with { Order = order };
+
     internal void FocusName() => NameBox.Focus(FocusState.Programmatic);
 
     private List<AppRule> WithDraft() =>

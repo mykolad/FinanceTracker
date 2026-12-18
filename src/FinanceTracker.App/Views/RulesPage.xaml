@@ -56,7 +56,7 @@
                     <TextBlock Text="Reorder" />
                 </StackPanel>
             </Button>
-            <Button Grid.Column="3" Click="OnAdd" ToolTipService.ToolTip="Make a rule with conditions of your own, such as an amount or an account">
+            <Button x:Name="AddButton" Grid.Column="3" Click="OnAdd" ToolTipService.ToolTip="Make a rule with conditions of your own, such as an amount or an account">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE710;" FontSize="12" />
                     <TextBlock Text="Add rule" />

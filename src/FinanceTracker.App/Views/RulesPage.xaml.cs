@@ -85,6 +85,10 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private UndoStep? _undo;
     private int _previewNumber;
 
+    // The rules a preview was made with, and how to make it again when only rows have changed.
+    private IReadOnlyList<AppRule> _previewedRules = [];
+    private Func<Task>? _previewAgain;
+
     public RulesPage()
     {
         InitializeComponent();
@@ -187,8 +191,15 @@ public sealed partial class RulesPage : Page, IKeepsViewState
                 _editor.Refresh();
             return;
         }
-        // A preview made from the old data would say the wrong rows.
+        // A preview made from the old data would say the wrong rows, so it is made again. With other rules, such as
+        // from another PC, the change itself may no longer be what the user meant.
+        if (_pending is not null && _previewAgain is { } again && HasSameRules(_previewedRules))
+        {
+            _ = again();
+            return;
+        }
         _pending = null;
+        _previewNumber++;
         Refresh();
     }
 
@@ -454,20 +465,35 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     {
         var number = ++_previewNumber;
         (_saved, _openGroup, _editedId) = (null, null, null);
+        _previewedRules = Data.Rules.ToList();
+        _previewAgain = () => PreviewAsync(group, rules, title, save, saved, removed);
         var (input, rows) = (Data.Input, Data.Rows);
         var changes = await Task.Run(() => RuleAnalysis.Changes(input, rows, rules));
         if (number != _previewNumber)
             return;
+        if (!ReferenceEquals(input, Data.Input))
+        {
+            // Something came in while it was worked out.
+            if (HasSameRules(_previewedRules))
+                await PreviewAsync(group, rules, title, save, saved, removed);
+            else
+                Refresh();
+            return;
+        }
         _pending = new Pending(group, title(changes), changes, save, saved, removed);
         Refresh();
     }
 
+    // A rule that is saved, here or by a sync, is another object from then on.
+    private static bool HasSameRules(IReadOnlyList<AppRule> rules) => Data.Rules.Count == rules.Count && Data.Rules.All(rules.Contains);
+
     private Border Preview(Pending pending)
     {
+        var kind = pending.Group.StartsWith(TagGroup, StringComparison.Ordinal) ? RuleKind.Tag : RuleKind.Category;
         var lines = new StackPanel();
         foreach (var (before, after) in pending.Changes.Take(PreviewListed))
         {
-            var row = new PreviewRow(before, after, RuleKind.Category);
+            var row = new PreviewRow(before, after, kind);
             var line = new Grid { ColumnSpacing = 10, Padding = new Thickness(0, 4, 0, 4), ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(72) }, new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) }, new ColumnDefinition { Width = new GridLength(96) }, new ColumnDefinition { Width = new GridLength(5, GridUnitType.Star) } } };
             var place = Ui.Text("", "CaptionTextBlockStyle");
             place.Inlines.Add(new Run { Text = row.Now });
@@ -517,6 +543,9 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         if (_undo is { } undo)
             Data.Undo(undo);
         _undo = null;
+        // The order may be what was taken back.
+        if (Data.Rules.FirstOrDefault(r => r.Id == _editedId) is { } edited)
+            _editor.MoveTo(edited.Order);
         Refresh();
     }
 
@@ -554,7 +583,9 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void Edit(AppRule rule, bool isNew)
     {
-        _editor.Start(rule, isNew);
+        // Asked for again while it is open: what has been changed in it stays.
+        if (isNew || _editedId != rule.Id)
+            _editor.Start(rule, isNew);
         (_editedId, _openGroup, _pending, _saved, _addingTo) = (rule.Id, isNew ? NewRule : KeyOf(rule), null, null, null);
         Refresh();
     }
@@ -594,7 +625,26 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void OnAdd(object sender, RoutedEventArgs e)
     {
-        Edit(new AppRule { Id = AppRule.NewId(), Order = Data.TopOrder(RuleKind.Category), Conditions = [new RuleCondition()], Direction = "out" }, isNew: true);
+        if (!Data.SharesCosts)
+        {
+            AddRule(RuleKind.Category);
+            return;
+        }
+        var menu = new MenuFlyout();
+        foreach (var (text, kind) in new[] { ("File payments into a category", RuleKind.Category), ("Mark payments Shared or Private", RuleKind.Tag) })
+        {
+            var item = new MenuFlyoutItem { Text = text };
+            item.Click += (_, _) => AddRule(kind);
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(AddButton);
+    }
+
+    private void AddRule(RuleKind kind)
+    {
+        Edit(kind == RuleKind.Tag
+            ? new AppRule { Id = AppRule.NewId(), Kind = kind, Order = Data.TopOrder(kind), Tag = Tags.Shared }
+            : new AppRule { Id = AppRule.NewId(), Order = Data.TopOrder(kind), Conditions = [new RuleCondition()], Direction = "out" }, isNew: true);
         GroupsView.ChangeView(null, 0, null);
         _editor.FocusName();
     }
@@ -628,7 +678,10 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         OrderView.Visibility = Ui.Show(isShown);
         GroupsView.Visibility = Tools.Visibility = Ui.Show(!isShown);
         OrderBar.IsOpen = isShown;
-        KindChoice.Visibility = Ui.Show(Data.Rules.Any(r => r.Kind == RuleKind.Tag));
+        var hasTagRules = Data.SharesCosts && Data.Rules.Any(r => r.Kind == RuleKind.Tag);
+        KindChoice.Visibility = Ui.Show(hasTagRules);
+        if (!hasTagRules)
+            CategoryKind.IsChecked = true;
     }
 
     private void OnKindChanged(object sender, RoutedEventArgs e) => Refresh();
@@ -664,6 +717,9 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         var undo = Data.Reorder(ids);
         if (undo.IsEmpty)
             return;
+        // A rule whose conditions are open keeps what was changed in it, at its new place.
+        if (_editedId is { } edited && ids.IndexOf(edited) is >= 0 and var place)
+            _editor.MoveTo(place);
         var changed = Data.Rows.Count(r => !before[r.Id].IsFiledLike(r));
         (_undo, _saved) = (undo, ("", $"Order saved. {(changed == 0 ? "No row changes." : $"{Ui.Rows(changed)} updated.")}"));
         Refresh();
@@ -709,7 +765,9 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         else if (step == "never")
             Data.SaveRules([RuleChip.RuleFor("LIDL TALLINN", CategoryTree.SeedId("Spending", "Groceries", "Convenience"), Data.Tree, Data.Rules.Max(r => r.Order) + 1)]);
         else if (step == "new")
-            OnAdd(this, new RoutedEventArgs());
+            AddRule(RuleKind.Category);
+        else if (step == "new tag")
+            AddRule(RuleKind.Tag);
         else if (step == "end")
             GroupsView.ChangeView(null, 100000, null, true);
         await Task.Delay(600);
