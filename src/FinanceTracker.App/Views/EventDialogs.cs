@@ -158,19 +158,38 @@ internal static class EventDialogs
         if (moving.Count == 0)
             return true;
         var only = moving[0];
+        var isAll = moving.Count == rows.Count;
         var where = moving.Count == 1
             ? $"{only.Tx.Description}, {EventText.LongDate(only.Tx.Date)}, {EventText.Amount(only.Tx.Amount, only.Tx.Currency)} is in {Names(only)} now."
             : string.Join(", ", moving.GroupBy(Names).Select(g => $"{g.Count():N0} {(g.Count() == 1 ? "is" : "are")} in {g.Key}")) + " now.";
-        return await Ui.ShowAsync(Ui.Dialog($"Move {EventText.Payments(moving.Count)} to {toName}?", new StackPanel
+        return await Ui.ShowAsync(Ui.Dialog($"{(isAll ? "Move" : "Add")} {EventText.Payments(rows.Count)} to {toName}?", new StackPanel
         {
             Spacing = 12,
             Width = 440,
             Children =
             {
-                Ui.Text($"{where} A payment belongs to one event at a time."),
+                Ui.Text($"{where} A payment belongs to one event at a time{(isAll ? "" : moving.Count == 1 ? ", so it moves" : ", so they move")}."),
                 Ui.Text($"If {(moving.Count == 1 ? "it" : "one")} covers both, split it first: ⋯ › Split transaction… in Review, then choose an event for each line.", "MutedCaptionStyle"),
             },
-        }, $"Move to {toName}")) == ContentDialogResult.Primary;
+        }, isAll ? $"Move to {toName}" : $"Add {EventText.Payments(rows.Count)}")) == ContentDialogResult.Primary;
+    }
+
+    /// <summary>Asks before several rows are added, unless the user turned that question off.</summary>
+    /// <param name="transfers">How many more were chosen that can't be added.</param>
+    public static Task<bool> MayAddAsync(IReadOnlyList<LedgerRow> rows, int transfers, string? toId, string toName)
+    {
+        var added = EventSummary.Of(rows, Data.Tree, Data.BaseCurrency);
+        var names = rows.Select(r => Suggestions.Merchant.Stem(Suggestions.Merchant.Text(r.Tx))).Distinct().ToList();
+        var dates = rows.Select(r => r.Tx.Date).Distinct().Order().ToList();
+        // "on 7, 13 and 18 Jul" while that is short.
+        var when = dates.Count is > 1 and <= 5 && dates[0].Year == dates[^1].Year && dates[0].Month == dates[^1].Month
+            ? $"on {string.Join(", ", dates.SkipLast(1).Select(d => d.Day))} and {Ui.ShortDate(dates[^1])}" : $"{(dates.Count == 1 ? "on " : "")}{EventText.Span(added)}";
+        var text = $"{(names is [var name] ? name : EventText.Payments(rows.Count))} {when}, {EventText.Total(added)} in all. Their categories and months stay the same.";
+        if (transfers > 0)
+            text += $"\n\nThe other {(transfers == 1 ? "one is a transfer" : $"{transfers:N0} are transfers")} between your own accounts, which can't belong to an event.";
+        if (EventSummary.For(Data, toId) is { } now)
+            text += $"\n\n{toName} goes from {Money.Spent(now.Total)} to {Money.Spent(now.Total + added.Total)}.";
+        return Question.BulkChange.AskAsync($"Add {(transfers > 0 ? $"{rows.Count:N0} of {rows.Count + transfers:N0} payments" : EventText.Payments(rows.Count))} to {toName}?", text, $"Add {EventText.Payments(rows.Count)}");
     }
 
     public static List<LedgerRow> InOther(IEnumerable<LedgerRow> rows, string? toId) => rows.Where(r => r.EventIds.Any(e => e != toId)).ToList();
