@@ -219,8 +219,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             _ = again();
             return;
         }
-        _pending = null;
-        _previewNumber++;
+        DropPreview();
         Refresh();
     }
 
@@ -397,7 +396,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             ToolTipService.SetToolTip(open, $"File payments with a name you type under {group.Title}.");
             open.Click += (_, _) =>
             {
-                (_addingTo, _adding, _pending, _saved) = (group.Key, "", null, null);
+                DropPreview();
+                (_addingTo, _adding, _saved) = (group.Key, "", null);
                 Refresh();
             };
             return open;
@@ -506,9 +506,17 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             Refresh();
             return;
         }
+        DropPreview();
         _undo = Data.TrimRules([], group.Rules.Select(r => r.Id));
         _saved = (group.Key, $"Deleted {many} of {group.Title}.");
         Refresh();
+    }
+
+    // The user went on to something else. Also one that is being worked out right now must not appear any more.
+    private void DropPreview()
+    {
+        _pending = null;
+        _previewNumber++;
     }
 
     // Works out what a change does and shows that in the group, with Save.
@@ -568,9 +576,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         var cancel = new Button { Content = "Cancel" };
         cancel.Click += (_, _) =>
         {
-            _pending = null;
-            // Also one that is being worked out again right now.
-            _previewNumber++;
+            DropPreview();
             Refresh();
         };
         var panel = new StackPanel { Spacing = 8, Children = { Ui.Text(pending.Title, "BodyStrongTextBlockStyle"), lines } };
@@ -632,7 +638,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private void ToggleConditions(Group group)
     {
         var isOpen = _openGroup == group.Key;
-        (_openGroup, _pending, _saved, _editedId) = (isOpen ? null : group.Key, null, null, null);
+        DropPreview();
+        (_openGroup, _saved, _editedId) = (isOpen ? null : group.Key, null, null);
         // One rule is all there is to choose from.
         if (!isOpen && group.Rules is [var only])
             Edit(only, isNew: false);
@@ -655,7 +662,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         // Asked for again while it is open: what has been changed in it stays.
         if (isNew || _editedId != rule.Id)
             _editor.Start(rule, isNew);
-        (_editedId, _openGroup, _pending, _saved, _addingTo) = (rule.Id, isNew ? NewRule : KeyOf(rule), null, null, null);
+        DropPreview();
+        (_editedId, _openGroup, _saved, _addingTo) = (rule.Id, isNew ? NewRule : KeyOf(rule), null, null);
         Refresh();
     }
 
@@ -732,7 +740,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void OnReorder(object sender, RoutedEventArgs e)
     {
-        (_pending, _saved, _addingTo) = (null, null, null);
+        DropPreview();
+        (_saved, _addingTo) = (null, null);
         ShowOrder(true);
         Refresh();
     }
