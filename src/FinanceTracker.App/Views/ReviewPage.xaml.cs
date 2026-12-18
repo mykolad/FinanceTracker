@@ -266,6 +266,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnCloseRequest(object sender, RoutedEventArgs e)
     {
         _request = null;
+        AllMonths.IsChecked = false;
         OnlyReview.IsChecked = true;
         StartOver();
     }
