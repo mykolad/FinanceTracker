@@ -42,6 +42,7 @@
             ExpandedModeThresholdWidth="1100"
             IsBackButtonVisible="Collapsed"
             IsSettingsVisible="False"
+            ItemInvoked="OnItemInvoked"
             SelectionChanged="OnSelectionChanged">
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Import" Tag="import">
@@ -55,6 +56,9 @@
                 </NavigationViewItem>
                 <NavigationViewItem Content="History" Tag="history">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE81C;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem Content="Events" Tag="events">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE709;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.PaneFooter>

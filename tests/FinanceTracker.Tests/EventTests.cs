@@ -234,6 +234,7 @@ public class EventTests
         using var w = TestWorkspace.With([.. Enumerable.Range(1, 7).Where(m => m != 4).Select(m => On(2026, m, 10, -95m - m, "KINDERGARTEN")), On(2026, 7, 11, -60m, "TAVERN"), On(2026, 6, 11, -5m, "TAVERN"), On(2026, 7, 12, -46m, "CITYWATER")]);
         var monthly = new MonthlyPayments(w);
         Assert.Equal("Paid every month since January 2026.", monthly.Reason(w.Row(5)));
+        Assert.Equal("Paid every month since January 2026.", monthly.Reason(w.Row(0)));
         Assert.Null(monthly.Reason(w.Row(6)));
         Assert.Null(monthly.Reason(w.Row(8)));
         // One the user has written a rule for is, from the first time.

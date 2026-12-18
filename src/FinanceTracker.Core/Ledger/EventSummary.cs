@@ -60,6 +60,10 @@ public sealed class EventSummary
     public static EventSummary? For(Workspace workspace, string? eventId) => workspace.Events.Find(eventId) is not { } found ? null
         : For(found, workspace.Rows.SelectMany(r => r.Parts).Where(p => p.EventId == found.Id), workspace.Tree, workspace.BaseCurrency);
 
+    /// <summary>What an event with just these rows would be, whichever one they are in now. Transfers can't be in it.</summary>
+    public static EventSummary Of(IEnumerable<LedgerRow> rows, CategoryTree tree, string currency) =>
+        For(new LedgerEvent("", ""), rows.SelectMany(r => r.Parts).Where(p => p.SectionId != CategoryTree.Transfers), tree, currency);
+
     public static EventSummary For(LedgerEvent @event, IEnumerable<LedgerPart> parts, CategoryTree tree, string currency)
     {
         var payments = parts.GroupBy(p => p.Row).Select(g => new EventPayment(g.Key, g.ToList()))

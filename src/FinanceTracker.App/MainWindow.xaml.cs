@@ -13,6 +13,10 @@ namespace FinanceTracker.App;
 public sealed partial class MainWindow : Window
 {
     private object? _pendingParameter;
+    private string? _pendingPage;
+
+    // Pages without an item of their own, and the one that stands for them.
+    private static readonly Dictionary<string, string> Under = new() { ["event"] = "events", ["event.edit"] = "events" };
 
     // Where the user has been, for the mouse's back and forward buttons and Alt+Left/Right.
     private sealed class Visit(string page, object? parameter)
@@ -96,8 +100,8 @@ public sealed partial class MainWindow : Window
     /// <summary>Opens a page by its tag, with what it should show.</summary>
     public void Go(string page, object? parameter = null)
     {
-        var item = Nav.MenuItems.Concat(Nav.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == page);
-        _pendingParameter = parameter;
+        var item = Nav.MenuItems.Concat(Nav.FooterMenuItems).OfType<NavigationViewItem>().First(i => (string)i.Tag == Under.GetValueOrDefault(page, page));
+        (_pendingParameter, _pendingPage) = (parameter, page);
         if (ReferenceEquals(Nav.SelectedItem, item))
             Navigate(page);
         else
@@ -107,8 +111,20 @@ public sealed partial class MainWindow : Window
     private void OnSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         if (args.SelectedItemContainer?.Tag is string page)
-            Navigate(page);
+            Navigate(_pendingPage ?? page);
     }
+
+    // Clicking Events while one event is open goes back to all of them, although the same item stays selected.
+    private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
+    {
+        if (args.InvokedItemContainer?.Tag is string page && ReferenceEquals(Nav.SelectedItem, args.InvokedItemContainer) && _current?.Page is { } now && now != page)
+            Go(page);
+    }
+
+    /// <summary>The page shown now is finished with, such as a form that was saved: Back skips it.</summary>
+    public void ForgetCurrent() => _isForgotten = true;
+
+    private bool _isForgotten;
 
     private void AddKey(Windows.System.VirtualKey key, Action action)
     {
@@ -177,7 +193,7 @@ public sealed partial class MainWindow : Window
 
     private bool RestoreSession()
     {
-        var pages = Nav.MenuItems.Concat(Nav.FooterMenuItems).OfType<NavigationViewItem>().Select(i => (string)i.Tag).ToHashSet();
+        var pages = Nav.MenuItems.Concat(Nav.FooterMenuItems).OfType<NavigationViewItem>().Select(i => (string)i.Tag).Concat(Under.Keys).ToHashSet();
         if (AppServices.Workspace.GetLocal("session") is not { } saved || ViewStates.Read<Session>(saved) is not { Current: { } last, Back: { } back, Forward: { } forward } session || !pages.Contains(last.Page))
             return false;
         static Visit Opened(SavedVisit v) => new(v.Page, null) { State = v.State, Scrolled = v.Scrolled ?? [], Month = v.Month };
@@ -213,17 +229,21 @@ public sealed partial class MainWindow : Window
             "history" => typeof(HistoryPage),
             "rules" => typeof(RulesPage),
             "categories" => typeof(CategoriesPage),
+            "events" => typeof(EventsPage),
+            "event" => typeof(EventPage),
+            "event.edit" => typeof(EventEditPage),
             _ => typeof(SettingsPage),
         };
         var parameter = _pendingParameter;
-        _pendingParameter = null;
+        (_pendingParameter, _pendingPage) = (null, null);
         if (_returningTo is null)
         {
             Remember();
-            if (_current is { } current)
+            if (_current is { } current && !_isForgotten)
                 _back.Push(current);
             _forward.Clear();
         }
+        _isForgotten = false;
         _current = _returningTo ?? new Visit(page, parameter) { Month = AppServices.Month };
         BackButton.Visibility = Ui.Show(_back.Count > 0);
         PageFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());

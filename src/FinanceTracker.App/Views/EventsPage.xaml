@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FinanceTracker.App.Views.EventsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FinanceTracker.App.Controls"
+    SizeChanged="OnSizeChanged">
+    <ScrollViewer>
+        <StackPanel Padding="24,20" Spacing="12">
+            <Grid>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Events" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock Text="Payments that belong together, across months." Style="{StaticResource MutedTextStyle}" />
+                </StackPanel>
+                <Button x:Name="NewButton" HorizontalAlignment="Right" VerticalAlignment="Bottom" Style="{StaticResource AccentButtonStyle}" Click="OnNew" ToolTipService.ToolTip="Name it, then choose the payments that belong to it.">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE710;" FontSize="12" />
+                        <TextBlock Text="New event" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+
+            <controls:DoneBar x:Name="Done" />
+
+            <StackPanel x:Name="Listed" Spacing="12">
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel x:Name="Table" />
+                </Border>
+                <TextBlock Text="Each payment still counts in its own month and category. An event only groups them." Style="{StaticResource MutedCaptionStyle}" />
+            </StackPanel>
+
+            <Border x:Name="Empty" Style="{StaticResource CardStyle}" Padding="32,56">
+                <StackPanel HorizontalAlignment="Center" Spacing="12">
+                    <!-- A globe with a plane on its way around it. -->
+                    <Viewbox Width="72" Height="72" AutomationProperties.AccessibilityView="Raw">
+                        <Canvas Width="48" Height="48">
+                            <Ellipse Canvas.Left="10" Canvas.Top="14" Width="24" Height="24" Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}" StrokeThickness="1.2" />
+                            <Ellipse Canvas.Left="16.5" Canvas.Top="14" Width="11" Height="24" Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}" StrokeThickness="1.2" />
+                            <Path Data="M10,26 h24 M12,19.5 h20 M12,32.5 h20" Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}" StrokeThickness="1.2" />
+                            <Path Data="M5.5,34.5 C2,29 9,19.5 22,14.5 C27,12.6 31.5,11.6 35,11.5" Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}" StrokeThickness="1.2" StrokeDashArray="2 2.6" />
+                            <FontIcon Canvas.Left="35" Canvas.Top="4" Glyph="&#xE709;" FontSize="12" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                        </Canvas>
+                    </Viewbox>
+                    <TextBlock Text="No events yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                    <TextBlock Text="An event groups payments that belong together, even months apart. For example, a trip: the flights in January, the hotel in May and the restaurants in July."
+                               MaxWidth="520" TextWrapping="Wrap" TextAlignment="Center" />
+                    <Button Content="New event" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Margin="0,6,0,0" Click="OnNew" />
+                    <TextBlock Text="You can also tick payments in Review and choose Add to event…" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

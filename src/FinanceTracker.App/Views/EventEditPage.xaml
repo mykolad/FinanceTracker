@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FinanceTracker.App.Views.EventEditPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:FinanceTracker.App.Views">
+    <Page.Resources>
+        <DataTemplate x:Key="TickTemplate" x:DataType="views:EventCandidate">
+            <Border Style="{StaticResource RowStyle}" Padding="16,6" MinHeight="48">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="20" />
+                        <ColumnDefinition Width="76" />
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="110" />
+                    </Grid.ColumnDefinitions>
+                    <CheckBox IsChecked="{x:Bind IsTicked, Mode=TwoWay}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind Spoken}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Date}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                    <Grid Grid.Column="2" ColumnSpacing="8" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel MaxWidth="260">
+                            <TextBlock Text="{x:Bind Description}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Description}" />
+                            <TextBlock Text="{x:Bind Detail}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Border Grid.Column="1" Style="{StaticResource PillStyle}" HorizontalAlignment="Left" Visibility="{x:Bind HasBadge}" ToolTipService.ToolTip="{x:Bind BadgeTip}">
+                            <TextBlock Text="{x:Bind Badge}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        </Border>
+                    </Grid>
+                    <TextBlock Grid.Column="3" Text="{x:Bind Category}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Category}" />
+                    <TextBlock Grid.Column="4" Text="{x:Bind Amount}" Style="{x:Bind AmountStyle}" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="FoundTemplate" x:DataType="views:EventCandidate">
+            <Border Style="{StaticResource RowStyle}" Padding="16,6" MinHeight="48">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="82" />
+                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition Width="2*" />
+                        <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="84" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind LongDate}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Description}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Description}" />
+                        <TextBlock Text="{x:Bind DetailAndEvent}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Text="{x:Bind Category}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Category}" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Amount}" Style="{x:Bind AmountStyle}" VerticalAlignment="Center" />
+                    <Button Grid.Column="4" Content="{x:Bind ActionLabel}" FontSize="12" Padding="10,4" HorizontalAlignment="Right" VerticalAlignment="Center" Click="{x:Bind Act}" ToolTipService.ToolTip="{x:Bind ActionTip}" AutomationProperties.Name="{x:Bind ActionName}" />
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="Body">
+            <StackPanel Padding="24,16,24,20" Spacing="12">
+                <StackPanel Spacing="2">
+                    <HyperlinkButton x:Name="BackLink" Content="Events" Style="{StaticResource LinkStyle}" FontSize="12" Margin="-4,0,0,0" Click="OnCancel" />
+                    <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <Border x:Name="NameCard" Style="{StaticResource CardStyle}" Padding="20,18">
+                    <StackPanel Spacing="8">
+                        <TextBox x:Name="NameBox" Header="Name" PlaceholderText="For example, Croatia 2026" MaxWidth="480" HorizontalAlignment="Left" Width="480" TextChanged="OnNameChanged" />
+                        <TextBlock x:Name="NameProblem" Style="{StaticResource BadTextStyle}" Visibility="Collapsed" />
+                        <TextBlock x:Name="SpanText" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Border Style="{StaticResource RowStyle}" Padding="16,14,16,10">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="4" VerticalAlignment="Bottom">
+                                        <TextBlock Text="Find payments by date" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock Text="These dates only fill the list. Tick the payments that belong to the event." Style="{StaticResource MutedCaptionStyle}" />
+                                    </StackPanel>
+                                    <CalendarDatePicker x:Name="FromDate" Grid.Column="1" Header="From" PlaceholderText="Pick a date" MinWidth="150" DateChanged="OnDatesChanged" />
+                                    <CalendarDatePicker x:Name="ToDate" Grid.Column="2" Header="To" PlaceholderText="Pick a date" MinWidth="150" DateChanged="OnDatesChanged" />
+                                </Grid>
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="Monthly payments, such as utilities and subscriptions, start unticked: they happen with or without the event. So does income that isn't a refund. Transfers between your own accounts aren't listed."
+                                               Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                                    <TextBlock x:Name="TickedText" Grid.Column="1" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" VerticalAlignment="Bottom" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="NoneInDates" Style="{StaticResource MutedCaptionStyle}" Margin="16,12" />
+                        <ItemsRepeater x:Name="InDates" ItemTemplate="{StaticResource TickTemplate}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Border Style="{StaticResource RowStyle}" Padding="16,14,16,12">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Find payments by merchant" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="Flights and bookings are often paid months ahead. Search for the airline or the hotel." Style="{StaticResource MutedCaptionStyle}" />
+                                <AutoSuggestBox x:Name="SearchBox" Width="420" HorizontalAlignment="Left" PlaceholderText="Search merchant or description" QueryIcon="Find" TextChanged="OnSearch" AutomationProperties.Name="Search payments in all months" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock x:Name="AddedHead" Text="Added" Style="{StaticResource MutedCaptionStyle}" Margin="16,10,16,4" />
+                        <ItemsRepeater x:Name="AddedRows" ItemTemplate="{StaticResource FoundTemplate}" />
+                        <TextBlock x:Name="FoundHead" Style="{StaticResource MutedCaptionStyle}" Margin="16,10,16,10" />
+                        <ItemsRepeater x:Name="FoundRows" ItemTemplate="{StaticResource FoundTemplate}" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <Border Grid.Row="1" Style="{StaticResource PageFootStyle}">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="FootText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Content="Cancel" Click="OnCancel" />
+                    <!-- Around it, as a button that is off shows no tooltip. -->
+                    <Border x:Name="SaveHolder" Background="Transparent">
+                        <Button x:Name="SaveButton" Style="{StaticResource AccentButtonStyle}" MaxWidth="360" Click="OnSave" />
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>
