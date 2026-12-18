@@ -88,6 +88,12 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     private void Refresh()
     {
         _isFilling = true;
+        if (Data.Tree.Find(_selectedId) is null)
+        {
+            // Deleted, here or on another PC.
+            _selectedId = Selected.Id;
+            _asked = null;
+        }
         if (Tree.ItemsSource is IEnumerable<CategoryItem> old)
             RememberExpanded(old);
         else if (!_hasOpened)

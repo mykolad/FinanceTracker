@@ -22,12 +22,12 @@ public sealed partial class MainWindow : Window
 
         /// <summary>How the page was left, how far it was scrolled, and the month it showed: it is shown that way again.</summary>
         public string? State { get; set; }
-        public double Scrolled { get; set; }
+        public IReadOnlyList<double> Scrolled { get; set; } = [];
         public Ledger.YearMonth? Month { get; set; }
     }
 
     // Everything needed to open the app again as it was closed. Kept on this PC, and not synced.
-    private sealed record SavedVisit(string Page, string? State, double Scrolled, Ledger.YearMonth? Month);
+    private sealed record SavedVisit(string Page, string? State, IReadOnlyList<double>? Scrolled, Ledger.YearMonth? Month);
 
     private sealed record Session(SavedVisit Current, List<SavedVisit> Back, List<SavedVisit> Forward, bool IsPaneClosed);
 
@@ -180,7 +180,7 @@ public sealed partial class MainWindow : Window
         var pages = Nav.MenuItems.Concat(Nav.FooterMenuItems).OfType<NavigationViewItem>().Select(i => (string)i.Tag).ToHashSet();
         if (AppServices.Workspace.GetLocal("session") is not { } saved || ViewStates.Read<Session>(saved) is not { Current: { } last, Back: { } back, Forward: { } forward } session || !pages.Contains(last.Page))
             return false;
-        static Visit Opened(SavedVisit v) => new(v.Page, null) { State = v.State, Scrolled = v.Scrolled, Month = v.Month };
+        static Visit Opened(SavedVisit v) => new(v.Page, null) { State = v.State, Scrolled = v.Scrolled ?? [], Month = v.Month };
         // The stacks were saved from the top.
         foreach (var visit in back.Where(v => pages.Contains(v.Page)).Reverse())
             _back.Push(Opened(visit));
@@ -199,7 +199,7 @@ public sealed partial class MainWindow : Window
             return;
         var page = PageFrame.Content as IKeepsViewState;
         current.State = page?.SaveViewState();
-        current.Scrolled = PageFrame.Content is Page shown ? Scroller(shown)?.VerticalOffset ?? 0 : 0;
+        current.Scrolled = PageFrame.Content is Page shown ? Scrollers(shown).Select(s => s.VerticalOffset).ToList() : [];
         current.Month = page?.ShownMonth ?? current.Month;
     }
 
@@ -229,22 +229,21 @@ public sealed partial class MainWindow : Window
         PageFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
         if (_returningTo?.State is { } state && PageFrame.Content is IKeepsViewState restored)
             restored.RestoreViewState(state);
-        if (_returningTo is { Scrolled: > 0 and var scrolled } && PageFrame.Content is Page opened)
+        if (_returningTo?.Scrolled is { } scrolled && scrolled.Any(o => o > 0) && PageFrame.Content is Page opened)
         {
             // Once the list has its rows: until then there is nothing to scroll.
-            opened.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-                () => Scroller(opened)?.ChangeView(null, scrolled, null, disableAnimation: true));
+            opened.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            {
+                foreach (var (scroller, offset) in Scrollers(opened).Zip(scrolled))
+                    scroller.ChangeView(null, offset, null, disableAnimation: true);
+            });
         }
     }
 
-    // The part of a page that scrolls: the tallest, as text boxes have a scroller of their own.
-    private static ScrollViewer? Scroller(DependencyObject parent)
-    {
-        IEnumerable<ScrollViewer> All(DependencyObject under) =>
-            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(under)).Select(i => VisualTreeHelper.GetChild(under, i))
-                .SelectMany(c => c is ScrollViewer scroller ? [scroller] : All(c));
-        return All(parent).MaxBy(s => s.ActualHeight);
-    }
+    // The parts of a page that scroll, in the page's own order.
+    private static IEnumerable<ScrollViewer> Scrollers(DependencyObject under) =>
+        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(under)).Select(i => VisualTreeHelper.GetChild(under, i))
+            .SelectMany(c => c is ScrollViewer scroller ? [scroller] : Scrollers(c));
 
     public void ApplyTheme()
     {
