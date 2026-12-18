@@ -1,39 +1,27 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
+using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Views;
 
-/// <summary>A category and whose money it usually is. Neither box ticked means Private.</summary>
-public sealed partial class UsualTag : ObservableObject
+/// <summary>A category and whether it is usually Shared. Not ticked means Private.</summary>
+public sealed partial class UsualTag(string id, string name, bool isShared) : ObservableObject
 {
-    internal UsualTag(CategoryNode node)
-    {
-        Id = node.Id;
-        Name = node.Name;
-        IsShared = node.DefaultTag == Tags.Shared;
-        Depends = node.DefaultTag is null or Tags.Depends;
-    }
-
-    internal string Id { get; }
-    public string Name { get; }
+    internal string Id { get; } = id;
+    public string Name { get; } = name;
     public string SharedName => $"{Name} usually Shared";
-    public string DependsName => $"{Name}: it depends";
 
     [ObservableProperty]
-    public partial bool IsShared { get; set; }
+    public partial bool IsShared { get; set; } = isShared;
 
-    [ObservableProperty]
-    public partial bool Depends { get; set; }
+    /// <summary>How it was ticked when it was shown or last saved.</summary>
+    internal bool WasShared { get; set; } = isShared;
 
-    internal string Tag => IsShared ? Tags.Shared : Depends ? Tags.Depends : Tags.Private;
-
-    partial void OnIsSharedChanged(bool value) => Depends &= !value;
-
-    partial void OnDependsChanged(bool value) => IsShared &= !value;
+    internal string Tag => IsShared ? Tags.Shared : Tags.Private;
 }
 
 public sealed partial class FirstRunPage : Page
@@ -41,36 +29,126 @@ public sealed partial class FirstRunPage : Page
     , IDebugSteps
 #endif
 {
-    private static readonly string[] StepNames = ["Sync", "Shared or Private", "AI model"];
+    private static readonly string[] StepNames = ["Data", "Sharing", "AI model"];
 
-    private int _step = 1;
+    // Ticked to begin with, until the user has said otherwise on this PC or another.
+    private static readonly string[] LikelyShared = [CategoryTree.SeedId("Spending", "Groceries"), CategoryTree.SeedId("Spending", "Home"), CategoryTree.SeedId("Spending", "Kids")];
+
+    // Up to here the list of banks is all in view, and there is nothing to search.
+    private const int BanksInView = 5;
+
+    private readonly IReadOnlyList<SupportedBank> _banks = SupportedBank.All(AppServices.Workspace.Formats.Values);
+    private List<UsualTag> _usual = [];
+
+    // What the ticks were made from: a sync can bring other categories when the user goes back a step.
+    private string _filledFrom = "";
+
+    // Until sharing has been answered, every tick is written, and not only those that were changed.
+    private bool _writesAll;
+    private bool _saidNoHere;
+    private int _step;
     private string? _folder = SyncService.SuggestedFolder();
 
     public FirstRunPage()
     {
         InitializeComponent();
+        Banks.ItemsSource = _banks;
+        BankSearch.Visibility = Ui.Show(_banks.Count > BanksInView);
         FolderText.Text = _folder ?? "No folder picked";
         // With no OneDrive on this PC, the choice that works is the one that's made.
         (_folder is null ? UseThisPc : UseOneDrive).IsChecked = true;
-        ModelText.Text = "It suggests categories for rows your rules don't cover. The AI runs on this PC and never sends your transactions anywhere.\n\n"
-            + $"The download is about {AppServices.Model.Chosen.DownloadSize}. Microsoft's software that runs the model also contacts Microsoft when it starts. You can choose another model or turn AI off in Settings.";
-        DownloadButton.Content = $"Download model ({AppServices.Model.Chosen.DownloadSize})";
+        SharePanel.Visibility = AloneText.Visibility = Visibility.Collapsed;
+        SizeText.Text = $"About {AppServices.Model.Chosen.DownloadSize}, downloaded once.";
+        ModelBar.IsOpen = AppServices.Model.IsInstalled;
+        ModelBar.Visibility = Ui.Show(AppServices.Model.IsInstalled);
+        ModelChoice.Visibility = Ui.Show(!AppServices.Model.IsInstalled);
         ShowStep();
     }
 
     private void ShowStep()
     {
-        Step1.Visibility = Ui.Show(_step == 1);
-        Step2.Visibility = Ui.Show(_step == 2);
-        Step3.Visibility = Ui.Show(_step == 3);
-        BackButton.IsEnabled = _step > 1;
-        NextButton.Content = _step < 3 ? "Next" : "Finish and import files";
+        StackPanel[] panels = [Step0, Step1, Step2, Step3];
+        for (var i = 0; i < panels.Length; i++)
+            panels[i].Visibility = Ui.Show(i == _step);
+        Steps.Visibility = BackButton.Visibility = Ui.Show(_step > 0);
+        ShortText.Visibility = Ui.Show(_step == 0);
+        NextButton.Content = _step switch { 0 => "Get started", 3 => "Finish", _ => "Next" };
+        NextButton.IsEnabled = _step != 2 || ShareYes.IsChecked == true || ShareNo.IsChecked == true;
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)
         {
-            var text = Ui.Text($"{(i < _step ? "✓" : i.ToString())}  {StepNames[i - 1]}", i == _step ? "BodyStrongTextBlockStyle" : "MutedTextStyle");
-            Steps.Children.Add(text);
+            var number = Ui.Text(i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
+            (number.HorizontalAlignment, number.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
+            var name = Ui.Text(StepNames[i - 1], i == _step ? "BodyStrongTextBlockStyle" : "MutedTextStyle");
+            name.VerticalAlignment = VerticalAlignment.Center;
+            Steps.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children = { new Border { Style = Ui.Style(i <= _step ? "StepOnStyle" : "StepStyle"), Child = number }, name },
+            });
         }
+    }
+
+    private void OnBankSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        var text = sender.Text.Trim();
+        var found = _banks.Where(b => b.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        Banks.ItemsSource = found;
+        NoBank.Visibility = Ui.Show(found.Count == 0);
+        NoBank.Text = $"No bank called “{text}” yet. You can add its format below.";
+    }
+
+    private void OnShareChosen(object sender, RoutedEventArgs e)
+    {
+        SharePanel.Visibility = Ui.Show(ShareYes.IsChecked == true);
+        AloneText.Visibility = Ui.Show(ShareNo.IsChecked == true);
+        NextButton.IsEnabled = true;
+    }
+
+    // After the folder: another PC may already have answered this, and its answer comes first.
+    private void FillSharing()
+    {
+        var data = AppServices.Workspace;
+        if (_usual.Count > 0 && _filledFrom == Stored())
+            return;
+        // "No" said a moment ago, in this setup, leaves the categories still to be answered.
+        _saidNoHere &= !data.SharesCosts && data.Rows.Count == 0;
+        var isAnswered = (data.HasSaidSharesCosts && !_saidNoHere) || data.Rows.Count > 0;
+        _writesAll = !isAnswered;
+        _filledFrom = Stored();
+        if (isAnswered)
+            (data.SharesCosts ? ShareYes : ShareNo).IsChecked = true;
+        _usual = data.Tree.Children(CategoryTree.Spending)
+            .Select(c => new UsualTag(c.Id, c.Name, isAnswered ? data.Tree.DefaultTag(c.Id) == Tags.Shared : LikelyShared.Contains(c.Id))).ToList();
+        Categories.ItemsSource = _usual;
+    }
+
+    private void SaveSharing()
+    {
+        var data = AppServices.Workspace;
+        _saidNoHere = ShareNo.IsChecked == true && (_saidNoHere || !data.HasSaidSharesCosts);
+        data.SharesCosts = ShareYes.IsChecked == true;
+        if (!data.SharesCosts)
+        {
+            _filledFrom = Stored();
+            return;
+        }
+        // Where this was answered before, only what is changed now: a category can hold both.
+        var changed = _usual.Where(c => _writesAll || c.IsShared != c.WasShared).Select(c => (c.Id, c.Tag)).ToList();
+        if (changed.Count > 0)
+            data.SetUsualTags(changed);
+        _writesAll = false;
+        foreach (var category in _usual)
+            category.WasShared = category.IsShared;
+        _filledFrom = Stored();
+    }
+
+    private static string Stored()
+    {
+        var data = AppServices.Workspace;
+        return $"{data.HasSaidSharesCosts} {data.SharesCosts} {data.Rows.Count > 0}\n"
+            + string.Join("\n", data.Tree.Children(CategoryTree.Spending).Select(c => $"{c.Id}\t{c.Name}\t{data.Tree.DefaultTag(c.Id)}"));
     }
 
     private async void OnPickFolder(object sender, RoutedEventArgs e)
@@ -96,13 +174,12 @@ public sealed partial class FirstRunPage : Page
             case 1 when !await SaveFolderAsync():
                 return;
             case 1:
-                // After the folder: another PC may already have answered these, and its answers come first.
-                Categories.ItemsSource = AppServices.Workspace.Tree.Children(CategoryTree.Spending).Select(c => new UsualTag(c)).ToList();
+                FillSharing();
                 break;
             case 2:
-                AppServices.Workspace.SetDefaultTags(((IEnumerable<UsualTag>)Categories.ItemsSource).Select(c => (c.Id, (string?)c.Tag)).ToList());
+                SaveSharing();
                 break;
-            default:
+            case 3:
                 Finish();
                 return;
         }
@@ -142,40 +219,11 @@ public sealed partial class FirstRunPage : Page
         return true;
     }
 
-    private async void OnDownload(object sender, RoutedEventArgs e)
-    {
-        var model = AppServices.Model;
-        ModelBar.IsOpen = false;
-        ModelButtons.Visibility = Visibility.Collapsed;
-        ModelRunning.Visibility = Visibility.Visible;
-        ModelProgressText.Text = "Starting… You can finish now: the download goes on, and Settings shows how far it is.";
-        model.DownloadChanged += OnDownloadChanged;
-        await model.DownloadAsync();
-        model.DownloadChanged -= OnDownloadChanged;
-        ModelRunning.Visibility = Visibility.Collapsed;
-        if (model.IsInstalled)
-            (ModelBar.Severity, ModelBar.Message) = (InfoBarSeverity.Success, "Model ready");
-        else
-        {
-            (ModelBar.Severity, ModelBar.Message) = (InfoBarSeverity.Error, model.DownloadProblem ?? "The download was stopped. You can download the model later in Settings.");
-            ModelButtons.Visibility = Visibility.Visible;
-        }
-        ModelBar.IsOpen = true;
-    }
-
-    private void OnDownloadChanged(object? sender, EventArgs e)
-    {
-        var model = AppServices.Model;
-        ModelProgress.Value = model.DownloadPercent;
-        ModelProgressText.Text = $"{model.DownloadPercent:0}% of {model.Chosen.DownloadSize}. You can finish now: the download goes on, and Settings shows how far it is.";
-    }
-
-    private void OnFinish(object sender, RoutedEventArgs e) => Finish();
-
     private void Finish()
     {
-        // The download, if one is going on, carries on.
-        AppServices.Model.DownloadChanged -= OnDownloadChanged;
+        // It carries on while the app is used; Settings shows how far it is.
+        if (!AppServices.Model.IsInstalled && DownloadNow.IsChecked == true)
+            _ = AppServices.Model.DownloadAsync();
         App.MainWindow.FinishFirstRun();
     }
 
@@ -186,10 +234,10 @@ public sealed partial class FirstRunPage : Page
             UseThisPc.IsChecked = true;
         else if (step == "next")
             OnNext(this, new RoutedEventArgs());
-        else if (step == "download")
-            OnDownload(this, new RoutedEventArgs());
-        else if (step == "finish")
-            Finish();
+        else if (step is "yes" or "no")
+            (step == "yes" ? ShareYes : ShareNo).IsChecked = true;
+        else if (step == "later")
+            DownloadLater.IsChecked = true;
         await Task.Delay(300);
     }
 #endif

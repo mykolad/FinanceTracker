@@ -17,6 +17,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
     private const string TxSection = "Current Accounts Transaction Statements";
 
     public string Bank => RevolutAccounts.Bank;
+    public string Statement => "All accounts in one file";
 
     public bool CanParse(string path)
     {

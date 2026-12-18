@@ -193,8 +193,14 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     {
         _ranges = HistoryRange.For(Data.Months);
         var hasData = _ranges.Count > 0;
+        if (!Data.SharesCosts)
+        {
+            _tag = null;
+            AllTags.IsChecked = true;
+        }
         Empty.Visibility = Ui.Show(!hasData);
-        Body.Visibility = Subtitle.Visibility = TagChoice.Visibility = Ranges.Visibility = Ui.Show(hasData);
+        Body.Visibility = Subtitle.Visibility = Ranges.Visibility = Ui.Show(hasData);
+        TagChoice.Visibility = Ui.Show(hasData && Data.SharesCosts);
         Foot.Visibility = Visibility.Collapsed;
         if (!hasData)
             return;
@@ -335,11 +341,15 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         var history = _history!;
         var line = _selected is { } id ? history.Find(id) : null;
         var split = line?.Periods ?? history.Periods.Select(p => p.Split).ToList();
+        // Spending as one amount, when it isn't split into Shared and Private.
+        if (!Data.SharesCosts)
+            split = split.Select(s => new SpendingSplit(s.Total, 0, 0)).ToList();
+        SharedLegendText.Text = Data.SharesCosts ? "Shared spending" : "Spending";
         ChartTitle.Text = $"{line?.Name ?? "Income and spending"} per {(history.IsByYear ? "year" : "month")}";
         AllSpending.Visibility = Ui.Show(line is not null);
         IncomeLegend.Visibility = Ui.Show(line is null);
         SharedLegend.Visibility = Ui.Show(_tag != Tags.Private);
-        PrivateLegend.Visibility = Ui.Show(_tag != Tags.Shared);
+        PrivateLegend.Visibility = Ui.Show(Data.SharesCosts && _tag != Tags.Shared);
         UntaggedLegend.Visibility = Ui.Show(split.Any(s => s.Untagged != 0));
 
         Chart.Show(history.Periods.Select((p, i) =>
@@ -356,7 +366,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private static string Spent(SpendingSplit split)
     {
         var parts = new[] { ("Shared", split.Shared), ("Private", split.Private), ("not tagged", split.Untagged) }.Where(p => p.Item2 != 0).ToList();
-        return $"{Money.Base(split.Total)} spent" + (parts.Count == 0 ? "" : $" ({string.Join(", ", parts.Select(p => $"{Money.Base(p.Item2)} {p.Item1}"))})");
+        return $"{Money.Base(split.Total)} spent" + (parts.Count == 0 || !Data.SharesCosts ? "" : $" ({string.Join(", ", parts.Select(p => $"{Money.Base(p.Item2)} {p.Item1}"))})");
     }
 
     // Picking the picked one again goes back to the whole range.

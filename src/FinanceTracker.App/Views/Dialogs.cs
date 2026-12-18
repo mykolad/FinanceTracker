@@ -146,7 +146,8 @@ internal static class CategoryDialogs
 
 internal static class RowDialogs
 {
-    private sealed record Line(Grid View, CategoryButton Category, ComboBox Tag, TextBox Amount);
+    /// <param name="Saved">The line as it was saved before, when the split is being changed.</param>
+    private sealed record Line(Grid View, CategoryButton Category, ComboBox Tag, TextBox Amount, SplitLine? Saved);
 
     /// <summary>Splits a transaction into lines that add up to it. True when it was changed.</summary>
     public static async Task<bool> SplitAsync(LedgerRow row)
@@ -175,13 +176,14 @@ internal static class RowDialogs
             dialog.IsPrimaryButtonEnabled = left == 0 && isComplete && lines.Count > 1;
         }
 
-        void Add(string? categoryId, string? tag, decimal? amount)
+        void Add(string? categoryId, string? tag, decimal? amount, SplitLine? saved = null)
         {
             var category = new CategoryButton { SelectedId = categoryId, HorizontalAlignment = HorizontalAlignment.Stretch };
             var tags = new ComboBox { ItemsSource = new[] { Tags.Shared, Tags.Private }, SelectedItem = tag ?? Tags.Shared, HorizontalAlignment = HorizontalAlignment.Stretch };
             var box = new TextBox { Text = amount is { } a ? Money.ForBox(a) : "", PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
             var remove = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = "", FontSize = 12 } };
             AutomationProperties.SetName(tags, "Tag");
+            tags.Visibility = Ui.Show(workspace.SharesCosts);
             AutomationProperties.SetName(box, "Amount");
             AutomationProperties.SetName(remove, "Remove line");
             var view = Columns();
@@ -191,7 +193,7 @@ internal static class RowDialogs
                 Grid.SetColumn(cells[i], i);
                 view.Children.Add(cells[i]);
             }
-            var line = new Line(view, category, tags, box);
+            var line = new Line(view, category, tags, box, saved);
             lines.Add(line);
             list.Children.Add(view);
             box.TextChanged += (_, _) => Check();
@@ -211,7 +213,7 @@ internal static class RowDialogs
         }
 
         var head = Columns();
-        string[] titles = ["Category", "Tag", $"Amount ({row.Tx.Currency})"];
+        string[] titles = ["Category", workspace.SharesCosts ? "Tag" : "", $"Amount ({row.Tx.Currency})"];
         for (var i = 0; i < titles.Length; i++)
         {
             var title = Ui.Text(titles[i], "MutedCaptionStyle");
@@ -225,7 +227,7 @@ internal static class RowDialogs
         if (row.IsSplit)
         {
             foreach (var line in row.Split)
-                Add(line.CategoryId, line.Tag, line.Amount * sign);
+                Add(line.CategoryId, line.Tag, line.Amount * sign, line);
             dialog.SecondaryButtonText = "Remove split";
         }
         else
@@ -248,7 +250,10 @@ internal static class RowDialogs
                 workspace.Split(row, lines.Select(l =>
                 {
                     Money.TryParse(l.Amount.Text, out var amount);
-                    return new SplitLine(l.Category.SelectedId, (string)l.Tag.SelectedItem, amount * sign);
+                    // While tags are hidden the user can't see one change, so a line keeps its own, or the one the user gave the row.
+                    var tag = workspace.SharesCosts ? (string)l.Tag.SelectedItem
+                        : l.Saved is { } before ? before.Tag : row.IsUserTag ? row.Tag : (string)l.Tag.SelectedItem;
+                    return new SplitLine(l.Category.SelectedId, tag, amount * sign);
                 }).ToList());
                 return true;
             case ContentDialogResult.Secondary:
@@ -263,7 +268,7 @@ internal static class RowDialogs
             ColumnSpacing = 8,
             ColumnDefinitions =
             {
-                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(110) },
+                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(AppServices.Workspace.SharesCosts ? 110 : 0) },
                 new ColumnDefinition { Width = new GridLength(110) }, new ColumnDefinition { Width = new GridLength(32) },
             },
         };

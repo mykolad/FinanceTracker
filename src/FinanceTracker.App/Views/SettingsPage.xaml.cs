@@ -58,9 +58,11 @@ public sealed partial class SettingsPage : Page
         ShowSync();
         ShowModel();
         SplitSwitch.IsOn = Data.SplitsLikeBefore;
+        SharesSwitch.IsOn = Data.SharesCosts;
         OwnNameBox.Text = Data.OwnName ?? "";
         var added = Data.Formats.Count;
-        FormatsText.Text = added == 0 ? "SEB, Revolut" : $"SEB, Revolut, and {(added == 1 ? "1 format" : $"{added} formats")} you added";
+        var builtIn = string.Join(", ", Importing.SupportedBank.All([]).Select(b => b.Name));
+        FormatsText.Text = added == 0 ? builtIn : $"{builtIn}, and {(added == 1 ? "1 format" : $"{added} formats")} you added";
         FormatsButton.IsEnabled = added > 0;
         ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == (Data.GetLocal("theme") ?? "windows"));
         VersionText.Text = $"Version {typeof(SettingsPage).Assembly.GetName().Version!.ToString(2)}";
@@ -209,6 +211,12 @@ public sealed partial class SettingsPage : Page
             Data.SplitsLikeBefore = SplitSwitch.IsOn;
     }
 
+    private void OnSharesToggled(object sender, RoutedEventArgs e)
+    {
+        if (!_isFilling)
+            Data.SharesCosts = SharesSwitch.IsOn;
+    }
+
     private void OnDownload(object sender, RoutedEventArgs e)
     {
         if (AppServices.Model.IsDownloading)
@@ -264,7 +272,7 @@ public sealed partial class SettingsPage : Page
     {
         if (Data.Tree.NameCollision is { } collision)
         {
-            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one under Rules › Categories, then export again.");
+            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one in Categories, then export again.");
             return;
         }
         if (await Pickers.FolderAsync() is not { } folder)
@@ -332,6 +340,8 @@ public sealed partial class SettingsPage : Page
             await AppServices.Model.LoadAsync(default);
         else if (step == "delete")
             await AppServices.Model.RemoveAllAsync();
+        else if (step == "alone")
+            SharesSwitch.IsOn = false;
         else if (step == "off")
             ModelSwitch.IsOn = false;
         else if (step == "download")

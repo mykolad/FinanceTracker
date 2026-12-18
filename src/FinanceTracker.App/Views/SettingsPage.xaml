@@ -69,7 +69,7 @@
                 </Grid>
             </Border>
 
-            <TextBlock Text="AI" Style="{StaticResource SettingGroupStyle}" />
+            <TextBlock Text="AI model" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
@@ -130,7 +130,7 @@
                     <StackPanel Grid.Column="1" Grid.ColumnSpan="2" VerticalAlignment="Center">
                         <TextBlock Text="The AI runs on this PC and never sends your transactions anywhere." TextWrapping="Wrap" />
                         <TextBlock Text="The internet is used to download a model. Microsoft's software that runs it also contacts Microsoft when it starts." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
-                        <HyperlinkButton Content="Microsoft privacy statement" NavigateUri="https://go.microsoft.com/fwlink/?LinkId=521839" Style="{StaticResource LinkStyle}" Padding="0" Margin="0,4,0,0" />
+                        <HyperlinkButton Content="Microsoft Privacy Statement" NavigateUri="https://privacy.microsoft.com/privacystatement" Style="{StaticResource LinkStyle}" Padding="0" Margin="0,4,0,0" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -202,6 +202,23 @@
                         <TextBlock x:Name="FormatsText" Style="{StaticResource MutedCaptionStyle}" />
                     </StackPanel>
                     <Button x:Name="FormatsButton" Grid.Column="2" Content="Manage…" Click="OnFormats" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <TextBlock Text="Budget" Style="{StaticResource SettingGroupStyle}" />
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE716;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Shared and Private" />
+                        <TextBlock Text="Split spending into what you share and what is yours. Turn off if you budget alone." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="SharesSwitch" Grid.Column="2" VerticalAlignment="Center" OnContent="On" OffContent="Off" Toggled="OnSharesToggled" AutomationProperties.Name="Shared and Private" />
                 </Grid>
             </Border>
 

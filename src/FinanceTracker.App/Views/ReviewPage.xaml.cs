@@ -96,6 +96,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void Refresh()
     {
         var month = ShownMonth = AppServices.Month;
+        Layout.SharesCosts = Data.SharesCosts;
+        Layout.Fit(ActualWidth);
         var only = _request?.RowIds.ToHashSet();
         var isAnyMonth = IsAnyMonth;
         var rows = RowsInView();
@@ -326,7 +328,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var chip = (ChoiceChip)((FrameworkElement)sender).Tag;
         _changed.Add(chip.Row.Id);
-        var undo = Data.Choose([chip.Row.Row], chip.Choice);
+        // While tags are hidden, a button can't say that it would change the one the user gave this row.
+        var choice = Data.SharesCosts || !chip.Row.Row.IsUserTag ? chip.Choice
+            : chip.Choice with { Tag = chip.Row.Row.Tag, Split = chip.Choice.Split.Select(l => l with { Tag = chip.Row.Row.Tag }).ToList() };
+        var undo = Data.Choose([chip.Row.Row], choice);
         if (_shown.Contains(chip.Row) && !chip.Choice.IsSplit)
             Ask(chip.Row, undo);
         else if (_shown.Contains(chip.Row))
@@ -422,7 +427,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             row.Ask($"{done} Do the same with later rows of '{name}'?", "Yes, always", similar, true, isTagOnly, change);
     }
 
-    private static string TagText(LedgerRow row) => row.Tag is null ? "" : $", {row.Tag}";
+    private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
 
     private void OnFileAlike(object sender, RoutedEventArgs e)
     {

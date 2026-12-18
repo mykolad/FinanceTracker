@@ -6,6 +6,9 @@ public interface IStatementParser
 {
     string Bank { get; }
 
+    /// <summary>Which of the bank's statements this is, as shown in the list of supported banks.</summary>
+    string Statement { get; }
+
     /// <summary>Sniffs the file so the user can drop any export into input/ without naming it.</summary>
     bool CanParse(string path);
 
