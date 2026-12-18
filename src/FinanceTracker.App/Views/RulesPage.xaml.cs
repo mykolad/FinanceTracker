@@ -84,6 +84,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private (string Group, string Text)? _saved;
     private UndoStep? _undo;
     private int _previewNumber;
+    private readonly HashSet<string> _shownGroups = [];
 
     // The rules a preview was made with, and how to make it again when only rows have changed.
     private IReadOnlyList<AppRule> _previewedRules = [];
@@ -183,6 +184,16 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e)
     {
+        if (_editedId is not null && !_editor.IsNew && Data.Rules.All(r => r.Id != _editedId))
+        {
+            // Saving it would bring back what was deleted.
+            var wasUnsaved = _editor.IsUnsaved;
+            (_editedId, _openGroup) = (null, null);
+            Refresh();
+            if (wasUnsaved)
+                _ = Ui.MessageAsync("Rule deleted", "The rule you were changing was deleted on another PC, so your changes to it are gone.");
+            return;
+        }
         // Suggestions come in one after another while the AI works, and building the cards takes the cursor out of a box.
         if (_editedId is not null || _addingTo is not null)
         {
@@ -214,7 +225,13 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             ShowOrdered();
         else
             ShowGroups();
-        DoneBar.IsOpen = _saved is { } saved && (IsOrdering || GroupsNow().All(g => g.Key != saved.Group));
+        ShowDone();
+    }
+
+    // Above the list when the group it is about isn't in view, so that Undo always is.
+    private void ShowDone()
+    {
+        DoneBar.IsOpen = _saved is { } saved && (IsOrdering || !_shownGroups.Contains(saved.Group));
         DoneBar.Message = _saved?.Text ?? "";
     }
 
@@ -238,6 +255,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         // It is in one of the cards that are about to go.
         (_editor.Parent as Panel)?.Children.Remove(_editor);
         Groups.Children.Clear();
+        _shownGroups.Clear();
         if (_editedId is not null && _editor.IsNew)
             Groups.Children.Add(_editor);
         var words = SearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -257,6 +275,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
                 Groups.Children.Add(title);
             }
             Groups.Children.Add(Card(group, chips, rowsOf));
+            _shownGroups.Add(group.Key);
         }
         if (section == "")
             Groups.Children.Add(Ui.Text(words.Length == 0 ? "No rules yet. Choose a category in Review, and the app offers to make one."
@@ -420,6 +439,13 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private async Task RemoveAsync(Group group, AppRule rule, RuleChip chip)
     {
+        // The card can be older than the rule: while something is being typed the cards stay as they are.
+        if (!Data.Rules.Contains(rule))
+        {
+            (_editedId, _addingTo) = (null, null);
+            Refresh();
+            return;
+        }
         var rest = chip.Without(rule);
         var rules = Data.Rules.Where(r => r.Id != rule.Id).Concat(rest is null ? [] : [rest]).ToList();
         await PreviewAsync(group.Key, rules, changes =>
@@ -518,6 +544,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         cancel.Click += (_, _) =>
         {
             _pending = null;
+            // Also one that is being worked out again right now.
+            _previewNumber++;
             Refresh();
         };
         var panel = new StackPanel { Spacing = 8, Children = { Ui.Text(pending.Title, "BodyStrongTextBlockStyle"), lines } };
@@ -619,8 +647,10 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (!IsOrdering)
-            ShowGroups();
+        if (IsOrdering)
+            return;
+        ShowGroups();
+        ShowDone();
     }
 
     private void OnAdd(object sender, RoutedEventArgs e)

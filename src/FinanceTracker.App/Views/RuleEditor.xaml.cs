@@ -25,6 +25,8 @@ public sealed class PreviewRow
         var (now, then) = (Place(before), Place(after));
         Now = now == then ? $"{now} · no change" : $"{now} → ";
         After = now == then ? "" : then;
+        if (now == then && after.NeedsReview != before.NeedsReview)
+            (Now, After) = ($"{now} → ", after.NeedsReview ? "needs your review" : "no review needed");
         Full = Now + After;
     }
 

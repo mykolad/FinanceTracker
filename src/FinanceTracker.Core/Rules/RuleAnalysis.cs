@@ -96,7 +96,9 @@ public static class RuleAnalysis
 
     /// <summary>Every row that would be filed otherwise with these rules, newest first. Nothing is saved.</summary>
     public static IReadOnlyList<(LedgerRow Before, LedgerRow After)> Changes(LedgerInput input, IReadOnlyList<LedgerRow> before, IReadOnlyList<AppRule> rules) =>
-        before.Zip(LedgerBuilder.Build(input with { Rules = rules })).Where(p => !p.First.IsFiledLike(p.Second)).ToList();
+        before.Zip(LedgerBuilder.Build(input with { Rules = rules }))
+            // One that stays where it is can still go back to being a guess for the user to confirm.
+            .Where(p => !p.First.IsFiledLike(p.Second) || p.First.NeedsReview != p.Second.NeedsReview).ToList();
 
     private static string CategoryName(CategoryTree tree, string? leafId) =>
         leafId is null ? Categorizer.UncategorizedCategory : tree.SelfAndAncestors(leafId).ElementAt(1).Name;

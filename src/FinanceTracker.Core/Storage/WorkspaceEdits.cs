@@ -149,7 +149,11 @@ public sealed partial class Workspace
     /// user, so it doesn't start to outrank the choices made since.
     /// </summary>
     public UndoStep TrimRules(IEnumerable<AppRule> trimmed, IEnumerable<string> deleted) =>
-        Commit(trimmed.Select(r => Set(RuleEntry, r.Id, Doc, r)).Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList());
+        // As in Writes: what a newer version of the app has added since must not be lost.
+        Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).Select(r => Set(RuleEntry, r.Id, Doc, r))
+            .Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList(),
+            // Just after the version it replaces, as the time of an older rule is worked out from that (DateOlderData).
+            e => e is { Kind: RuleEntry, Field: Doc });
 
     public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
 

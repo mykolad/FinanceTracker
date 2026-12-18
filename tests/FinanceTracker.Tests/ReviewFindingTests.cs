@@ -234,6 +234,30 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void A_trimmed_rule_is_as_old_as_before_once_the_app_has_started_again()
+    {
+        var path = Path.Combine(_folder, "trim.db");
+        var fuel = CategoryTree.SeedId("Spending", "Transport", "Fuel");
+        var rule = TestWorkspace.Rule("QUIBBLE, VOLTA", TestWorkspace.Takeaway, -10);
+        using (var w = new Workspace(new StateStore(path)))
+        {
+            TestWorkspace.Add(w, Tx(-5m, "QUIBBLE"), Tx(-6m, "VOLTA", date: new DateOnly(2026, 2, 1)), Tx(-7m, "VOLTA", date: new DateOnly(2026, 2, 2)), Tx(-8m, "VOLTA", date: new DateOnly(2026, 2, 9)));
+        }
+        // As older data has it: with no time of its own, only that of the document.
+        using (var store = new StateStore(path))
+            store.Apply([new Change("rule", rule.Id, "doc", System.Text.Json.JsonSerializer.Serialize(rule, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), $"{1000:D15}-00000-older")]);
+        using (var w = new Workspace(new StateStore(path)))
+        {
+            Assert.Equal(TestWorkspace.Takeaway, w.Row(3).CategoryId);
+            w.SetCategory(["r1", "r2"], fuel);
+            Assert.Equal(fuel, w.Row(3).CategoryId);
+            w.TrimRules([RuleChip.Of(rule, w.Tree, a => $"{a}")[0].Without(rule)!], []);
+        }
+        using var again = new Workspace(new StateStore(path));
+        Assert.Equal((null, fuel), (again.Row(0).CategoryId, again.Row(3).CategoryId));
+    }
+
+    [Fact]
     public void It_depends_survives_the_JSON_files()
     {
         using var w = TestWorkspace.With(Tx(-10m, "LIDL"), Tx(-10m, "PIZZA"));
