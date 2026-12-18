@@ -18,8 +18,8 @@ public sealed partial class UsualTag(string id, string name, bool isShared) : Ob
     [ObservableProperty]
     public partial bool IsShared { get; set; } = isShared;
 
-    /// <summary>How it was ticked when it was shown.</summary>
-    internal bool WasShared { get; } = isShared;
+    /// <summary>How it was ticked when it was shown or last saved.</summary>
+    internal bool WasShared { get; set; } = isShared;
 
     internal string Tag => IsShared ? Tags.Shared : Tags.Private;
 }
@@ -39,6 +39,13 @@ public sealed partial class FirstRunPage : Page
 
     private readonly IReadOnlyList<SupportedBank> _banks = SupportedBank.All(AppServices.Workspace.Formats.Values);
     private List<UsualTag> _usual = [];
+
+    // What the ticks were made from: a sync can bring other categories when the user goes back a step.
+    private string _filledFrom = "";
+
+    // Until sharing has been answered, every tick is written, and not only those that were changed.
+    private bool _writesAll;
+    private bool _saidNoHere;
     private int _step;
     private string? _folder = SyncService.SuggestedFolder();
 
@@ -103,26 +110,40 @@ public sealed partial class FirstRunPage : Page
     private void FillSharing()
     {
         var data = AppServices.Workspace;
-        var isAnswered = data.HasSaidSharesCosts || data.Rows.Count > 0;
+        if (_usual.Count > 0 && _filledFrom == Stored())
+            return;
+        // "No" said a moment ago, in this setup, leaves the categories still to be answered.
+        var isAnswered = (data.HasSaidSharesCosts && !_saidNoHere) || data.Rows.Count > 0;
+        _writesAll = !isAnswered;
+        _filledFrom = Stored();
         if (isAnswered)
             (data.SharesCosts ? ShareYes : ShareNo).IsChecked = true;
-        if (_usual.Count == 0)
-            _usual = data.Tree.Children(CategoryTree.Spending)
-                .Select(c => new UsualTag(c.Id, c.Name, isAnswered ? data.Tree.DefaultTag(c.Id) == Tags.Shared : LikelyShared.Contains(c.Id))).ToList();
+        _usual = data.Tree.Children(CategoryTree.Spending)
+            .Select(c => new UsualTag(c.Id, c.Name, isAnswered ? data.Tree.DefaultTag(c.Id) == Tags.Shared : LikelyShared.Contains(c.Id))).ToList();
         Categories.ItemsSource = _usual;
     }
 
     private void SaveSharing()
     {
         var data = AppServices.Workspace;
-        var isFirst = !data.HasSaidSharesCosts && data.Rows.Count == 0;
+        _saidNoHere = ShareNo.IsChecked == true && (_saidNoHere || !data.HasSaidSharesCosts);
         data.SharesCosts = ShareYes.IsChecked == true;
         if (!data.SharesCosts)
             return;
         // Where this was answered before, only what is changed now: a category can hold both.
-        var changed = _usual.Where(c => isFirst || c.IsShared != c.WasShared).Select(c => (c.Id, c.Tag)).ToList();
+        var changed = _usual.Where(c => _writesAll || c.IsShared != c.WasShared).Select(c => (c.Id, c.Tag)).ToList();
         if (changed.Count > 0)
             data.SetUsualTags(changed);
+        _writesAll = false;
+        foreach (var category in _usual)
+            category.WasShared = category.IsShared;
+        _filledFrom = Stored();
+    }
+
+    private static string Stored()
+    {
+        var tree = AppServices.Workspace.Tree;
+        return string.Join("\n", tree.Children(CategoryTree.Spending).Select(c => $"{c.Id}\t{c.Name}\t{tree.DefaultTag(c.Id)}"));
     }
 
     private async void OnPickFolder(object sender, RoutedEventArgs e)

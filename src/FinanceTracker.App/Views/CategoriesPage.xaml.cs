@@ -108,7 +108,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             var leaves = Data.Tree.LeavesUnder(node.Id).Select(l => l.Id).ToList();
             return new CategoryItem(node)
             {
-                Tag = TagOf(node) ?? "",
+                // The list keeps to spending, where Shared and Private matter most; the panel has it for the rest.
+                Tag = Data.Tree.SectionOf(node.Id) == CategoryTree.Spending ? TagOf(node) ?? "" : "",
                 Counts = $"{Ui.Transactions(leaves.Sum(l => rows.GetValueOrDefault(l)))} · {Ui.Rules(leaves.Sum(l => rules.GetValueOrDefault(l)))}",
                 Children = new(Data.Tree.Children(node.Id).Select(Item)),
                 IsExpanded = !_collapsed.Contains(node.Id),
@@ -121,10 +122,14 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         ShowDetails();
     }
 
-    // Only spending is split between Shared and Private.
+    // Transfers are never tagged.
     private static string? TagOf(CategoryNode node)
     {
+<<<<<<< HEAD
         if (!Data.SharesCosts || CategoryTree.IsSection(node.Id) || Data.Tree.SectionOf(node.Id) != CategoryTree.Spending)
+=======
+        if (CategoryTree.IsSection(node.Id) || Data.Tree.SectionOf(node.Id) == CategoryTree.Transfers)
+>>>>>>> claude/categories-page-1797592594
             return null;
         var tags = Data.Tree.LeavesUnder(node.Id).Select(l => Data.Tree.DefaultTag(l.Id)).Distinct().ToList();
         return tags.Count == 0 ? Data.Tree.DefaultTag(node.Id) : tags.Count == 1 ? tags[0] : TagLabel.Mixed;
@@ -184,8 +189,12 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         ToolTipService.SetToolTip(DeleteButton, $"Remove {node.Name}. You choose where its transactions and rules go.");
 
         var tag = TagOf(node);
+<<<<<<< HEAD
         Legend.Visibility = Ui.Show(Data.SharesCosts);
         UsuallyPanel.Visibility = Ui.Show(Data.SharesCosts && !isSection && Data.Tree.SectionOf(node.Id) == CategoryTree.Spending);
+=======
+        UsuallyPanel.Visibility = Ui.Show(!isSection && Data.Tree.SectionOf(node.Id) != CategoryTree.Transfers);
+>>>>>>> claude/categories-page-1797592594
         UsuallyTitle.Text = isCategory ? "Usually, for its subcategories" : "Usually";
         UsuallyShared.IsChecked = (_asked ?? tag) == Tags.Shared;
         UsuallyPrivate.IsChecked = (_asked ?? tag) == Tags.Private;
@@ -301,6 +310,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             return;
         _collapsed.ExceptWith(Data.Tree.SelfAndAncestors(id).Select(n => n.Id));
         _selectedId = id;
+        _asked = null;
+        TaggedBar.IsOpen = false;
         // Forgotten first, so what was just opened isn't closed again by how the tree looked before.
         Tree.ItemsSource = null;
         Refresh();
