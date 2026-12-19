@@ -242,6 +242,13 @@ public class RepeatPaymentTests
     }
 
     [Fact]
+    public void Prices_that_go_down_by_a_cent_are_still_two_subscriptions()
+    {
+        IEnumerable<Transaction> Falling(decimal from) => Enumerable.Range(0, 12).Select(m => On(Start.AddMonths(m), from - m * 0.01m, "EXAMPLE STORE"));
+        Assert.Equal([12, 12], Find(Life(12), Falling(30.11m), Falling(90.11m)).Select(f => f.Paid.Count));
+    }
+
+    [Fact]
     public void An_empty_workspace_has_none()
     {
         using var w = TestWorkspace.With();

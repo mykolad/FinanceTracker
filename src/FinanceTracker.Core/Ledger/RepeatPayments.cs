@@ -156,7 +156,7 @@ public sealed class RepeatPayments
 
         // Prices that come back regularly. All are found before any is added to, so that two subscriptions running side by side
         // don't take each other's payments, while one that ends where the next begins is the same thing at a new price.
-        var runs = Joined(prices.SelectMany(p => AtOnePrice(p, rows.Count)));
+        var runs = Joined(prices.SelectMany(p => AtOnePrice(p.OrderBy(d => d.Date).ToList(), rows.Count)));
         var left = prices.SelectMany(p => p).Except(runs.SelectMany(r => r.Days)).ToHashSet();
         Run Grow(Run run, decimal least, decimal most, bool isAnyAmount)
         {
