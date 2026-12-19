@@ -179,6 +179,17 @@ public class OwedTests
     }
 
     [Fact]
+    public void What_was_paid_in_cash_and_what_was_let_go_stay_apart()
+    {
+        using var w = With();
+        var day = new DateOnly(2026, 11, 30);
+        w.SettleUp(day, 100, isLetGo: false);
+        w.SettleUp(day, 50, isLetGo: true);
+        var mark = Assert.Single(w.SettleMarks);
+        Assert.Equal((150m, 100m, 50m, 0m), (mark.Amount, mark.InCash, mark.LetGo, Owed.For(w)!.Total));
+    }
+
+    [Fact]
     public void Undo_leaves_what_another_PC_has_changed_since()
     {
         using var w = With();
