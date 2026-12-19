@@ -315,6 +315,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     {
         foreach (var choice in Views.Children.OfType<RadioButton>())
             choice.IsChecked = (string)choice.Tag == _view;
+        // A month without data has nothing to show in any view.
+        if (_summary is null)
+            return;
         ViewTitle.Text = Choices.FirstOrDefault(c => c.Id == _view, Choices[0]).Title;
         Calendar.Visibility = Ui.Show(_view == "calendar");
         Flow.Visibility = Ui.Show(_view == "flow");

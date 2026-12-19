@@ -133,26 +133,28 @@ public sealed partial class Workspace : IDisposable
     private const string SameAs = "sameService:", Apart = "apart:";
 
     /// <summary>Merchant names the user joined: each with the one it goes by. One can have been joined to one that was joined itself.</summary>
-    public IReadOnlyDictionary<string, string> SameService
+    public IReadOnlyDictionary<string, string> SameService => Resolved(StoredSameService());
+
+    // Each name with the one it was joined to, as stored.
+    private Dictionary<string, string> StoredSameService() =>
+        _store.Ids(Setting).Where(id => id.StartsWith(SameAs, StringComparison.Ordinal)).Select(id => (Name: id[SameAs.Length..], Same: GetSetting(id)))
+            .Where(n => n.Same is not null).ToDictionary(n => n.Name, n => n.Same!);
+
+    private static Dictionary<string, string> Resolved(Dictionary<string, string> names)
     {
-        get
+        // Two PCs can each have joined the two the other way round. Then every PC goes by the first of the circle.
+        string End(string name)
         {
-            var names = _store.Ids(Setting).Where(id => id.StartsWith(SameAs, StringComparison.Ordinal)).Select(id => (Name: id[SameAs.Length..], Same: GetSetting(id)))
-                .Where(n => n.Same is not null).ToDictionary(n => n.Name, n => n.Same!);
-            // Two PCs can each have joined the two the other way round. Then every PC goes by the first of the circle.
-            string End(string name)
+            var seen = new List<string> { name };
+            while (names.TryGetValue(name, out var next))
             {
-                var seen = new List<string> { name };
-                while (names.TryGetValue(name, out var next))
-                {
-                    if (seen.Contains(next))
-                        return seen.Skip(seen.IndexOf(next)).Min(StringComparer.Ordinal)!;
-                    seen.Add(name = next);
-                }
-                return name;
+                if (seen.Contains(next))
+                    return seen.Skip(seen.IndexOf(next)).Min(StringComparer.Ordinal)!;
+                seen.Add(name = next);
             }
-            return names.Keys.Select(n => (Name: n, Same: End(n))).Where(n => n.Name != n.Same).ToDictionary(n => n.Name, n => n.Same);
+            return name;
         }
+        return names.Keys.Select(n => (Name: n, Same: End(n))).Where(n => n.Name != n.Same).ToDictionary(n => n.Name, n => n.Same);
     }
 
     internal bool AreKeptApart(string a, string b) => GetSetting(ApartId(a, b)) is not null;

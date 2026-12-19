@@ -520,6 +520,12 @@ public class RepeatPaymentTests
         chain.SetSetting("sameService:HOTEL", "GOLF");
         chain.SetSameService("DELTA", ["BRAVO", "ECHO"]);
         Assert.Equal("GOLF", chain.GetSetting("sameService:HOTEL"));
+        // Two PCs joined the same two the other way round, and then one of them goes elsewhere.
+        using var circle = TestWorkspace.With(On(Start, 1, "ALPHA"));
+        circle.SetSetting("sameService:ALPHA", "BRAVO");
+        circle.SetSetting("sameService:BRAVO", "ALPHA");
+        circle.SetSameService("DELTA", ["BRAVO"]);
+        Assert.Equal([("BRAVO", "DELTA")], circle.SameService.Select(s => (s.Key, s.Value)));
     }
 
     [Fact]
