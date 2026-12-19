@@ -59,7 +59,7 @@ public sealed partial class Camt053Parser : IStatementParser
                 transactions.AddRange(Rows(entry, number, problems).Select(t => new Transaction
                 {
                     Date = t.Date, Amount = t.Amount, Currency = t.Currency, Description = t.Description, Counterparty = t.Name, CounterpartyIban = t.Iban, Reference = t.Reference,
-                    Bank = bank, Account = label, AccountIban = iban, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = Raw(entry),
+                    Bank = bank, Account = label, AccountIban = iban, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = t.Raw,
                 }));
             }
             var (before, after) = (Balance(statement, "OPBD") ?? Balance(statement, "PRCD"), Balance(statement, "CLBD"));
@@ -79,7 +79,7 @@ public sealed partial class Camt053Parser : IStatementParser
         return new StatementParseResult(transactions, problems, checks);
     }
 
-    private sealed record Row(DateOnly Date, decimal Amount, string Currency, string Description, string Name, string Iban, string Reference);
+    private sealed record Row(DateOnly Date, decimal Amount, string Currency, string Description, string Name, string Iban, string Reference, string Raw);
 
     // Usually one payment. A batch, such as salaries sent together, can list each one, and then those are the rows as long as they add up.
     private static List<Row> Rows(XElement entry, int number, List<RowProblem> problems)
@@ -101,14 +101,14 @@ public sealed partial class Camt053Parser : IStatementParser
         var currency = entry.One("Amt")?.Attribute("Ccy")?.Value is { Length: > 0 } code ? code : "EUR";
         var details = entry.All("NtryDtls", "TxDtls").ToList();
         var reference = FirstOf(entry.Text("AcctSvcrRef"), entry.Text("NtryRef"));
-        Row Of(XElement? payment, decimal value, string id)
+        Row Of(XElement? payment, decimal value, string id, string? raw = null)
         {
             // Who is on the other side depends on the way the money went.
             var other = value < 0 ? "Cdtr" : "Dbtr";
             var parties = payment.One("RltdPties");
             var name = FirstOf(parties.Text(other, "Pty", "Nm"), parties.Text(other, "Nm"), parties.Text("Ultmt" + other, "Pty", "Nm"), parties.Text("Ultmt" + other, "Nm"));
             var text = FirstOf(string.Join(" ", payment.All("RmtInf", "Ustrd").Select(e => e.Value)), payment.Text("AddtlTxInf"), entry.Text("AddtlNtryInf"), payment.Text("RmtInf", "Strd", "CdtrRefInf", "Ref"), name);
-            return new Row(date, value, currency, Spaces().Replace(text, " ").Trim(), Spaces().Replace(name, " ").Trim(), AccountNumber.Iban(parties.Text(other + "Acct", "Id", "IBAN")), id);
+            return new Row(date, value, currency, Spaces().Replace(text, " ").Trim(), Spaces().Replace(name, " ").Trim(), AccountNumber.Iban(parties.Text(other + "Acct", "Id", "IBAN")), id, raw ?? Raw(entry));
         }
 
         if (details.Count > 1)
@@ -117,7 +117,18 @@ public sealed partial class Camt053Parser : IStatementParser
             decimal? Booked(XElement? value) => (value?.Attribute("Ccy")?.Value ?? currency) == currency ? Money(value) : null;
             var parts = details.Select(d => (Payment: d, Amount: (Booked(d.One("Amt")) ?? Booked(d.One("AmtDtls", "TxAmt", "Amt"))) * (Sign(d) ?? sign))).ToList();
             if (parts.All(p => p.Amount is not null) && parts.Sum(p => p.Amount) == amount * sign)
-                return parts.Select((p, i) => Of(p.Payment, p.Amount!.Value, FirstOf(p.Payment.Text("Refs", "AcctSvcrRef") is var own && own != reference ? own : "", reference != "" ? $"{reference}/{i + 1}" : ""))).ToList();
+            {
+                // Each keeps the entry with its own payment only. With all of them, a thousand salaries would be stored a thousand times.
+                var shell = new XElement(entry);
+                shell.All("NtryDtls", "TxDtls").ToList().ForEach(d => d.Remove());
+                string Alone(XElement payment)
+                {
+                    var alone = new XElement(shell);
+                    alone.One("NtryDtls")!.Add(payment);
+                    return Raw(alone);
+                }
+                return parts.Select((p, i) => Of(p.Payment, p.Amount!.Value, FirstOf(p.Payment.Text("Refs", "AcctSvcrRef") is var own && own != reference ? own : "", reference != "" ? $"{reference}/{i + 1}" : ""), Alone(p.Payment))).ToList();
+            }
             // Whoever is named in one of the payments isn't who got all of it.
             var batch = Of(null, amount * sign, reference);
             return [batch.Description != "" ? batch : batch with { Description = $"Batch of {details.Count} payments" }];

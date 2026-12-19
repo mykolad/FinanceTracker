@@ -19,10 +19,13 @@ public sealed record RepeatedStatement(string Account, int Rows)
     public static RepeatedStatement? Find(IReadOnlyList<Transaction> rows, IReadOnlyCollection<Transaction> stored)
     {
         var (ids, known) = (rows.Select(r => r.Id).ToHashSet(), stored.Select(t => t.Id).ToHashSet());
-        var others = stored.Where(t => !ids.Contains(t.Id)).GroupBy(t => (t.Account, t.Currency)).ToList();
-        foreach (var account in rows.Where(r => !known.Contains(r.Id)).GroupBy(r => (r.Account, r.Currency)))
+        // Of rows that are in both of Revolut's CSV layouts only one counts, so there is nothing to warn about.
+        var paired = rows.Any(r => r.Bank == RevolutAccounts.Bank) ? RevolutAccounts.Pair([.. stored.Where(t => !ids.Contains(t.Id)), .. rows]).SelectMany(p => new[] { p.Full.Id, p.Brief.Id }).ToHashSet() : [];
+        var others = stored.Where(t => !ids.Contains(t.Id)).GroupBy(t => (t.Account, t.Currency, t.Bank, IsXml: IsXml(t))).ToList();
+        foreach (var account in rows.Where(r => !known.Contains(r.Id) && !paired.Contains(r.Id)).GroupBy(r => (r.Account, r.Currency, r.Bank, IsXml: IsXml(r))))
         {
-            foreach (var other in others.Where(o => o.Key.Currency == account.Key.Currency && !ArePaired(account.First(), o.First()) && !AreOtherAccounts(account, o)))
+            // In files of one kind the ids tell payments apart, also when three equal ones are on one day.
+            foreach (var other in others.Where(o => o.Key.Currency == account.Key.Currency && o.Key != account.Key && !AreOtherAccounts(account, o)))
             {
                 var (from, to) = (other.Min(t => t.Date), other.Max(t => t.Date));
                 var fresh = account.Where(r => r.Date >= from && r.Date <= to).ToList();
@@ -35,9 +38,7 @@ public sealed record RepeatedStatement(string Account, int Rows)
         return null;
     }
 
-    // Revolut's two CSV layouts have the same rows on purpose, and only one of them counts (RevolutAccounts.Pair). Its XML has no part in that.
-    private static bool ArePaired(Transaction a, Transaction b) =>
-        new[] { a, b }.All(t => t.Bank == RevolutAccounts.Bank && !t.RawLine.StartsWith('<'));
+    private static bool IsXml(Transaction tx) => tx.RawLine.StartsWith('<');
 
     // Two accounts can get the same amounts on the same days, but not under one number.
     private static bool AreOtherAccounts(IEnumerable<Transaction> a, IEnumerable<Transaction> b)

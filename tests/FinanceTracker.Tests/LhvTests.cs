@@ -110,6 +110,8 @@ public sealed class LhvTests : IDisposable
         const string end = "</Stmt></BkToCstmrStmt></Document>";
         var rows = new Camt053Parser().Read(Write("batch.xml", start + pending + batch + end)).Transactions;
         Assert.Equal([("First", -10m, "B1/1"), ("Second", -20m, "B1/2")], rows.Select(r => (r.Description, r.Amount, r.Reference)));
+        Assert.Equal([(true, false), (false, true)], rows.Select(r => (r.RawLine.Contains("First"), r.RawLine.Contains("Second"))));
+        Assert.All(rows, r => Assert.Contains("<AcctSvcrRef>B1</AcctSvcrRef>", r.RawLine));
         Assert.All(rows, r => Assert.Equal(("Some Bank", "Some Bank …8901", "SEK", new DateOnly(2026, 1, 2)), (r.Bank, r.Account, r.Currency, r.Date)));
         // Without a reference the payments go by what they say.
         Assert.All(new Camt053Parser().Read(Write("noref.xml", start + batch.Replace("<AcctSvcrRef>B1</AcctSvcrRef>", "") + end)).Transactions, r => Assert.Equal("", r.Reference));
@@ -140,6 +142,28 @@ public sealed class LhvTests : IDisposable
         var xml = File.ReadAllText(Xml02);
         Import(Csv);
         Assert.Equal((ImportStatus.Imported, 5), (Import(Write("second.xml", xml.Replace(Lhv, "EE007700000000000002"))) is var f ? f.Status : default, f.NewRowIds.Count));
+    }
+
+    [Fact]
+    public void Equal_payments_with_other_references_in_the_same_kind_of_file_are_new()
+    {
+        var lines = File.ReadAllLines(Csv);
+        string Day(string name, string end) => Write(name, string.Join("\r\n", Enumerable.Range(1, 3).Select(i => lines[2].Replace("\"" + 2.ToString("X32") + "\"", $"\"{end}{i}\"")).Prepend(lines[0])));
+        Assert.Equal((3, 3), (Import(Day("a.csv", "A")).NewRowIds.Count, Import(Day("b.csv", "B")).NewRowIds.Count));
+    }
+
+    [Fact]
+    public void A_Revolut_file_the_user_described_is_compared_like_any_other()
+    {
+        new StatementImporter(_workspace).Import(RevolutSample);
+        var rows = _workspace.Transactions.Where(t => t.Account == _workspace.Transactions.GroupBy(x => x.Account).MaxBy(g => g.Count())!.Key).ToList();
+        var described = rows.Select((t, i) => Tx(t.Amount, t.Description, account: "Mine", bank: "Revolut", currency: t.Currency, date: t.Date).WithId($"d{i}")).ToList();
+        Assert.True(rows.Count >= 3);
+        Assert.NotNull(RepeatedStatement.Find(described, _workspace.Transactions));
+        // The app's own two layouts still go together.
+        var brief = new RevolutAccountCsvParser().Read(RevolutAccountSample).Transactions;
+        var ids = TransactionId.ForFile(brief);
+        Assert.Null(RepeatedStatement.Find(brief.Select((t, i) => t.WithId(ids[i])).ToList(), _workspace.Transactions));
     }
 
     [Fact]
@@ -180,6 +204,8 @@ public sealed class LhvTests : IDisposable
         const string twin = "EE117700000099990001";
         Transaction[] same = [Of("LHV …0001", Lhv, "", -5m, 5, "KIOSK"), Of("LHV …0001", twin, "", -5m, 5, "KIOSK")];
         Assert.NotEqual(TransactionId.ForFile([same[0]]), TransactionId.ForFile([same[1]]));
+        var one = File.ReadAllText(Xml02);
+        Assert.Empty(TransactionId.ForFile(new Camt053Parser().Read(Xml02).Transactions).Intersect(TransactionId.ForFile(new Camt053Parser().Read(Write("twin.xml", one.Replace(Lhv, twin))).Transactions)));
         TestWorkspace.Add(_workspace, Of("LHV …0001", Lhv, twin, -50m, 5, "QUIBBLE"), Of("LHV …0001", twin, Lhv, 50m, 5, "QUIBBLE"));
         Assert.Equal(("T001", "T001"), (_workspace.Row(0).PairId, _workspace.Row(1).PairId));
         // Ids of rows from before numbers were kept don't change.
