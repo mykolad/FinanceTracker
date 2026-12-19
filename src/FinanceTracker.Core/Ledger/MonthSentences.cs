@@ -55,6 +55,9 @@ public sealed class MonthSentences
     private const int Most = 4, MonthsCompared = 6, FewestMonths = 3;
     private const decimal LeastApart = 30m, LeastShare = 0.15m;
 
+    // Against less than this a percentage says nothing.
+    private const decimal LeastAverage = 1m;
+
     public required IReadOnlyList<Sentence> Sentences { get; init; }
 
     /// <summary>The statements end before the month does, so its totals can't be compared yet.</summary>
@@ -101,10 +104,11 @@ public sealed class MonthSentences
                 found.Add(new NewSentence(p with { Amount = first, Varies = false }));
             foreach (var (date, last) in workspace.Repeats.MissedIn(p, month))
             {
-                // Where each is another amount, the average of the year up to then.
-                var sofar = p.Varies ? p.Paid.Where(d => d.Date <= last.Date && d.Date > last.Date.AddYears(-1)).ToList() : [last];
-                if (p.Own(last, tag, leaveOutEvents) > 0 && sofar.Average(d => p.Own(d, tag, leaveOutEvents)) is > 0 and var amount)
-                    found.Add(new MissingSentence(p with { Amount = Math.Round(amount, 2) }, date));
+                // Where most were another amount than the last one, the average of the year up to then. What came later has no say.
+                var year = p.Paid.Where(d => d.Date <= last.Date && d.Date > last.Date.AddYears(-1)).ToList();
+                var varies = year.Count(d => d.Amount == last.Amount) * 2 < year.Count;
+                if (p.Own(last, tag, leaveOutEvents) > 0 && Math.Round((varies ? year : [last]).Average(d => p.Own(d, tag, leaveOutEvents)), 2) is > 0 and var amount)
+                    found.Add(new MissingSentence(p with { Amount = amount, Varies = varies }, date));
             }
         }
         if (!isComplete && ExpectedPayment.In(workspace, month, tag, leaveOutEvents) is { Count: > 0 } expected)
@@ -133,9 +137,9 @@ public sealed class MonthSentences
         foreach (var node in workspace.Tree.Children(CategoryTree.Spending))
         {
             var spent = now.GetValueOrDefault(node.Id);
-            if (recent.Count >= FewestMonths && recent.Average(p => p.Spent.GetValueOrDefault(node.Id)) is > 0 and var average && Math.Abs(spent - average) >= Math.Max(LeastApart, LeastShare * average))
+            if (recent.Count >= FewestMonths && recent.Average(p => p.Spent.GetValueOrDefault(node.Id)) is >= LeastAverage and var average && Math.Abs(spent - average) >= Math.Max(LeastApart, LeastShare * average))
             {
-                yield return new AverageSentence(node.Id, node.Name, spent, Math.Round(average, 2));
+                yield return new AverageSentence(node.Id, node.Name, spent, average);
                 // One sentence about a category is enough.
                 if (workspace.IsTold(SentenceKind.Average))
                     continue;

@@ -235,6 +235,13 @@ public class MonthViewTests
     }
 
     [Fact]
+    public void Next_to_nothing_is_no_average_to_compare_with()
+    {
+        using var w = With([.. Year()[..1], [new(new(2026, 1, 9), -0.01m, "SHOP", Cat("Shopping", "Clothing")), new(new(2026, 6, 9), -100, "SHOP", Cat("Shopping", "Clothing"))]]);
+        Assert.DoesNotContain(MonthSentences.For(w, new(2026, 6)).Sentences, s => s is AverageSentence);
+    }
+
+    [Fact]
     public void An_event_that_only_got_money_back_is_still_in_the_month()
     {
         using var w = With(Year());
