@@ -99,6 +99,7 @@ public static class LedgerBuilder
             Suggestion = row.Suggestion,
             Split = keepsRow ? [] : best.Split,
             Events = row.Events,
+            Repeats = row.Repeats,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
@@ -179,6 +180,7 @@ public static class LedgerBuilder
             Suggestion = assignment.Suggestion,
             Split = split,
             Events = assignment.Events,
+            Repeats = assignment.Repeats,
             LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
         };
