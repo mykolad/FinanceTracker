@@ -185,6 +185,21 @@ public sealed partial class Workspace
             .Select(r => InEvents(r, r.Parts.Select(p => Events.Resolve(p.StoredEventId) == eventId ? null : p.StoredEventId).ToList())).ToList());
     }
 
+    // ---------------------------------------------------------------- payments that repeat
+
+    /// <summary>Says that a payment comes again at this interval, so it and the ones like it are listed even if the app saw no pattern.</summary>
+    /// <remarks>Replaces whatever was said about the other payments of the run it is in.</remarks>
+    public UndoStep MarkRepeating(LedgerRow row, RepeatInterval every) => SetRepeats(row, every.ToString(), new RepeatPayments(this).Of(row));
+
+    /// <summary>Says that a run isn't one. Payments that join it later are covered as well.</summary>
+    public UndoStep TurnDown(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], RepeatPayments.No, payment);
+
+    /// <summary>Leaves it to the app again.</summary>
+    public UndoStep ForgetRepeats(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], null, payment);
+
+    private UndoStep SetRepeats(LedgerRow row, string? value, RepeatPayment? run) =>
+        Commit([.. (run?.Rows ?? []).Where(r => r.Id != row.Id && r.Repeats is not null).Select(r => Set<string>(Assign, r.Id, "repeats", null)), Set(Assign, row.Id, "repeats", value)]);
+
     public UndoStep SetSuggestions(IEnumerable<(string RowId, Suggestion Suggestion)> suggestions) =>
         Commit(suggestions.Select(s => Set(Assign, s.RowId, "suggestion", s.Suggestion)));
 

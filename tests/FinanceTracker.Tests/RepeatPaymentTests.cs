@@ -1,0 +1,334 @@
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Storage;
+using static FinanceTracker.Tests.TestData;
+
+namespace FinanceTracker.Tests;
+
+public class RepeatPaymentTests
+{
+    private static readonly DateOnly Start = new(2025, 1, 5);
+
+    private static Transaction On(DateOnly date, decimal amount, string text, string account = "Account A") => Tx(-amount, text, date: date, account: account);
+
+    private static IEnumerable<Transaction> Monthly(string text, int from, int count, decimal amount, int day = 0) =>
+        Enumerable.Range(from, count).Select(m => On(Start.AddMonths(m).AddDays(day + (m % 3)), amount, text));
+
+    /// <summary>A shop visited all the time, so every month has data up to its end.</summary>
+    private static IEnumerable<Transaction> Life(int months) =>
+        Enumerable.Range(0, months * 10).Select(i => On(new DateOnly(2025, 1, 1).AddDays(i * 3), 11 + i * 7 % 43 + i % 10 / 10m, "LIDL"));
+
+    private static IReadOnlyList<RepeatPayment> Find(params IEnumerable<Transaction>[] rows)
+    {
+        using var w = TestWorkspace.With([.. rows.SelectMany(r => r)]);
+        return new RepeatPayments(w).All;
+    }
+
+    [Fact]
+    public void A_fixed_price_every_month_is_found_and_a_shop_is_not()
+    {
+        var music = Assert.Single(Find(Life(12), Monthly("EXAMPLE MUSIC", 0, 12, 10.99m)));
+        Assert.Equal(("EXAMPLE MUSIC", RepeatInterval.Monthly, RepeatState.Active, false, 12), (music.Merchant, music.Every, music.State, music.Varies, music.Paid.Count));
+        Assert.Equal((10.99m, 131.88m, 10.99m, 0), (music.Amount, music.PerYear, music.PerMonth, music.PriceChanges.Count));
+        Assert.Equal(new DateOnly(2026, 1, 7), music.Next);
+    }
+
+    [Fact]
+    public void Weekly_quarterly_and_yearly_ones_are_told_apart()
+    {
+        var found = Find(Life(25), Enumerable.Range(0, 100).Select(i => On(Start.AddDays(7 * i), 15, "EXAMPLE CLASS")),
+            Enumerable.Range(0, 8).Select(i => On(Start.AddMonths(3 * i), 45, "EXAMPLE WASTE")), Enumerable.Range(0, 2).Select(i => On(Start.AddYears(i).AddDays(i), 79, "EXAMPLE DOMAIN")));
+        Assert.Equal([("EXAMPLE CLASS", RepeatInterval.Weekly, 780m), ("EXAMPLE WASTE", RepeatInterval.Quarterly, 180m), ("EXAMPLE DOMAIN", RepeatInterval.Yearly, 79m)], found.Select(f => (f.Merchant, f.Every, f.PerYear)));
+    }
+
+    [Fact]
+    public void A_price_rise_is_seen_and_one_odd_bill_is_not_one()
+    {
+        var phone = Assert.Single(Find(Life(13), Monthly("EXAMPLE PHONE", 0, 4, 20), Monthly("EXAMPLE PHONE", 4, 1, 26.40m), Monthly("EXAMPLE PHONE", 5, 3, 20), Monthly("EXAMPLE PHONE", 8, 5, 23)));
+        Assert.Equal((13, 23m, 276m), (phone.Paid.Count, phone.Amount, phone.PerYear));
+        Assert.Equal([(20m, 23m, 9)], phone.PriceChanges.Select(c => (c.From, c.To, c.Since.Month)));
+        // Also one that is far higher, which could be another thing.
+        var jump = Assert.Single(Find(Life(13), Monthly("EXAMPLE PHONE", 0, 6, 10), Monthly("EXAMPLE PHONE", 6, 7, 18)));
+        Assert.Equal([(10m, 18m)], jump.PriceChanges.Select(c => (c.From, c.To)));
+    }
+
+    [Fact]
+    public void Two_subscriptions_at_one_merchant_stay_two_also_with_purchases_between()
+    {
+        var found = Find(Life(12), Monthly("EXAMPLE STORE", 0, 12, 2.99m), Monthly("EXAMPLE STORE", 0, 12, 9.99m),
+            new[] { 14m, 33.5m, 7.2m, 61m, 18.4m }.Select((a, i) => On(Start.AddDays(13 + i * 47), a, "EXAMPLE STORE")));
+        Assert.Equal([(9.99m, 12), (2.99m, 12)], found.Select(f => (f.Amount, f.Paid.Count)));
+    }
+
+    [Fact]
+    public void A_bill_that_varies_gives_an_average_but_a_monthly_haircut_or_tank_does_not_count()
+    {
+        decimal[] amounts = [120, 110, 95, 70, 55, 40, 38, 42, 60, 80, 100, 118];
+        var rows = Life(12).Concat(amounts.Select((a, i) => On(Start.AddMonths(i).AddDays(i % 2 * 6), a, "EXAMPLE POWER"))).ToArray();
+        var power = Assert.Single(Find(rows));
+        Assert.Equal((true, 77.33m, 0), (power.Varies, power.Amount, power.PriceChanges.Count));
+        using var w = TestWorkspace.With(rows);
+        w.SaveRules([TestWorkspace.Rule("EXAMPLE POWER", CategoryTree.SeedId("Spending", "Transport", "Fuel"))]);
+        Assert.Empty(new RepeatPayments(w).All);
+    }
+
+    [Fact]
+    public void Stopped_and_new_ones_are_told()
+    {
+        var found = Find(Life(12), Monthly("EXAMPLE GYM", 0, 7, 30), Monthly("EXAMPLE MUSIC", 9, 3, 11));
+        Assert.Equal([("EXAMPLE GYM", RepeatState.Stopped), ("EXAMPLE MUSIC", RepeatState.New)], found.Select(f => (f.Merchant, f.State)));
+        Assert.Equal(new DateOnly(2025, 8, 5), found[0].Next);
+        // The first months there is data for don't make everything new.
+        Assert.All(Find(Life(3), Monthly("EXAMPLE MUSIC", 0, 3, 11)), f => Assert.Equal(RepeatState.Active, f.State));
+    }
+
+    [Fact]
+    public void A_month_without_statements_says_nothing()
+    {
+        // April to July weren't imported: the subscription neither stopped nor is it irregular.
+        bool HasData(Transaction t) => t.Date.Month is < 4 or > 7;
+        var music = Assert.Single(Find(Life(12).Where(HasData), Monthly("EXAMPLE MUSIC", 0, 12, 10.99m).Where(HasData)));
+        Assert.Equal((8, RepeatState.Active), (music.Paid.Count, music.State));
+        Assert.Equal(RepeatState.Active, Assert.Single(Find(Life(6).Where(HasData), Monthly("EXAMPLE MUSIC", 0, 3, 10.99m))).State);
+    }
+
+    [Fact]
+    public void An_account_whose_statement_is_behind_does_not_make_its_subscriptions_stopped()
+    {
+        // The card's statement ends in May, the other account's in mid June.
+        var music = Enumerable.Range(0, 5).Select(m => On(Start.AddMonths(m), 10.99m, "EXAMPLE MUSIC", "Card")).Append(On(new(2025, 5, 31), 3, "KIOSK", "Card"));
+        Assert.Equal(RepeatState.Active, Assert.Single(Find(Life(6).Where(t => t.Date < new DateOnly(2025, 6, 21)), music)).State);
+        // However far the other account goes. It says until when it is known.
+        var still = Assert.Single(Find(Life(9), music));
+        Assert.Equal((RepeatState.Active, new DateOnly(2025, 5, 31), new DateOnly(2025, 6, 5)), (still.State, still.KnownUntil, still.Next));
+        Assert.Equal(RepeatState.Stopped, Assert.Single(Find(Life(9), music, [On(new(2025, 6, 28), 3, "KIOSK", "Card")])).State);
+    }
+
+    [Fact]
+    public void Two_payments_do_when_the_category_says_what_it_is()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE CLOUD", 0, 2, 3), .. Life(2)]);
+        Assert.Empty(new RepeatPayments(w).All);
+        w.SetCategory(["r0", "r1"], CategoryTree.SeedId("Spending", "Subscriptions", "Cloud"));
+        Assert.Equal((2, "EXAMPLE CLOUD"), (new RepeatPayments(w).All.Single().Paid.Count, new RepeatPayments(w).All.Single().Merchant));
+        w.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
+        Assert.Empty(new RepeatPayments(w).All);
+    }
+
+    [Fact]
+    public void The_users_word_counts_and_can_be_taken_back()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE MUSIC", 0, 5, 10.99m), On(Start, 70, "EXAMPLE CLUB"), .. Life(5)]);
+        var undo = w.TurnDown(new RepeatPayments(w).All.Single());
+        var after = new RepeatPayments(w);
+        Assert.Equal((0, 1), (after.All.Count, after.TurnedDown.Count));
+        Assert.Same(after.TurnedDown[0], after.Of(w.Row(0)));
+        // It holds for the payments that come later.
+        w.AddImport(new Importing.ImportRecord("j", "next.csv", "SEB", "", "2025-06-01", "2025-06-30", 1, 1, 0, []), [On(Start.AddMonths(5), 10.99m, "EXAMPLE MUSIC").WithId("next")]);
+        Assert.Equal(6, new RepeatPayments(w).TurnedDown.Single().Paid.Count);
+        w.Undo(undo);
+        Assert.Single(new RepeatPayments(w).All);
+
+        w.MarkRepeating(w.Row(5), RepeatInterval.Yearly);
+        var club = new RepeatPayments(w).All.Single(p => p.Merchant == "EXAMPLE CLUB");
+        Assert.Equal((true, RepeatInterval.Yearly, 70m, new DateOnly(2026, 1, 5)), (club.IsMarked, club.Every, club.PerYear, club.Next));
+        w.ForgetRepeats(club);
+        Assert.Null(new RepeatPayments(w).Of(w.Row(5)));
+    }
+
+    [Fact]
+    public void Another_accounts_statements_do_not_fill_the_gap_of_this_one()
+    {
+        // The card has no statements from April to July, and the other account has every month.
+        var card = Monthly("EXAMPLE MUSIC", 0, 10, 10.99m).Where(t => t.Date.Month is < 4 or > 7).Select(t => On(t.Date, 10.99m, "EXAMPLE MUSIC", "Card")).ToArray();
+        Assert.Equal(6, Assert.Single(Find(Life(10), card)).Paid.Count);
+        // The user's word covers the whole run, also across the gap.
+        using var w = TestWorkspace.With([.. card, .. Life(10)]);
+        w.MarkRepeating(w.Row(5), RepeatInterval.Monthly);
+        Assert.Equal((true, 6), (new RepeatPayments(w).All.Single().IsMarked, new RepeatPayments(w).All.Single().Paid.Count));
+        // At another interval it is a run of its own, and nothing is listed twice.
+        w.MarkRepeating(w.Row(5), RepeatInterval.Yearly);
+        Assert.Equal((RepeatInterval.Yearly, 1), (new RepeatPayments(w).All.Single().Every, new RepeatPayments(w).All.Single().Paid.Count));
+    }
+
+    [Fact]
+    public void Two_that_overlap_are_not_a_price_rise()
+    {
+        var found = Find(Life(18), Monthly("EXAMPLE STORE", 0, 12, 10), Monthly("EXAMPLE STORE", 6, 12, 12));
+        Assert.Equal([(12m, 12, RepeatState.Active), (10m, 12, RepeatState.Stopped)], found.Select(f => (f.Amount, f.Paid.Count, f.State)));
+        Assert.All(found, f => Assert.Empty(f.PriceChanges));
+    }
+
+    [Fact]
+    public void The_end_of_a_month_is_a_month_after_the_end_of_another()
+    {
+        DateOnly[] dates = [new(2025, 1, 31), new(2025, 3, 31), new(2025, 4, 30)];
+        var rows = dates.Select(d => On(d, 12, "EXAMPLE MUSIC"));
+        Assert.Equal(3, Assert.Single(Find(Life(5).Where(t => t.Date.Month != 2), rows)).Paid.Count);
+    }
+
+    [Fact]
+    public void One_bill_at_another_price_is_not_a_new_price_yet()
+    {
+        var music = Assert.Single(Find(Life(5), Monthly("EXAMPLE MUSIC", 0, 4, 10), Monthly("EXAMPLE MUSIC", 4, 1, 12)));
+        Assert.Equal((10m, 120m, 0, 12m), (music.Amount, music.PerYear, music.PriceChanges.Count, music.MaybeChange!.To));
+        var confirmed = Assert.Single(Find(Life(6), Monthly("EXAMPLE MUSIC", 0, 4, 10), Monthly("EXAMPLE MUSIC", 4, 2, 12)));
+        Assert.Equal((12m, 1, null), (confirmed.Amount, confirmed.PriceChanges.Count, confirmed.MaybeChange));
+    }
+
+    [Fact]
+    public void Two_months_a_year_apart_do_not_make_a_monthly_payment()
+    {
+        DateOnly[] dates = [new(2025, 1, 5), new(2026, 1, 5)];
+        var rows = Life(1).Concat(Life(1).Select(t => On(t.Date.AddYears(1), -t.Amount, "LIDL"))).Concat(dates.Select(d => On(d, 79, "EXAMPLE INSURANCE"))).ToArray();
+        using var w = TestWorkspace.With(rows);
+        w.SetCategory([$"r{rows.Length - 1}", $"r{rows.Length - 2}"], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        var insurance = new RepeatPayments(w).All.Single();
+        Assert.Equal((RepeatInterval.Yearly, 79m, new DateOnly(2027, 1, 5)), (insurance.Every, insurance.PerYear, insurance.Next));
+    }
+
+    [Fact]
+    public void A_payment_that_names_nobody_can_be_marked()
+    {
+        using var w = TestWorkspace.With([On(Start, 40, "MOBILE PAYMENT"), On(Start.AddMonths(1), 40, "MOBILE PAYMENT"), .. Life(2)]);
+        w.MarkRepeating(w.Row(0), RepeatInterval.Monthly);
+        Assert.Equal(["r0"], new RepeatPayments(w).All.Single().Rows.Select(r => r.Id));
+    }
+
+    [Fact]
+    public void A_big_jump_counts_once_there_are_two_bills()
+    {
+        var found = Assert.Single(Find(Life(8), Monthly("EXAMPLE MUSIC", 0, 6, 10), Monthly("EXAMPLE MUSIC", 6, 2, 18)));
+        Assert.Equal((8, 18m, RepeatState.Active, 1), (found.Paid.Count, found.Amount, found.State, found.PriceChanges.Count));
+    }
+
+    [Fact]
+    public void Two_at_one_price_on_other_days_are_two()
+    {
+        var found = Find(Life(12), Monthly("EXAMPLE PHONE", 0, 12, 10), Monthly("EXAMPLE PHONE", 0, 12, 10, day: 15));
+        Assert.Equal([(12, 10m), (12, 10m)], found.Select(f => (f.Paid.Count, f.Amount)));
+    }
+
+    [Fact]
+    public void Going_somewhere_twice_a_month_is_not_two_subscriptions()
+    {
+        var random = new Random(5);
+        Assert.Empty(Find(Enumerable.Range(0, 40).SelectMany(p => Enumerable.Range(0, 72).Select(_ => On(Start.AddDays(random.Next(3 * 365)), 5, $"EXAMPLE {(char)('A' + p % 26)}{(char)('A' + p / 26)} CAFE")))));
+    }
+
+    [Fact]
+    public void A_payment_is_not_missing_before_the_statement_gets_to_its_date()
+    {
+        var a = new[] { On(new(2025, 1, 5), 10, "EXAMPLE MUSIC", "A"), On(new(2025, 2, 5), 10, "EXAMPLE MUSIC", "A"), On(new(2025, 3, 1), 3, "KIOSK", "A") };
+        var b = new[] { On(new(2025, 3, 20), 4, "KIOSK", "B"), On(new(2025, 4, 5), 10, "EXAMPLE MUSIC", "B"), On(new(2025, 3, 2), 4, "KIOSK", "B") };
+        Assert.Equal(3, Assert.Single(Find(a, b)).Paid.Count);
+    }
+
+    [Fact]
+    public void One_that_begins_where_the_statements_begin_again_is_not_called_new()
+    {
+        bool HasData(Transaction t) => t.Date.Month is 1 or > 7;
+        Assert.Equal(RepeatState.Active, Assert.Single(Find(Life(10).Where(HasData), Monthly("EXAMPLE MUSIC", 7, 3, 11))).State);
+    }
+
+    [Fact]
+    public void The_latest_word_about_a_run_replaces_the_one_before()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE MUSIC", 0, 2, 11), .. Life(3)]);
+        w.MarkRepeating(w.Row(1), RepeatInterval.Monthly);
+        w.MarkRepeating(w.Row(0), RepeatInterval.Yearly);
+        Assert.Equal((null, "Yearly"), (w.Row(1).Repeats, w.Row(0).Repeats));
+        Assert.Equal(RepeatInterval.Yearly, new RepeatPayments(w).All.Single().Every);
+    }
+
+    [Fact]
+    public void Prices_that_go_down_by_a_cent_are_still_two_subscriptions()
+    {
+        IEnumerable<Transaction> Falling(decimal from) => Enumerable.Range(0, 12).Select(m => On(Start.AddMonths(m), from - m * 0.01m, "EXAMPLE STORE"));
+        Assert.Equal([12, 12], Find(Life(12), Falling(30.11m), Falling(90.11m)).Select(f => f.Paid.Count));
+    }
+
+    [Fact]
+    public void Gas_that_costs_thirty_times_more_in_winter_is_one_bill()
+    {
+        decimal[] amounts = [212, 332, 312, 172, 152, 220, 52, 36, 36, 12, 200, 400];
+        var gas = amounts.Select((a, i) => On(Start.AddMonths(i).AddDays(i % 3), a, "EXAMPLE GAS"));
+        var found = Assert.Single(Find(Life(12), gas));
+        Assert.Equal((12, true, RepeatInterval.Monthly), (found.Paid.Count, found.Varies, found.Every));
+        // Half a year of it is needed where the category doesn't say what it is, and the dates have to keep to it.
+        Assert.Empty(Find(Life(12), gas.Skip(7)));
+        Assert.Empty(Find(Life(12), amounts.Select((a, i) => On(Start.AddMonths(i).AddDays(i % 2 * 11), a, "EXAMPLE GAS"))));
+    }
+
+    [Fact]
+    public void A_bill_that_is_the_same_every_third_month_is_still_monthly()
+    {
+        var found = Assert.Single(Find(Life(12), Enumerable.Range(0, 12).Select(i => On(Start.AddMonths(i), i % 3 == 2 ? 30 : 26 + i * 0.9m, "EXAMPLE INSURANCE"))));
+        Assert.Equal((RepeatInterval.Monthly, 12), (found.Every, found.Paid.Count));
+    }
+
+    [Fact]
+    public void A_summer_break_does_not_make_two_of_it()
+    {
+        var gym = Assert.Single(Find(Life(12), Monthly("EXAMPLE GYM", 0, 6, 30), Monthly("EXAMPLE GYM", 8, 4, 35)));
+        Assert.Equal((10, RepeatState.Active, 35m), (gym.Paid.Count, gym.State, gym.Amount));
+    }
+
+    [Fact]
+    public void A_haircut_every_three_months_is_a_habit()
+    {
+        var rows = Life(10).Concat(Enumerable.Range(0, 3).Select(i => On(Start.AddMonths(3 * i), 45, "EXAMPLE HAIR"))).ToArray();
+        using var w = TestWorkspace.With(rows);
+        Assert.Single(new RepeatPayments(w).All);
+        w.SetCategory([.. Enumerable.Range(rows.Length - 3, 3).Select(i => $"r{i}")], CategoryTree.SeedId("Spending", "Health & Beauty", "Beauty"));
+        Assert.Empty(new RepeatPayments(w).All);
+    }
+
+    [Fact]
+    public void A_steady_bill_that_starts_to_vary_goes_by_its_average()
+    {
+        var found = Assert.Single(Find(Life(12), Monthly("EXAMPLE WASTE", 0, 8, 10), new[] { 12m, 8m, 14m, 9m }.Select((a, i) => On(Start.AddMonths(8 + i), a, "EXAMPLE WASTE"))));
+        Assert.Equal((12, true), (found.Paid.Count, found.Varies));
+    }
+
+    [Fact]
+    public void A_split_payment_costs_what_isnt_a_transfer()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE PHONE", 0, 4, 30), .. Life(4)]);
+        foreach (var i in Enumerable.Range(0, 4))
+            w.Split(w.Row(i), [new SplitLine(CategoryTree.SeedId("Spending", "Subscriptions", "Mobile & Internet"), null, -20), new SplitLine(CategoryTree.OwnAccounts, null, -10)]);
+        Assert.Equal(20m, new RepeatPayments(w).All.Single().Amount);
+    }
+
+    [Fact]
+    public void A_bill_that_varies_is_not_called_stopped_while_it_can_still_come()
+    {
+        DateOnly[] dates = [new(2023, 3, 1), new(2024, 3, 20), new(2025, 3, 1)];
+        var rows = dates.Select((d, i) => On(d, 300 + i * 25, "EXAMPLE TAX")).ToArray();
+        RepeatState After(int days) => Assert.Single(Find(rows, Enumerable.Range(0, 365 * 3 / 7 + 10).Select(i => On(new DateOnly(2023, 1, 1).AddDays(i * 7), 11 + i * 7 % 43 + i % 10 / 10m, "LIDL")).Where(t => t.Date < new DateOnly(2026, 3, 1).AddDays(days)), [On(new DateOnly(2026, 3, 1).AddDays(days), 1, "KIOSK")])).State;
+        Assert.Equal((RepeatState.Active, RepeatState.Stopped), (After(28), After(32)));
+    }
+
+    [Fact]
+    public void A_fixed_fee_and_a_varying_one_on_the_same_day_are_two()
+    {
+        decimal[] amounts = [120, 110, 95, 70, 55, 41, 38, 43, 60, 80, 100, 118];
+        var found = Find(Life(12), Monthly("EXAMPLE POWER", 0, 12, 9), amounts.Select((a, m) => On(Start.AddMonths(m).AddDays(m % 3), a, "EXAMPLE POWER")));
+        Assert.Equal([(12, true), (12, false)], found.Select(f => (f.Paid.Count, f.Varies)));
+    }
+
+    [Fact]
+    public void Another_policy_after_a_pause_is_another_one()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE INSURANCE", 0, 4, 10), .. Monthly("EXAMPLE INSURANCE", 7, 5, 80), .. Life(12)]);
+        w.SetCategory([.. Enumerable.Range(0, 9).Select(i => $"r{i}")], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        Assert.Equal([(5, RepeatState.Active), (4, RepeatState.Stopped)], new RepeatPayments(w).All.Select(p => (p.Paid.Count, p.State)));
+    }
+
+    [Fact]
+    public void An_empty_workspace_has_none()
+    {
+        using var w = TestWorkspace.With();
+        Assert.Empty(new RepeatPayments(w).All);
+    }
+}
