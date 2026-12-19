@@ -348,17 +348,20 @@ internal static class SharingDialogs
     {
         var isSecond = !Data.Sharing.HasKinds;
         var name = new TextBox { PlaceholderText = "Holidays", MaxLength = 30 };
-        var first = new TextBox { Text = Data.Sharing.Usual!.Name, MaxLength = 30, Visibility = Ui.Show(isSecond) };
+        // As it is now: another PC can turn sharing off while this is open.
+        if (Data.Sharing.Usual is not { } usual)
+            return null;
+        var first = new TextBox { Text = usual.Name, MaxLength = 30, Visibility = Ui.Show(isSecond) };
         var ratio = new RatioPicker(Ratio.Half, () => SharingText.Partner);
         var problem = Ui.Text("", "MutedCaptionStyle");
         var dialog = Ui.Dialog("Add a kind of shared", null!, "Add kind");
         void Check()
         {
             var isSame = isSecond && name.Text.Trim().Equals(first.Text.Trim(), StringComparison.CurrentCultureIgnoreCase);
-            var wrong = NameProblem(name.Text, isSecond ? Data.Sharing.Usual!.Id : null) ?? (isSecond ? NameProblem(first.Text, Data.Sharing.Usual!.Id) : null) ?? (isSame ? "The two need different names." : null);
+            var wrong = NameProblem(name.Text, isSecond ? usual.Id : null) ?? (isSecond ? NameProblem(first.Text, usual.Id) : null) ?? (isSame ? "The two need different names." : null);
             problem.Text = name.Text == "" ? "" : wrong ?? "";
             problem.Visibility = Ui.Show(problem.Text != "");
-            dialog.IsPrimaryButtonEnabled = wrong is null && ratio.Chosen is not null;
+            dialog.IsPrimaryButtonEnabled = wrong is null && ratio.Chosen is not null && Data.Sharing.HasRatio;
         }
         name.TextChanged += (_, _) => Check();
         first.TextChanged += (_, _) => Check();

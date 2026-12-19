@@ -208,10 +208,17 @@ internal static class OwesDialogs
             var isNone = none.IsChecked == true;
             amounts.Visibility = Ui.Show(owing.IsChecked == true);
             on.Visibility = Ui.Show(!isNone);
+            // Another PC can turn sharing off while this is open.
+            if (!Data.Sharing.HasRatio)
+            {
+                dialog.IsPrimaryButtonEnabled = false;
+                SharingDialogs.Say(preview, "Shared and Private was turned off on another PC, so nothing can be counted now.");
+                return;
+            }
             dialog.IsPrimaryButtonEnabled = isNone || (Typed() is { } start && start != now);
             SharingDialogs.Say(preview, isNone ? "What you added and marked is kept for when you count again."
                 : Typed() is not { } typed ? "Fill in the date and the amount."
-                : $"Payments before {EventText.LongDate(typed.From)} don't count. {(now is null ? $"Then {OwesText.Says(Owed.For(Data, start: typed)!.Total)}." : OwesText.Then(Owed.For(Data, start: typed)))}");
+                : $"Payments before {EventText.LongDate(typed.From)} don't count. {(now is null ? Owed.For(Data, start: typed) is { } then ? $"Then {OwesText.Says(then.Total)}." : "" : OwesText.Then(Owed.For(Data, start: typed)))}");
         }
         foreach (var choice in new[] { even, owing, none })
             choice.Checked += (_, _) => Check();
