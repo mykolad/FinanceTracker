@@ -143,14 +143,20 @@ public sealed class HistoryTransaction
 
     public string Date => $"{Ui.ShortDate(_row.Tx.Date)} {_row.Tx.Date.Year % 100:D2}";
     public string Description => _row.Tx.Description;
-    public string Category => _row.IsSplit ? $"Split: {string.Join(", ", _row.Split.Select(l => Name(l.CategoryId)).Distinct())}" : Name(_row.CategoryId);
-    public string Account => HistoryAccount.Label(_row.Tx.Account, _row.Tx.Currency, _baseCurrency);
+    public string Category => _row.IsPayingBack ? $"Paying back · {SharingText.Partner}" : _row.IsSplit ? $"Split: {string.Join(", ", _row.Split.Select(l => Name(l.CategoryId)).Distinct())}" : Name(_row.CategoryId);
+    public string Account => _row.Added is not null ? $"{SharingText.Partner} paid" : HistoryAccount.Label(_row.Tx.Account, _row.Tx.Currency, _baseCurrency);
     public string Amount => Money.Format(_row.Tx.Amount, _row.Tx.Currency);
     public Style AmountStyle => Ui.Style(_row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
     public string Spoken => $"{Date}, {Description}, {Category}, {Account}, {Amount}";
 
     /// <summary>Opens it in Review, where it can be changed.</summary>
-    public void Click() => App.MainWindow.Go("review", new ReviewRequest([_row.Id], Description, IsAnyMonth: true));
+    public void Click()
+    {
+        if (_row.Added is null)
+            App.MainWindow.Go("review", new ReviewRequest([_row.Id], Description, IsAnyMonth: true));
+        else
+            App.MainWindow.Go("owes");
+    }
 
     // A split line can still name a category that was deleted on another PC.
     private static string Name(string? id) => AppServices.Workspace.Tree.Leaf(id) is { } leaf ? AppServices.Workspace.Tree.ShortPath(leaf.Id) : Categorizer.UncategorizedCategory;
@@ -259,13 +265,13 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
 
         var history = _history = HistorySummary.For(Data, range.From, range.To, _tag, compare: MayShow(range.From.Add(-12)), leaveOutEvents: _isWithoutEvents, mine: CountChoice.IsMine);
         ShowingText.Text = SharingText.Showing(_tag, CountChoice.IsMine, history.Rows.SelectMany(r => r.Parts).Select(p => p.KindId).OfType<string>().ToHashSet(),
-            new DateOnly(range.From.Year, range.From.Month, 1), new DateOnly(range.To.Year, range.To.Month, DateTime.DaysInMonth(range.To.Year, range.To.Month)));
+            new DateOnly(range.From.Year, range.From.Month, 1), new DateOnly(range.To.Year, range.To.Month, DateTime.DaysInMonth(range.To.Year, range.To.Month)), history.Rows.Count(r => r.Added is not null));
         ShowEvents(history);
         PlaceControls();
         if (_selected is { } id && history.Find(id) is null)
             _selected = null;
         var months = MonthCount(range.From, range.To);
-        Subtitle.Text = $"{Span(range.From, range.To)} · {Count(history.Rows.Count)}"
+        Subtitle.Text = $"{Span(range.From, range.To)} · {Count(history.Rows.Count(r => r.Added is null))}"
             + (history.MonthsWithData < months ? $" · {history.MonthsWithData} of {months} months have data" : "");
 
         if (_account is { } account && !history.Rows.Any(r => (r.Tx.Account, r.Tx.Currency) == account))
@@ -434,7 +440,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         var isInEvents = _isWithoutEvents ? false : _inEvents;
         // All of it has to be true of the same line of a split row, as in the totals.
         var rows = _history!.RowsIn(Picked).Where(r => (_account is not { } a || (r.Tx.Account, r.Tx.Currency) == a)
-            && r.Parts.Any(p => (leaves is null || (p.CategoryId is { } c && leaves.Contains(c))) && (_tag is null || p.Tag == _tag) && (isInEvents is null || p.EventId is not null == isInEvents))).ToList();
+            && ((r.IsPayingBack && leaves is null && _tag is null && isInEvents is not true) || r.Parts.Any(p => (leaves is null || (p.CategoryId is { } c && leaves.Contains(c))) && (_tag is null || p.Tag == _tag) && (isInEvents is null || p.EventId is not null == isInEvents)))).ToList();
         ShowEventFilter();
         // Finding it goes through every transaction, so once rather than for each row.
         var currency = Data.BaseCurrency;

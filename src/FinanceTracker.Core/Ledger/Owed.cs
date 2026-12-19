@@ -128,7 +128,8 @@ public sealed class Owed
             Kinds = sharing.Kinds.Select(k => new OwedKind(k, own.Where(p => p.Kind == k.Id).Sum(p => p.Theirs),
                 typed.Where(p => p.Kind == k.Id).Sum(p => sharing.Mine(p.Payment.Amount, k.Id, p.Payment.Date)))).ToList(),
             Moves = moves,
-            Unsorted = rows.Where(r => r.Tx.Currency == currency && !sharing.IsJoint(r.Tx)).SelectMany(r => r.Parts)
+            // What goes to the partner is asked about in Review, and is no shared cost to sort.
+            Unsorted = rows.Where(r => r.Tx.Currency == currency && !sharing.IsJoint(r.Tx) && !sharing.IsWithPayee(r.Tx)).SelectMany(r => r.Parts)
                 .Where(p => p.Tag is null && (p.SectionId == CategoryTree.Spending || (p.SectionId is null && p.Amount < 0))).ToList(),
             OtherCurrency = rows.Where(r => r.Tx.Currency != currency && r.Parts.Any(p => p.KindId is not null)).ToList(),
         };

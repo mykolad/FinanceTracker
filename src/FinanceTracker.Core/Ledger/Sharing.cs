@@ -147,15 +147,18 @@ public sealed class Sharing
 }
 
 /// <summary>What other ratios for a kind would do to the payments there are.</summary>
+/// <param name="Payments">From the user's own accounts.</param>
 /// <param name="Before">The partner's share of the payments that change, as it is now.</param>
-public sealed record SharingChange(int Payments, decimal Before, decimal After)
+/// <param name="JointPayments">From joint accounts. They change what is the user's, and not who owes whom.</param>
+public sealed record SharingChange(int Payments, decimal Before, decimal After, int JointPayments = 0)
 {
     public static SharingChange Of(Storage.Workspace workspace, SharedKind kind, IEnumerable<RatioStep> steps)
     {
         var after = kind with { Steps = Sharing.InOrder(steps) };
-        var changed = workspace.Rows.Where(r => r.Tx.Currency == workspace.BaseCurrency).SelectMany(r => r.Parts)
+        var all = workspace.Rows.Where(r => r.Tx.Currency == workspace.BaseCurrency).SelectMany(r => r.Parts)
             .Where(p => p.KindId == kind.Id && kind.On(p.Row.Tx.Date).Mine != after.On(p.Row.Tx.Date).Mine).ToList();
+        var changed = all.Where(p => !workspace.Sharing.IsJoint(p.Row.Tx)).ToList();
         decimal Other(SharedKind at) => -changed.Sum(p => p.Amount - at.On(p.Row.Tx.Date).Mine.ShareOf(p.Amount));
-        return new SharingChange(changed.Select(p => p.Row).Distinct().Count(), Other(kind), Other(after));
+        return new SharingChange(changed.Select(p => p.Row).Distinct().Count(), Other(kind), Other(after), all.Select(p => p.Row).Distinct().Count(r => workspace.Sharing.IsJoint(r.Tx)));
     }
 }

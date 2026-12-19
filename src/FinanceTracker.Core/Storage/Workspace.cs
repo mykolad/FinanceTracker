@@ -189,6 +189,9 @@ public sealed partial class Workspace : IDisposable
     /// <summary>Whether the user picked the kind of a payment, so that it isn't just the usual one.</summary>
     public bool HasChosenKind(string rowId) => Read<string>(Assign, rowId, "kind") is not null;
 
+    /// <summary>Whether the user said that a row is paying back, or that it isn't.</summary>
+    public bool HasSaidPayingBack(string rowId) => Read<bool?>(Assign, rowId, "paysBack") is not null;
+
     private const string Joint = "joint:";
 
     private static decimal? Amount(string? text) => decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) ? amount : null;

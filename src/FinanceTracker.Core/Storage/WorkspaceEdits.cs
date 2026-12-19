@@ -192,7 +192,8 @@ public sealed partial class Workspace
     private static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Sets who costs are shared with and the first ratio, and turns Shared and Private on. Two PCs that each do it set the same one.</summary>
-    public UndoStep StartSharing(string partner, Ratio mine) => Commit([Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
+    /// <param name="start">Where to count who owes whom from, or null not to.</param>
+    public UndoStep StartSharing(string partner, Ratio mine, OweStart? start = null) => Commit([.. start is null ? [] : new[] { Set(Setting, "oweFrom", "value", Day(start.From)) }, Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
         Set(Kind, Sharing.FirstKind, "name", "Household"), .. NewStep(Sharing.FirstKind, null, mine, Sharing.FirstKind)]);
 
     public UndoStep SetPartner(string name) => Commit([Set(Setting, "partner", "value", name.Trim())]);

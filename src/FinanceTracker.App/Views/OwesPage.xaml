@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FinanceTracker.App.Views.OwesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FinanceTracker.App.Controls"
+    SizeChanged="OnSizeChanged">
+    <ScrollViewer x:Name="Body">
+        <StackPanel Padding="24,20" Spacing="12">
+            <StackPanel Spacing="2">
+                <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
+            </StackPanel>
+            <controls:DoneBar x:Name="Done" />
+
+            <StackPanel x:Name="Counted" Spacing="12">
+                <Border Style="{StaticResource CardStyle}" Padding="20,18">
+                    <Grid x:Name="Hero" ColumnSpacing="16" RowSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Spacing="4" VerticalAlignment="Center">
+                            <TextBlock x:Name="Headline" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="Basis" Style="{StaticResource MutedCaptionStyle}" />
+                        </StackPanel>
+                        <StackPanel x:Name="Actions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="AddButton" Click="OnAdd">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE710;" FontSize="12" />
+                                    <TextBlock x:Name="AddText" />
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="SettleButton" Content="Settled up…" Style="{StaticResource AccentButtonStyle}" Click="OnSettle" />
+                            <Button Style="{StaticResource IconButtonStyle}" AutomationProperties.Name="More" VerticalAlignment="Center" ToolTipService.ToolTip="Starting point, settings">
+                                <FontIcon Glyph="&#xE712;" FontSize="14" />
+                                <Button.Flyout>
+                                    <MenuFlyout>
+                                        <MenuFlyoutItem Text="Change starting point…" Click="OnStart" />
+                                        <MenuFlyoutItem Text="Ratios and accounts in Settings" Click="OnSettings" />
+                                    </MenuFlyout>
+                                </Button.Flyout>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <StackPanel x:Name="Notices" Spacing="8" />
+                <Border Style="{StaticResource CardStyle}" Padding="20,16">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,6">
+                            <TextBlock Text="How it comes about" Style="{StaticResource BodyStrongTextBlockStyle}" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="Span" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        </Grid>
+                        <StackPanel x:Name="Sum" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <Border Style="{StaticResource SegmentTrackStyle}" HorizontalAlignment="Left" Margin="16,12,16,10">
+                            <StackPanel x:Name="Tabs" Orientation="Horizontal" AutomationProperties.Name="Details" />
+                        </Border>
+                        <StackPanel x:Name="Details" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+
+            <Border x:Name="Empty" Style="{StaticResource CardStyle}" Padding="32,48">
+                <StackPanel HorizontalAlignment="Center" Spacing="12">
+                    <FontIcon Glyph="&#xE8D4;" FontSize="40" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock Text="Nothing is counted" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                    <TextBlock Text="This page shows who owes whom for shared costs. It needs your share of them and a day to count from." MaxWidth="540" TextWrapping="Wrap" TextAlignment="Center" />
+                    <Button Content="Open Shared and private in Settings" HorizontalAlignment="Center" Margin="0,4,0,0" Click="OnSettings" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -74,7 +74,7 @@ public sealed partial class SharingSettings : UserControl
         // Not under the user's hands while typing.
         if (_partner.FocusState == FocusState.Unfocused)
             _partner.Text = sharing.Partner;
-        var structure = string.Join("|", sharing.Kinds.Select(k => $"{k.Id},{k.Steps.Count},{_open.Contains(k.Id)}"));
+        var structure = string.Join("|", sharing.Kinds.Select(k => $"{k.Id},{k.Steps.Count},{_open.Contains(k.Id)}")) + "|" + string.Join("|", AccountsOf()) + (sharing.Start is null ? "" : "|counted");
         if (structure == _shown && _cards.Children.Count > 0)
         {
             _texts.ForEach(t => t());
@@ -93,6 +93,9 @@ public sealed partial class SharingSettings : UserControl
         // Kept, so that the name box doesn't lose the keyboard's place.
         _cards.Children.Add(_nameCard ??= Card("\uE77B", "You share with", "Used in words like “Anna's share”. It stays on your PCs and in your OneDrive.", null, _partner));
         _cards.Children.Add(sharing.HasKinds ? Kinds() : OneKind(sharing.Usual!.Id));
+        if (AccountsOf().Count > 0)
+            _cards.Children.Add(Accounts());
+        _cards.Children.Add(Between());
     }
 
     private Border Card(string glyph, string title, string text, FrameworkElement? below, FrameworkElement? action)
@@ -125,6 +128,93 @@ public sealed partial class SharingSettings : UserControl
         change.Click += async (_, _) => await ChangeAsync(id);
         change.VerticalAlignment = VerticalAlignment.Top;
         return Card("\uE8EF", "Your share of shared costs", "Used to work out what is yours. Private payments are always all yours.", below, change);
+    }
+
+    private static List<(string Bank, string Account)> AccountsOf() => Data.Rows.Select(r => (r.Tx.Bank, r.Tx.Account)).Distinct().Order().ToList();
+
+    private Border Accounts()
+    {
+        var below = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        foreach (var account in AccountsOf())
+        {
+            var name = account.Account.Contains(account.Bank, StringComparison.OrdinalIgnoreCase) ? account.Account : $"{account.Bank} · {account.Account}";
+            var choices = new StackPanel { Orientation = Orientation.Horizontal };
+            foreach (var isJoint in new[] { false, true })
+            {
+                var choice = new RadioButton { Content = isJoint ? "Joint" : "Mine", Style = Ui.Style("SegmentStyle"), FontSize = 13, Padding = new Thickness(12, 4, 12, 4), GroupName = $"joint {account}" };
+                AutomationProperties.SetName(choice, $"{name}: {(isJoint ? "joint, it belongs to both of you" : "mine")}");
+                choice.Click += (_, _) =>
+                {
+                    if (Data.Sharing.JointAccounts.Contains(account) != isJoint)
+                        Say(new EventDone(isJoint ? $"{name} belongs to both of you. Nobody owes anything for what is paid from it.{OwesText.Now()}" : $"{name} is yours.{OwesText.Now()}", Data.SetJoint(account.Bank, account.Account, isJoint)));
+                };
+                _texts.Add(() => choice.IsChecked = Data.Sharing.JointAccounts.Contains(account) == isJoint);
+                _texts[^1]();
+                choices.Children.Add(choice);
+            }
+            var track = new Border { Style = Ui.Style("SegmentTrackStyle"), Child = choices };
+            Grid.SetColumn(track, 1);
+            var label = Ui.Text(name);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            below.Children.Add(new Border
+            {
+                Style = Ui.Style("RowStyle"), Padding = new Thickness(0, 6, 0, 6),
+                Child = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { label, track } },
+            });
+        }
+        return Card("\uE825", "Your accounts", "A joint account belongs to both of you. Shared costs paid from it don't make anyone owe anything. Its statements are yours too, so you import them as usual.", below, null);
+    }
+
+    private Border Between()
+    {
+        var start = new Button { VerticalAlignment = VerticalAlignment.Top, Content = Data.Sharing.Start is null ? "Start counting…" : "Change starting point…" };
+        start.Click += async (_, _) => Say(await OwesDialogs.StartAsync());
+        var title = Ui.Text("");
+        var since = Ui.Text("", "MutedCaptionStyle");
+        _texts.Add(() =>
+        {
+            title.Text = $"Between you and {SharingText.Partner}";
+            since.Text = Data.Sharing.Start is { } from ? $"Counted from {EventText.LongDate(from.From)}, starting {(from.Owed == 0 ? $"at {Money.Base(0)}" : $"with: {OwesText.Says(from.Owed)}")}. Earlier payments don't count."
+                : "Who owes whom for shared costs. Not counted now.";
+        });
+        _texts[^1]();
+        var below = new StackPanel { Spacing = 8, Children = { title, since } };
+        if (Data.Sharing.Start is not null)
+        {
+            var payee = new TextBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, MaxLength = 100, PlaceholderText = "As the bank writes it" };
+            payee.LostFocus += (_, _) =>
+            {
+                if (payee.Text.Trim() != Data.Sharing.Payee)
+                    Data.SetPayee(payee.Text);
+            };
+            var sure = new CheckBox { Content = "Always count it as paying back, without asking" };
+            sure.Click += (_, _) => Data.SetPayeeSure(sure.IsChecked == true);
+            var open = new HyperlinkButton { Style = Ui.Style("LinkStyle"), Padding = new Thickness(0, 4, 0, 4) };
+            open.Click += (_, _) => App.MainWindow.Go("owes");
+            var label = Ui.Labelled("", payee);
+            _texts.Add(() =>
+            {
+                var partner = SharingText.Partner;
+                ((TextBlock)label.Children[0]).Text = $"{partner}'s name on your statements. Review then asks whether money from or to it is paying back.";
+                AutomationProperties.SetName(payee, $"{partner}'s name on your statements");
+                if (payee.FocusState == FocusState.Unfocused)
+                    payee.Text = Data.Sharing.Payee;
+                (sure.IsChecked, sure.IsEnabled) = (Data.Sharing.IsPayeeSure, Data.Sharing.Payee != "");
+                open.Content = $"Open {OwesText.Page}";
+            });
+            _texts[^1]();
+            below.Children.Add(label);
+            below.Children.Add(sure);
+            below.Children.Add(open);
+        }
+        Grid.SetColumn(below, 1);
+        Grid.SetColumn(start, 2);
+        var icon = new FontIcon { Glyph = OwesText.Glyph, FontSize = 18, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0) };
+        return new Border
+        {
+            Style = Ui.Style("SettingCardStyle"), Margin = new Thickness(24, 0, 0, 4),
+            Child = new Grid { ColumnSpacing = 16, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { icon, below, start } },
+        };
     }
 
     private static Button Change(string name)
