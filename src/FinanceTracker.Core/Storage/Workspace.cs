@@ -182,7 +182,7 @@ public sealed partial class Workspace : IDisposable
         var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? "Household", Sharing.InOrder(steps[id])));
         return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"))
         {
-            Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0) : null,
+            Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") ?? BaseCurrency) : null,
             Payee = GetSetting("payee") ?? "",
             IsPayeeSure = GetSetting("payeeIsSure") is not null,
             JointAccounts = _store.Ids(Setting).Where(id => id.StartsWith(Joint, StringComparison.Ordinal) && GetSetting(id) is not null).Select(id => id[Joint.Length..].Split('|', 2))
@@ -207,7 +207,7 @@ public sealed partial class Workspace : IDisposable
         .OrderByDescending(p => p.Date).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
 
     public IReadOnlyList<SettleMark> SettleMarks => _store.Ids(Settled).Where(id => Read<bool?>(Settled, id, Deleted) != true && Read<string>(Settled, id, "date") is { } date && IsDay(date))
-        .Select(id => new SettleMark(id, DateOnly.ParseExact(Read<string>(Settled, id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<decimal?>(Settled, id, "amount") ?? 0, Read<bool?>(Settled, id, "letGo") == true)).ToList();
+        .Select(id => new SettleMark(id, DateOnly.ParseExact(Read<string>(Settled, id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<decimal?>(Settled, id, "amount") ?? 0, Read<bool?>(Settled, id, "letGo") == true, Read<string>(Settled, id, "currency") ?? BaseCurrency)).ToList();
 
     // As rows, for the totals only. One without a category is in the balance alone, and so is one in a month without
     // statements, which would otherwise look like a month with hardly any spending.

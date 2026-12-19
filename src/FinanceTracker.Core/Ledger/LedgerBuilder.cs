@@ -52,7 +52,7 @@ public static class LedgerBuilder
         if (!sharing.HasRatio)
             return;
         // Only the main currency and the user's own accounts are in the balance. Anything else would leave the income without being counted anywhere.
-        var currency = rows.GroupBy(r => r.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
+        var currency = sharing.Start?.Currency ?? rows.GroupBy(r => r.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];

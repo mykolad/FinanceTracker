@@ -107,7 +107,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Headline.Text = OwesText.Says(owed);
         var added = owed.CountOf(OwedMoveKind.Added);
         Basis.Text = owed is { Total: 0, Moves: [{ Mark: { } mark }, ..] }
-            ? $"Settled up on {EventText.LongDate(mark.Date)}: {Money.Base(Math.Abs(mark.Amount))} {(mark.IsLetGo ? "let go" : mark.Amount > 0 ? $"{Partner} paid in cash" : "you paid in cash")}. New shared costs count from here."
+            ? $"Settled up on {EventText.LongDate(mark.Date)}: {OwesText.Sum(Math.Abs(mark.Amount))} {(mark.IsLetGo ? "let go" : mark.Amount > 0 ? $"{Partner} paid in cash" : "you paid in cash")}. New shared costs count from here."
             : added == 0 ? $"From your statements only. Nothing added for {Partner} yet." : $"From your statements and {Count(added, "payment", "payments")} you added";
         AddText.Text = $"Add a payment {Partner} made";
         SettleButton.Visibility = Ui.Show(owed.Total != 0);
@@ -143,7 +143,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             var rows = owed.Unsorted.Select(p => p.Row).Distinct().ToList();
             var (first, last) = (rows.Min(r => r.Tx.Date), rows.Max(r => r.Tx.Date));
             var (has, are) = rows.Count == 1 ? ("has", "It's") : ("have", "They're");
-            Notice($"{Count(rows.Count, "payment", "payments")} from {EventText.Span(first, last)} {has} no Shared or Private yet, {Money.Base(Math.Abs(owed.Unsorted.Sum(p => p.Whole)))} in all. {are} left out until you sort {(rows.Count == 1 ? "it" : "them")}.",
+            Notice($"{Count(rows.Count, "payment", "payments")} from {EventText.Span(first, last)} {has} no Shared or Private yet, {OwesText.Sum(Math.Abs(owed.Unsorted.Sum(p => p.Whole)))} in all. {are} left out until you sort {(rows.Count == 1 ? "it" : "them")}.",
                 "Sort in Review", rows);
         }
         if (owed.OtherCurrency.Count > 0)
@@ -168,18 +168,18 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Span.Text = $"{Ui.ShortDate(owed.Start.From)} – {Ui.ShortDate(Data.Rows.Take(1).Select(r => r.Tx.Date).Append(owed.Moves[0].Date).Max())}";
         Sum.Children.Clear();
         if (owed.Start.Owed != 0)
-            Line("", "", owed.Start.Owed > 0 ? $"{Partner} owed you at the start" : $"You owed {Partner} at the start", $"On {EventText.LongDate(owed.Start.From)}", "", Money.Base(owed.Start.Owed));
-        Line("", "", "Shared costs you paid from your own accounts", owed.Payments == 0 ? "None yet" : $"{Count(owed.Payments, "payment", "payments")} from {Listed(owed.Accounts)}", Money.Base(owed.Paid), "");
-        Line("+", "plus", $"{Partner}'s share of them", Ratios(owed), "", Money.Base(owed.Theirs));
+            Line("", "", owed.Start.Owed > 0 ? $"{Partner} owed you at the start" : $"You owed {Partner} at the start", $"On {EventText.LongDate(owed.Start.From)}", "", OwesText.Sum(owed.Start.Owed));
+        Line("", "", "Shared costs you paid from your own accounts", owed.Payments == 0 ? "None yet" : $"{Count(owed.Payments, "payment", "payments")} from {Listed(owed.Accounts)}", OwesText.Sum(owed.Paid), "");
+        Line("+", "plus", $"{Partner}'s share of them", Ratios(owed), "", OwesText.Sum(owed.Theirs));
         var added = owed.CountOf(OwedMoveKind.Added);
-        Line("−", "minus", $"Your share of what {Partner} paid", added == 0 ? "Nothing added" : $"{Count(added, "payment", "payments")} you added", added == 0 ? "" : $"of {Money.Base(owed.Added)}", added == 0 ? "–" : Money.Base(owed.AddedMine));
-        Line("−", "minus", $"{Partner} paid you back", Transfers(owed, OwedMoveKind.PaidBack), "", owed.PaidBack == 0 ? "–" : Money.Base(owed.PaidBack));
-        Line("+", "plus", $"You paid {Partner}", Transfers(owed, OwedMoveKind.PaidPartner), "", owed.PaidPartner == 0 ? "–" : Money.Base(owed.PaidPartner));
+        Line("−", "minus", $"Your share of what {Partner} paid", added == 0 ? "Nothing added" : $"{Count(added, "payment", "payments")} you added", added == 0 ? "" : $"of {OwesText.Sum(owed.Added)}", added == 0 ? "–" : OwesText.Sum(owed.AddedMine));
+        Line("−", "minus", $"{Partner} paid you back", Transfers(owed, OwedMoveKind.PaidBack), "", owed.PaidBack == 0 ? "–" : OwesText.Sum(owed.PaidBack));
+        Line("+", "plus", $"You paid {Partner}", Transfers(owed, OwedMoveKind.PaidPartner), "", owed.PaidPartner == 0 ? "–" : OwesText.Sum(owed.PaidPartner));
         if (owed.CountOf(OwedMoveKind.Settled) > 0)
-            Line(owed.Settled > 0 ? "+" : "−", owed.Settled > 0 ? "plus" : "minus", "Settled up", Count(owed.CountOf(OwedMoveKind.Settled), "time", "times"), "", Money.Base(Math.Abs(owed.Settled)));
-        Line("=", "comes to", owed.Total == 0 ? "Even" : owed.Total > 0 ? $"{Partner} owes you" : $"You owe {Partner}", "", "", Money.Base(Math.Abs(owed.Total)), isTotal: true);
+            Line(owed.Settled > 0 ? "+" : "−", owed.Settled > 0 ? "plus" : "minus", "Settled up", Count(owed.CountOf(OwedMoveKind.Settled), "time", "times"), "", OwesText.Sum(Math.Abs(owed.Settled)));
+        Line("=", "comes to", owed.Total == 0 ? "Even" : owed.Total > 0 ? $"{Partner} owes you" : $"You owe {Partner}", "", "", OwesText.Sum(Math.Abs(owed.Total)), isTotal: true);
         if (owed.Joint != 0)
-            Line("", "", "Paid from the joint account", "Shared, so it counts in Summary, but nobody owes anything for it.", Money.Base(owed.Joint), "", isAside: true);
+            Line("", "", "Paid from the joint account", "Shared, so it counts in Summary, but nobody owes anything for it.", OwesText.Sum(owed.Joint), "", isAside: true);
 
         void Line(string sign, string spoken, string label, string detail, string whole, string value, bool isTotal = false, bool isAside = false)
         {
@@ -244,7 +244,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
 
     private static TextBlock Figure(string text, string style = "FigureStyle") => new() { Text = text, Style = Ui.Style(style) };
 
-    private static string Or(decimal amount) => amount == 0 ? "–" : Money.Base(amount);
+    private static string Or(decimal amount) => amount == 0 ? "–" : OwesText.Sum(amount);
 
     private void ShowMonths(Owed owed)
     {
@@ -265,9 +265,9 @@ public sealed partial class OwesPage : Page, IKeepsViewState
                 FrameworkElement[] cells =
                 [
                     new StackPanel { Children = { title, Ui.Text(sub, "MutedCaptionStyle") } },
-                    Figure(Or(m.Paid)), Figure(Or(m.Theirs)), Figure(m.AddedCount == 0 ? "–" : $"{Money.Base(m.Added)} · {Money.Base(m.AddedMine)}"), Figure(Or(m.PaidBack)), Figure(Money.Base(m.End), "AmountStyle"),
+                    Figure(Or(m.Paid)), Figure(Or(m.Theirs)), Figure(m.AddedCount == 0 ? "–" : $"{OwesText.Sum(m.Added)} · {OwesText.Sum(m.AddedMine)}"), Figure(Or(m.PaidBack)), Figure(OwesText.Sum(m.End), "AmountStyle"),
                 ];
-                return ($"{m.Month.Label}, {sub}, you paid {Money.Base(m.Paid)}, {Partner}'s share {Money.Base(m.Theirs)}, paid back {Money.Base(m.PaidBack)}, at month end {OwesText.Says(m.End)}. {ratios}", cells);
+                return ($"{m.Month.Label}, {sub}, you paid {OwesText.Sum(m.Paid)}, {Partner}'s share {OwesText.Sum(m.Theirs)}, paid back {OwesText.Sum(m.PaidBack)}, at month end {OwesText.Says(m.End)}. {ratios}", cells);
             }));
         Foot($"\"At month end\" is what {Partner} owes you after that month. A minus sign means you owe {Partner}.");
     }
@@ -282,12 +282,12 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     private void ShowKinds(Owed owed)
     {
         GridLength wide = new(140);
-        var rows = owed.Kinds.Select(k => ($"{k.Kind.Name}, {SharingText.Pair(k.Kind.Now.Mine)}, comes to {Money.Base(k.Theirs - k.Mine)}", new FrameworkElement[]
+        var rows = owed.Kinds.Select(k => ($"{k.Kind.Name}, {SharingText.Pair(k.Kind.Now.Mine)}, comes to {OwesText.Sum(k.Theirs - k.Mine)}", new FrameworkElement[]
         {
-            Ui.Text(k.Kind.Name, "BodyStrongTextBlockStyle"), Figure(SharingText.Pair(k.Kind.Now.Mine), "MutedFigureStyle"), Figure(Or(k.Theirs)), Figure(Or(k.Mine)), Figure(Money.Base(k.Theirs - k.Mine), "AmountStyle"),
+            Ui.Text(k.Kind.Name, "BodyStrongTextBlockStyle"), Figure(SharingText.Pair(k.Kind.Now.Mine), "MutedFigureStyle"), Figure(Or(k.Theirs)), Figure(Or(k.Mine)), Figure(OwesText.Sum(k.Theirs - k.Mine), "AmountStyle"),
         })).ToList();
-        void Extra(string label, string note, decimal amount, bool isTotal = false) => rows.Add(($"{label}, {Money.Base(amount)}",
-            [Ui.Text(label, isTotal ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"), Figure(note, "MutedFigureStyle"), Figure(""), Figure(""), Figure(Money.Base(amount), isTotal ? "AmountStyle" : "FigureStyle")]));
+        void Extra(string label, string note, decimal amount, bool isTotal = false) => rows.Add(($"{label}, {OwesText.Sum(amount)}",
+            [Ui.Text(label, isTotal ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"), Figure(note, "MutedFigureStyle"), Figure(""), Figure(""), Figure(OwesText.Sum(amount), isTotal ? "AmountStyle" : "FigureStyle")]));
         if (owed.Start.Owed != 0)
             Extra("Owed at the start", "", owed.Start.Owed);
         Extra("Paid back", "Not by kind", owed.PaidPartner - owed.PaidBack);
@@ -312,12 +312,12 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             { Added: { } p } => ("\uE70F", p.What, $"{Partner} paid · added by you" + (Data.Sharing.HasKinds ? $" · {Data.Sharing.Find(Data.Sharing.Resolve(p.KindId))?.Name}" : "") + (Data.Tree.Leaf(p.CategoryId) is { } leaf ? $" · {Data.Tree.ShortPath(leaf.Id)}" : " · no category, so not in Summary") + (why is null ? "" : $" · {why}")),
             { Row: { } r } => ("\uE8AB", OwesText.Direction(r.Tx.Amount), string.Join(" · ", new[] { r.Tx.Description, r.Tx.BankCategory, r.Tx.Account }.Where(t => t != "").Distinct())),
             { Mark: { } m } => ("\uE73E", m.IsLetGo ? "Settled up, let go" : "Settled up, in cash", m.IsLetGo ? "You agreed it's even" : m.Amount > 0 ? $"{Partner} paid you · marked by you" : $"You paid {Partner} · marked by you"),
-            _ => ("\uE7C1", "The count starts here", move.Effect == 0 ? $"At {Money.Base(0)}. Earlier payments don't count." : $"{OwesText.Says(move.Effect)}. Earlier payments don't count."),
+            _ => ("\uE7C1", "The count starts here", move.Effect == 0 ? $"At {OwesText.Sum(0)}. Earlier payments don't count." : $"{OwesText.Says(move.Effect)}. Earlier payments don't count."),
         };
         var amount = move.Added?.Amount ?? Math.Abs(move.Effect);
-        var figures = new StackPanel { Children = { Figure(move.Added is { } typed ? Money.Format(amount, typed.Currency) : Money.Base(amount), "AmountStyle") } };
+        var figures = new StackPanel { Children = { Figure(move.Added is { } typed ? Money.Format(amount, typed.Currency) : OwesText.Sum(amount), "AmountStyle") } };
         if (move.Added is not null && why is null)
-            figures.Children.Add(new TextBlock { Text = $"your share {Money.Base(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
+            figures.Children.Add(new TextBlock { Text = $"your share {OwesText.Sum(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
         void Button(string text, Func<Task<EventDone?>> run)
         {
@@ -340,7 +340,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         var words = new StackPanel { Children = { Ui.Text(title), Ui.Text(sub, "MutedCaptionStyle") } };
         var grid = Row([new(84), new(24), new(1, GridUnitType.Star), new(150), new(130)], Ui.Text(move.Date.Year == DateTime.Today.Year ? Ui.ShortDate(move.Date) : EventText.LongDate(move.Date), "CaptionTextBlockStyle"),
             new FontIcon { Glyph = glyph, FontSize = 14 }, words, figures, buttons);
-        AutomationProperties.SetName(grid, $"{EventText.LongDate(move.Date)}, {title}, {sub}, {Money.Base(amount)}");
+        AutomationProperties.SetName(grid, $"{EventText.LongDate(move.Date)}, {title}, {sub}, {OwesText.Sum(amount)}");
         grid.Padding = new Thickness(16, 8, 16, 8);
         // Stripes for what isn't in any statement. The words say it too.
         list.Children.Add(new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(0), Child = move.Added is null ? grid : new Grid { Children = { new HatchedBar { IsEvent = false, Opacity = 0.18 }, grid } } });

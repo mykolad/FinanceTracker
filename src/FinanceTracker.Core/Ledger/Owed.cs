@@ -2,7 +2,8 @@ namespace FinanceTracker.Ledger;
 
 /// <summary>Where the count of who owes whom begins.</summary>
 /// <param name="Owed">What was owed already: above zero the partner owes the user, below it the other way round.</param>
-public sealed record OweStart(DateOnly From, decimal Owed);
+/// <param name="Currency">What is counted, from then on. The one most statements are in can become another, and these amounts can't.</param>
+public sealed record OweStart(DateOnly From, decimal Owed, string Currency = "EUR");
 
 /// <summary>Something shared that the partner paid, typed in by the user as it is in no statement of theirs.</summary>
 /// <param name="Amount">Above zero.</param>
@@ -11,7 +12,7 @@ public sealed record PartnerPayment(string Id, DateOnly Date, string What, decim
 
 /// <summary>The two agreed that they are even. A marker, not a payment: it changes the balance and no other figure.</summary>
 /// <param name="Amount">What was owed then, signed as the balance is.</param>
-public sealed record SettleMark(string Id, DateOnly Date, decimal Amount, bool IsLetGo);
+public sealed record SettleMark(string Id, DateOnly Date, decimal Amount, bool IsLetGo, string Currency = "EUR");
 
 public enum OwedMoveKind { Start, Added, PaidBack, PaidPartner, Settled }
 
@@ -82,7 +83,7 @@ public sealed class Owed
         start ??= sharing.Start;
         if (start is null || !sharing.HasRatio)
             return null;
-        var currency = workspace.BaseCurrency;
+        var currency = start.Currency;
         bool IsCounted(DateOnly date) => date >= start.From && (until is null || date <= until);
         // A kind that isn't there any more became another one, or private.
         string? KindOf(string? id) => sharing.Resolve(id) is { } kind && kind != Tags.Private ? kind : null;
@@ -97,7 +98,7 @@ public sealed class Owed
         moves.AddRange(typed.Select(p => new OwedMove(OwedMoveKind.Added, p.Payment.Date, -sharing.Mine(p.Payment.Amount, p.Kind, p.Payment.Date), Added: p.Payment)));
         moves.AddRange(rows.Where(r => r.IsPayingBack && r.Tx.Currency == currency && !sharing.IsJoint(r.Tx))
             .Select(r => new OwedMove(r.Tx.Amount > 0 ? OwedMoveKind.PaidBack : OwedMoveKind.PaidPartner, r.Tx.Date, -r.Tx.Amount, Row: r)));
-        moves.AddRange(workspace.SettleMarks.Where(m => IsCounted(m.Date)).Select(m => new OwedMove(OwedMoveKind.Settled, m.Date, -m.Amount, Mark: m)));
+        moves.AddRange(workspace.SettleMarks.Where(m => m.Currency == currency && IsCounted(m.Date)).Select(m => new OwedMove(OwedMoveKind.Settled, m.Date, -m.Amount, Mark: m)));
         // Of one day, the mark that it was settled comes last.
         moves = [.. moves.OrderByDescending(m => m.Date).ThenByDescending(m => m.Kind), new OwedMove(OwedMoveKind.Start, start.From, start.Owed)];
 
@@ -129,8 +130,9 @@ public sealed class Owed
             Kinds = sharing.Kinds.Select(k => new OwedKind(k, own.Where(p => p.Kind == k.Id).Sum(p => p.Theirs),
                 typed.Where(p => p.Kind == k.Id).Sum(p => sharing.Mine(p.Payment.Amount, k.Id, p.Payment.Date)))).ToList(),
             Moves = moves,
-            // What goes to the partner is asked about in Review, and is no shared cost to sort.
-            Unsorted = rows.Where(r => r.Tx.Currency == currency && !sharing.IsJoint(r.Tx) && !sharing.IsWithPayee(r.Tx)).SelectMany(r => r.Parts)
+            // Money to the partner is asked about in Review first. Once the user said that it is something else, it is a cost like any other.
+            Unsorted = rows.Where(r => r.Tx.Currency == currency && !sharing.IsJoint(r.Tx)
+                    && !(sharing.IsWithPayee(r.Tx) && !r.IsUserCategory && !workspace.HasSaidPayingBack(r.Id))).SelectMany(r => r.Parts)
                 .Where(p => p.Tag is null && (p.SectionId == CategoryTree.Spending || (p.SectionId is null && p.Amount < 0))).ToList(),
             OtherCurrency = rows.Where(r => r.Tx.Currency != currency && r.Parts.Any(p => p.KindId is not null)).ToList(),
         };

@@ -214,6 +214,52 @@ public class OwedTests
     }
 
     [Fact]
+    public void The_count_stays_in_its_currency_when_most_statements_are_in_another()
+    {
+        using var w = With();
+        w.SetOweStart(new OweStart(October, 10));
+        w.SettleUp(new(2026, 11, 12), 100, isLetGo: true);
+        w.SavePartnerPayment(Paid(11, 16, 96));
+        var before = Owed.For(w)!;
+        w.AddImport(new Importing.ImportRecord("more", "more.csv", "SEB", "", "2026-12-01", "2026-12-31", 20, 20, 0, []),
+            Enumerable.Range(1, 20).Select(d => On(12, d, -100, "BUTIK", "Account S", "SEK").WithId($"s{d}")));
+        Assert.Equal("SEK", w.BaseCurrency);
+        Assert.Equal((before.Total, "EUR"), (Owed.For(w)!.Total, Owed.For(w)!.Currency));
+    }
+
+    [Fact]
+    public void Sharing_can_start_with_an_amount_owed()
+    {
+        using var w = With();
+        w.StartSharing("Anna", new Ratio(1, 3), new OweStart(October, 25));
+        Assert.Equal(new OweStart(October, 25), w.Sharing.Start);
+    }
+
+    [Fact]
+    public void What_isnt_paying_back_after_all_waits_to_be_sorted()
+    {
+        using var w = With();
+        w.SetPayee("FRIEND EXAMPLE");
+        Assert.DoesNotContain(Owed.For(w)!.Unsorted, p => p.Row.Id == "r6");
+        w.SetPayingBack(["r6"], false);
+        Assert.Contains(Owed.For(w)!.Unsorted, p => p.Row.Id == "r6");
+    }
+
+    [Fact]
+    public void Another_kind_is_no_new_decision_about_the_merchant()
+    {
+        using var w = With();
+        var (_, holidays) = w.AddKind("Holidays", Ratio.Half, "Household");
+        var decided = w.Row(1).DecidedAt;
+        var undo = w.SetTag(["r1"], Tags.Shared, holidays);
+        Assert.Equal((holidays, decided), (w.Row(1).Parts[0].KindId, w.Row(1).DecidedAt));
+        w.SetTag(["r1"], Tags.Shared);
+        Assert.Equal((Sharing.FirstKind, decided), (w.Row(1).Parts[0].KindId, w.Row(1).DecidedAt));
+        w.SetTag(["r1"], Tags.Private);
+        Assert.NotEqual(decided, w.Row(1).DecidedAt);
+    }
+
+    [Fact]
     public void The_report_finds_a_free_name_for_paying_back()
     {
         using var w = With();

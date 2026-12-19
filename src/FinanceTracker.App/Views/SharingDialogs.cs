@@ -181,7 +181,7 @@ internal static class SharingDialogs
         };
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } mine)
             return null;
-        var undo = Data.StartSharing(name.Text, mine, count.IsChecked == true && Day(from) is { } day ? new OweStart(day, 0) : null);
+        var undo = Data.StartSharing(name.Text, mine, count.IsChecked == true && Day(from) is { } day ? new OweStart(day, 0, Data.BaseCurrency) : null);
         return new EventDone($"Shared costs are {SharingText.Pair(mine)}. Summary counts your share now.", undo);
     }
 
