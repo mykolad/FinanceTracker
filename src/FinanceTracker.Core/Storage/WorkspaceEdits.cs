@@ -188,8 +188,8 @@ public sealed partial class Workspace
     // ---------------------------------------------------------------- payments that repeat
 
     /// <summary>Says that a payment comes again at this interval, so it and the ones like it are listed even if the app saw no pattern.</summary>
-    /// <param name="known">The run it is in, if any. Whatever was said about its other payments is replaced.</param>
-    public UndoStep MarkRepeating(LedgerRow row, RepeatInterval every, RepeatPayment? known = null) => SetRepeats(row, every.ToString(), known);
+    /// <remarks>Replaces whatever was said about the other payments of the run it is in.</remarks>
+    public UndoStep MarkRepeating(LedgerRow row, RepeatInterval every) => SetRepeats(row, every.ToString(), new RepeatPayments(this).Of(row));
 
     /// <summary>Says that a run isn't one. Payments that join it later are covered as well.</summary>
     public UndoStep TurnDown(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], RepeatPayments.No, payment);
