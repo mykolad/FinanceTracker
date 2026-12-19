@@ -96,7 +96,7 @@ public sealed partial class SettingsPage : Page
         var folder = Data.Sync.Path;
         SyncFolderText.Text = folder ?? "Off. Data is kept on this PC only.";
         var old = Data.GetLocal("oldSyncFolder");
-        OldFolderBar.IsOpen = old is not null && Data.GetLocal("toldOldSyncFolder") is null;
+        OldFolderBar.IsOpen = old is not null && old != folder && Data.GetLocal("toldOldSyncFolder") is null;
         OldFolderBar.Message = $"Your shared data is in {folder} now. Once Offworld Budget is updated on all your PCs, you can delete {old}.";
         SyncFolderButton.Content = folder is null ? "Turn on…" : "Change…";
         SyncOffButton.Visibility = Ui.Show(folder is not null);

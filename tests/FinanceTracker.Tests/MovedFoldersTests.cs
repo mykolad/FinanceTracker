@@ -104,21 +104,28 @@ public sealed class MovedFoldersTests : IDisposable
     }
 
     [Fact]
-    public void What_was_taken_in_but_not_passed_on_is_passed_on_next_time()
+    public void Reading_the_old_folder_again_and_again_writes_nothing()
     {
-        var store = new StateStore(":memory:");
-        using var a = new Workspace(store);
+        using var a = new Workspace(new StateStore(":memory:"));
+        using var old = new Workspace(new StateStore(":memory:"));
+        old.Sync.Connect(Old);
+        old.SetPartner("Anna");
+        old.Sync.Sync();
         a.Sync.Connect(New);
-        a.Sync.Sync();
-        // As if the app ended right after taking something in.
-        store.SetMeta("relayPending", "1");
-        Directory.CreateDirectory(Old);
-        var job = a.Sync.PrepareReading(Old);
-        job.Run();
-        a.FinishReading(job);
-        Assert.Null(store.GetMeta("relayPending"));
-        a.Sync.Sync();
-        Assert.Equal(2, Directory.GetFiles(New, "*.jsonl", SearchOption.AllDirectories).Length);
+        int Files() => Directory.GetFiles(New, "*.jsonl", SearchOption.AllDirectories).Length;
+        var counts = new List<int>();
+        for (var i = 0; i < 4; i++)
+        {
+            a.Sync.Sync();
+            var job = a.Sync.PrepareReading(Old);
+            job.Run();
+            // Passed on along with being taken in, so there is no moment at which only this PC has it.
+            a.FinishReading(job);
+            counts.Add(Files());
+        }
+        Assert.Equal("Anna", a.StoredPartner);
+        // Everything once, then what was in the old folder, and nothing after that.
+        Assert.Equal([1, 2, 2, 2], counts);
     }
 
     [Fact]

@@ -177,7 +177,7 @@ internal sealed class SyncService
     private static async Task<string?> ReadOldFolderAsync()
     {
         var data = AppServices.Workspace;
-        if (data.Sync.Path is not { } folder || data.GetLocal("oldSyncFolder") is not { } old)
+        if (data.Sync.Path is not { } folder || data.GetLocal("oldSyncFolder") is not { } old || old == folder)
             return null;
         if (!Directory.Exists(old))
         {
@@ -196,6 +196,9 @@ internal sealed class SyncService
         var data = AppServices.Workspace;
         if (data.Sync.Path is not { } old || (Waiting is not null && Directory.Exists(old)) || MovedFolders.NewSyncFolder(old, OneDrives()) is not { } folder)
             return false;
+        // Before the change itself: were the app to end in between, nothing would say any more that there is an old one to read.
+        data.SetLocal("oldSyncFolder", old);
+        data.SetLocal("toldOldSyncFolder", null);
         try
         {
             data.Sync.Connect(folder);
@@ -203,10 +206,9 @@ internal sealed class SyncService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Next time, then. The old one goes on working.
+            data.SetLocal("oldSyncFolder", null);
             return false;
         }
-        data.SetLocal("oldSyncFolder", Directory.Exists(old) ? old : null);
-        data.SetLocal("toldOldSyncFolder", null);
         FolderChanged();
         return true;
     }
