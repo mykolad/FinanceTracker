@@ -85,6 +85,7 @@ public sealed partial class Workspace : IDisposable
     private IReadOnlyList<LedgerRow>? _mine, _whole;
     private IReadOnlyList<PartnerPayment>? _partnerPayments;
     private Dictionary<string, LedgerRow>? _byId;
+    private string? _baseCurrency;
     private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
 
@@ -304,7 +305,7 @@ public sealed partial class Workspace : IDisposable
     public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
 
     /// <summary>The currency totals are in: the one most rows have.</summary>
-    public string BaseCurrency =>
+    public string BaseCurrency => _baseCurrency ??=
         Shown().GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
@@ -563,7 +564,7 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId) = (null, null, null, null, null, null, null, null, null, null);
+        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)

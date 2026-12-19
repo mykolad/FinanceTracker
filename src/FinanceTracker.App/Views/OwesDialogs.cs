@@ -48,7 +48,7 @@ internal static class OwesText
     public static bool CanPayBack(LedgerRow row) => Data.Sharing.HasRatio && !row.IsSplit && row.Added is null && row.Tx.Currency == OwesText.Currency && !Data.Sharing.IsJoint(row.Tx);
 
     /// <summary>A payment from or to the partner that nobody has said anything about.</summary>
-    public static bool IsAsked(LedgerRow row) => CanPayBack(row) && !row.IsPayingBack && !row.IsUserCategory && Data.Sharing.Start is { } start && row.Tx.Date >= start.From && Data.Sharing.IsWithPayee(row.Tx) && !Data.HasSaidPayingBack(row.Id);
+    public static bool IsAsked(LedgerRow row) => Data.Sharing is { Start: { } start, Payee: not "" } sharing && row.Tx.Date >= start.From && !row.IsPayingBack && !row.IsUserCategory && sharing.IsWithPayee(row.Tx) && CanPayBack(row) && !Data.HasSaidPayingBack(row.Id);
 
     public static EventDone PayBack(LedgerRow row, bool isSure = false)
     {
@@ -83,7 +83,8 @@ internal static class OwesDialogs
         var what = new TextBox { Text = payment?.What ?? "", PlaceholderText = "Winter shoes", MaxLength = 100 };
         var date = SharingDialogs.Dates(payment?.Date ?? Today);
         var amount = new TextBox { Text = payment is null ? "" : Money.ForBox(payment.Amount), PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
-        var kind = new ComboBox { ItemsSource = kinds.Select(k => k.Name).ToList(), SelectedIndex = Math.Max(0, kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId))), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var kind = new ComboBox { ItemsSource = kinds.Select(k => k.Name).ToList(), SelectedIndex = kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId)), PlaceholderText = "Private, since its kind was deleted", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var kindWas = kind.SelectedIndex;
         var category = new CategoryButton { SelectedId = Data.Tree.Leaf(payment?.CategoryId)?.Id, HorizontalAlignment = HorizontalAlignment.Stretch };
         // One that was typed in another currency stays in it.
         var currency = payment?.Currency ?? OwesText.Currency;
@@ -94,7 +95,9 @@ internal static class OwesDialogs
         {
             if (what.Text.Trim() == "" || SharingDialogs.Day(date) is not { } day || !Money.TryParse(amount.Text, out var sum) || sum <= 0 || sum != Math.Round(sum, 2))
                 return null;
-            return new PartnerPayment(id, day, what.Text.Trim(), sum, kinds[kind.SelectedIndex].Id, category.SelectedId, currency);
+            // Left as it was, it stays as stored: a kind that was deleted can come back with an undo.
+            var kindId = payment is not null && kind.SelectedIndex == kindWas ? payment.KindId : kinds[kind.SelectedIndex].Id;
+            return new PartnerPayment(id, day, what.Text.Trim(), sum, kindId, category.SelectedId, currency);
         }
         void Check()
         {
@@ -116,10 +119,15 @@ internal static class OwesDialogs
                 SharingDialogs.Say(preview, $"Only payments in {OwesText.Currency} count, so this one is in no total.");
                 return;
             }
+            if (sharing.Find(sharing.Resolve(typed.KindId)) is not { } shared)
+            {
+                SharingDialogs.Say(preview, "Its kind became Private, so it is in no total. Choose a kind to count it again.");
+                return;
+            }
             var month = YearMonth.Of(typed.Date);
             var others = Data.PartnerPayments.Where(p => p.Id != id).Append(typed).ToList();
             SharingDialogs.Say(preview,
-                $"Your share: {OwesText.Sum(sharing.Mine(typed.Amount, typed.KindId, typed.Date))} ({SharingText.Pair(sharing.Find(typed.KindId)!.On(typed.Date).Mine)}). "
+                $"Your share: {OwesText.Sum(sharing.Mine(typed.Amount, shared.Id, typed.Date))} ({SharingText.Pair(shared.On(typed.Date).Mine)}). "
                     + (typed.CategoryId is null ? "Without a category it isn't in Summary, only here."
                         : Data.Months.Contains(month) ? $"Counts in your spending for {month.Label}." : $"It is in Summary once {month.Label} has statements."),
                 sharing.Start is { } start && typed.Date < start.From ? $"It is before {EventText.LongDate(start.From)}, where the count starts, so nobody owes anything for it." : OwesText.Then(Owed.For(Data, added: others)));
@@ -146,7 +154,7 @@ internal static class OwesDialogs
                 SharingDialogs.Side(Ui.Labelled("Date", date), Ui.Labelled($"Amount ({currency})", amount)),
             },
         };
-        if (sharing.HasKinds)
+        if (sharing.HasKinds || kindWas < 0)
             content.Children.Add(Ui.Labelled("Kind", kind));
         content.Children.Add(Ui.Labelled("Category (optional)", category));
         content.Children.Add(SharingDialogs.Framed(preview));
