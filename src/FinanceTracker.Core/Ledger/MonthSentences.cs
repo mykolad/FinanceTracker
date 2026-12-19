@@ -13,7 +13,8 @@ public sealed record PriceSentence(RepeatPayment Payment, PriceChange Change)
 
 public sealed record NewSentence(RepeatPayment Payment) : Sentence(SentenceKind.New, Payment.PerYear);
 
-public sealed record MissingSentence(RepeatPayment Payment) : Sentence(SentenceKind.Missing, Payment.PerYear);
+/// <param name="Date">When it should have come.</param>
+public sealed record MissingSentence(RepeatPayment Payment, DateOnly Date) : Sentence(SentenceKind.Missing, Payment.PerYear);
 
 /// <summary>What still has to come this month. Goes with <see cref="SentenceKind.Missing"/> in the settings.</summary>
 public sealed record ExpectedSentence(IReadOnlyList<ExpectedPayment> Payments) : Sentence(SentenceKind.Missing, 0)
@@ -40,7 +41,7 @@ public sealed record ExpectedPayment(DateOnly Date, RepeatPayment Payment, bool 
         if (YearMonth.Of(end) != month || end == last)
             return [];
         IEnumerable<ExpectedPayment> Of(RepeatPayments found, bool isIncome) => found.Active.Where(p => p.Currency == workspace.BaseCurrency)
-            .Select(p => p.For(isIncome ? null : tag, leaveOutEvents: leaveOutEvents)).OfType<RepeatPayment>()
+            .Select(p => p.For(isIncome ? null : tag, leaveOutEvents)).OfType<RepeatPayment>()
             // Longer ago it isn't late: its account's statements are behind. One that is a few days late is expected the day after the statements end, as no day before that can have it.
             .SelectMany(p => p.Expected(new(month.Year, month.Month, 1), last).Where(d => d > end || (p.State != RepeatState.NotSeen && d > end.AddDays(-RepeatPayments.RecentDays)))
                 .Select(d => new ExpectedPayment(d > end ? d : end.AddDays(1), p, isIncome)));
@@ -78,13 +79,32 @@ public sealed class MonthSentences
         var isComplete = IsComplete(workspace, month);
         var found = new List<Sentence>();
         var payments = workspace.Repeats.All.Where(p => p.Currency == workspace.BaseCurrency).ToList();
-        // Each goes by the payment it is about, its tag and its event: the first at a new price, the first of all, or the last
-        // before one that didn't come. What the latest one is tagged can be another month's business.
-        IEnumerable<RepeatPayment> By(RepeatPayment payment, RepeatDay day) => payment.For(tag, day, leaveOutEvents) is { } own ? [own] : [];
-        found.AddRange(payments.SelectMany(p => p.PriceChanges.Select((c, i) => (Change: c, Index: i)).Where(c => YearMonth.Of(c.Change.Since) == month)
-            .SelectMany(c => By(p, p.Paid.First(d => d.Date == c.Change.Since)).Select(own => new PriceSentence(own, own.PriceChanges[c.Index])))));
-        found.AddRange(payments.Where(p => p.HasBegun && YearMonth.Of(p.Since) == month).SelectMany(p => By(p, p.Paid[0])).Select(p => new NewSentence(p)));
-        found.AddRange(payments.Where(p => !p.IsEndedByUser && p.State is RepeatState.NotSeen or RepeatState.Ended && YearMonth.Of(p.Next) == month).SelectMany(p => By(p, p.Latest)).Select(p => new MissingSentence(p)));
+        // Each goes by the payments it is about, with their tags, events and amounts, so a later payment doesn't change what
+        // an earlier month says.
+        foreach (var p in payments)
+        {
+            foreach (var change in p.PriceChanges.Where(c => YearMonth.Of(c.Since) == month))
+            {
+                var at = p.Paid.First(d => d.Date == change.Since);
+                // The last one at the old price: one between can have been a one-off.
+                var before = p.Paid.TakeWhile(d => d != at).MinBy(d => (Math.Abs(d.Amount - change.From), -d.Date.DayNumber))!;
+                var (from, to) = (p.Own(before, tag, leaveOutEvents), p.Own(at, tag, leaveOutEvents));
+                // It was tagged otherwise before: then the old price is compared, for as much of it as is tagged so now.
+                if (from == 0)
+                    from = Math.Round(change.From * to / at.Amount, 2);
+                var own = tag is null && !leaveOutEvents ? change : new PriceChange(change.Since, from, to);
+                // Otherwise only another part of a split bill went up.
+                if (own.To > 0 && own.From != own.To)
+                    found.Add(new PriceSentence(p, own));
+            }
+            if (p.HasBegun && YearMonth.Of(p.Since) == month && p.Own(p.Paid[0], tag, leaveOutEvents) is > 0 and var first)
+                found.Add(new NewSentence(p with { Amount = first, Varies = false }));
+            foreach (var (date, last) in workspace.Repeats.MissedIn(p, month))
+            {
+                if (p.Own(last, tag, leaveOutEvents) is > 0 and var amount)
+                    found.Add(new MissingSentence(p with { Amount = p.Varies && tag is null && !leaveOutEvents ? p.Amount : amount }, date));
+            }
+        }
         if (!isComplete && ExpectedPayment.In(workspace, month, tag, leaveOutEvents) is { Count: > 0 } expected)
             found.Add(new ExpectedSentence(expected));
 

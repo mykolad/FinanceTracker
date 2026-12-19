@@ -137,13 +137,17 @@ public sealed partial class FlowChart : UserControl
             return new Border { Height = line + 4, Child = text };
         }
         var isChosen = node.Id == Chosen;
-        var button = new Button { Style = Ui.Style("ChartColumnStyle"), Padding = new Thickness(2, 0, 2, 0), MinHeight = 0, Height = line + 4, Content = text };
+        var button = new Button { Style = Ui.Style("ChartColumnStyle"), Padding = new Thickness(2, 0, 2, 0), MinHeight = 0, Height = line + 4, Content = text, Tag = node.Id };
         AutomationProperties.SetName(button, $"{NameOf(node)}, {Money.Base(node.Value)}, {Percent(node.Share)} of spending. {(isChosen ? "Hide" : "Show")} its parts.");
         ToolTipService.SetToolTip(button, $"{NameOf(node)}, {Figure(node)}. {(isChosen ? "Hide" : "Show")} its parts.");
         button.Click += (_, _) =>
         {
+            var focus = button.FocusState;
             Chosen = isChosen ? null : node.Id;
             Draw();
+            // Drawing made another button of it. The keyboard's place stays on the category.
+            if (focus != FocusState.Unfocused)
+                _canvas.Children.OfType<Button>().FirstOrDefault(b => (string)b.Tag == node.Id)?.Focus(focus);
         };
         return button;
     }

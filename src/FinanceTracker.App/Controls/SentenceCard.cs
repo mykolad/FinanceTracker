@@ -124,8 +124,8 @@ public sealed partial class SentenceCard : UserControl
                 return (isUp ? up : down, $"{p.Merchant} costs {Money.Base(Math.Abs(c.To - c.From))} {(isUp ? "more" : "less")} {RegularText.Per(p.Every)} since {Ui.ShortDate(c.Since)}: {Money.Base(c.To)} instead of {Money.Base(c.From)}.", OpenOne(p));
             case NewSentence { Payment: var p }:
                 return (RegularText.Glyph, $"New regular payment: {p.Merchant}, {RegularText.Amount(p)} {RegularText.Per(p.Every)}.", OpenOne(p));
-            case MissingSentence { Payment: var p }:
-                return (info, $"{p.Merchant} usually comes around {Ui.ShortDate(p.Next)} ({RegularText.Amount(p)}) and isn't in your statements up to {Ui.ShortDate(p.KnownUntil)}.", OpenOne(p));
+            case MissingSentence { Payment: var p, Date: var date }:
+                return (info, $"{p.Merchant} usually comes around {Ui.ShortDate(date)} ({RegularText.Amount(p)}) and isn't in your statements up to {Ui.ShortDate(p.KnownUntil)}.", OpenOne(p));
             case ExpectedSentence { Payments: var payments } e:
                 var sums = new[] { (e.Out, "out"), (e.In, "in") }.Where(s => s.Item1 > 0).Select(s => $"{Money.Base(s.Item1)} {s.Item2}");
                 return (RegularText.Glyph, $"{(payments.Count == 1 ? "1 regular payment is" : $"{payments.Count:N0} regular payments are")} still expected this month: {string.Join(" and ", sums)}.", () => DayAsked?.Invoke(payments[0].Date));

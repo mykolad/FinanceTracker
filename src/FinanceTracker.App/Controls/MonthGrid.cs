@@ -274,6 +274,13 @@ public sealed partial class MonthGrid : UserControl
             var figure = new TextBlock { Text = amount, Style = Ui.Style(isExpected ? "MutedFigureStyle" : isIncoming ? "IncomingAmountStyle" : "AmountStyle"), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(figure, 1);
             var row = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } }, Children = { new StackPanel { Children = { head, sub } }, figure } };
+            // Nothing to open, as for an expected salary.
+            if (regular is null && open is null)
+            {
+                row.Margin = new Thickness(0, 6, 0, 6);
+                _panel.Children.Add(row);
+                return;
+            }
             var button = new Button { Style = Ui.Style("ChartColumnStyle"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0, 6, 0, 6), Content = row };
             AutomationProperties.SetName(button, $"{name}, {detail}, {amount}" + (regular is null ? "" : ". Open in Regular payments"));
             button.Click += (_, _) =>

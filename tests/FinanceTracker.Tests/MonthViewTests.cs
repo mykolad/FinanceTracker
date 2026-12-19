@@ -182,6 +182,40 @@ public class MonthViewTests
     }
 
     [Fact]
+    public void Later_payments_do_not_change_what_a_month_says()
+    {
+        using var w = With([.. Year()[..1], Monthly("EXAMPLE MUSIC", Cat("Subscriptions", "Streaming"), 5, 3, -10, 3), Monthly("EXAMPLE MUSIC", Cat("Subscriptions", "Streaming"), 8, 3, -12, 3), Monthly("EXAMPLE GYM", Cat("Health & Beauty", "Sport"), 0, 6, -39, 5), Monthly("EXAMPLE GYM", Cat("Health & Beauty", "Sport"), 8, 4, -39, 5)]);
+        Assert.Equal(10m, MonthSentences.For(w, new(2026, 6)).Sentences.OfType<NewSentence>().Single().Payment.Amount);
+        // The gym didn't come in July and August, and did again after that. That is said once.
+        var missed = MonthSentences.For(w, new(2026, 7)).Sentences.OfType<MissingSentence>().Single();
+        Assert.Equal(("EXAMPLE GYM", new DateOnly(2026, 7, 5)), (missed.Payment.Merchant, missed.Date));
+        Assert.Empty(MonthSentences.For(w, new(2026, 8)).Sentences.OfType<MissingSentence>());
+    }
+
+    [Fact]
+    public void Another_split_of_a_bill_is_not_a_new_price_for_the_part_that_stayed()
+    {
+        var category = Cat("Subscriptions", "Streaming");
+        using var w = With([.. Year()[..1], Monthly("EXAMPLE MEDIA", category, 0, 6, -100, 3), Monthly("EXAMPLE MEDIA", category, 6, 6, -120, 3)]);
+        foreach (var row in w.Rows.Where(r => r.Tx.Description == "EXAMPLE MEDIA").ToList())
+            w.Split(row, [new SplitLine(category, Tags.Shared, -80), new SplitLine(category, Tags.Private, row.Tx.Amount + 80)]);
+        List<PriceChange> Says(string? tag) => MonthSentences.For(w, new(2026, 7), tag).Sentences.OfType<PriceSentence>().Select(s => s.Change).ToList();
+        Assert.Empty(Says(Tags.Shared));
+        Assert.Equal((20m, 40m, 100m, 120m), (Says(Tags.Private)[0].From, Says(Tags.Private)[0].To, Says(null)[0].From, Says(null)[0].To));
+    }
+
+    [Fact]
+    public void A_refund_in_the_same_deposit_does_not_lower_the_expected_income()
+    {
+        using var w = With(Year());
+        var id = w.AddEvent("Trip").Id;
+        var last = w.Rows.First(r => r.Month == November && r.Tx.Description == "SALARY");
+        w.Split(last, [new SplitLine(Salary, null, 3350), new SplitLine(Cat("Travel", "Hotels"), Tags.Shared, 100)], [null, id]);
+        var expected = ExpectedPayment.In(w, December, leaveOutEvents: true).Single(e => e.IsIncome).Payment;
+        Assert.Equal(w.RepeatIncome.All.Single().Amount, expected.Amount);
+    }
+
+    [Fact]
     public void An_event_that_only_got_money_back_is_still_in_the_month()
     {
         using var w = With(Year());

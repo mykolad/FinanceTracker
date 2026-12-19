@@ -83,28 +83,30 @@ public sealed record RepeatPayment
     public decimal PerYear => Amount * Every switch { RepeatInterval.Weekly => 52, RepeatInterval.Monthly => 12, RepeatInterval.Quarterly => 4, _ => 1 };
     public decimal PerMonth => PerYear / 12;
     /// <summary>What the latest one went on: more than one category when it is split, as with the principal and the interest of a loan, or when two were paid that day.</summary>
-    public IReadOnlyList<LedgerPart> Parts => Latest.Rows.SelectMany(RepeatPayments.Costs).ToList();
+    public IReadOnlyList<LedgerPart> Parts => Latest.Rows.SelectMany(PartsOf).ToList();
 
     public string? Tag => Parts.Select(p => p.Tag).Distinct().ToList() is [var only] ? only : null;
     public IEnumerable<LedgerRow> Rows => Paid.SelectMany(p => p.Rows);
 
+    /// <summary>What comes in regularly, such as a salary.</summary>
+    public bool IsIncome { get; init; }
+
+    /// <summary>What of a payment is tagged so, or isn't for an event. Positive.</summary>
+    public decimal Own(RepeatDay day, string? tag, bool leaveOutEvents = false) => Math.Abs(day.Rows.SelectMany(PartsOf)
+        .Where(p => (tag is null || p.Tag == tag) && (!leaveOutEvents || p.EventId is null)).Sum(p => p.Amount));
+
+    private IEnumerable<LedgerPart> PartsOf(LedgerRow row) => IsIncome ? row.Parts.Where(p => p.SectionId == CategoryTree.Income) : RepeatPayments.Costs(row);
+
     /// <summary>
-    /// The part of it that is tagged so, with amounts to match. Null when nothing of it is. A split one can be part shared and
-    /// part private, and then each has its own share of the price.
+    /// The part of it that is tagged so, or isn't for an event, with its amount as of the latest one: what to expect. Null when
+    /// there is none. A split one can be part shared and part private, and then each has its own share of the price.
     /// </summary>
-    /// <param name="by">The payment whose tags count: the latest, unless it is about an earlier one.</param>
-    /// <param name="leaveOutEvents">Without the part that was for an event.</param>
-    public RepeatPayment? For(string? tag, RepeatDay? by = null, bool leaveOutEvents = false)
+    public RepeatPayment? For(string? tag, bool leaveOutEvents = false)
     {
         if (tag is null && !leaveOutEvents)
             return this;
-        var parts = (by ?? Latest).Rows.SelectMany(RepeatPayments.Costs).ToList();
-        var (whole, own) = (parts.Sum(p => p.Amount), parts.Where(p => (tag is null || p.Tag == tag) && (!leaveOutEvents || p.EventId is null)).Sum(p => p.Amount));
-        if (whole == 0 || own / whole <= 0)
-            return null;
-        var share = own / whole;
-        decimal Part(decimal amount) => Math.Round(amount * share, 2);
-        return share == 1 ? this : this with { Amount = Part(Amount), PriceChanges = PriceChanges.Select(c => c with { From = Part(c.From), To = Part(c.To) }).ToList(), MaybeChange = null };
+        var (whole, own) = (Own(Latest, null), Own(Latest, tag, leaveOutEvents));
+        return whole == 0 || own == 0 ? null : own == whole ? this : this with { Amount = Math.Round(Amount * own / whole, 2), PriceChanges = [], MaybeChange = null };
     }
 
     /// <summary>The day it usually comes on, such as the 14th.</summary>
@@ -233,6 +235,33 @@ public sealed class RepeatPayments
     public IReadOnlyList<DateOnly> Upcoming(RepeatPayment payment, int days) =>
         // The one that wasn't seen isn't waited for any more, only what comes after it.
         payment.Expected(new[] { payment.State == RepeatState.NotSeen ? payment.Next.AddDays(1) : payment.Next, _end.AddDays(1 - RecentDays) }.Max(), _end.AddDays(days)).ToList();
+
+    /// <summary>
+    /// The dates in a month that one should have come on and didn't, each with the payment before it. Also those it came again
+    /// after, so that what a month says stays true. Not in a month its account has no statement of, nor where the user knew.
+    /// </summary>
+    public IEnumerable<(DateOnly Date, RepeatDay Before)> MissedIn(RepeatPayment payment, YearMonth month)
+    {
+        foreach (var (before, after) in payment.Paid.Zip(payment.Paid.Skip(1)))
+        {
+            var known = before.Rows.Select(r => r.RepeatEnds).FirstOrDefault(e => e is not null);
+            for (var count = 1; known != Ended; count++)
+            {
+                var due = payment.Every.From(before.Date, count);
+                // The one that came is nearer to this date than to the one after it.
+                if (after.Date.DayNumber - due.DayNumber <= (payment.Every.From(before.Date, count + 1).DayNumber - due.DayNumber) / 2)
+                    break;
+                if (!IsKnown(Account(before), due) || !IsKnown(Account(after), due) || string.CompareOrdinal(known, due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) >= 0)
+                    continue;
+                // Of a pause only the first: the months after it have nothing new to say.
+                if (YearMonth.Of(due) == month)
+                    yield return (due, before);
+                break;
+            }
+        }
+        if (payment is { IsEndedByUser: false, State: RepeatState.NotSeen or RepeatState.Ended } && YearMonth.Of(payment.Next) == month)
+            yield return (payment.Next, payment.Latest);
+    }
 
     /// <summary>The ones that still count.</summary>
     public IEnumerable<RepeatPayment> Active => All.Where(p => p.State != RepeatState.Ended);
@@ -589,6 +618,7 @@ public sealed class RepeatPayments
             MaybeChange = maybe,
             KnownUntil = known,
             IsMarked = run.IsMarked,
+            IsIncome = _isIncome,
         };
     }
 
