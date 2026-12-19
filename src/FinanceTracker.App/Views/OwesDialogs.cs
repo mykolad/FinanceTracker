@@ -85,7 +85,7 @@ internal static class OwesDialogs
         var amount = new TextBox { Text = payment is null ? "" : Money.ForBox(payment.Amount), PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
         var kind = new ComboBox { ItemsSource = kinds.Select(k => k.Name).ToList(), SelectedIndex = kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId)), PlaceholderText = "Private, since its kind was deleted", HorizontalAlignment = HorizontalAlignment.Stretch };
         var kindWas = kind.SelectedIndex;
-        var category = new CategoryButton { SelectedId = Data.Tree.Leaf(payment?.CategoryId)?.Id, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var category = new CategoryButton { SelectedId = Data.Tree.Leaf(payment?.CategoryId)?.Id, Options = new PickerOptions(AllowUncategorized: true), HorizontalAlignment = HorizontalAlignment.Stretch };
         // One that was typed in another currency stays in it.
         var currency = payment?.Currency ?? OwesText.Currency;
         var preview = SharingDialogs.Preview();
@@ -114,11 +114,6 @@ internal static class OwesDialogs
                 SharingDialogs.Say(preview, "Fill in what it was for, the date and the amount.");
                 return;
             }
-            if (currency != OwesText.Currency)
-            {
-                SharingDialogs.Say(preview, $"Only payments in {OwesText.Currency} count, so this one is in no total.");
-                return;
-            }
             if (sharing.Find(sharing.Resolve(typed.KindId)) is not { } shared)
             {
                 SharingDialogs.Say(preview, "Its kind became Private, so it is in no total. Choose a kind to count it again.");
@@ -127,19 +122,32 @@ internal static class OwesDialogs
             var month = YearMonth.Of(typed.Date);
             var others = Data.PartnerPayments.Where(p => p.Id != id).Append(typed).ToList();
             SharingDialogs.Say(preview,
-                $"Your share: {OwesText.Sum(sharing.Mine(typed.Amount, shared.Id, typed.Date))} ({SharingText.Pair(shared.On(typed.Date).Mine)}). "
+                $"Your share: {Money.Format(sharing.Mine(typed.Amount, shared.Id, typed.Date), currency)} ({SharingText.Pair(shared.On(typed.Date).Mine)}). "
                     + (typed.CategoryId is null ? "Without a category it isn't in Summary, only here."
+                        // Summary is in the currency most statements are in, and the balance in the one it began with.
+                        : currency != Data.BaseCurrency ? $"Summary counts {Data.BaseCurrency} only, so it isn't there."
                         : Data.Months.Contains(month) ? $"Counts in your spending for {month.Label}." : $"It is in Summary once {month.Label} has statements."),
-                sharing.Start is { } start && typed.Date < start.From ? $"It is before {EventText.LongDate(start.From)}, where the count starts, so nobody owes anything for it." : OwesText.Then(Owed.For(Data, added: others)));
+                sharing.Start is not { } start ? "" : currency != start.Currency ? $"Who owes whom is counted in {start.Currency}, so it isn't in the balance."
+                    : typed.Date < start.From ? $"It is before {EventText.LongDate(start.From)}, where the count starts, so nobody owes anything for it." : OwesText.Then(Owed.For(Data, added: others)));
         }
         what.TextChanged += (_, _) => Check();
         amount.TextChanged += (_, _) => Check();
         date.DateChanged += (_, _) => Check();
-        kind.SelectionChanged += (_, _) => Check();
+        var (isKindPicked, isFollowing) = (false, false);
+        kind.SelectionChanged += (_, _) =>
+        {
+            isKindPicked |= !isFollowing;
+            Check();
+        };
         category.Picked += (_, _) =>
         {
-            if (payment is null && category.SelectedId is { } picked)
+            // The category's usual kind, until the user picks one.
+            if (payment is null && !isKindPicked && category.SelectedId is { } picked)
+            {
+                isFollowing = true;
                 kind.SelectedIndex = Math.Max(0, kinds.FindIndex(k => k.Id == sharing.Resolve(Data.Tree.DefaultKind(picked))));
+                isFollowing = false;
+            }
             Check();
         };
         Check();

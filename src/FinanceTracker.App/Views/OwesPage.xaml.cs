@@ -315,7 +315,8 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             _ => ("\uE7C1", "The count starts here", move.Effect == 0 ? $"At {OwesText.Sum(0)}. Earlier payments don't count." : $"{OwesText.Says(move.Effect)}. Earlier payments don't count."),
         };
         var amount = move.Added?.Amount ?? Math.Abs(move.Effect);
-        var figures = new StackPanel { Children = { Figure(move.Added is { } typed ? Money.Format(amount, typed.Currency) : OwesText.Sum(amount), "AmountStyle") } };
+        var shownAmount = move.Added is { } typed ? Money.Format(amount, typed.Currency) : OwesText.Sum(amount);
+        var figures = new StackPanel { Children = { Figure(shownAmount, "AmountStyle") } };
         if (move.Added is not null && why is null)
             figures.Children.Add(new TextBlock { Text = $"your share {OwesText.Sum(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
@@ -340,7 +341,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         var words = new StackPanel { Children = { Ui.Text(title), Ui.Text(sub, "MutedCaptionStyle") } };
         var grid = Row([new(84), new(24), new(1, GridUnitType.Star), new(150), new(130)], Ui.Text(move.Date.Year == DateTime.Today.Year ? Ui.ShortDate(move.Date) : EventText.LongDate(move.Date), "CaptionTextBlockStyle"),
             new FontIcon { Glyph = glyph, FontSize = 14 }, words, figures, buttons);
-        AutomationProperties.SetName(grid, $"{EventText.LongDate(move.Date)}, {title}, {sub}, {OwesText.Sum(amount)}");
+        AutomationProperties.SetName(grid, $"{EventText.LongDate(move.Date)}, {title}, {sub}, {shownAmount}");
         grid.Padding = new Thickness(16, 8, 16, 8);
         // Stripes for what isn't in any statement. The words say it too.
         list.Children.Add(new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(0), Child = move.Added is null ? grid : new Grid { Children = { new HatchedBar { IsEvent = false, Opacity = 0.18 }, grid } } });
@@ -360,7 +361,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Kept.Children.Add(title);
         foreach (var payment in kept)
         {
-            var why = owed is null ? "nothing is counted now" : payment.Currency != owed.Currency ? $"only {owed.Currency} counts"
+            var why = owed is null ? "nothing is counted now" : payment.Currency != owed.Currency ? $"only {owed.Currency} counts in the balance"
                 : payment.Date < owed.Start.From ? $"before the count starts on {EventText.LongDate(owed.Start.From)}" : "its kind became Private";
             AddMove(Kept, new OwedMove(OwedMoveKind.Added, payment.Date, 0, Added: payment), why);
         }
