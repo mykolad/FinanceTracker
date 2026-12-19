@@ -92,11 +92,12 @@ public sealed record RepeatPayment
     /// The part of it that is tagged so, with amounts to match. Null when nothing of it is. A split one can be part shared and
     /// part private, and then each has its own share of the price.
     /// </summary>
-    public RepeatPayment? For(string? tag)
+    /// <param name="by">The payment whose tags count: the latest, unless it is about an earlier one.</param>
+    public RepeatPayment? For(string? tag, RepeatDay? by = null)
     {
         if (tag is null)
             return this;
-        var parts = Latest.Rows.SelectMany(RepeatPayments.Costs).ToList();
+        var parts = (by ?? Latest).Rows.SelectMany(RepeatPayments.Costs).ToList();
         var (whole, own) = (parts.Sum(p => p.Amount), parts.Where(p => p.Tag == tag).Sum(p => p.Amount));
         if (whole == 0 || own / whole <= 0)
             return null;
@@ -218,6 +219,9 @@ public sealed class RepeatPayments
     /// <summary>Insurance and the like, paid once so far. Whether it is yearly shows when it comes again.</summary>
     public IReadOnlyList<LedgerRow> Waiting { get; }
 
+    /// <summary>What was due so many days before the newest statement, and isn't in it, can be in the next one.</summary>
+    internal const int RecentDays = 7;
+
     /// <summary>The newest date of any statement.</summary>
     public DateOnly End => _end;
 
@@ -227,7 +231,7 @@ public sealed class RepeatPayments
     /// </summary>
     public IReadOnlyList<DateOnly> Upcoming(RepeatPayment payment, int days) =>
         // The one that wasn't seen isn't waited for any more, only what comes after it.
-        payment.Expected(new[] { payment.State == RepeatState.NotSeen ? payment.Next.AddDays(1) : payment.Next, _end.AddDays(-6) }.Max(), _end.AddDays(days)).ToList();
+        payment.Expected(new[] { payment.State == RepeatState.NotSeen ? payment.Next.AddDays(1) : payment.Next, _end.AddDays(1 - RecentDays) }.Max(), _end.AddDays(days)).ToList();
 
     /// <summary>The ones that still count.</summary>
     public IEnumerable<RepeatPayment> Active => All.Where(p => p.State != RepeatState.Ended);

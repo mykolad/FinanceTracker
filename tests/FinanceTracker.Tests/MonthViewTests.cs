@@ -154,6 +154,23 @@ public class MonthViewTests
     }
 
     [Fact]
+    public void A_sentence_goes_by_the_tag_of_the_payment_it_is_about()
+    {
+        using var w = With(Year());
+        w.SetTag(w.Rows.Where(r => r.Month == November && r.Tx.Description == "EXAMPLE CLOUD").Select(r => r.Id).ToList(), Tags.Shared);
+        bool Says(string tag) => MonthSentences.For(w, November, tag).Sentences.Any(s => s is PriceSentence);
+        Assert.Equal((true, false), (Says(Tags.Shared), Says(Tags.Private)));
+    }
+
+    [Fact]
+    public void What_an_account_that_is_behind_would_have_paid_is_not_expected_tomorrow()
+    {
+        static Transaction On(DateOnly date, string account, string text, decimal amount) => Tx(amount, text, date: date, account: account);
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 3).Select(m => On(new(2026, m, 5), "Card", "EXAMPLE MUSIC", -11)), .. Enumerable.Range(0, 100).Select(i => On(new DateOnly(2026, 1, 1).AddDays(i * 2), "A", "SHOP", -10 - i)), On(new(2026, 7, 20), "A", "SHOP", -3)]);
+        Assert.Empty(ExpectedPayment.In(w, new(2026, 7)));
+    }
+
+    [Fact]
     public void An_event_that_only_got_money_back_is_still_in_the_month()
     {
         using var w = With(Year());
