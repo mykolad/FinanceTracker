@@ -96,8 +96,8 @@ public sealed partial class SettingsPage : Page
         var folder = Data.Sync.Path;
         SyncFolderText.Text = folder ?? "Off. Data is kept on this PC only.";
         var old = Data.GetLocal("oldSyncFolder");
-        OldFolderBar.IsOpen = old is not null && old != folder && Data.GetLocal("toldOldSyncFolder") is null;
-        OldFolderBar.Message = $"Your shared data is in {folder} now. Once Offworld Budget is updated on all your PCs, you can delete {old}.";
+        OldFolderBar.IsOpen = folder is not null && old is not null && old != folder && Directory.Exists(old) && Data.GetLocal("toldOldSyncFolder") is null;
+        OldFolderBar.Message = $"Your shared data is in {folder} now. The old folder is still read, for what your other PCs send there. You can delete {old} once the app is updated on all of them, OneDrive has finished there, and the app has synced here after that.";
         SyncFolderButton.Content = folder is null ? "Turn on…" : "Change…";
         SyncOffButton.Visibility = Ui.Show(folder is not null);
         SyncStatusText.Text = folder is null ? "" : AppServices.Sync.Waiting ?? (AppServices.Sync.LastSynced is not { } last ? "Syncing…"

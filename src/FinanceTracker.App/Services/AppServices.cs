@@ -179,11 +179,9 @@ internal sealed class SyncService
         var data = AppServices.Workspace;
         if (data.Sync.Path is not { } folder || data.GetLocal("oldSyncFolder") is not { } old || old == folder)
             return null;
+        // Deleted, or out of reach just now. That can't be told apart, so it is looked for again next time.
         if (!Directory.Exists(old))
-        {
-            data.SetLocal("oldSyncFolder", null);
             return null;
-        }
         var job = data.Sync.PrepareReading(old);
         await Task.Run(job.Run);
         // Turned off meanwhile, or another folder was chosen.
