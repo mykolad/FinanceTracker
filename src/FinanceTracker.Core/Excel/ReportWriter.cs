@@ -241,9 +241,9 @@ public sealed class ReportWriter
             ws.Cell(row, ColAccount).Value = tx.Account;
             ws.Cell(row, ColDescription).Value = tx.Description;
             ws.Cell(row, ColCounterparty).Value = tx.Counterparty;
-            // The user's share of what is shared, from the whole next to it: a row made Private, or moved out of Spending, in the
-            // workbook counts in full again.
-            if (_countedAs == YourShare && tx is { WholeAmount: not null, Ratio: { Length: > 0 } ratio })
+            // The user's share of what is shared, from the whole next to it. So a row made Private, or moved out of Spending, in the
+            // workbook counts in full again, and one made Shared counts for the share.
+            if (_countedAs == YourShare && tx is { RatioIfShared: { Length: > 0 } ratio })
                 ws.Cell(row, ColAmount).FormulaA1 = $"=IF(AND(${L(ColTag)}{row}=\"Shared\",${L(ColSection)}{row}=\"{Categorizer.SpendingSection}\"),ROUND(${L(ColWhole)}{row}*{ratio},2),${L(ColWhole)}{row})";
             else
                 ws.Cell(row, ColAmount).Value = tx.Amount;
@@ -264,7 +264,7 @@ public sealed class ReportWriter
             if (_countedAs is not null)
             {
                 ws.Cell(row, ColRatio).Value = tx.Ratio;
-                if (tx.Ratio != "")
+                if (tx.Ratio != "" || (_countedAs == YourShare && tx.RatioIfShared != ""))
                     ws.Cell(row, ColWhole).Value = tx.WholeAmount ?? tx.Amount;
             }
             row++;

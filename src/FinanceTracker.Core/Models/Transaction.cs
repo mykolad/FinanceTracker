@@ -83,6 +83,9 @@ public sealed class Transaction
     /// <summary>The user's share of a shared cost, such as "1/3". Only the Windows app has ratios.</summary>
     public string Ratio { get; init; } = "";
 
+    /// <summary>What the share would be, for a cost that isn't shared: it can be made so in the report.</summary>
+    public string RatioIfShared { get; init; } = "";
+
     /// <summary>All of a shared cost, where <see cref="Amount"/> is only the user's share.</summary>
     public decimal? WholeAmount { get; init; }
 

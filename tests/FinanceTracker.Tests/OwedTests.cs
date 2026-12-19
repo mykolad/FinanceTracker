@@ -147,6 +147,51 @@ public class OwedTests
     }
 
     [Fact]
+    public void One_debt_that_two_PCs_settle_is_settled_once()
+    {
+        var folder = Directory.CreateTempSubdirectory("ft-").FullName;
+        try
+        {
+            static void Sync(Workspace w)
+            {
+                var job = w.Sync.Prepare()!;
+                job.Run();
+                w.FinishSync(job);
+            }
+            using var a = With();
+            using var b = new Workspace(new StateStore(":memory:"));
+            a.Sync.Connect(folder);
+            b.Sync.Connect(folder);
+            Sync(a);
+            Sync(b);
+            var day = new DateOnly(2026, 11, 30);
+            foreach (var w in new[] { a, b })
+                w.SettleUp(day, Owed.For(w, until: day)!.Total, isLetGo: true);
+            Sync(a);
+            Sync(b);
+            Sync(a);
+            Assert.Equal((0m, 0m, 1), (Owed.For(a)!.Total, Owed.For(b)!.Total, a.SettleMarks.Count));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void What_is_settled_later_the_same_day_is_added()
+    {
+        using var w = With();
+        var day = new DateOnly(2026, 11, 30);
+        w.SettleUp(day, 150, isLetGo: false);
+        w.SavePartnerPayment(Paid(11, 16, 96));
+        var undo = w.SettleUp(day, Owed.For(w, until: day)!.Total, isLetGo: false);
+        Assert.Equal((0m, 102m), (Owed.For(w)!.Total, Assert.Single(w.SettleMarks).Amount));
+        w.Undo(undo);
+        Assert.Equal(-48m, Owed.For(w)!.Total);
+    }
+
+    [Fact]
     public void A_change_of_ratio_or_kind_shows_its_balance_before_it_is_made()
     {
         using var w = With();
