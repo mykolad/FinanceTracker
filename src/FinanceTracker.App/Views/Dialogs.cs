@@ -204,45 +204,40 @@ internal static class RowDialogs
             }
             // The kind the user picked for this line. Without one it goes with its event or category, also when those change.
             var kind = saved is not null ? saved.Kind : !row.IsSplit && workspace.HasChosenKind(row.Id) ? part.KindId : null;
+            // What is stored, also where what it shows is another: a kind or event that is private now can be back after an undo.
+            var stored = tag == Tags.Private ? Tags.Private : Tags.Shared;
             var (isShowing, isChosen) = (false, false);
             string? UsualKind() => workspace.Sharing.Resolve((inEvent.SelectedIndex > 0 ? events[inEvent.SelectedIndex - 1].Kind : null) ?? (category.SelectedId is { } id ? workspace.Tree.DefaultKind(id) : null));
-            void ShowTag(string? wanted)
+            void ShowTag()
             {
                 isShowing = true;
                 var now = kind is null ? UsualKind() : workspace.Sharing.Resolve(kind);
                 // A kind that was deleted can have become private.
-                tags.SelectedIndex = wanted == Tags.Private || now == Tags.Private ? kinds.Count : Math.Max(0, kinds.FindIndex(k => k?.Id == now));
+                tags.SelectedIndex = stored == Tags.Private || now == Tags.Private ? kinds.Count : Math.Max(0, kinds.FindIndex(k => k?.Id == now));
                 isShowing = false;
             }
-            ShowTag(tag);
-            var shownFirst = tags.SelectedIndex;
+            ShowTag();
             tags.SelectionChanged += (_, _) =>
             {
                 if (isShowing || tags.SelectedIndex < 0)
                     return;
                 isChosen = true;
+                stored = tags.SelectedIndex == kinds.Count ? Tags.Private : Tags.Shared;
                 // With one kind there is none to name, unless the event or category names one that is private now.
                 kind = tags.SelectedIndex == kinds.Count ? null : kinds[tags.SelectedIndex]?.Id ?? (UsualKind() == Tags.Private ? workspace.Sharing.Usual?.Id : null);
             };
-            inEvent.SelectionChanged += (_, _) =>
-            {
-                if (tags.SelectedIndex < kinds.Count)
-                    ShowTag(Tags.Shared);
-            };
-            // Left as it was, it stays as stored: a kind that was deleted can come back with an undo.
+            inEvent.SelectionChanged += (_, _) => ShowTag();
             var line = new Line(view, category, tags, inEvent, box, saved, inEvent.SelectedIndex, part.StoredEventId,
-                () => (saved is not null && !isChosen && tags.SelectedIndex == shownFirst ? saved.Tag : tags.SelectedIndex == kinds.Count ? Tags.Private : Tags.Shared, kind));
+                () => (stored, kind));
             lines.Add(line);
             list.Children.Add(view);
             box.TextChanged += (_, _) => Check();
             category.Picked += (_, _) =>
             {
-                // What the user picked for the line stays.
-                if (!isChosen)
-                {
-                    kind = null;
-                    ShowTag(workspace.Tree.DefaultTag(category.SelectedId!) ?? (tags.SelectedIndex == kinds.Count ? Tags.Private : Tags.Shared));
-                }
+                // What the user picked for the line stays, now or when it was split.
+                if (!isChosen && kind is null)
+                    stored = workspace.Tree.DefaultTag(category.SelectedId!) ?? stored;
+                ShowTag();
                 Check();
             };
             remove.Click += (_, _) =>
