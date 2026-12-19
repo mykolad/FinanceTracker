@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The Microsoft Store package's manifest, used only by Store builds
-  (-p:FinanceTrackerPackage=true). The name isn't reserved in Partner Center yet:
-  replace Identity Name with the reserved app's value before uploading (docs/STORE.md).
+  (-p:FinanceTrackerPackage=true). The identity is the one Partner Center gave the reserved
+  name, and an upload with any other is refused (docs/STORE.md).
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -11,12 +11,12 @@
   IgnorableNamespaces="uap rescap">
 
   <Identity
-    Name="53119mykolad.FinanceTracker"
+    Name="53119mykolad.OffworldBudget"
     Publisher="CN=15C476D5-4965-4FA2-9B11-2A4E6839B433"
     Version="1.0.0.0" />
 
   <Properties>
-    <DisplayName>FinanceTracker</DisplayName>
+    <DisplayName>Offworld Budget</DisplayName>
     <PublisherDisplayName>mykolad</PublisherDisplayName>
     <Logo>Assets\Store\StoreLogo.png</Logo>
   </Properties>
@@ -32,7 +32,7 @@
   <Applications>
     <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="FinanceTracker"
+        DisplayName="Offworld Budget"
         Description="A private family budget from your bank statements, kept on your own PC."
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Store\Square150x150Logo.png"

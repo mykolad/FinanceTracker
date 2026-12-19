@@ -209,7 +209,7 @@ public sealed partial class FirstRunPage : Page
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            FolderProblem.Text = "FinanceTracker can't write to that folder. Pick another one.";
+            FolderProblem.Text = "Offworld Budget can't write to that folder. Pick another one.";
             return false;
         }
         NextButton.IsEnabled = false;

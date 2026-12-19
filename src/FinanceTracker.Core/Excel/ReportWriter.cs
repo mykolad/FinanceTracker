@@ -187,7 +187,7 @@ public sealed class ReportWriter
 
         ws.Columns(1, 6).AdjustToContents();
         ws.Cell(1, 8).Value = "This sheet feeds the dropdowns in Transactions and Transfers. It is generated from "
-            + (_isFromApp ? "FinanceTracker - to change the tree for good, edit it there and export again. "
+            + (_isFromApp ? "Offworld Budget - to change the tree for good, edit it there and export again. "
                 : "config/categories.json - to change the tree for good, edit that file and re-run. ")
             + "Editing here only affects this one workbook, and column A must keep matching B/C/D.";
         ws.Cell(1, 8).Style.Font.Italic = true;
@@ -348,7 +348,7 @@ public sealed class ReportWriter
         pathValidation.ErrorStyle = XLErrorStyle.Warning;
         pathValidation.ErrorTitle = "Unknown category";
         pathValidation.ErrorMessage =
-            _isFromApp ? "Pick one from the list. To add a new category, add it in FinanceTracker and export again."
+            _isFromApp ? "Pick one from the list. To add a new category, add it in Offworld Budget and export again."
                 : "Pick one from the list. To add a new category, edit config/categories.json and re-run.";
 
         var tagValidation = ws.Range(2, ColTag, lastRow, ColTag).CreateDataValidation();
@@ -446,7 +446,7 @@ public sealed class ReportWriter
         WriteCheckRow(ws, checkRow++, "Still uncategorized",
             Across(x => $"COUNTIF({x.Category},\"{Categorizer.UncategorizedCategory}\")"),
             Across(x => $"SUMIF({x.Category},\"{Categorizer.UncategorizedCategory}\",{x.Amount})"),
-            "#FFF2CC", _isFromApp ? "assign by hand, or add a rule in FinanceTracker"
+            "#FFF2CC", _isFromApp ? "assign by hand, or add a rule in Offworld Budget"
                 : "assign by hand, or add a rule to config/rules.json");
 
         WriteCheckRow(ws, checkRow++, "Still untagged",

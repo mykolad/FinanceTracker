@@ -62,7 +62,7 @@ public sealed partial class SettingsPage : Page
         FullCard.Visibility = Ui.Show(StoreLicense.IsPurchased);
         FreeMonthText.Text = StoreLicense.FreeMonth?.Label ?? "Not chosen yet";
         PriceText.Text = $"{StoreLicense.Price} once · no subscription";
-        BuyButton.Content = $"Buy FinanceTracker – {StoreLicense.Price}";
+        BuyButton.Content = $"Buy Offworld Budget – {StoreLicense.Price}";
         // Known only on the PC it was bought on.
         BoughtText.Text = Data.GetLocal("purchasedAt") is { } at ? $"Bought {DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture):d MMM yyyy} in the Microsoft Store" : "Bought in the Microsoft Store";
 
@@ -95,6 +95,9 @@ public sealed partial class SettingsPage : Page
     {
         var folder = Data.Sync.Path;
         SyncFolderText.Text = folder ?? "Off. Data is kept on this PC only.";
+        var old = Data.GetLocal("oldSyncFolder");
+        OldFolderBar.IsOpen = old is not null;
+        OldFolderBar.Message = $"Your shared data is in {folder} now. Once Offworld Budget is updated on all your PCs, you can delete {old}.";
         SyncFolderButton.Content = folder is null ? "Turn on…" : "Change…";
         SyncOffButton.Visibility = Ui.Show(folder is not null);
         SyncStatusText.Text = folder is null ? "" : AppServices.Sync.Waiting ?? (AppServices.Sync.LastSynced is not { } last ? "Syncing…"
@@ -112,7 +115,7 @@ public sealed partial class SettingsPage : Page
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await Ui.MessageAsync("Sync isn't on", "FinanceTracker can't write to that folder. Choose another one.");
+            await Ui.MessageAsync("Sync isn't on", "Offworld Budget can't write to that folder. Choose another one.");
             return;
         }
         AppServices.Sync.FolderChanged();
@@ -123,6 +126,16 @@ public sealed partial class SettingsPage : Page
     {
         var dialog = Ui.Dialog("Sync with your OneDrive", Ui.Text($"Keep the data in {folder}?"), "Use this folder", "Pick another…");
         return await Ui.ShowAsync(dialog) == ContentDialogResult.Primary;
+    }
+
+    private void OnOldFolderClosed(InfoBar sender, object args) => Data.SetLocal("oldSyncFolder", null);
+
+    private void OnShowOldFolder(object sender, RoutedEventArgs e)
+    {
+        if (Data.GetLocal("oldSyncFolder") is { } old && Directory.Exists(old))
+            Pickers.Open(old);
+        else
+            OldFolderBar.IsOpen = false;
     }
 
     private void OnSyncOff(object sender, RoutedEventArgs e)
@@ -209,7 +222,7 @@ public sealed partial class SettingsPage : Page
         }
         catch (Exception)
         {
-            await Ui.MessageAsync("Model not changed", "The model in use couldn't be stopped. Try again after restarting FinanceTracker.");
+            await Ui.MessageAsync("Model not changed", "The model in use couldn't be stopped. Try again after restarting Offworld Budget.");
         }
         FillModel();
     }
@@ -268,7 +281,7 @@ public sealed partial class SettingsPage : Page
     {
         var off = TurnedOff;
         QuestionsTitle.Text = off.Count == 0 ? "All questions are on" : $"You turned off {(off.Count == 1 ? "1 question" : $"{off.Count} questions")}";
-        QuestionsText.Text = "FinanceTracker asks before changes to several rows or rules at once." + (off.Count == 0 ? "" : " These are the questions you chose not to see.");
+        QuestionsText.Text = "Offworld Budget asks before changes to several rows or rules at once." + (off.Count == 0 ? "" : " These are the questions you chose not to see.");
         QuestionsOff.Text = string.Join(Environment.NewLine, off.Select(q => $"•  {q.Label}"));
         QuestionsOff.Visibility = AskAgainButton.Visibility = Ui.Show(off.Count > 0);
     }
@@ -313,7 +326,7 @@ public sealed partial class SettingsPage : Page
         }
         catch (Exception)
         {
-            await Ui.MessageAsync("Not deleted", "Not everything could be deleted. Try again after restarting FinanceTracker.");
+            await Ui.MessageAsync("Not deleted", "Not everything could be deleted. Try again after restarting Offworld Budget.");
         }
         FillModel();
     }

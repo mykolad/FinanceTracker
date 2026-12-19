@@ -172,7 +172,7 @@ internal static class SharingDialogs
             Width = 420,
             Children =
             {
-                Ui.Text("FinanceTracker only reads your own statements. Their name is only used on these screens."),
+                Ui.Text("Offworld Budget only reads your own statements. Their name is only used on these screens."),
                 Ui.Labelled("Their name", name),
                 Ui.Labelled("Your share of shared costs", ratio),
                 new StackPanel { Spacing = 4, Children = { count, from } },

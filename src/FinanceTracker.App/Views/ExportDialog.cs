@@ -123,7 +123,7 @@ internal static class ExportDialog
         }
 
         var folder = Path.GetDirectoryName(path)!;
-        var place = folder == AppServices.ExportFolder ? "Documents › FinanceTracker" : folder;
+        var place = folder == AppServices.ExportFolder ? "Documents › Offworld Budget" : folder;
         var show = new Button { Content = "Show in folder" };
         var open = new Button { Content = "Open in Excel" };
         show.Click += (_, _) => Pickers.ShowInFolder(path);

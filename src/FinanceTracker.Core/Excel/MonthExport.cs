@@ -8,7 +8,7 @@ namespace FinanceTracker.Excel;
 /// <summary>Writes a month to Excel in the console app's report format.</summary>
 public static class MonthExport
 {
-    public static string FileName(YearMonth month) => $"FinanceTracker {month.Label}.xlsx";
+    public static string FileName(YearMonth month) => $"Offworld Budget {month.Label}.xlsx";
 
     public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month, EventBook? events = null, Sharing? sharing = null, bool mine = false) =>
         new ReportWriter(WithPayingBack(tree), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost)

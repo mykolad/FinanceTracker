@@ -9,10 +9,10 @@ namespace FinanceTracker.App.Services;
 /// <summary>What every page shares: the data, the month being looked at, and this session's imports.</summary>
 internal static class AppServices
 {
-    /// <summary>FINANCETRACKER_DATA_FOLDER puts the data elsewhere, to try things out without touching the real thing.</summary>
+    /// <summary>The data is this PC's, in the folder for the data of apps. FINANCETRACKER_DATA_FOLDER puts the data elsewhere, to try things out without touching the real thing.</summary>
     public static string DataFolder { get; } = Directory.CreateDirectory(Path.GetFullPath(
         Environment.GetEnvironmentVariable("FINANCETRACKER_DATA_FOLDER") is { Length: > 0 } folder ? folder
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FinanceTracker"))).FullName;
+            : MovedFolders.Local(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)))).FullName;
 
     // Opened on first use, not with this class: a second launch reads DataFolder to find the running
     // app, and must not touch its database.
@@ -38,8 +38,8 @@ internal static class AppServices
         set => _month = value;
     }
 
-    /// <summary>Documents\FinanceTracker, where exports go.</summary>
-    public static string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "FinanceTracker");
+    /// <summary>Documents\Offworld Budget, where exports go.</summary>
+    public static string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), MovedFolders.Name);
 }
 
 /// <summary>Amounts the way Windows is set to write them.</summary>
@@ -163,7 +163,28 @@ internal sealed class SyncService
         {
             _isRunning = false;
         }
-        StatusChanged?.Invoke(this, EventArgs.Empty);
+        if (!ChangeFolder())
+            StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Once everything in the folder with the app's old name is read, or when it is gone as another PC's user deleted it.
+    private bool ChangeFolder()
+    {
+        var data = AppServices.Workspace;
+        if (data.Sync.Path is not { } old || (Waiting is not null && Directory.Exists(old)) || MovedFolders.NewSyncFolder(old, OneDrives()) is not { } folder)
+            return false;
+        try
+        {
+            data.Sync.Connect(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Next time, then. The old one goes on working.
+            return false;
+        }
+        data.SetLocal("oldSyncFolder", Directory.Exists(old) ? old : null);
+        FolderChanged();
+        return true;
     }
 
     /// <summary>Sends the last edits before the app closes, so they are on their way to the user's other PC.</summary>
@@ -176,9 +197,9 @@ internal sealed class SyncService
             AppServices.Workspace.FinishSync(job);
     }
 
-    /// <summary>OneDrive\FinanceTracker, or null when OneDrive isn't set up on this PC.</summary>
+    private static IEnumerable<string> OneDrives() => new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable).OfType<string>().Where(f => f != "");
+
+    /// <summary>OneDrive\Apps\Offworld Budget, or null when OneDrive isn't set up on this PC.</summary>
     public static string? SuggestedFolder() =>
-        new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable)
-            .FirstOrDefault(f => !string.IsNullOrEmpty(f) && Directory.Exists(f)) is { } oneDrive
-            ? Path.Combine(oneDrive, "FinanceTracker") : null;
+        OneDrives().FirstOrDefault(Directory.Exists) is { } oneDrive ? MovedFolders.InOneDrive(oneDrive) : null;
 }

@@ -27,7 +27,7 @@
                     <StackPanel x:Name="Step0" Padding="36,28,36,24" Spacing="16">
                         <StackPanel Orientation="Horizontal" Spacing="12">
                             <Image Source="ms-appx:///Assets/AppIcon.32.png" Width="32" Height="32" />
-                            <TextBlock Text="Welcome to FinanceTracker" Style="{StaticResource TitleTextBlockStyle}" />
+                            <TextBlock Text="Welcome to Offworld Budget" Style="{StaticResource TitleTextBlockStyle}" />
                         </StackPanel>
                         <TextBlock Text="A private budget for your household. See where your money goes and how much you put aside." Style="{StaticResource BodyTextBlockStyle}" FontSize="15" />
                         <Grid ColumnSpacing="12">
@@ -118,7 +118,7 @@
 
                     <StackPanel x:Name="Step1" Padding="32,22,32,26" MinHeight="400" Spacing="14">
                         <TextBlock Text="Where should your data live?" Style="{StaticResource SubtitleTextBlockStyle}" />
-                        <TextBlock Text="To use FinanceTracker on more than one PC, keep its data in your OneDrive." Style="{StaticResource MutedTextStyle}" />
+                        <TextBlock Text="To use Offworld Budget on more than one PC, keep its data in your OneDrive." Style="{StaticResource MutedTextStyle}" />
                         <Border Style="{StaticResource CardStyle}" Padding="12,8">
                             <StackPanel>
                                 <RadioButton x:Name="UseOneDrive" GroupName="where" HorizontalAlignment="Stretch">
@@ -165,7 +165,7 @@
                             </Border>
                         </Grid>
                         <StackPanel x:Name="SharePanel" Spacing="12">
-                            <TextBlock Text="Then FinanceTracker shows what you spend together apart from your personal spending." Style="{StaticResource BodyTextBlockStyle}" />
+                            <TextBlock Text="Then Offworld Budget shows what you spend together apart from your personal spending." Style="{StaticResource BodyTextBlockStyle}" />
                             <TextBlock Text="Which categories are usually shared?" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <ItemsRepeater x:Name="Categories">
                                 <ItemsRepeater.Layout>
