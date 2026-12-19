@@ -10,6 +10,9 @@ public enum RowSource { None, Rule, Learned, Suggested, You, OwnAccount }
 /// <summary>One line of a split transaction.</summary>
 public sealed record SplitLine(string? CategoryId, string? Tag, decimal Amount)
 {
+    /// <summary>The kind of shared the user chose, or null for the usual one.</summary>
+    public string? Kind { get; init; }
+
     /// <summary>What a newer version of the app, on another PC, put in the line that this one doesn't know. Kept and written back.</summary>
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
@@ -42,6 +45,9 @@ public sealed record Assignment
 
     public string? Category { get; init; }
     public string? Tag { get; init; }
+
+    /// <summary>With a Shared tag: the kind the user chose, or null for the usual one.</summary>
+    public string? Kind { get; init; }
     public bool Reviewed { get; init; }
 
     /// <summary>The user answered "Not a transfer".</summary>
@@ -71,6 +77,13 @@ public sealed record LedgerPart(LedgerRow Row, string? CategoryId, string? Secti
 {
     /// <summary>The event it was put in, as stored. That one can be deleted or merged by now, and be back after an undo, so this is what is written on.</summary>
     public string? StoredEventId { get; init; }
+
+    /// <summary>The kind of a shared part. Null when it isn't shared, or no ratio is set.</summary>
+    public string? KindId { get; init; }
+
+    /// <summary>All of it, also where <see cref="Amount"/> is only the user's share.</summary>
+    public decimal Whole => WholeAmount ?? Amount;
+    internal decimal? WholeAmount { get; init; }
 }
 
 /// <summary>A transaction with everything worked out about it.</summary>
@@ -156,6 +169,16 @@ public sealed class LedgerRow
 
     /// <summary>The amounts this row adds to the totals.</summary>
     public IReadOnlyList<LedgerPart> Parts { get; internal set; } = [];
+
+    /// <summary>The same row with only the user's share of what is shared in it.</summary>
+    internal LedgerRow AsMine(Sharing sharing)
+    {
+        if (!Parts.Any(p => p.KindId is not null))
+            return this;
+        var mine = (LedgerRow)MemberwiseClone();
+        mine.Parts = Parts.Select(p => p.KindId is null ? p : p with { Amount = sharing.Mine(p.Amount, p.KindId, Tx.Date), WholeAmount = p.Amount }).ToList();
+        return mine;
+    }
 }
 
 public readonly record struct YearMonth(int Year, int Month) : IComparable<YearMonth>

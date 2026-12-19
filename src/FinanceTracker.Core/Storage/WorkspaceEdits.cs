@@ -17,14 +17,15 @@ public sealed partial class Workspace
     public UndoStep SetCategory(IEnumerable<string> rowIds, string? categoryId) =>
         Decide(rowIds, id => [Set(Assign, id, "category", categoryId)]);
 
-    public UndoStep SetTag(IEnumerable<string> rowIds, string? tag)
+    /// <param name="kind">With Shared: the kind of it, or null for the usual one of its event or category.</param>
+    public UndoStep SetTag(IEnumerable<string> rowIds, string? tag, string? kind = null)
     {
         var ids = rowIds.ToHashSet();
         // The user is tagging the row as it stands, so a category it only has from past choices is
         // kept too. It would otherwise fall back to what the rules say.
         var learned = Rows.Where(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, IsSplit: false }).ToDictionary(r => r.Id, r => r.CategoryId);
         return Decide(ids, id => learned.TryGetValue(id, out var category)
-            ? [Set(Assign, id, "category", category), Set(Assign, id, "tag", tag)] : [Set(Assign, id, "tag", tag)]);
+            ? [Set(Assign, id, "category", category), Set(Assign, id, "tag", tag), Set(Assign, id, "kind", kind)] : [Set(Assign, id, "tag", tag), Set(Assign, id, "kind", kind)]);
     }
 
     public UndoStep SetCategoryAndTag(IEnumerable<string> rowIds, string? categoryId, string? tag) =>
@@ -185,6 +186,54 @@ public sealed partial class Workspace
         return Commit(Rows.Where(r => ids.Contains(r.Id) && r.Parts.Any(p => Events.Resolve(p.StoredEventId) == eventId))
             .Select(r => InEvents(r, r.Parts.Select(p => Events.Resolve(p.StoredEventId) == eventId ? null : p.StoredEventId).ToList())).ToList());
     }
+
+    // ---------------------------------------------------------------- sharing in proportions
+
+    private static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Sets who costs are shared with and the first ratio, and turns Shared and Private on. Two PCs that each do it set the same one.</summary>
+    public UndoStep StartSharing(string partner, Ratio mine) => Commit([Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
+        Set(Kind, Sharing.FirstKind, "name", "Household"), .. NewStep(Sharing.FirstKind, null, mine, Sharing.FirstKind)]);
+
+    public UndoStep SetPartner(string name) => Commit([Set(Setting, "partner", "value", name.Trim())]);
+
+    private static IEnumerable<(Entry, string?)> NewStep(string kindId, DateOnly? from, Ratio mine, string? id = null)
+    {
+        id ??= AppRule.NewId();
+        return [Set(Step, id, "kind", kindId), Set(Step, id, "from", from is { } date ? Day(date) : null), Set(Step, id, "mine", mine.ToString()), Set<bool?>(Step, id, Deleted, null)];
+    }
+
+    /// <summary>A new ratio from a day on. One that began on that very day makes way for it.</summary>
+    public UndoStep SetRatio(string kindId, DateOnly from, Ratio mine) =>
+        Commit([.. Sharing.Find(kindId)!.Steps.Where(s => s.From == from).Select(s => Delete(Step, s.Id)), .. NewStep(kindId, from, mine)]);
+
+    /// <summary>Corrects a ratio without a new step, such as the first one.</summary>
+    public UndoStep CorrectRatio(RatioStep step, Ratio mine) => Commit([Set(Step, step.Id, "mine", mine.ToString())]);
+
+    public UndoStep MoveRatio(RatioStep step, DateOnly from) => Commit([Set(Step, step.Id, "from", Day(from))]);
+
+    /// <summary>Takes a ratio out of the history. The one before it holds again.</summary>
+    public UndoStep RemoveRatio(RatioStep step) => Commit([Delete(Step, step.Id)]);
+
+    /// <param name="nameOfFirst">What the kind there was until now is called, when this is the second one.</param>
+    public (UndoStep Undo, string Id) AddKind(string name, Ratio mine, string? nameOfFirst = null)
+    {
+        var id = AppRule.NewId();
+        return (Commit([Set(Kind, id, "name", name.Trim()), .. NewStep(id, null, mine), .. nameOfFirst is null ? [] : new[] { Set(Kind, Sharing.Usual!.Id, "name", nameOfFirst.Trim()) }]), id);
+    }
+
+    public UndoStep RenameKind(string id, string name) => Commit([Set(Kind, id, "name", name.Trim())]);
+
+    public UndoStep SetUsualKind(string id) => Commit([Set(Setting, "usualKind", "value", id)]);
+
+    /// <summary>Deletes a kind. Its payments still name it and come to another kind, or become private, so undoing this puts them back.</summary>
+    public UndoStep DeleteKind(string id, string into) => Commit([Delete(Kind, id), Set(Kind, id, "into", into)]);
+
+    /// <summary>The kind the shared payments of a category, with its subcategories, usually are. Null for the usual one.</summary>
+    public UndoStep SetCategoryKind(string nodeId, string? kind) =>
+        Commit([.. Tree.LeavesUnder(nodeId).Where(l => l.Id != nodeId).Select(l => Set(Node, l.Id, "kind", kind)), Set(Node, nodeId, "kind", kind)]);
+
+    public UndoStep SetEventKind(string eventId, string? kind) => Commit([Set(Event, eventId, "kind", kind)]);
 
     // ---------------------------------------------------------------- payments that repeat
 

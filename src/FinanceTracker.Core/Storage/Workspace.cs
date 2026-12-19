@@ -60,7 +60,7 @@ public sealed partial class Workspace : IDisposable
     // Rows of a single-account statement have a kind of their own. A version of the app that doesn't know
     // they can stand for another row would count both.
     private const string BriefTx = "briefTx";
-    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event";
+    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event", Kind = "sharedKind", Step = "ratio";
     private const string Doc = "doc", Deleted = "deleted";
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
@@ -81,6 +81,8 @@ public sealed partial class Workspace : IDisposable
     private LedgerInput? _input;
     private RepeatPayments? _repeats, _repeatIncome;
     private StatementCoverage? _coverage;
+    private Sharing? _sharing;
+    private IReadOnlyList<LedgerRow>? _mine;
     private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
 
@@ -112,7 +114,7 @@ public sealed partial class Workspace : IDisposable
 
     public LedgerInput Input => _input ??= new LedgerInput(
         Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events };
+        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing };
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
@@ -160,6 +162,23 @@ public sealed partial class Workspace : IDisposable
     internal bool AreKeptApart(string a, string b) => GetSetting(ApartId(a, b)) is not null;
 
     private static string ApartId(string a, string b) => Apart + (string.CompareOrdinal(a, b) < 0 ? $"{a}|{b}" : $"{b}|{a}");
+
+    /// <summary>How shared costs are divided. Nothing while the user budgets alone, whatever was set before.</summary>
+    public Sharing Sharing => _sharing ??= SharesCosts ? StoredSharing() : Sharing.None;
+
+    private Sharing StoredSharing()
+    {
+        var steps = _store.Ids(Step).Where(id => Read<bool?>(Step, id, Deleted) != true).Select(id => (Kind: Read<string>(Step, id, "kind"), From: Read<string>(Step, id, "from"), Mine: Read<string>(Step, id, "mine"), Id: id))
+            .Where(s => s.Kind is not null && Ratio.TryParse(s.Mine, out _) && (s.From is null || IsDay(s.From)))
+            .ToLookup(s => s.Kind!, s => new RatioStep(s.Id, s.From is null ? null : DateOnly.ParseExact(s.From, "yyyy-MM-dd", CultureInfo.InvariantCulture), Ratio.TryParse(s.Mine, out var mine) ? mine : default));
+        var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? "Household", Sharing.InOrder(steps[id])));
+        return new Sharing(GetSetting("partner") ?? "", kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"));
+    }
+
+    private static bool IsDay(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
+    /// <summary>Every transaction, with the whole of shared costs or only the user's share of them.</summary>
+    public IReadOnlyList<LedgerRow> RowsAs(bool mine) => !mine || !Sharing.HasRatio ? Rows : _mine ??= Rows.Select(r => r.AsMine(Sharing)).ToList();
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
@@ -352,7 +371,7 @@ public sealed partial class Workspace : IDisposable
             undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
         }
         var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
-        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is Assign or Event or Setting && !keepsPlace(c.Entry)))
+        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is Assign or Event or Setting or Kind or Step && !keepsPlace(c.Entry)))
             undo.Values[entry] = value;
         foreach (var change in written)
             (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
@@ -462,12 +481,12 @@ public sealed partial class Workspace : IDisposable
                 break;
             case Node:
                 Update(_nodes, id, isDeleted || Read<string>(Node, id, "name") is not { } name ? null
-                    : new CategoryNode(id, Read<string>(Node, id, "parent"), name, Read<double?>(Node, id, "order") ?? 0, Read<string>(Node, id, "tag")));
+                    : new CategoryNode(id, Read<string>(Node, id, "parent"), name, Read<double?>(Node, id, "order") ?? 0, Read<string>(Node, id, "tag"), Read<string>(Node, id, "kind")));
                 _tree = null;
                 break;
             case Event:
                 Update(_events, id, isDeleted || Read<string>(Event, id, "name") is not { } title ? null
-                    : new LedgerEvent(id, title, Read<string>(Event, id, "createdAt") ?? "", Read<string>(Event, id, "into")));
+                    : new LedgerEvent(id, title, Read<string>(Event, id, "createdAt") ?? "", Read<string>(Event, id, "into")) { Kind = Read<string>(Event, id, "kind") });
                 _book = null;
                 break;
             case RuleEntry:
@@ -484,12 +503,12 @@ public sealed partial class Workspace : IDisposable
             case Format:
                 Update(_formats, id, isDeleted ? null : Read<CsvFormat>(Format, id, Doc));
                 break;
-            case Setting:
+            case Setting or Kind or Step:
                 break;
             default:
                 return;
         }
-        (_rows, _input, _repeats, _repeatIncome, _coverage) = (null, null, null, null, null);
+        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine) = (null, null, null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
@@ -499,6 +518,7 @@ public sealed partial class Workspace : IDisposable
         {
             Category = Value<string>("category"),
             Tag = Value<string>("tag"),
+            Kind = Value<string>("kind"),
             Reviewed = Value<bool?>("reviewed") == true,
             NotTransfer = Value<bool?>("notTransfer") == true,
             Suggestion = Value<Suggestion>("suggestion"),

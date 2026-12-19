@@ -15,6 +15,7 @@ public sealed record LedgerInput(
     bool SplitLikeBefore = true)
 {
     public EventBook Events { get; init; } = EventBook.Empty;
+    public Sharing Sharing { get; init; } = Sharing.None;
 }
 
 /// <summary>
@@ -200,7 +201,8 @@ public static class LedgerBuilder
     }
 
     private static List<LedgerPart> PartsOf(LedgerRow row, LedgerInput input) => row.IsSplit ? row.Split.Select((l, i) => Part(row, l, row.Events.Of(i, row.Split.Count), input)).ToList()
-        : [new LedgerPart(row, row.CategoryId, row.SectionId, row.Tag, row.Tx.Amount, EventOf(row.SectionId, row.Events.Of(0, 1), input)) { StoredEventId = row.Events.Of(0, 1) }];
+        : [Shared(new LedgerPart(row, row.CategoryId, row.SectionId, row.Tag, row.Tx.Amount, EventOf(row.SectionId, row.Events.Of(0, 1), input)) { StoredEventId = row.Events.Of(0, 1) },
+            input.Assignments.GetValueOrDefault(row.Id, Assignment.None).Kind, input)];
 
     private static string? EventOf(string? sectionId, string? stored, LedgerInput input) => sectionId == CategoryTree.Transfers ? null : input.Events.Resolve(stored);
 
@@ -209,7 +211,19 @@ public static class LedgerBuilder
         var tree = input.Tree;
         var leaf = tree.Leaf(line.CategoryId)?.Id;
         var section = leaf is null ? null : tree.SectionOf(leaf);
-        return new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored };
+        return Shared(new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored }, line.Kind, input);
+    }
+
+    /// <summary>
+    /// The kind of what is shared: what the user chose, then the event's, then the category's, then the usual one. Only
+    /// spending is divided. Income and what is put aside belong to the user.
+    /// </summary>
+    private static LedgerPart Shared(LedgerPart part, string? chosen, LedgerInput input)
+    {
+        if (part.Tag != Tags.Shared || part.SectionId is not (CategoryTree.Spending or null) || !input.Sharing.HasRatio)
+            return part;
+        var kind = input.Sharing.Resolve(chosen ?? input.Events.Find(part.EventId)?.Kind ?? (part.CategoryId is { } id ? input.Tree.DefaultKind(id) : null));
+        return kind == Tags.Private ? part with { Tag = Tags.Private } : part with { KindId = kind };
     }
 
     /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none.</summary>

@@ -8,6 +8,9 @@ public sealed record SpendingLine(string Id, string Name, decimal Shared, decima
 {
     public decimal Total => Shared + Private + Untagged;
 
+    /// <summary>What is shared in full, where <see cref="Shared"/> is only the user's share.</summary>
+    public decimal WholeShared => -Parts.Where(p => p.Tag == Tags.Shared).Sum(p => p.Whole);
+
     /// <summary>What came back from shops, which the amounts here already have taken off.</summary>
     public decimal Refunded => Parts.Where(p => p.Amount > 0).Sum(p => p.Amount);
 }
@@ -47,6 +50,9 @@ public sealed class MonthSummary
     public required string? Tag { get; init; }
     public required bool IsWithoutEvents { get; init; }
 
+    /// <summary>Shared costs count for the user's share only. Otherwise in full.</summary>
+    public bool IsMine { get; init; }
+
     public required decimal PocketTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }
@@ -56,13 +62,13 @@ public sealed class MonthSummary
     public required IReadOnlyList<LedgerRow> UntaggedSpending { get; init; }
     public required IReadOnlyList<AcceptedDifferenceIn> AcceptedDifferences { get; init; }
 
-    public static MonthSummary For(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false) =>
-        For(workspace.Rows, workspace.Tree, month, workspace.BaseCurrency,
+    public static MonthSummary For(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false, bool mine = false) =>
+        For(workspace.RowsAs(mine), workspace.Tree, month, workspace.BaseCurrency,
             workspace.Imports.Where(i => string.CompareOrdinal(i.From[..7], month.ToString()) <= 0 && string.CompareOrdinal(i.To[..7], month.ToString()) >= 0)
-                .SelectMany(i => i.Differences.Select(d => new AcceptedDifferenceIn(i.FileName, d.Account, d.Currency, d.Amount, d.HasUnreadRows, d.IsUnclear))).ToList(), tag, leaveOutEvents);
+                .SelectMany(i => i.Differences.Select(d => new AcceptedDifferenceIn(i.FileName, d.Account, d.Currency, d.Amount, d.HasUnreadRows, d.IsUnclear))).ToList(), tag, leaveOutEvents, mine && workspace.Sharing.HasRatio);
 
     public static MonthSummary For(IEnumerable<LedgerRow> allRows, CategoryTree tree, YearMonth month, string currency,
-        IReadOnlyList<AcceptedDifferenceIn>? differences = null, string? tag = null, bool leaveOutEvents = false)
+        IReadOnlyList<AcceptedDifferenceIn>? differences = null, string? tag = null, bool leaveOutEvents = false, bool mine = false)
     {
         var rows = allRows.Where(r => r.Month == month).ToList();
         var counted = rows.Where(r => r.Tx.Currency == currency).ToList();
@@ -78,6 +84,7 @@ public sealed class MonthSummary
             Transactions = rows.Count,
             Tag = tag,
             IsWithoutEvents = leaveOutEvents,
+            IsMine = mine,
             AllEvents = EventShare.Of(all),
             EventIds = EventShare.Of(all).Events.Select(e => e.EventId).Concat(all.Select(p => p.EventId).OfType<string>()).Distinct().ToList(),
             Income = Section(CategoryTree.Income),

@@ -109,6 +109,15 @@ public sealed record RepeatPayment
         return whole <= 0 || own <= 0 ? null : own == whole ? this : this with { Amount = Math.Round(Amount * own / whole, 2), PriceChanges = [], MaybeChange = null };
     }
 
+    /// <summary>With only the user's share of what is shared in it, at the ratio of a day.</summary>
+    public RepeatPayment Mine(Sharing sharing, string? tag, bool leaveOutEvents, DateOnly date)
+    {
+        var parts = Latest.Rows.SelectMany(PartsOf).Where(p => (tag is null || p.Tag == tag) && (!leaveOutEvents || p.EventId is null)).ToList();
+        var whole = parts.Sum(p => p.Amount);
+        return whole == 0 || !parts.Any(p => p.KindId is not null) ? this
+            : this with { Amount = Math.Round(Amount * parts.Sum(p => p.KindId is null ? p.Amount : sharing.Mine(p.Amount, p.KindId, date)) / whole, 2) };
+    }
+
     /// <summary>The day it usually comes on, such as the 14th.</summary>
     public int UsualDay => Due(1).Day;
 
