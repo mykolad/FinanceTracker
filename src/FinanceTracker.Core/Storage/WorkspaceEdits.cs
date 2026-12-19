@@ -220,8 +220,20 @@ public sealed partial class Workspace
         var now = others.Where(o => o != name).ToHashSet();
         // Those that went by one of the others don't come along by themselves: only what the user ticked is joined.
         var before = SameService.Where(s => s.Value == name || now.Contains(s.Value)).Select(s => s.Key).Append(name);
-        // One that went by another through a name that moves now is tied to that other one itself.
-        var kept = SameService.Where(s => !now.Contains(s.Key) && s.Key != name && s.Value != name && !now.Contains(s.Value));
+        // One that went by another through a name that moves now is tied to that other one itself. No other is written again, or
+        // it would outrank what another PC said about it meanwhile.
+        bool GoesThrough(string other)
+        {
+            var seen = new HashSet<string>();
+            while (seen.Add(other) && GetSetting(SameAs + other) is { } next)
+            {
+                if (now.Contains(next) || next == name)
+                    return true;
+                other = next;
+            }
+            return false;
+        }
+        var kept = SameService.Where(s => !now.Contains(s.Key) && s.Key != name && s.Value != name && !now.Contains(s.Value) && GoesThrough(s.Key));
         return Commit([.. before.Where(b => !now.Contains(b)).Select(b => Set<string>(Setting, SameAs + b, "value", null)), .. kept.Select(k => Set(Setting, SameAs + k.Key, "value", k.Value)), .. now.Select(o => Set(Setting, SameAs + o, "value", name))]);
     }
 

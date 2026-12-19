@@ -515,6 +515,11 @@ public class RepeatPaymentTests
         chain.SetSetting("sameService:CHARLIE", "BRAVO");
         chain.SetSameService("DELTA", ["BRAVO"]);
         Assert.Equal([("BRAVO", "DELTA"), ("CHARLIE", "ALPHA")], chain.SameService.Select(s => (s.Key, s.Value)).Order());
+        // A chain that has nothing to do with it isn't written again.
+        chain.SetSetting("sameService:GOLF", "FOXTROT");
+        chain.SetSetting("sameService:HOTEL", "GOLF");
+        chain.SetSameService("DELTA", ["BRAVO", "ECHO"]);
+        Assert.Equal("GOLF", chain.GetSetting("sameService:HOTEL"));
     }
 
     [Fact]
