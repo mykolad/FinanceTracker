@@ -286,13 +286,13 @@ internal static class RowDialogs
 
     public static Task ShowCsvLineAsync(LedgerRow row)
     {
-        var dialog = Ui.Dialog("Original CSV line", new StackPanel
+        var dialog = Ui.Dialog("As it is in the bank's file", new StackPanel
         {
             Spacing = 12,
             Width = 560,
             Children =
             {
-                Ui.Text($"{row.Tx.SourceFile}, line {row.Tx.SourceLine}", "MutedTextStyle"),
+                Ui.Text($"{row.Tx.SourceFile}, {(row.Tx.RawLine.StartsWith('<') ? "entry" : "line")} {row.Tx.SourceLine}", "MutedTextStyle"),
                 new Border
                 {
                     Style = Ui.Style("MonoBoxStyle"),

@@ -1,0 +1,206 @@
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Matching;
+using FinanceTracker.Models;
+using FinanceTracker.Parsing;
+using FinanceTracker.Storage;
+using static FinanceTracker.Tests.TestData;
+
+namespace FinanceTracker.Tests;
+
+/// <summary>LHV's CSV and the standard XML (CAMT.053), and what account numbers in statements say about transfers.</summary>
+public sealed class LhvTests : IDisposable
+{
+    private static readonly string Csv = Fixture("lhv-sample.csv"), Xml02 = Fixture("lhv-camt053-02.xml"), Xml08 = Fixture("lhv-camt053-08.xml");
+    private const string Lhv = "EE007700000000000001", Seb = "EE000000000000000001", Revolut = "LT000000000000000003";
+
+    private readonly Workspace _workspace = new(new StateStore(":memory:"));
+    private readonly string _folder = Directory.CreateTempSubdirectory("ft-lhv").FullName;
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+        Directory.Delete(_folder, true);
+    }
+
+    private string Write(string name, string text)
+    {
+        var path = Path.Combine(_folder, name);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private ImportedFile Import(string path) => new StatementImporter(_workspace).Import(path);
+
+    private static (DateOnly, decimal, string, string, string, string, string, string, string) Facts(Transaction t) =>
+        (t.Date, t.Amount, t.Currency, t.Description, t.Counterparty, t.Reference, t.Account, t.AccountIban, t.CounterpartyIban);
+
+    [Fact]
+    public void All_three_files_give_the_same_payments()
+    {
+        var csv = new LhvCsvParser().Read(Csv);
+        Assert.Equal((5, 0), (csv.Transactions.Count, csv.Problems.Count));
+        Assert.All(csv.Transactions, t => Assert.Equal(("LHV", "LHV …0001"), (t.Bank, t.Account)));
+        Assert.Equal([1500m, -45.20m, -200m, -61.35m, 12m], csv.Transactions.Select(t => t.Amount));
+        Assert.Equal(Seb, csv.Transactions[2].CounterpartyIban);
+        foreach (var path in new[] { Xml02, Xml08 })
+        {
+            Assert.True(new Camt053Parser().CanParse(path));
+            var xml = new Camt053Parser().Read(path);
+            Assert.Equal(csv.Transactions.Select(Facts), xml.Transactions.Select(Facts));
+            Assert.Equal((1305.45m, true), (xml.BalanceChecks.Single().Closing, xml.BalanceChecks.Single().Passed));
+        }
+    }
+
+    [Fact]
+    public void Importing_the_other_formats_after_one_adds_nothing()
+    {
+        Assert.Equal(("LHV", 5), (Import(Xml08).Bank, _workspace.Rows.Count));
+        Assert.All(new[] { Csv, Xml02 }, path => Assert.Equal((ImportStatus.Imported, 0, 5), (Import(path) is var f ? f.Status : default, f.NewRowIds.Count, f.DuplicateRows)));
+        Assert.Equal(5, _workspace.Rows.Count);
+    }
+
+    [Fact]
+    public void Only_LHV_files_are_taken_for_LHV()
+    {
+        var parser = new LhvCsvParser();
+        Assert.All(new[] { SebSample, RevolutSample, RevolutAccountSample, Xml02 }, path => Assert.False(parser.CanParse(path)));
+        Assert.All(new[] { SebSample, RevolutSample, Csv }, path => Assert.False(new Camt053Parser().CanParse(path)));
+        Assert.False(new SebCsvParser().CanParse(Csv));
+        Assert.False(new RevolutCsvParser().CanParse(Csv));
+    }
+
+    [Fact]
+    public void The_language_and_the_separators_are_the_customers_choice()
+    {
+        // Another language, semicolons between fields and a comma in amounts.
+        var lines = File.ReadAllLines(Csv);
+        var header = string.Join(';', Enumerable.Range(1, 16).Select(i => $"\"Veerg {i}\""));
+        var rows = DelimitedReader.ReadFile(Csv, ',').Skip(1).Where(r => r.Length == 16)
+            .Select(r => string.Join(';', r.Select((v, i) => $"\"{(i == 6 ? v.Replace('.', ',') : v.Replace("\"", "\"\""))}\"")));
+        var path = Write("ee.csv", string.Join("\r\n", rows.Prepend(header)));
+        Assert.True(new LhvCsvParser().CanParse(path));
+        Assert.Equal(new LhvCsvParser().Read(Csv).Transactions.Select(Facts), new LhvCsvParser().Read(path).Transactions.Select(Facts));
+    }
+
+    [Fact]
+    public void An_entry_that_cannot_be_read_or_is_missing_stops_the_import()
+    {
+        var text = File.ReadAllText(Xml02);
+        var bad = new Camt053Parser().Read(Write("bad.xml", text.Replace("<Amt Ccy=\"EUR\">61.35</Amt>", "<Amt Ccy=\"EUR\">sixty</Amt>")));
+        Assert.Equal(("Entry 4: amount 'sixty' could not be read, row skipped.", 4), (bad.Problems.Single().Message, bad.Transactions.Count));
+        Assert.DoesNotContain("xmlns", bad.Problems.Single().RawLine);
+        var from = text.IndexOf("<Ntry>", StringComparison.Ordinal);
+        var missing = Import(Write("missing.xml", text.Remove(from, text.IndexOf("</Ntry>", StringComparison.Ordinal) + 7 - from)));
+        Assert.Equal((ImportStatus.Blocked, 1500m), (missing.Status, missing.Result.FailedChecks.Single().Difference));
+        Assert.Equal(ImportStatus.Unrecognised, Import(Write("cut.xml", text[..^200])).Status);
+        Assert.Equal(ImportStatus.Unrecognised, Import(Write("other.xml", "<?xml version=\"1.0\"?><note>hello</note>")).Status);
+    }
+
+    [Fact]
+    public void Pending_entries_wait_and_a_batch_gives_its_payments()
+    {
+        const string start = """<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt><Stmt><Acct><Id><Othr><Id>12-345678901</Id></Othr></Id><Svcr><FinInstnId><Nm>Some Bank</Nm></FinInstnId></Svcr></Acct>""";
+        const string pending = """<Ntry><Amt Ccy="SEK">5.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>PDNG</Sts><BookgDt><Dt>2026-01-03</Dt></BookgDt></Ntry>""";
+        const string batch = """
+            <Ntry><Amt Ccy="SEK">30.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><DtTm>2026-01-02T23:30:00+02:00</DtTm></BookgDt><AcctSvcrRef>B1</AcctSvcrRef><NtryDtls>
+            <TxDtls><AmtDtls><TxAmt><Amt Ccy="SEK">10.00</Amt></TxAmt></AmtDtls><RltdPties><Cdtr><Nm>First</Nm></Cdtr></RltdPties></TxDtls>
+            <TxDtls><AmtDtls><TxAmt><Amt Ccy="SEK">20.00</Amt></TxAmt></AmtDtls><RltdPties><Cdtr><Nm>Second</Nm></Cdtr></RltdPties></TxDtls></NtryDtls></Ntry>
+            """;
+        const string end = "</Stmt></BkToCstmrStmt></Document>";
+        var rows = new Camt053Parser().Read(Write("batch.xml", start + pending + batch + end)).Transactions;
+        Assert.Equal([("First", -10m, "B1/1"), ("Second", -20m, "B1/2")], rows.Select(r => (r.Description, r.Amount, r.Reference)));
+        Assert.All(rows, r => Assert.Equal(("Some Bank", "Some Bank …8901", "SEK", new DateOnly(2026, 1, 2)), (r.Bank, r.Account, r.Currency, r.Date)));
+        // Parts that don't add up, in another currency say, leave the entry whole.
+        var whole = new Camt053Parser().Read(Write("whole.xml", start + batch.Replace("20.00", "21.00") + end)).Transactions;
+        Assert.Equal([(-30m, "B1")], whole.Select(r => (r.Amount, r.Reference)));
+    }
+
+    [Fact]
+    public void The_same_month_in_another_kind_of_file_is_not_counted_twice()
+    {
+        // A bank whose CSV and XML call a payment differently, so no id agrees.
+        var rows = new LhvCsvParser().Read(Csv).Transactions;
+        TestWorkspace.Add(_workspace, rows.Select(t => Tx(t.Amount, t.Description, account: "My account", bank: "Example Bank", date: t.Date)).ToArray());
+        var file = Import(Xml02);
+        Assert.Equal((ImportStatus.Repeated, "My account", 5, 5), (file.Status, file.Repeats!.Account, file.Repeats.Rows, _workspace.Rows.Count));
+        new StatementImporter(_workspace).ImportAnyway(file);
+        Assert.Equal(10, _workspace.Rows.Count);
+        new StatementImporter(_workspace).UndoImportAnyway(file);
+        Assert.Equal((ImportStatus.Repeated, 5), (file.Status, _workspace.Rows.Count));
+    }
+
+    // ------------------------------------------------------------------ own accounts
+
+    private static Transaction Of(string account, string iban, string other, decimal amount, int day, string text) =>
+        Tx(amount, text, account: account, bank: account.Split(' ')[0], date: new DateOnly(2026, 1, day)).WithIbans(iban, other);
+
+    [Fact]
+    public void A_payment_to_an_account_that_was_imported_too_is_a_transfer()
+    {
+        TestWorkspace.Add(_workspace, Of("SEB …0001", Seb, Lhv, -50m, 5, "QUIBBLE"), Of("LHV …0001", Lhv, Seb, 50m, 5, "QUIBBLE"), Of("SEB …0001", Seb, "EE000000000000000097", -50m, 6, "QUIBBLE"));
+        Assert.Equal((CategoryTree.OwnAccounts, RowSource.OwnAccount, "T001", false), (_workspace.Row(0).CategoryId, _workspace.Row(0).Source, _workspace.Row(0).PairId, _workspace.Row(0).NeedsReview));
+        Assert.Equal("T001", _workspace.Row(1).PairId);
+        Assert.Null(_workspace.Row(2).CategoryId);
+        // The user's word and a rule both come first.
+        _workspace.SetNotTransfer("r0");
+        Assert.Null(_workspace.Row(0).CategoryId);
+        _workspace.SaveRules([TestWorkspace.Rule("QUIBBLE", CategoryTree.SeedId("Investments", "Investments", "Pension"))]);
+        Assert.Equal(CategoryTree.Investments, _workspace.Row(1).SectionId);
+    }
+
+    [Fact]
+    public void The_other_side_is_a_transfer_too_when_only_one_row_can_be_it()
+    {
+        // Revolut's rows don't name an account, but the statement says which number the account has.
+        TestWorkspace.Add(_workspace, Of("SEB …0001", Seb, Revolut, -50m, 5, "TOP UP"), Of("Revolut", Revolut, "", 50m, 6, "QUIBBLE"), Of("Revolut", Revolut, "", 50m, 25, "QUIBBLE"));
+        Assert.Equal((RowSource.OwnAccount, "T001"), (_workspace.Row(1).Source, _workspace.Row(1).PairId));
+        Assert.Null(_workspace.Row(2).CategoryId);
+    }
+
+    [Fact]
+    public void With_two_rows_it_can_be_the_user_is_asked()
+    {
+        TestWorkspace.Add(_workspace, Of("SEB …0001", Seb, Revolut, -50m, 5, "TOP UP"), Of("Revolut", Revolut, "", 50m, 5, "QUIBBLE"), Of("Revolut", Revolut, "", 50m, 6, "FRIEND EXAMPLE"));
+        Assert.All(new[] { 1, 2 }, i => Assert.Equal((null, true), (_workspace.Row(i).CategoryId, _workspace.Row(i).LikelyTransfer is not null)));
+    }
+
+    [Fact]
+    public void Pairs_go_by_the_account_that_is_named()
+    {
+        var (toLhv, toRevolut) = (Of("SEB …0001", Seb, Lhv, -50m, 5, "a"), Of("SEB …0001", Seb, Revolut, -50m, 5, "b"));
+        var (atRevolut, atLhv) = (Of("Revolut", Revolut, "", 50m, 5, "c"), Of("LHV …0001", Lhv, Seb, 50m, 7, "d"));
+        Transaction[] all = [toLhv, toRevolut, atRevolut, atLhv];
+        var pairs = new TransferMatcher(own: new OwnAccounts(all)).Pair(all);
+        Assert.Equal([(toLhv, atLhv), (toRevolut, atRevolut)], pairs.OrderBy(p => p.Out.Description));
+        Assert.False(new TransferMatcher(own: new OwnAccounts(all)).IsOtherSide(toLhv, atRevolut));
+    }
+
+    [Fact]
+    public void Account_numbers_are_found_in_rows_stored_before_they_were_kept()
+    {
+        using var store = new StateStore(":memory:");
+        var workspace = new Workspace(store);
+        new StatementImporter(workspace).Import(SebSample);
+        var row = workspace.Transactions.First(t => t.CounterpartyIban == Revolut);
+        // As the version before wrote it.
+        var entry = store.Get(new Entry("tx", row.Id, "doc"))!;
+        var older = System.Text.Json.Nodes.JsonNode.Parse(entry)!.AsObject();
+        Assert.True(older.Remove("iban") && older.Remove("otherIban"));
+        store.Apply([new Change("tx", row.Id, "doc", older.ToJsonString(), $"{DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds():D15}-00000-older")]);
+        using var again = new Workspace(store);
+        Assert.Equal((Seb, Revolut), (again.Transaction(row.Id)!.AccountIban, again.Transaction(row.Id)!.CounterpartyIban));
+    }
+
+    [Fact]
+    public void Importing_again_adds_account_numbers_to_rows_without_them()
+    {
+        var rows = new Camt053Parser().Read(Xml02).Transactions;
+        var ids = TransactionId.ForFile(rows);
+        _workspace.AddImport(new ImportRecord("i", "old", "LHV", "", "2026-01-01", "2026-01-31", 5, 5, 0, []), rows.Select((t, i) => t.WithId(ids[i]).WithIbans("", "")));
+        Assert.All(_workspace.Transactions, t => Assert.Equal("", t.AccountIban));
+        Import(Csv);
+        Assert.All(_workspace.Transactions, t => Assert.Equal(Lhv, t.AccountIban));
+        Assert.Equal(5, _workspace.Rows.Count);
+    }
+}

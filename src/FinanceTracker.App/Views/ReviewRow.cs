@@ -190,12 +190,14 @@ public sealed partial class ReviewRow : ObservableObject
         RowSource.Learned => "Learned",
         RowSource.Suggested => "Suggested",
         RowSource.You => "You",
+        RowSource.OwnAccount => "Own account",
         _ => "Rule",
     };
     public string SourceGlyph => Row.Source switch
     {
         RowSource.Learned => "",
         RowSource.Suggested => "",
+        RowSource.OwnAccount => "\uE8AB",
         RowSource.You => "",
         _ => "",
     };

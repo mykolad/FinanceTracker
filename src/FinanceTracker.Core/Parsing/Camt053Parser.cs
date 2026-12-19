@@ -1,0 +1,160 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Xml;
+using System.Xml.Linq;
+using FinanceTracker.Models;
+
+namespace FinanceTracker.Parsing;
+
+/// <summary>
+/// Parses a CAMT.053 statement (ISO 20022), the XML that most European banks can export. Versions differ in small things,
+/// such as a name being one level deeper, so elements are found by name and both places are looked at.
+/// </summary>
+public sealed partial class Camt053Parser : IStatementParser
+{
+    // By the bank part of the BIC. Any other bank goes by the name in the file.
+    private static readonly Dictionary<string, string> Banks = new() { ["LHVB"] = "LHV", ["EEUH"] = "SEB", ["HABA"] = "Swedbank", ["REVO"] = RevolutAccounts.Bank };
+
+    private static readonly XmlReaderSettings Settings = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+
+    public string Bank => "Bank";
+    public string Statement => "XML statement (CAMT.053)";
+    public string FileToExport => "Account statement";
+    public string Covers => "One or more accounts in one file";
+    public string FileFormat => "XML";
+
+    public bool CanParse(string path)
+    {
+        try
+        {
+            using var reader = XmlReader.Create(path, Settings);
+            return reader.MoveToContent() == XmlNodeType.Element && reader.LocalName == "Document" && reader.NamespaceURI.Contains("camt.053", StringComparison.Ordinal);
+        }
+        catch (XmlException)
+        {
+            return false;
+        }
+    }
+
+    public StatementParseResult Read(string path)
+    {
+        using var reader = XmlReader.Create(path, Settings);
+        var transactions = new List<Transaction>();
+        var problems = new List<RowProblem>();
+        var checks = new List<BalanceCheck>();
+        var number = 0;
+        foreach (var statement in XDocument.Load(reader).Root!.All("BkToCstmrStmt", "Stmt"))
+        {
+            var account = statement.One("Acct");
+            var iban = AccountNumber.Iban(account.Text("Id", "IBAN"));
+            var bank = BankName(account.One("Svcr", "FinInstnId"));
+            var label = AccountNumber.Label(bank, iban != "" ? iban : account.Text("Id", "Othr", "Id"));
+            var (first, firstProblem) = (transactions.Count, problems.Count);
+            foreach (var entry in statement.All("Ntry"))
+            {
+                number++;
+                // Not booked yet, so not in the balance either. It comes with a later statement once it is.
+                if (entry.Text("Sts") is "PDNG" or "INFO" or "FUTR" || entry.Text("Sts", "Cd") is "PDNG" or "INFO" or "FUTR")
+                    continue;
+                transactions.AddRange(Rows(entry, number, problems).Select(t => new Transaction
+                {
+                    Date = t.Date, Amount = t.Amount, Currency = t.Currency, Description = t.Description, Counterparty = t.Name, CounterpartyIban = t.Iban, Reference = t.Reference,
+                    Bank = bank, Account = label, AccountIban = iban, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = Raw(entry),
+                }));
+            }
+            if (Balance(statement, "OPBD", "PRCD") is { } opening && Balance(statement, "CLBD") is { } closing && opening.Currency == closing.Currency)
+            {
+                checks.Add(new BalanceCheck(label, closing.Currency, opening.Amount, closing.Amount, transactions.Skip(first).Where(t => t.Currency == closing.Currency).Sum(t => t.Amount))
+                {
+                    HasUnreadRows = problems.Count > firstProblem,
+                });
+            }
+        }
+        return new StatementParseResult(transactions, problems, checks);
+    }
+
+    private sealed record Row(DateOnly Date, decimal Amount, string Currency, string Description, string Name, string Iban, string Reference);
+
+    // Usually one payment. A batch, such as salaries sent together, can list each one, and then those are the rows as long as they add up.
+    private static List<Row> Rows(XElement entry, int number, List<RowProblem> problems)
+    {
+        List<Row> Bad(string field, string value, string hint)
+        {
+            problems.Add(new RowProblem(number, field, value, Raw(entry), hint) { Unit = "Entry" });
+            return [];
+        }
+
+        var day = FirstOf(entry.Text("BookgDt", "Dt"), entry.Text("BookgDt", "DtTm"), entry.Text("ValDt", "Dt"), entry.Text("ValDt", "DtTm"));
+        if (!DateOnly.TryParseExact(day.Length > 10 ? day[..10] : day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            return Bad("date", day, "Expected year-month-day.");
+        if (Money(entry.One("Amt")) is not { } amount)
+            return Bad("amount", entry.Text("Amt"), "Expected a number like 1234.56.");
+        if (Sign(entry) is not { } sign)
+            return Bad("debit/credit mark", entry.Text("CdtDbtInd"), "Expected DBIT or CRDT.");
+
+        var currency = entry.One("Amt")?.Attribute("Ccy")?.Value is { Length: > 0 } code ? code : "EUR";
+        var details = entry.All("NtryDtls", "TxDtls").ToList();
+        var reference = FirstOf(entry.Text("AcctSvcrRef"), entry.Text("NtryRef"));
+        Row Of(XElement? payment, decimal value, string id)
+        {
+            // Who is on the other side depends on the way the money went.
+            var other = value < 0 ? "Cdtr" : "Dbtr";
+            var parties = payment.One("RltdPties");
+            var name = FirstOf(parties.Text(other, "Pty", "Nm"), parties.Text(other, "Nm"), parties.Text("Ultmt" + other, "Pty", "Nm"), parties.Text("Ultmt" + other, "Nm"));
+            var text = FirstOf(string.Join(" ", payment.All("RmtInf", "Ustrd").Select(e => e.Value)), payment.Text("AddtlTxInf"), entry.Text("AddtlNtryInf"), payment.Text("RmtInf", "Strd", "CdtrRefInf", "Ref"), name);
+            return new Row(date, value, currency, Spaces().Replace(text, " ").Trim(), Spaces().Replace(name, " ").Trim(), AccountNumber.Iban(parties.Text(other + "Acct", "Id", "IBAN")), id);
+        }
+
+        if (details.Count > 1)
+        {
+            var parts = details.Select(d => (Payment: d, Amount: (Money(d.One("Amt")) ?? Money(d.One("AmtDtls", "TxAmt", "Amt"))) * (Sign(d) ?? sign))).ToList();
+            if (parts.All(p => p.Amount is not null) && parts.Sum(p => p.Amount) == amount * sign)
+                return parts.Select((p, i) => Of(p.Payment, p.Amount!.Value, FirstOf(p.Payment.Text("Refs", "AcctSvcrRef") is var own && own != reference ? own : "", $"{reference}/{i + 1}"))).ToList();
+        }
+        return [Of(details.FirstOrDefault(), amount * sign, FirstOf(reference, details.FirstOrDefault().Text("Refs", "AcctSvcrRef")))];
+    }
+
+    private static int? Sign(XElement element) => element.Text("CdtDbtInd") switch { "DBIT" => -1, "CRDT" => 1, _ => null };
+
+    private static decimal? Money(XElement? element) =>
+        decimal.TryParse(element?.Value, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ? amount : null;
+
+    private static (decimal Amount, string Currency)? Balance(XElement statement, params string[] kinds)
+    {
+        foreach (var kind in kinds)
+        {
+            if (statement.All("Bal").FirstOrDefault(b => b.Text("Tp", "CdOrPrtry", "Cd") == kind) is { } found && Money(found.One("Amt")) is { } amount && Sign(found) is { } sign)
+                return (amount * sign, found.One("Amt")!.Attribute("Ccy")?.Value ?? "EUR");
+        }
+        return null;
+    }
+
+    private static string BankName(XElement? institution)
+    {
+        var bic = FirstOf(institution.Text("BICFI"), institution.Text("BIC"));
+        return bic.Length >= 4 && Banks.TryGetValue(bic[..4].ToUpperInvariant(), out var known) ? known : FirstOf(institution.Text("Nm"), bic, "Bank");
+    }
+
+    // As in the file, less the namespace that would otherwise be repeated in every row.
+    private static string Raw(XElement entry) => Namespace().Replace(entry.ToString(SaveOptions.DisableFormatting), "");
+
+    private static string FirstOf(params string[] texts) => texts.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))?.Trim() ?? "";
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Spaces();
+
+    [GeneratedRegex(@"\sxmlns(:\w+)?=""[^""]*""")]
+    private static partial Regex Namespace();
+}
+
+/// <summary>Elements by their name alone: the namespace has the version in it.</summary>
+internal static class XmlPaths
+{
+    public static IEnumerable<XElement> All(this XElement? element, params string[] path) =>
+        path.Aggregate(element is null ? [] : (IEnumerable<XElement>)[element], (found, name) => found.SelectMany(e => e.Elements().Where(c => c.Name.LocalName == name)));
+
+    public static XElement? One(this XElement? element, params string[] path) => element.All(path).FirstOrDefault();
+
+    /// <summary>Its text, or "". An element with others in it has none of its own.</summary>
+    public static string Text(this XElement? element, params string[] path) => element.One(path) is { HasElements: false } found ? found.Value.Trim() : "";
+}

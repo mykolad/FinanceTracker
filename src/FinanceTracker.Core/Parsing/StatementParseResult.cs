@@ -17,7 +17,12 @@ public sealed record StatementParseResult(
 /// <param name="Hint">What was expected, or empty.</param>
 public sealed record RowProblem(int Line, string Field, string BadValue, string RawLine, string Hint = "")
 {
-    public string Message => $"Line {Line}: {Field} '{BadValue}' could not be read, row skipped.";
+    /// <summary>What <paramref name="Line"/> counts. In XML a payment has no line of its own.</summary>
+    public string Unit { get; init; } = "Line";
+
+    public string Place => $"{Unit} {Line}";
+
+    public string Message => $"{Place}: {Field} '{BadValue}' could not be read, row skipped.";
 
     public static RowProblem BadDate(int line, string value, string raw, string expected)
     {

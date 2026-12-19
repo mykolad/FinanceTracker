@@ -14,7 +14,7 @@ public sealed record AcceptedDifference(string Account, string Currency, decimal
 public sealed record ImportRecord(string Id, string FileName, string Bank, string ImportedAt, string From, string To,
     int Rows, int NewRows, int SkippedRows, List<AcceptedDifference> Differences);
 
-public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, NeedsAccount, Unrecognised, Unreadable }
+public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, NeedsAccount, Unrecognised, Unreadable, Repeated }
 
 /// <summary>A file on the Import screen: what was found in it and what became of it.</summary>
 public sealed class ImportedFile
@@ -43,7 +43,10 @@ public sealed class ImportedFile
     /// <summary>Set once the rows are in: takes the import back.</summary>
     public UndoStep? Undo { get; internal set; }
 
-    /// <summary>Imported although its balances don't add up.</summary>
+    /// <summary>Set when the same payments came in before from another kind of statement.</summary>
+    public RepeatedStatement? Repeats { get; init; }
+
+    /// <summary>Imported although its balances don't add up, or its payments seem to be there already.</summary>
     public bool WasForced { get; internal set; }
 
     public IReadOnlyList<string> Accounts => Rows.Select(r => r.Account).Distinct().ToList();
@@ -107,7 +110,7 @@ public sealed class StatementImporter(Workspace workspace)
         }
         if (file.Undo is { } undo)
             workspace.Undo(undo, kept, others.Select(f => f.Undo!).ToList());
-        (file.Undo, file.WasForced, file.Status, file.NewRowIds, file.StoredRowIds) = (null, false, ImportStatus.Blocked, [], []);
+        (file.Undo, file.WasForced, file.Status, file.NewRowIds, file.StoredRowIds) = (null, false, file.Repeats is null ? ImportStatus.Blocked : ImportStatus.Repeated, [], []);
     }
 
     public ImportedFile Read(string path, string? account = null)
@@ -139,16 +142,25 @@ public sealed class StatementImporter(Workspace workspace)
             // Right bank, but not one row in it: more likely a changed layout than an empty month.
             if (rows.Count == 0 && result.Problems.Count == 0 && !result.FailedChecks.Any())
                 return Unrecognised(path, ImportStatus.Unrecognised);
+            var repeats = result.FailedChecks.Any() ? null : RepeatedStatement.Find(rows, workspace.Transactions);
             return new ImportedFile
             {
                 Path = path,
-                Bank = parser.Bank,
+                // A standard format is of the bank that the file names.
+                Bank = rows.FirstOrDefault()?.Bank ?? parser.Bank,
                 Result = result,
                 Rows = rows,
+                Repeats = repeats,
                 DuplicateRows = rows.Count(r => workspace.HasTransaction(r.Id)),
                 Status = result.FailedChecks.Any() ? ImportStatus.Blocked
+                    : repeats is not null ? ImportStatus.Repeated
                     : result.Problems.Count > 0 ? ImportStatus.ImportedWithWarnings : ImportStatus.Imported,
             };
+        }
+        catch (System.Xml.XmlException)
+        {
+            // Cut off in the middle, or changed by hand.
+            return Unrecognised(path, ImportStatus.Unrecognised);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -163,7 +175,8 @@ public sealed class StatementImporter(Workspace workspace)
         {
             Path = path,
             Status = status,
-            FirstLine = lines.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "",
+            // XML is often a single line.
+            FirstLine = lines.FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) is { } first ? first[..Math.Min(first.Length, 500)] : "",
             LineCount = lines.Count,
         };
     }
@@ -196,6 +209,10 @@ public sealed class StatementImporter(Workspace workspace)
         // the row first came in is added to it, and one that was wrong is replaced.
         var completed = file.Rows.Where(r => r is { BalanceAfter: not null, IsDoubtful: false } && workspace.Transaction(r.Id) is { } known
             && (known.BalanceAfter != r.BalanceAfter || known.IsDoubtful));
-        file.Undo = workspace.AddImport(record, fresh.Concat(completed));
+        // So are account numbers, for rows from before the app kept them.
+        var completedIds = (completed = completed.ToList()).Select(r => r.Id).ToHashSet();
+        var numbered = file.Rows.Where(r => !completedIds.Contains(r.Id)).Select(r => (Row: r, Known: workspace.Transaction(r.Id)))
+            .Where(r => r.Known is { AccountIban: "", CounterpartyIban: "" } && (r.Row.AccountIban != "" || r.Row.CounterpartyIban != "")).Select(r => r.Known!.WithIbans(r.Row.AccountIban, r.Row.CounterpartyIban));
+        file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
     }
 }

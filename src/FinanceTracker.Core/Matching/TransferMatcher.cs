@@ -28,8 +28,10 @@ public sealed class TransferMatcher
     /// false pairings between unrelated round amounts.
     /// </summary>
     private readonly int _windowDays;
+    private readonly OwnAccounts _own;
 
-    public TransferMatcher(int windowDays = 5) => _windowDays = windowDays;
+    /// <param name="own">The user's accounts by number, for statements that say which account is on the other side.</param>
+    public TransferMatcher(int windowDays = 5, OwnAccounts? own = null) => (_windowDays, _own) = (windowDays, own ?? new OwnAccounts([]));
 
     public MatchResult Match(IReadOnlyList<Transaction> transactions)
     {
@@ -64,18 +66,23 @@ public sealed class TransferMatcher
             var incoming = group.Where(t => t.Amount > 0).OrderBy(t => t.Date).ToList();
             var taken = new HashSet<Transaction>();
 
-            foreach (var left in outgoing)
+            // Those that name each other's account first, so none of them loses its other side to one that only has the same amount.
+            foreach (var isNamed in (bool[])[true, false])
             {
-                var candidate = incoming
-                    .Where(r => !taken.Contains(r) && IsOtherSide(left, r))
-                    .OrderBy(r => Math.Abs(r.Date.DayNumber - left.Date.DayNumber))
-                    .FirstOrDefault();
+                foreach (var left in outgoing)
+                {
+                    var candidate = taken.Contains(left) ? null : incoming
+                        .Where(r => !taken.Contains(r) && IsOtherSide(left, r) && (!isNamed || _own.Names(left, r) || _own.Names(r, left)))
+                        .OrderBy(r => Math.Abs(r.Date.DayNumber - left.Date.DayNumber))
+                        .FirstOrDefault();
 
-                if (candidate is null)
-                    continue;
+                    if (candidate is null)
+                        continue;
 
-                taken.Add(candidate);
-                pairs.Add((left, candidate));
+                    taken.Add(left);
+                    taken.Add(candidate);
+                    pairs.Add((left, candidate));
+                }
             }
         }
         return pairs;
@@ -84,7 +91,7 @@ public sealed class TransferMatcher
     /// <summary>Whether two rows could be the two sides of one transfer.</summary>
     public bool IsOtherSide(Transaction a, Transaction b) =>
         a.Amount == -b.Amount && a.Currency == b.Currency && a.Account != b.Account
-        && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays;
+        && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays && !_own.Contradict(a, b);
 }
 
 public sealed record MatchResult(int Pairs, decimal MatchedTotal, IReadOnlyList<Transaction> Unmatched)

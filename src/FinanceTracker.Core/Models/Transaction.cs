@@ -16,6 +16,12 @@ public sealed class Transaction
 
     public required string Bank { get; init; }
     public required string Account { get; init; }
+    /// <summary>The account's number, and the one on the other side, where the statement gives them. "" otherwise.</summary>
+    public string AccountIban { get => _accountIban; init => _accountIban = value; }
+    private string _accountIban = "";
+    public string CounterpartyIban { get => _counterpartyIban; init => _counterpartyIban = value; }
+    private string _counterpartyIban = "";
+
     public required string Description { get; init; }
     public string Counterparty { get; init; } = "";
     public required decimal Amount { get; init; }
@@ -82,6 +88,13 @@ public sealed class Transaction
     {
         var copy = (Transaction)MemberwiseClone();
         copy._isDoubtful = true;
+        return copy;
+    }
+
+    public Transaction WithIbans(string account, string counterparty)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        (copy._accountIban, copy._counterpartyIban) = (account, counterparty);
         return copy;
     }
 

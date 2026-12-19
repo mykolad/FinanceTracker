@@ -30,13 +30,15 @@ public static class LedgerBuilder
         var matcher = new RuleMatcher();
         var categoryRules = Compile(input.Rules, RuleKind.Category);
         var tagRules = Compile(input.Rules, RuleKind.Tag);
+        var own = new OwnAccounts(input.Transactions);
         var rows = input.Transactions
-            .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules))
+            .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own))
             .ToList();
-        ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules),
+        FileOtherSides(rows, input, own);
+        ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
-        PairTransfers(rows);
-        FindLikelyTransfers(rows, input);
+        PairTransfers(rows, own);
+        FindLikelyTransfers(rows, input, own);
         return rows;
     }
 
@@ -113,7 +115,7 @@ public static class LedgerBuilder
         rules.Where(r => r.Kind == kind).OrderBy(r => r.Order).ThenBy(r => r.Id, StringComparer.Ordinal);
 
     private static LedgerRow Classify(Transaction tx, LedgerInput input, RuleMatcher matcher,
-        List<CompiledRule> categoryRules, List<CompiledRule> tagRules)
+        List<CompiledRule> categoryRules, List<CompiledRule> tagRules, OwnAccounts own)
     {
         var tree = input.Tree;
         var assignment = input.Assignments.GetValueOrDefault(tx.Id, Assignment.None);
@@ -146,6 +148,11 @@ public static class LedgerBuilder
                 reason = $"{(rule.Learned ? "Learned rule" : "Rule")} '{rule.Name}'{(refunded is null ? "" : ", as money back")}";
                 if (categoryId is not null)
                     source = rule.Learned ? RowSource.Learned : RowSource.Rule;
+            }
+            // The bank says whose account it is. Rules come first all the same: a move to savings can be an investment.
+            else if (!assignment.NotTransfer && own.OtherSide(tx) is { } account && tree.Leaf(CategoryTree.OwnAccounts) is not null)
+            {
+                (categoryId, source, reason) = (CategoryTree.OwnAccounts, RowSource.OwnAccount, $"The statement names {account} on the other side, which is your account too.");
             }
             else if (assignment.Suggestion is { } suggestion && !suggestion.IsOnlyAHint(tree))
             {
@@ -214,13 +221,55 @@ public static class LedgerBuilder
         return (categoryId is null ? null : tree.DefaultTag(categoryId), null);
     }
 
+    /// <summary>
+    /// The other side of a transfer, in a statement that doesn't name accounts itself, such as Revolut's. One side names this
+    /// very account and the same amount is there within days, so it is the same money, as long as there is only one row it can be.
+    /// </summary>
+    private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
+    {
+        if (input.Tree.Leaf(CategoryTree.OwnAccounts) is null)
+            return;
+        var matcher = new TransferMatcher(own: own);
+        var byAccount = rows.Select((r, i) => (Row: r, Index: i)).Where(r => own.NumberOf(r.Row.Tx) != "").ToLookup(r => (own.NumberOf(r.Row.Tx), r.Row.Tx.Amount, r.Row.Tx.Currency));
+        foreach (var legs in rows.Where(r => r.IsTransfer && own.OtherSide(r.Tx) is not null).GroupBy(r => (r.Tx.CounterpartyIban, -r.Tx.Amount, r.Tx.Currency)).ToList())
+        {
+            var left = byAccount[legs.Key].ToList();
+            var found = new List<(LedgerRow Leg, int Index)>();
+            foreach (var leg in legs.OrderBy(l => l.Tx.Date))
+            {
+                if (left.Where(r => matcher.IsOtherSide(leg.Tx, r.Row.Tx)).OrderBy(r => Math.Abs(r.Row.Tx.Date.DayNumber - leg.Tx.Date.DayNumber)).Select(r => ((LedgerRow, int)?)r).FirstOrDefault() is not { } other)
+                    continue;
+                left.Remove(other);
+                found.Add((leg, other.Item2));
+            }
+            // With one row too many, such as a friend's payment of the same amount, the user has to say which it is.
+            foreach (var (leg, index) in found.Where(f => !left.Any(r => matcher.IsOtherSide(f.Leg.Tx, r.Row.Tx))))
+            {
+                var row = rows[index];
+                if (row is { Source: RowSource.None or RowSource.Suggested, RuleName: "", IsLeftOpen: false, IsSplit: false } && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer)
+                    rows[index] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Tx.Account} sent or got the same amount on {leg.Tx.Date:d MMM}, and names this account."), input);
+            }
+        }
+    }
+
+    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input)
+    {
+        var filed = new LedgerRow
+        {
+            Tx = row.Tx, CategoryId = CategoryTree.OwnAccounts, SectionId = CategoryTree.Transfers, Source = RowSource.OwnAccount, Reason = reason,
+            DecidedAt = row.DecidedAt, IsReviewed = row.IsReviewed, Suggestion = row.Suggestion, Events = row.Events,
+        };
+        filed.Parts = PartsOf(filed, input);
+        return filed;
+    }
+
     // Only rows filed as transfers may pair: two unrelated payments of the same round amount are
     // common in a month, and they would match each other.
-    private static void PairTransfers(List<LedgerRow> rows)
+    private static void PairTransfers(List<LedgerRow> rows, OwnAccounts own)
     {
         var transfers = rows.Where(r => r.IsTransfer).ToDictionary(r => r.Tx);
         var number = 0;
-        foreach (var (left, right) in new TransferMatcher().Pair(transfers.Keys.ToList()).OrderBy(p => p.Out.Date))
+        foreach (var (left, right) in new TransferMatcher(own: own).Pair(transfers.Keys.ToList()).OrderBy(p => p.Out.Date))
         {
             var (a, b) = (transfers[left], transfers[right]);
             a.PairId = b.PairId = $"T{++number:D3}";
@@ -230,13 +279,13 @@ public static class LedgerBuilder
 
     // A row nobody has filed whose exact amount arrived in, or left, another account is only ever
     // offered as a transfer. Filing it would silently take a real payment out of spending.
-    private static void FindLikelyTransfers(List<LedgerRow> rows, LedgerInput input)
+    private static void FindLikelyTransfers(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
     {
         var open = rows.Where(r => r is { CategoryId: null, IsSplit: false }
             && !input.Assignments.GetValueOrDefault(r.Id, Assignment.None).NotTransfer).ToList();
         if (open.Count == 0)
             return;
-        var matcher = new TransferMatcher();
+        var matcher = new TransferMatcher(own: own);
         var candidates = rows.Where(r => r.IsOneSided).Concat(open).ToLookup(r => Math.Abs(r.Tx.Amount));
         foreach (var row in open)
         {

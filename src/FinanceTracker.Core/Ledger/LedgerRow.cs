@@ -4,7 +4,8 @@ using FinanceTracker.Suggestions;
 
 namespace FinanceTracker.Ledger;
 
-public enum RowSource { None, Rule, Learned, Suggested, You }
+/// <summary>What filed a row. OwnAccount: the statement names another account of the user on the other side.</summary>
+public enum RowSource { None, Rule, Learned, Suggested, You, OwnAccount }
 
 /// <summary>One line of a split transaction.</summary>
 public sealed record SplitLine(string? CategoryId, string? Tag, decimal Amount)

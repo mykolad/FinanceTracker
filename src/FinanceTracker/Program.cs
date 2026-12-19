@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using FinanceTracker.Categorization;
 using FinanceTracker.Excel;
+using FinanceTracker.Importing;
 using FinanceTracker.Matching;
 using FinanceTracker.Models;
 using FinanceTracker.Parsing;
@@ -35,18 +36,18 @@ if (!Directory.Exists(inputDir))
     // than erroring, and tell the user what to do next.
     Directory.CreateDirectory(inputDir);
     Console.Error.WriteLine($"Created {inputDir}");
-    Console.Error.WriteLine("Drop your SEB / Revolut CSV exports there and run again.");
+    Console.Error.WriteLine("Drop your bank statements (CSV or XML) there and run again.");
     return 1;
 }
 
-var files = Directory.GetFiles(inputDir, "*.csv", SearchOption.TopDirectoryOnly);
+string[] files = [.. Directory.GetFiles(inputDir, "*.csv"), .. Directory.GetFiles(inputDir, "*.xml")];
 if (files.Length == 0)
 {
-    Console.Error.WriteLine($"No .csv files in {inputDir}. Drop your SEB / Revolut exports there and re-run.");
+    Console.Error.WriteLine($"No .csv or .xml files in {inputDir}. Drop your bank statements there and re-run.");
     return 1;
 }
 
-IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser()];
+IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new Camt053Parser()];
 
 var transactions = new List<Transaction>();
 var known = new Dictionary<string, Transaction>();
@@ -81,10 +82,15 @@ foreach (var file in files.OrderBy(f => f))
         var first = known[copy.Id];
         transactions[transactions.IndexOf(first)] = known[copy.Id] = first.WithBalance(copy.BalanceAfter!.Value);
     }
+    if (RepeatedStatement.Find(parsed, known.Values) is { } repeats)
+    {
+        Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: {repeats.Rows} of its payments are in {repeats.Account} already, from another file");
+        continue;
+    }
     parsed = parsed.Where(t => known.TryAdd(t.Id, t)).ToList();
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
-    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
+    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parsed.FirstOrDefault()?.Bank ?? parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
     foreach (var problem in result.Problems)
         Console.WriteLine($"     !  {problem.Message}");
     foreach (var check in result.FailedChecks)
@@ -136,12 +142,20 @@ var ordered = transactions.OrderBy(t => t.Date).ThenBy(t => t.Bank).ThenBy(t => 
 var outputPath = GetOption("--output") ?? DefaultOutputPath();
 categorizer.Apply(ordered);
 
+// A payment to an account whose own statement is here too stayed with the user: the bank names the account. Rules come first.
+var own = new OwnAccounts(ordered);
+if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var kinds) && kinds.Contains("Between own accounts"))
+{
+    foreach (var tx in ordered.Where(t => t.Category == Categorizer.UncategorizedCategory && t.MatchedRule == "" && own.OtherSide(t) is not null))
+        (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Own account");
+}
+
 // Tagging runs second on purpose: tag rules match on the category assigned above.
 new Tagger(tagsConfig.Rules, tagsConfig.DefaultTag).Apply(ordered);
 
 // Pair the two legs of each internal transfer. Runs last: it only considers rows
 // the Categorizer marked Internal.
-var transfers = new TransferMatcher().Match(ordered);
+var transfers = new TransferMatcher(own: own).Match(ordered);
 
 WarnAboutUnknownCategories(ordered, categoriesConfig);
 WarnAboutUnknownTags(ordered, tagsConfig);
