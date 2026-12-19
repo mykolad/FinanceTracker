@@ -40,7 +40,7 @@ public sealed record ExpectedPayment(DateOnly Date, RepeatPayment Payment, bool 
         var (end, last) = (workspace.Repeats.End, new DateOnly(month.Year, month.Month, 1).AddMonths(1).AddDays(-1));
         IEnumerable<ExpectedPayment> Of(RepeatPayments found, bool isIncome) => found.Active.Where(p => p.Currency == workspace.BaseCurrency && (tag is null || p.Tag == tag))
             // One that is a few days late is expected the day after the statements end, as no day before that can have it.
-            .SelectMany(p => p.Expected(new(month.Year, month.Month, 1), last).Where(d => d > end || (p.State != RepeatState.NotSeen && d > p.Latest.Date))
+            .SelectMany(p => p.Expected(new(month.Year, month.Month, 1), last).Where(d => d > end || (p.State != RepeatState.NotSeen && d >= p.Next))
                 .Select(d => new ExpectedPayment(d > end ? d : end.AddDays(1), p, isIncome)));
         return Of(workspace.Repeats, false).Concat(tag is null ? Of(workspace.RepeatIncome, true) : []).Where(e => e.Date <= last).OrderBy(e => e.Date).ThenByDescending(e => e.Payment.Amount).ToList();
     }
