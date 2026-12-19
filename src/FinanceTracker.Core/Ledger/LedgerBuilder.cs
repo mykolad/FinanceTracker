@@ -221,34 +221,16 @@ public static class LedgerBuilder
         return (categoryId is null ? null : tree.DefaultTag(categoryId), null);
     }
 
-    /// <summary>
-    /// The other side of a transfer, in a statement that doesn't name accounts itself, such as Revolut's. One side names this
-    /// very account and the same amount is there within days, so it is the same money, as long as there is only one row it can be.
-    /// </summary>
     private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
     {
         if (input.Tree.Leaf(CategoryTree.OwnAccounts) is null)
             return;
-        var matcher = new TransferMatcher(own: own);
-        var byAccount = rows.Select((r, i) => (Row: r, Index: i)).Where(r => own.NumberOf(r.Row.Tx) != "").ToLookup(r => (own.NumberOf(r.Row.Tx), r.Row.Tx.Amount, r.Row.Tx.Currency));
-        foreach (var legs in rows.Where(r => r.IsTransfer && own.OtherSide(r.Tx) is not null).GroupBy(r => (r.Tx.CounterpartyIban, -r.Tx.Amount, r.Tx.Currency)).ToList())
+        bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || (row.IsUserCategory && !row.IsTransfer);
+        var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
+        foreach (var (leg, other) in OtherSides.Find(rows.Where(r => r.IsTransfer).Select(r => r.Tx).ToList(), rows.Where(r => !IsRuledOut(r)).Select(r => r.Tx).ToList(), own))
         {
-            var left = byAccount[legs.Key].ToList();
-            var found = new List<(LedgerRow Leg, int Index)>();
-            foreach (var leg in legs.OrderBy(l => l.Tx.Date))
-            {
-                if (left.Where(r => matcher.IsOtherSide(leg.Tx, r.Row.Tx)).OrderBy(r => Math.Abs(r.Row.Tx.Date.DayNumber - leg.Tx.Date.DayNumber)).Select(r => ((LedgerRow, int)?)r).FirstOrDefault() is not { } other)
-                    continue;
-                left.Remove(other);
-                found.Add((leg, other.Item2));
-            }
-            // With one row too many, such as a friend's payment of the same amount, the user has to say which it is.
-            foreach (var (leg, index) in found.Where(f => !left.Any(r => matcher.IsOtherSide(f.Leg.Tx, r.Row.Tx))))
-            {
-                var row = rows[index];
-                if (row is { Source: RowSource.None or RowSource.Suggested, RuleName: "", IsLeftOpen: false, IsSplit: false } && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer)
-                    rows[index] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Tx.Account} sent or got the same amount on {leg.Tx.Date:d MMM}, and names this account."), input);
-            }
+            if (rows[index[other]] is { Source: RowSource.None or RowSource.Suggested, RuleName: "", IsLeftOpen: false, IsSplit: false } row)
+                rows[index[other]] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);
         }
     }
 

@@ -113,7 +113,9 @@ public sealed class LhvTests : IDisposable
         Assert.All(rows, r => Assert.Equal(("Some Bank", "Some Bank …8901", "SEK", new DateOnly(2026, 1, 2)), (r.Bank, r.Account, r.Currency, r.Date)));
         // Parts that don't add up, in another currency say, leave the entry whole.
         var whole = new Camt053Parser().Read(Write("whole.xml", start + batch.Replace("20.00", "21.00") + end)).Transactions;
-        Assert.Equal([(-30m, "B1")], whole.Select(r => (r.Amount, r.Reference)));
+        Assert.Equal([(-30m, "B1", "Batch of 2 payments", "")], whole.Select(r => (r.Amount, r.Reference, r.Description, r.Counterparty)));
+        var foreign = new Camt053Parser().Read(Write("foreign.xml", start + batch.Replace("<TxAmt><Amt Ccy=\"SEK\">", "<TxAmt><Amt Ccy=\"USD\">") + end)).Transactions;
+        Assert.Equal([(-30m, "SEK")], foreign.Select(r => (r.Amount, r.Currency)));
     }
 
     [Fact]
@@ -128,6 +130,46 @@ public sealed class LhvTests : IDisposable
         Assert.Equal(10, _workspace.Rows.Count);
         new StatementImporter(_workspace).UndoImportAnyway(file);
         Assert.Equal((ImportStatus.Repeated, 5), (file.Status, _workspace.Rows.Count));
+    }
+
+    [Fact]
+    public void Another_account_with_the_same_amounts_is_not_a_repeat()
+    {
+        var xml = File.ReadAllText(Xml02);
+        Import(Csv);
+        Assert.Equal((ImportStatus.Imported, 5), (Import(Write("second.xml", xml.Replace(Lhv, "EE007700000000000002"))) is var f ? f.Status : default, f.NewRowIds.Count));
+    }
+
+    [Fact]
+    public void Revoluts_XML_after_its_CSV_is_a_repeat()
+    {
+        var rows = new LhvCsvParser().Read(Csv).Transactions;
+        TestWorkspace.Add(_workspace, rows.Select(t => Tx(t.Amount, t.Description, account: "Personal Account (EUR)", bank: "Revolut", date: t.Date)).ToArray());
+        Assert.Equal(ImportStatus.Repeated, Import(Write("revolut.xml", File.ReadAllText(Xml02).Replace("LHVBEE22", "REVOLT21"))).Status);
+    }
+
+    [Fact]
+    public void A_blank_line_does_not_upset_the_search_for_the_format()
+    {
+        Assert.False(new LhvCsvParser().CanParse(Write("blank.csv", "\n\na;b")));
+        Assert.Equal(("LHV", 5), (Import(Write("blank.xml", File.ReadAllText(Xml02).Replace("?><Document", "?>\n\n<Document"))) is var f ? f.Bank : "", f.Rows.Count));
+    }
+
+    [Fact]
+    public void What_a_newer_version_stored_with_a_row_survives_a_new_import()
+    {
+        using var store = new StateStore(":memory:");
+        var workspace = new Workspace(store);
+        var rows = new LhvCsvParser().Read(Csv).Transactions;
+        var id = TransactionId.ForFile(rows)[0];
+        workspace.AddImport(new ImportRecord("i", "old", "LHV", "", "2026-01-01", "2026-01-31", 1, 1, 0, []), [rows[0].WithId(id).WithIbans("", "")]);
+        var newer = System.Text.Json.Nodes.JsonNode.Parse(store.Get(new Entry("tx", id, "doc"))!)!.AsObject();
+        newer["purpose"] = "SALA";
+        store.Apply([new Change("tx", id, "doc", newer.ToJsonString(), $"{DateTimeOffset.UtcNow.AddSeconds(1).ToUnixTimeMilliseconds():D15}-00000-newer")]);
+        using var again = new Workspace(store);
+        new StatementImporter(again).Import(Csv);
+        Assert.Equal(Lhv, again.Transaction(id)!.AccountIban);
+        Assert.Contains("\"purpose\":\"SALA\"", store.Get(new Entry("tx", id, "doc")));
     }
 
     // ------------------------------------------------------------------ own accounts
@@ -163,6 +205,21 @@ public sealed class LhvTests : IDisposable
     {
         TestWorkspace.Add(_workspace, Of("SEB …0001", Seb, Revolut, -50m, 5, "TOP UP"), Of("Revolut", Revolut, "", 50m, 5, "QUIBBLE"), Of("Revolut", Revolut, "", 50m, 6, "FRIEND EXAMPLE"));
         Assert.All(new[] { 1, 2 }, i => Assert.Equal((null, true), (_workspace.Row(i).CategoryId, _workspace.Row(i).LikelyTransfer is not null)));
+    }
+
+    [Fact]
+    public void A_row_too_many_leaves_all_open_until_the_user_rules_it_out()
+    {
+        Transaction In(int day) => Of("Revolut", Revolut, "", 50m, day, "QUIBBLE " + day);
+        Transaction Out(int day) => Of("SEB …0001", Seb, Revolut, -50m, day, "TOP UP");
+        // Days 6 and 11 could be the two that arrived, so day 1 isn't certain.
+        TestWorkspace.Add(_workspace, Out(1), Out(6), In(1), In(6), In(11));
+        Assert.All(new[] { 2, 3, 4 }, i => Assert.Null(_workspace.Row(i).CategoryId));
+        _workspace.SetNotTransfer("r4");
+        Assert.All(new[] { 2, 3 }, i => Assert.Equal(RowSource.OwnAccount, _workspace.Row(i).Source));
+        // As many as were sent: all of them are, whichever goes with which.
+        Transaction[] legs = [Out(1), Out(6)], rows = [In(5), In(6)];
+        Assert.Equal(rows, OtherSides.Find(legs, rows, new OwnAccounts([.. legs, .. rows])).Select(p => p.Other).OrderBy(t => t.Date));
     }
 
     [Fact]

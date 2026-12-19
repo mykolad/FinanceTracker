@@ -500,6 +500,10 @@ public sealed partial class Workspace : IDisposable
         decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw,
         string? BookedAt = null, bool? Doubtful = null, string? Iban = null, string? OtherIban = null)
     {
+        /// <summary>What a newer version of the app, on another PC, stored with the row. Kept when this one writes it again.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; init; }
+
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
             t.SourceFile, t.SourceLine, t.RawLine, t.BookedAt?.ToString("s", CultureInfo.InvariantCulture), t.IsDoubtful ? true : null,

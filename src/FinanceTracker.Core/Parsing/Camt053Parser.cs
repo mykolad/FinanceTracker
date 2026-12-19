@@ -107,9 +107,14 @@ public sealed partial class Camt053Parser : IStatementParser
 
         if (details.Count > 1)
         {
-            var parts = details.Select(d => (Payment: d, Amount: (Money(d.One("Amt")) ?? Money(d.One("AmtDtls", "TxAmt", "Amt"))) * (Sign(d) ?? sign))).ToList();
+            // Only in the currency of the account. What was sent in another one says nothing about what was booked.
+            decimal? Booked(XElement? value) => (value?.Attribute("Ccy")?.Value ?? currency) == currency ? Money(value) : null;
+            var parts = details.Select(d => (Payment: d, Amount: (Booked(d.One("Amt")) ?? Booked(d.One("AmtDtls", "TxAmt", "Amt"))) * (Sign(d) ?? sign))).ToList();
             if (parts.All(p => p.Amount is not null) && parts.Sum(p => p.Amount) == amount * sign)
                 return parts.Select((p, i) => Of(p.Payment, p.Amount!.Value, FirstOf(p.Payment.Text("Refs", "AcctSvcrRef") is var own && own != reference ? own : "", $"{reference}/{i + 1}"))).ToList();
+            // Whoever is named in one of the payments isn't who got all of it.
+            var batch = Of(null, amount * sign, reference);
+            return [batch.Description != "" ? batch : batch with { Description = $"Batch of {details.Count} payments" }];
         }
         return [Of(details.FirstOrDefault(), amount * sign, FirstOf(reference, details.FirstOrDefault().Text("Refs", "AcctSvcrRef")))];
     }

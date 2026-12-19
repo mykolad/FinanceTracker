@@ -22,8 +22,7 @@ public sealed record RepeatedStatement(string Account, int Rows)
         var others = stored.Where(t => !ids.Contains(t.Id)).GroupBy(t => (t.Account, t.Currency)).ToList();
         foreach (var account in rows.Where(r => !known.Contains(r.Id)).GroupBy(r => (r.Account, r.Currency)))
         {
-            // Revolut's two layouts have the same rows on purpose, and only one of them counts (RevolutAccounts.Pair).
-            foreach (var other in others.Where(o => o.Key.Currency == account.Key.Currency && !(account.First().Bank == RevolutAccounts.Bank && o.First().Bank == RevolutAccounts.Bank)))
+            foreach (var other in others.Where(o => o.Key.Currency == account.Key.Currency && !ArePaired(account.First(), o.First()) && !AreOtherAccounts(account, o)))
             {
                 var (from, to) = (other.Min(t => t.Date), other.Max(t => t.Date));
                 var fresh = account.Where(r => r.Date >= from && r.Date <= to).ToList();
@@ -34,5 +33,16 @@ public sealed record RepeatedStatement(string Account, int Rows)
             }
         }
         return null;
+    }
+
+    // Revolut's two CSV layouts have the same rows on purpose, and only one of them counts (RevolutAccounts.Pair). Its XML has no part in that.
+    private static bool ArePaired(Transaction a, Transaction b) =>
+        new[] { a, b }.All(t => t.Bank == RevolutAccounts.Bank && !t.RawLine.StartsWith('<'));
+
+    // Two accounts can get the same amounts on the same days, but not under one number.
+    private static bool AreOtherAccounts(IEnumerable<Transaction> a, IEnumerable<Transaction> b)
+    {
+        var numbers = new[] { a, b }.Select(rows => rows.Select(t => t.AccountIban).Where(n => n != "").ToHashSet()).ToList();
+        return numbers.All(n => n.Count > 0) && !numbers[0].Overlaps(numbers[1]);
     }
 }

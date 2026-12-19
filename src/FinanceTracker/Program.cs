@@ -60,10 +60,20 @@ foreach (var file in files.OrderBy(f => f))
         continue;
     }
 
-    var result = parser.Read(file);
+    StatementParseResult result;
+    try
+    {
+        result = parser.Read(file);
+    }
+    catch (System.Xml.XmlException)
+    {
+        Console.WriteLine($"  !  {Path.GetFileName(file)} - damaged or not complete, skipped");
+        continue;
+    }
     // Nothing but the running balance says whether Revolut's single-account layout is complete, so it has to
-    // add up. And without its balances the other layout's rows can't be matched to it.
-    if (parser is RevolutAccountCsvParser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
+    // add up. And without its balances the other layout's rows can't be matched to it. An XML statement gives
+    // the balance before and after, so it has to add up too.
+    if (parser is RevolutAccountCsvParser or Camt053Parser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
     {
         Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: {string.Join(", ", result.FailedChecks.Select(c => $"{(c.IsUnclear ? "balances are missing" : "rows are missing or unreadable")} for {c.Account}"))}");
         foreach (var problem in result.Problems)
@@ -90,7 +100,7 @@ foreach (var file in files.OrderBy(f => f))
     parsed = parsed.Where(t => known.TryAdd(t.Id, t)).ToList();
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
-    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({parsed.FirstOrDefault()?.Bank ?? parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
+    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({result.Transactions.FirstOrDefault()?.Bank ?? parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
     foreach (var problem in result.Problems)
         Console.WriteLine($"     !  {problem.Message}");
     foreach (var check in result.FailedChecks)
@@ -146,8 +156,16 @@ categorizer.Apply(ordered);
 var own = new OwnAccounts(ordered);
 if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var kinds) && kinds.Contains("Between own accounts"))
 {
-    foreach (var tx in ordered.Where(t => t.Category == Categorizer.UncategorizedCategory && t.MatchedRule == "" && own.OtherSide(t) is not null))
-        (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Own account");
+    void File(Transaction tx)
+    {
+        if (tx.Category == Categorizer.UncategorizedCategory && tx.MatchedRule == "")
+            (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Own account");
+    }
+    foreach (var tx in ordered.Where(t => own.OtherSide(t) is not null))
+        File(tx);
+    // And its other side, in a statement that names no accounts, where only one row can be it.
+    foreach (var (_, other) in OtherSides.Find(ordered.Where(t => t.Category == Categorizer.TransferCategory).ToList(), ordered, own))
+        File(other);
 }
 
 // Tagging runs second on purpose: tag rules match on the category assigned above.

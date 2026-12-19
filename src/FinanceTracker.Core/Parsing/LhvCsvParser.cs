@@ -30,8 +30,10 @@ public sealed class LhvCsvParser : IStatementParser
             return null;
         foreach (var delimiter in (char[])[',', ';', '\t', '|'])
         {
-            var row = DelimitedReader.Parse(lines[1], delimiter)[0];
-            if (DelimitedReader.Parse(lines[0], delimiter)[0].Length == Columns && row.Length == Columns
+            // An empty line has no fields at all.
+            string[] Fields(string line) => DelimitedReader.Parse(line, delimiter) is [var fields, ..] ? fields : [];
+            var row = Fields(lines[1]);
+            if (Fields(lines[0]).Length == Columns && row.Length == Columns
                 && AccountNumber.Iban(row[Account]) is ['E', 'E', _, _, '7', '7', ..] && row[DebitCredit] is "C" or "D")
                 return delimiter;
         }
