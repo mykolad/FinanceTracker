@@ -1,3 +1,4 @@
+using System.Globalization;
 using FinanceTracker.Storage;
 using FinanceTracker.Suggestions;
 
@@ -5,7 +6,20 @@ namespace FinanceTracker.Ledger;
 
 public enum RepeatInterval { Weekly, Monthly, Quarterly, Yearly }
 
-public enum RepeatState { Active, New, Stopped }
+/// <summary>NotSeen: one payment didn't come, which can be a late one. Ended: two didn't, or the user said so.</summary>
+public enum RepeatState { Active, New, NotSeen, Ended }
+
+public static class RepeatIntervals
+{
+    /// <summary>The date so many intervals later, or earlier, by the calendar.</summary>
+    public static DateOnly From(this RepeatInterval every, DateOnly date, int count) => every switch
+    {
+        RepeatInterval.Weekly => date.AddDays(7 * count),
+        RepeatInterval.Monthly => date.AddMonths(count),
+        RepeatInterval.Quarterly => date.AddMonths(3 * count),
+        _ => date.AddYears(count),
+    };
+}
 
 /// <summary>A new price that stayed. Both amounts are positive.</summary>
 public sealed record PriceChange(DateOnly Since, decimal From, decimal To);
@@ -31,8 +45,22 @@ public sealed record RepeatPayment
     /// <summary>What one costs: the latest price, or the average of the last year where it varies.</summary>
     public required decimal Amount { get; init; }
 
-    /// <summary>When the next one should come, or should have come where they stopped.</summary>
+    /// <summary>When the next one should come, or should have come where it didn't.</summary>
     public required DateOnly Next { get; init; }
+
+    /// <summary>The usual dates after the latest payment, without end.</summary>
+    public required Func<int, DateOnly> Due { get; init; }
+
+    /// <summary>What its merchant goes by, after joining names that are one service.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>Whether it was first paid in a month the app has the one before of, so it began then.</summary>
+    public bool HasBegun { get; init; }
+
+    public bool IsEndedByUser { get; init; }
+
+    /// <summary>A loan, a lease, insurance or a bill, rather than something one can cancel. By its category, unless the user said.</summary>
+    public bool IsCommitment { get; init; }
 
     /// <summary>Oldest first. None where the amount varies.</summary>
     public IReadOnlyList<PriceChange> PriceChanges { get; init; } = [];
@@ -51,8 +79,24 @@ public sealed record RepeatPayment
     public string? CategoryId => Latest.Rows[0].CategoryId;
     public decimal PerYear => Amount * Every switch { RepeatInterval.Weekly => 52, RepeatInterval.Monthly => 12, RepeatInterval.Quarterly => 4, _ => 1 };
     public decimal PerMonth => PerYear / 12;
+    public string? Tag => Latest.Rows[0].Tag;
     public IEnumerable<LedgerRow> Rows => Paid.SelectMany(p => p.Rows);
+
+    /// <summary>The day it usually comes on, such as the 14th.</summary>
+    public int UsualDay => Due(1).Day;
+
+    /// <summary>The usual dates from one day to another that it wasn't paid for yet. None of one that ended.</summary>
+    public IEnumerable<DateOnly> Expected(DateOnly from, DateOnly to) =>
+        State == RepeatState.Ended ? [] : Enumerable.Range(1, int.MaxValue).Select(Due).TakeWhile(d => d <= to).Where(d => d >= from && d > Latest.Date);
 }
+
+public enum RepeatChangeKind { NotSeen, Price, New, Ended }
+
+/// <param name="Price">For a change of the price.</param>
+public sealed record RepeatChange(RepeatChangeKind Kind, RepeatPayment Payment, DateOnly Date, PriceChange? Price = null);
+
+/// <summary>Two names that look like one service: the second began when the first stopped.</summary>
+public sealed record SameServiceHint(RepeatPayment Old, RepeatPayment New);
 
 /// <summary>
 /// Finds the payments that come regularly: the same merchant, at a regular interval, for the same or a similar amount.
@@ -61,25 +105,29 @@ public sealed record RepeatPayment
 /// </summary>
 public sealed class RepeatPayments
 {
-    /// <summary>What <see cref="Assignment.Repeats"/> holds when the user said it is not one. Otherwise it holds the interval.</summary>
+    /// <summary>
+    /// What <see cref="Assignment.Repeats"/> begins with when the user said it is not one, before the interval it was shown with.
+    /// Otherwise it holds the interval, and <see cref="Varying"/> after it where each bill is another amount.
+    /// </summary>
     public const string No = "no";
+    public const string Varying = "varies";
+
+    // What Assignment.RepeatEnds holds on the latest payment: that was the last one, or the date up to which one that didn't come says nothing.
+    internal const string Ended = "ended";
+
+    private static bool IsNo(string? repeats) => repeats?.StartsWith(No, StringComparison.Ordinal) == true;
+
+    private static Shape? ShapeOf(string? repeats) => repeats is null ? null : Shapes.FirstOrDefault(s => repeats.Split(' ').Contains(s.Every.ToString()));
 
     // How many days off an interval may be, also for bills paid by hand, and how many payments it takes: of one price, or of
     // varying amounts. Fewer do when the category says what it is, more when the merchant gets other payments as well: in a
     // shop one goes to often, some equal amounts are a month or a year apart by chance.
     private sealed record Shape(RepeatInterval Every, double Off, double OffVarying, int Least, int LeastVarying, int LeastKnown, int LeastAmongOthers)
     {
-        /// <summary>The date so many intervals later, or earlier, by the calendar.</summary>
-        public DateOnly From(DateOnly date, int count) => Every switch
-        {
-            RepeatInterval.Weekly => date.AddDays(7 * count),
-            RepeatInterval.Monthly => date.AddMonths(count),
-            RepeatInterval.Quarterly => date.AddMonths(3 * count),
-            _ => date.AddYears(count),
-        };
+        public DateOnly From(DateOnly date, int count) => Every.From(date, count);
     }
 
-    private sealed record Run(Shape Shape, List<RepeatDay> Days, bool IsMarked = false);
+    private sealed record Run(Shape Shape, List<RepeatDay> Days, bool IsMarked = false, bool? Varies = null);
 
     private static readonly Shape[] Shapes =
     [
@@ -98,7 +146,14 @@ public sealed class RepeatPayments
         .. new[] { "Insurance", "Loan principal", "Loan interest" }.Select(c => CategoryTree.SeedId("Spending", "Financial", c)),
         .. new[] { "Rent", "Electricity", "Gas", "Water", "Waste", "Security", "Internet & TV" }.Select(c => CategoryTree.SeedId("Spending", "Home", c))];
 
+    // What isn't cancelled with a click. Anything else is a subscription, also what isn't sorted yet.
+    private static readonly HashSet<string> Commitments = [.. new[] { "Home", "Transport", "Financial", "Kids", "Private debt" }.Select(c => CategoryTree.SeedId("Spending", c))];
+
+    // Paid once a year often enough to ask after the first time.
+    private static readonly HashSet<string> Yearly = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Financial", "Insurance")];
+
     private readonly CategoryTree _tree;
+    private readonly IReadOnlyDictionary<string, string> _sameService;
     private readonly HashSet<(string Account, YearMonth Month)> _months;
     private readonly Dictionary<string, (DateOnly Start, DateOnly End)> _known;
     private readonly DateOnly _end;
@@ -106,22 +161,26 @@ public sealed class RepeatPayments
 
     public RepeatPayments(Workspace workspace)
     {
-        _tree = workspace.Tree;
+        (_tree, _sameService) = (workspace.Tree, workspace.SameService);
         var rows = workspace.Rows;
         // By account: what another one's statements say nothing about is whether this one paid.
         _months = rows.Select(r => (Account(r.Tx), r.Month)).ToHashSet();
         _known = rows.GroupBy(r => Account(r.Tx)).ToDictionary(g => g.Key, g => (g.Min(r => r.Tx.Date), g.Max(r => r.Tx.Date)));
         _end = rows.Count == 0 ? default : rows.Max(r => r.Tx.Date);
         // What is moved between the user's accounts, or put aside, isn't a cost.
-        var found = rows.Where(r => Cost(r) > 0 && (Merchant.IsNamed(r.Tx) || r.Repeats is not null))
-            // One that names nobody is on its own, and only here when the user said something about it.
-            .GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Currency)).SelectMany(g => Of(g.ToList()))
+        // One that names nobody is on its own, and only here when the user said something about it.
+        var merchants = rows.Where(r => Cost(r) > 0 && (Merchant.IsNamed(r.Tx) || r.Repeats is not null)).GroupBy(r => (Key: KeyOf(r), r.Tx.Currency)).Select(g => (g.Key.Key, Rows: g.ToList())).ToList();
+        var found = merchants.SelectMany(m => Of(m.Rows, m.Key))
             .OrderByDescending(p => p.PerYear).ThenBy(p => p.Merchant, StringComparer.Ordinal).ToList();
         foreach (var payment in found)
             foreach (var row in payment.Rows)
                 _byRow[row.Id] = payment;
         All = found.Where(p => !IsTurnedDown(p)).ToList();
         TurnedDown = found.Where(IsTurnedDown).ToList();
+        // Only where the statements go on long enough that another one would have come had it been monthly.
+        Waiting = merchants.Where(m => m.Rows is [{ Repeats: null } only] && only.CategoryId is { } id && _tree.SelfAndAncestors(id).Any(n => Yearly.Contains(n.Id))
+            && only.Tx.Date.AddMonths(3) < _known[Account(only.Tx)].End && only.Tx.Date.AddYears(1).AddDays(25) > _known[Account(only.Tx)].End)
+            .Select(m => m.Rows[0]).OrderBy(r => r.Tx.Date).ToList();
     }
 
     /// <summary>The costliest first, whatever the currency. Ones that stopped are among them.</summary>
@@ -130,6 +189,57 @@ public sealed class RepeatPayments
     /// <summary>The ones the user said aren't one.</summary>
     public IReadOnlyList<RepeatPayment> TurnedDown { get; }
 
+    /// <summary>Insurance and the like, paid once so far. Whether it is yearly shows when it comes again.</summary>
+    public IReadOnlyList<LedgerRow> Waiting { get; }
+
+    /// <summary>The newest date of any statement.</summary>
+    public DateOnly End => _end;
+
+    /// <summary>The ones that still count.</summary>
+    public IEnumerable<RepeatPayment> Active => All.Where(p => p.State != RepeatState.Ended);
+
+    /// <summary>What happened in a year up to the newest statement, newest first.</summary>
+    public IReadOnlyList<RepeatChange> Changes
+    {
+        get
+        {
+            var from = _end.AddYears(-1);
+            return All.SelectMany(p => p.PriceChanges.Select(c => new RepeatChange(RepeatChangeKind.Price, p, c.Since, c))
+                    .Concat(p.State switch
+                    {
+                        RepeatState.NotSeen => [new RepeatChange(RepeatChangeKind.NotSeen, p, p.Next)],
+                        // The user knows of the ones they ended.
+                        RepeatState.Ended when !p.IsEndedByUser => [new RepeatChange(RepeatChangeKind.Ended, p, p.Latest.Date)],
+                        _ => [],
+                    })
+                    .Concat(p.HasBegun && p.State != RepeatState.Ended ? [new RepeatChange(RepeatChangeKind.New, p, p.Since)] : []))
+                .Where(c => c.Date > from).OrderByDescending(c => c.Kind == RepeatChangeKind.NotSeen).ThenByDescending(c => c.Date).ThenBy(c => c.Payment.Merchant, StringComparer.Ordinal).ToList();
+        }
+    }
+
+    /// <summary>Names that could be one service, less those the user wants apart.</summary>
+    public IReadOnlyList<SameServiceHint> Hints(Workspace workspace) =>
+        (from old in All
+         where old.State is RepeatState.Ended or RepeatState.NotSeen && !old.IsEndedByUser
+         from now in Active
+         where now.Key != old.Key && now.Every == old.Every && now.Currency == old.Currency && now.State != RepeatState.NotSeen && IsAlike(old.Key, now.Key)
+             && Math.Abs(now.Paid[0].Amount - old.Amount) <= 0.1m * old.Amount
+             && Math.Abs(now.Since.DayNumber - old.Next.DayNumber) <= 20 && !workspace.AreKeptApart(old.Key, now.Key)
+         select new SameServiceHint(old, now)).ToList();
+
+    /// <summary>Whether two names begin with the same word, or one with the other.</summary>
+    public static bool IsAlike(string a, string b)
+    {
+        static string First(string key) => new(key.TakeWhile(char.IsLetter).ToArray());
+        return First(a) is { Length: >= 4 } first && first == First(b) || (Math.Min(a.Length, b.Length) >= 4 && (a.StartsWith(b, StringComparison.Ordinal) || b.StartsWith(a, StringComparison.Ordinal)));
+    }
+
+    /// <summary>Whether the user can say that a row repeats: money that came in, or only moved, doesn't count here.</summary>
+    public bool CanBeMarked(LedgerRow row) => Cost(row) > 0;
+
+    /// <summary>What a row's merchant goes by here.</summary>
+    public string KeyOf(LedgerRow row) => Merchant.GroupKey(row.Tx) is var key && _sameService.TryGetValue(key, out var same) ? same : key;
+
     /// <summary>The one a row belongs to, also when the user turned it down.</summary>
     public RepeatPayment? Of(LedgerRow row) => _byRow.GetValueOrDefault(row.Id);
 
@@ -137,7 +247,7 @@ public sealed class RepeatPayments
     private static decimal Cost(LedgerRow row) => -row.Parts.Where(p => p.SectionId is not (CategoryTree.Transfers or CategoryTree.Investments)).Sum(p => p.Amount);
 
     // Where two PCs said opposite things about two payments of a run, it is shown rather than hidden.
-    private static bool IsTurnedDown(RepeatPayment payment) => !payment.IsMarked && payment.Rows.Any(r => r.Repeats == No);
+    private static bool IsTurnedDown(RepeatPayment payment) => !payment.IsMarked && payment.Rows.Any(r => IsNo(r.Repeats));
 
     private static string Account(Models.Transaction tx) => $"{tx.Bank} {tx.Account}";
 
@@ -147,7 +257,7 @@ public sealed class RepeatPayments
 
     // ------------------------------------------------------------------ finding them
 
-    private IEnumerable<RepeatPayment> Of(List<LedgerRow> rows)
+    private IEnumerable<RepeatPayment> Of(List<LedgerRow> rows, string key)
     {
         // Two phones paid on the same day are one bill, but only where they cost the same: a merchant can have two
         // subscriptions on one day.
@@ -192,14 +302,17 @@ public sealed class RepeatPayments
         }
 
         // The user's word is about the run the payment is in. Where it is in none, or comes at another interval, one is made from it.
-        foreach (var row in rows.Where(r => r.Repeats is not (null or No)).OrderByDescending(r => r.Tx.Date))
+        foreach (var row in rows.Where(r => r.Repeats is not null).OrderBy(r => IsNo(r.Repeats)).ThenByDescending(r => r.Tx.Date))
         {
             var at = runs.FindIndex(r => r.Days.Any(d => d.Rows.Contains(row)));
-            if (Shapes.FirstOrDefault(s => s.Every.ToString() == row.Repeats) is not { } shape || (at >= 0 && runs[at].IsMarked))
+            // One that was turned down is still found, or it couldn't be brought back.
+            var isNo = IsNo(row.Repeats);
+            if (ShapeOf(row.Repeats) is not { } shape || (at >= 0 && (isNo || runs[at].IsMarked)))
                 continue;
+            var varies = isNo ? (bool?)null : row.Repeats!.Contains(Varying, StringComparison.Ordinal);
             if (at >= 0 && runs[at].Shape == shape)
             {
-                runs[at] = runs[at] with { IsMarked = true };
+                runs[at] = runs[at] with { IsMarked = true, Varies = varies };
                 continue;
             }
             if (at >= 0)
@@ -207,9 +320,9 @@ public sealed class RepeatPayments
                 left.UnionWith(runs[at].Days);
                 runs.RemoveAt(at);
             }
-            runs.Add(Grow(new Run(shape, [left.First(d => d.Rows.Contains(row))], IsMarked: true), 0.5m, 2m, isAnyAmount: true));
+            runs.Add(Grow(new Run(shape, [left.First(d => d.Rows.Contains(row))], !isNo, varies), 0.5m, 2m, isAnyAmount: true));
         }
-        return runs.Select(Describe);
+        return runs.Select(r => Describe(r, key));
     }
 
     private static IEnumerable<RepeatDay> Days(IEnumerable<IGrouping<(DateOnly Date, decimal), LedgerRow>> groups) =>
@@ -256,7 +369,7 @@ public sealed class RepeatPayments
             var shape = anyAmount ? usual with { OffVarying = usual.Off, LeastVarying = usual.LeastAmongOthers } : usual;
             var run = Longest(days, shape, varying);
             var isAlone = run.Count * 4 >= merchantRows * 3;
-            var least = IsBill(run[^1]) ? shape.LeastKnown + (varying ? 1 : 0) + (isAlone ? 0 : 1)
+            var least = IsBill(run[^1]) ? shape.LeastKnown + (varying && !(shape.Every == RepeatInterval.Yearly && IsGradual(run)) ? 1 : 0) + (isAlone ? 0 : 1)
                 // The same price at the hairdresser's every few months is a habit, not a bill.
                 : !isAlone || (IsVisit(run[^1]) && shape.Every is RepeatInterval.Quarterly or RepeatInterval.Yearly) ? shape.LeastAmongOthers : varying ? shape.LeastVarying : shape.Least;
             var between = days.Count(d => d.Date >= run[0].Date && d.Date <= run[^1].Date);
@@ -268,6 +381,9 @@ public sealed class RepeatPayments
 
     // As often the same as the time before, or one amount most of the time.
     private static bool IsFixed(List<RepeatDay> run) => IsSteady(run) || run.Any(d => run.Count(o => IsSame(o.Amount, d.Amount)) * 2 > run.Count);
+
+    // Insurance goes up a little every year. That is a new price each time, not a bill of any amount.
+    private static bool IsGradual(List<RepeatDay> run) => run.Zip(run.Skip(1)).All(p => Math.Abs(p.First.Amount - p.Second.Amount) <= 0.3m * p.First.Amount);
 
     private static bool IsSteady(List<RepeatDay> run) => run.Zip(run.Skip(1)).Count(p => IsSame(p.First.Amount, p.Second.Amount)) * 2 >= run.Count - 1;
 
@@ -393,31 +509,42 @@ public sealed class RepeatPayments
 
     // ------------------------------------------------------------------ what there is to say about them
 
-    private RepeatPayment Describe(Run run)
+    private RepeatPayment Describe(Run run, string key)
     {
         var (shape, days) = (run.Shape, run.Days);
         // Also when it was one price and the last few were all different.
-        var varies = !IsFixed(days) || (days.Count > 3 && days.TakeLast(4).Zip(days.TakeLast(3)).All(p => !IsSame(p.First.Amount, p.Second.Amount)));
+        var varies = run.Varies ?? (shape.Every != RepeatInterval.Yearly || !IsGradual(days)) && (!IsFixed(days) || (days.Count > 3 && days.TakeLast(4).Zip(days.TakeLast(3)).All(p => !IsSame(p.First.Amount, p.Second.Amount))));
         var lastYear = days.Where(d => d.Date > days[^1].Date.AddYears(-1)).ToList();
         var (changes, maybe) = varies ? ([], null) : PriceChanges(days, shape);
-        var (next, isOverdue) = Next(shape, days[^1], (int)(varies ? shape.OffVarying : shape.Off) + 5);
-        // In the newest three months, and not just because the account's statements begin there, or begin again.
-        var isNew = shape.Every is RepeatInterval.Weekly or RepeatInterval.Monthly && days[0].Date > _end.AddDays(-100)
-            && shape.From(days[0].Date, -1) is var before && before.AddDays(-(int)shape.Off) > _known[Account(days[0])].Start && IsKnown(Account(days[0]), before);
         var latest = days[^1].Rows[0];
+        var (due, late) = Usual(shape, days);
+        var known = _known[Account(days[^1])].End;
+        var ends = days[^1].Rows.Select(r => r.RepeatEnds).FirstOrDefault(e => e is not null);
+        var (next, missing) = Next(due, late, Account(days[^1]), DateOnly.TryParseExact(ends, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var kept) ? kept : null);
+        // Not just because the account's statements begin there, or begin again.
+        var hasBegun = shape.From(days[0].Date, -1) is var before && before.AddDays(-(int)shape.Off) > _known[Account(days[0])].Start && IsKnown(Account(days[0]), before);
+        var isNew = hasBegun && shape.Every is RepeatInterval.Weekly or RepeatInterval.Monthly && days[0].Date > _end.AddDays(-100);
+        var kind = days.SelectMany(d => d.Rows).Select(r => r.RepeatKind).LastOrDefault(k => k is not null);
+        // Of several names that are one service, the one the others were joined to.
+        var name = days.AsEnumerable().Reverse().SelectMany(d => d.Rows).FirstOrDefault(r => Merchant.GroupKey(r.Tx) == key) ?? latest;
         return new RepeatPayment
         {
-            Merchant = Merchant.Stem(Merchant.Text(latest.Tx)),
+            Merchant = Merchant.Stem(Merchant.Text(name.Tx)),
+            Key = key,
             Currency = latest.Tx.Currency,
             Every = shape.Every,
-            State = isOverdue ? RepeatState.Stopped : isNew ? RepeatState.New : RepeatState.Active,
+            State = ends == Ended || missing > 1 ? RepeatState.Ended : missing == 1 ? RepeatState.NotSeen : isNew ? RepeatState.New : RepeatState.Active,
             Paid = days,
             Varies = varies,
             Amount = varies ? Math.Round(lastYear.Average(d => d.Amount), 2) : Price(days, changes),
             Next = next,
+            Due = due,
+            HasBegun = hasBegun,
+            IsEndedByUser = ends == Ended,
+            IsCommitment = kind is null ? IsUnder(days[^1], Commitments) : kind == CommitmentKind,
             PriceChanges = changes,
             MaybeChange = maybe,
-            KnownUntil = _known[Account(days[^1])].End,
+            KnownUntil = known,
             IsMarked = run.IsMarked,
         };
     }
@@ -446,17 +573,39 @@ public sealed class RepeatPayments
         return (changes, null);
     }
 
-    /// <summary>The next date, and whether it has passed without a payment in a month the account has a statement of.</summary>
-    private (DateOnly Next, bool IsOverdue) Next(Shape shape, RepeatDay last, int wait)
+    internal const string CommitmentKind = "commitment", SubscriptionKind = "subscription";
+
+    /// <summary>The dates the next ones are due, by the day they usually come on, and how many days late one has been.</summary>
+    private static (Func<int, DateOnly> Due, int Late) Usual(Shape shape, List<RepeatDay> days)
     {
-        var account = Account(last);
+        var dates = days.TakeLast(6).Select(d => d.Date).ToList();
+        // Where each is in the calendar counted from the first, and how far off that date.
+        var places = dates.Select(d =>
+        {
+            var count = Enumerable.Range(0, 600).TakeWhile(c => c == 0 || shape.From(dates[0], c) <= d.AddDays((int)shape.Off + 12)).MinBy(c => Math.Abs(shape.From(dates[0], c).DayNumber - d.DayNumber));
+            return (Count: count, Off: d.DayNumber - shape.From(dates[0], count).DayNumber);
+        }).ToList();
+        var usual = places.Select(p => p.Off).Order().ElementAt((places.Count - 1) / 2);
+        var late = Math.Max(0, places.Max(p => p.Off) - usual);
+        // A weekly one that moved to another day stays there.
+        return shape.Every == RepeatInterval.Weekly ? (i => shape.From(dates[^1], i), late) : (i => shape.From(dates[0], places[^1].Count + i).AddDays(usual), late);
+    }
+
+    /// <summary>The next date, or the first one that passed without a payment, and how many did.</summary>
+    /// <param name="kept">The user said it still goes on, knowing of those up to then.</param>
+    private (DateOnly Next, int Missing) Next(Func<int, DateOnly> due, int late, string account, DateOnly? kept)
+    {
+        // A week at least, as a statement can end early and a bank holiday moves a payment, or as late as it has been before.
+        var (wait, missing, first) = (Math.Max(7, late + 1), 0, default(DateOnly));
         for (var i = 1; ; i++)
         {
-            var due = shape.From(last.Date, i);
-            if (due.AddDays(wait) >= _known[account].End)
-                return (due, false);
-            if (IsKnown(account, due))
-                return (due, true);
+            var date = due(i);
+            if (date.AddDays(wait) > _known[account].End)
+                return (missing == 0 ? date : first, missing);
+            if (!IsKnown(account, date) || date <= kept)
+                continue;
+            if (missing++ == 0)
+                first = date;
         }
     }
 }

@@ -16,7 +16,7 @@ public sealed partial class MainWindow : Window
     private string? _pendingPage;
 
     // Pages without an item of their own, and the one that stands for them.
-    private static readonly Dictionary<string, string> Under = new() { ["event"] = "events", ["event.edit"] = "events" };
+    private static readonly Dictionary<string, string> Under = new() { ["event"] = "events", ["event.edit"] = "events", ["regular.one"] = "regular" };
 
     // Where the user has been, for the mouse's back and forward buttons and Alt+Left/Right.
     private sealed class Visit(string page, object? parameter)
@@ -114,7 +114,7 @@ public sealed partial class MainWindow : Window
             Navigate(_pendingPage ?? page);
     }
 
-    // Clicking Events while one event is open goes back to all of them, although the same item stays selected.
+    // Clicking Events while one event is open goes back to all of them, and so for regular payments, although the same item stays selected.
     private void OnItemInvoked(NavigationView sender, NavigationViewItemInvokedEventArgs args)
     {
         if (args.InvokedItemContainer?.Tag is string page && ReferenceEquals(Nav.SelectedItem, args.InvokedItemContainer) && _current?.Page is { } now && now != page)
@@ -232,6 +232,8 @@ public sealed partial class MainWindow : Window
             "events" => typeof(EventsPage),
             "event" => typeof(EventPage),
             "event.edit" => typeof(EventEditPage),
+            "regular" => typeof(RegularPage),
+            "regular.one" => typeof(RegularOnePage),
             _ => typeof(SettingsPage),
         };
         var parameter = _pendingParameter;

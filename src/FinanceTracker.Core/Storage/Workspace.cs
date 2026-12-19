@@ -79,6 +79,7 @@ public sealed partial class Workspace : IDisposable
     private CategoryTree? _tree;
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
+    private RepeatPayments? _repeats;
     private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
 
@@ -114,6 +115,38 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
+
+    /// <summary>The payments that come again and again.</summary>
+    public RepeatPayments Repeats => _repeats ??= new RepeatPayments(this);
+
+    private const string SameAs = "sameService:", Apart = "apart:";
+
+    /// <summary>Merchant names the user joined: each with the one it goes by. One can have been joined to one that was joined itself.</summary>
+    public IReadOnlyDictionary<string, string> SameService
+    {
+        get
+        {
+            var names = _store.Ids(Setting).Where(id => id.StartsWith(SameAs, StringComparison.Ordinal)).Select(id => (Name: id[SameAs.Length..], Same: GetSetting(id)))
+                .Where(n => n.Same is not null).ToDictionary(n => n.Name, n => n.Same!);
+            // Two PCs can each have joined the two the other way round. Then every PC goes by the first of the circle.
+            string End(string name)
+            {
+                var seen = new List<string> { name };
+                while (names.TryGetValue(name, out var next))
+                {
+                    if (seen.Contains(next))
+                        return seen.Skip(seen.IndexOf(next)).Min(StringComparer.Ordinal)!;
+                    seen.Add(name = next);
+                }
+                return name;
+            }
+            return names.Keys.Select(n => (Name: n, Same: End(n))).Where(n => n.Name != n.Same).ToDictionary(n => n.Name, n => n.Same);
+        }
+    }
+
+    internal bool AreKeptApart(string a, string b) => GetSetting(ApartId(a, b)) is not null;
+
+    private static string ApartId(string a, string b) => Apart + (string.CompareOrdinal(a, b) < 0 ? $"{a}|{b}" : $"{b}|{a}");
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
@@ -443,7 +476,7 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_rows, _input) = (null, null);
+        (_rows, _input, _repeats) = (null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
@@ -465,6 +498,8 @@ public sealed partial class Workspace : IDisposable
                 _ => EventNames.None,
             },
             Repeats = Value<string>("repeats"),
+            RepeatEnds = Value<string>("repeatEnds"),
+            RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
         };
     }

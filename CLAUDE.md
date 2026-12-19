@@ -164,7 +164,12 @@ part of the split itself, or undoing one change would undo the other.
 saying of one payment that it repeats, or doesn't (`Assignment.Repeats`), which counts for the
 whole run the payment is in, so it holds for later payments and when a price change joins two
 runs. A missing payment only counts against a run, or means it stopped, in a month its account has
-data and once the account's statement goes past the date. Try changes on years of random
+data and once the account's statement goes past the date: after a week it is "not seen", and
+after a second one "ended". What the user says about a run as a whole (it ended, it goes on,
+it is a bill) is on its latest payment, so a new payment brings an ended one back by itself.
+Names joined as one service (`Workspace.SameService`) count for this page only, not for rules
+or Review. Subscriptions are told from bills and commitments by category, unless the user
+moved one. Try changes on years of random
 shopping too: with enough purchases some equal amounts are a month or a year apart by chance.
 
 **The AI model's answers always need review.** Measured on a real month with no

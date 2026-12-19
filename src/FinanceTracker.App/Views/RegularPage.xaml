@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FinanceTracker.App.Views.RegularPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FinanceTracker.App.Controls"
+    SizeChanged="OnSizeChanged">
+    <ScrollViewer x:Name="Body">
+        <StackPanel Padding="24,20" Spacing="12">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Regular payments" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <AutoSuggestBox x:Name="SearchBox" Grid.Column="1" Width="240" VerticalAlignment="Bottom" PlaceholderText="Find a merchant" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Find a merchant" />
+            </Grid>
+
+            <controls:DoneBar x:Name="Done" />
+
+            <StackPanel x:Name="Listed" Spacing="12">
+                <StackPanel x:Name="Hints" Spacing="8" />
+                <Grid x:Name="Totals" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                </Grid>
+                <Border x:Name="ChangesCard" Style="{StaticResource CardStyle}">
+                    <StackPanel x:Name="Changes" />
+                </Border>
+                <StackPanel x:Name="Groups" Spacing="12" />
+                <HyperlinkButton x:Name="HiddenLink" Style="{StaticResource LinkStyle}" Click="OnHidden" />
+                <Border x:Name="HiddenCard" Style="{StaticResource CardStyle}">
+                    <StackPanel x:Name="Hidden" />
+                </Border>
+            </StackPanel>
+
+            <Border x:Name="Empty" Style="{StaticResource CardStyle}" Padding="32,48">
+                <StackPanel HorizontalAlignment="Center" Spacing="12">
+                    <FontIcon Glyph="&#xE895;" FontSize="40" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock Text="Nothing found yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="EmptyText" MaxWidth="540" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock Text="You can mark one yourself now: in Review, open ⋯ on a payment and choose Mark as regular payment." Style="{StaticResource MutedCaptionStyle}" MaxWidth="540" TextWrapping="Wrap" TextAlignment="Center" />
+                    <Button Content="Import more statements" HorizontalAlignment="Center" Margin="0,4,0,0" Click="OnImport" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

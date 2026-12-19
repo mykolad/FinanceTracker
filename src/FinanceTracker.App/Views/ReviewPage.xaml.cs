@@ -769,6 +769,17 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 Add($"Add to {closest.Event.Name}", EventText.Glyph, () => _ = AddToEventAsync([row.Row], closest.Event.Id, null, row));
             Add(row.Row.EventIds.Count > 0 ? "Change event…" : closest is not null ? "Add to another event…" : "Add to event…", closest is null && row.Row.EventIds.Count == 0 ? EventText.Glyph : "", () => PickEvent(anchor, [row.Row], row));
         }
+        if (Data.Repeats.Of(row.Row) is { } regular && !Data.Repeats.TurnedDown.Contains(regular))
+            Add("Open in Regular payments", RegularText.Glyph, () => App.MainWindow.Go("regular.one", new RegularRequest(row.Id)));
+        else if (Data.Repeats.CanBeMarked(row.Row))
+            Add("Mark as regular payment…", RegularText.Glyph, async () =>
+            {
+                if (await RegularDialogs.MarkAsync(row.Row) is { } done)
+                {
+                    _changed.Add(row.Id);
+                    row.Say(done.Text, done.Undo);
+                }
+            });
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(row.Row.IsSplit ? "Change split…" : "Split transaction…", "", () => _ = SplitAsync(row));
         if (row.IsLikely)
@@ -825,6 +836,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "file":
                 SetCategory(_shown.First(r => r.Row.CategoryId is null), CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+                break;
+            case "mark":
+                _ = RegularDialogs.MarkAsync(_shown.First(r => r.Description.StartsWith(step[5..], StringComparison.Ordinal)).Row);
+                break;
+            case "menu":
+                Menu(_shown.First(r => r.Description.StartsWith(step[5..], StringComparison.Ordinal)), SearchBox).ShowAt(SearchBox);
                 break;
             case "months":
                 AllMonths.IsChecked = true;

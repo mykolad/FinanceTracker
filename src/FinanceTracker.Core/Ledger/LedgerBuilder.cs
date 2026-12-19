@@ -102,6 +102,8 @@ public static class LedgerBuilder
             Split = keepsRow ? [] : best.Split,
             Events = row.Events,
             Repeats = row.Repeats,
+            RepeatEnds = row.RepeatEnds,
+            RepeatKind = row.RepeatKind,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
@@ -188,6 +190,8 @@ public static class LedgerBuilder
             Split = split,
             Events = assignment.Events,
             Repeats = assignment.Repeats,
+            RepeatEnds = assignment.RepeatEnds,
+            RepeatKind = assignment.RepeatKind,
             LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
         };
