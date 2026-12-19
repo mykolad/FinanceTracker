@@ -245,7 +245,7 @@ public sealed partial class MonthGrid : UserControl
         foreach (var part in day.Parts)
         {
             var regular = AppServices.Workspace.Repeats.Of(part.Row) is { } found && day.Regular.Contains(found) ? found : null;
-            Add(part.Row.Tx.Description, EventText.Category([part]) + (part.SectionId == CategoryTree.Investments ? " · invested" : ""), EventText.Amount(part.Amount, part.Row.Tx.Currency), part.Amount > 0, regular, false,
+            Add(part.Row.Tx.Description, EventText.Category([part]) + (part.SectionId == CategoryTree.Investments ? " · invested" : "") + (part.Whole == part.Amount ? "" : $" · your share of {Money.Spent(-part.Whole)}"), EventText.Amount(part.Amount, part.Row.Tx.Currency), part.Amount > 0, regular, false,
                 () => App.MainWindow.Go("review", new ReviewRequest([part.Row.Id], part.Row.Tx.Description)));
         }
         foreach (var expected in day.Expected)

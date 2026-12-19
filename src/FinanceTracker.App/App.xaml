@@ -346,6 +346,10 @@
                 <Setter Property="Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}" />
             </Style>
 
+            <Style x:Key="AccentPillStyle" TargetType="Border" BasedOn="{StaticResource PillStyle}">
+                <Setter Property="Background" Value="{ThemeResource Day2Brush}" />
+            </Style>
+
             <!-- A merchant of a rule. -->
             <Style x:Key="ChipStyle" TargetType="Border">
                 <Setter Property="CornerRadius" Value="14" />

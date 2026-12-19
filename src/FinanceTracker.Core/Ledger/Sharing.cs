@@ -1,0 +1,143 @@
+using System.Globalization;
+
+namespace FinanceTracker.Ledger;
+
+/// <summary>The user's part of a shared cost, as a fraction: 1/3 is what people say, and 33.3% isn't the same.</summary>
+public readonly record struct Ratio(int Mine, int Of)
+{
+    public static readonly Ratio Half = new(1, 2);
+
+    public Ratio Other => new(Of - Mine, Of);
+
+    public static bool TryParse(string? text, out Ratio ratio)
+    {
+        ratio = default;
+        if (text?.Split('/') is not [var mine, var of] || !int.TryParse(mine, NumberStyles.None, CultureInfo.InvariantCulture, out var m)
+            || !int.TryParse(of, NumberStyles.None, CultureInfo.InvariantCulture, out var o) || o is < 1 or > 1000 || m > o)
+            return false;
+        ratio = new Ratio(m, o);
+        return true;
+    }
+
+    /// <summary>What a person types: "3/7", "45%" or "45 %". Either of the two has to pay something.</summary>
+    public static bool TryRead(string? text, out Ratio ratio)
+    {
+        text = (text ?? "").Replace(" ", "");
+        if (text.EndsWith('%'))
+            text = text[..^1] + "/100";
+        if (!TryParse(text, out ratio) || ratio.Mine == 0 || ratio.Mine == ratio.Of)
+            return false;
+        var shared = (int)System.Numerics.BigInteger.GreatestCommonDivisor(ratio.Mine, ratio.Of);
+        ratio = new Ratio(ratio.Mine / shared, ratio.Of / shared);
+        return true;
+    }
+
+    /// <summary>The user's share, to the cent. The partner gets the rest, so the two always add up to the payment.</summary>
+    public decimal ShareOf(decimal amount) => Math.Round(amount * Mine / Of, 2, MidpointRounding.AwayFromZero);
+
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Mine}/{Of}");
+}
+
+/// <summary>A ratio from a date on.</summary>
+/// <param name="From">Null for the first one, which holds for everything before the next.</param>
+public sealed record RatioStep(string Id, DateOnly? From, Ratio Mine)
+{
+    /// <summary>When it was saved, in the store's clock. Of two for one day, each from another PC, the latest holds.</summary>
+    public string SavedAt { get; init; } = "";
+}
+
+/// <summary>A kind of shared cost with a ratio of its own, such as Household or Holidays.</summary>
+/// <param name="Steps">Oldest first, and never empty.</param>
+public sealed record SharedKind(string Id, string Name, IReadOnlyList<RatioStep> Steps)
+{
+    public RatioStep Now => Steps[^1];
+
+    /// <summary>The step that holds on a day.</summary>
+    public RatioStep On(DateOnly date) => Steps.LastOrDefault(s => s.From is null || s.From <= date) ?? Steps[0];
+
+    /// <summary>The steps that hold somewhere between two days, oldest first.</summary>
+    public IReadOnlyList<RatioStep> Between(DateOnly first, DateOnly last) => Steps.Where((s, i) => (s.From is null || s.From <= last) && (i == Steps.Count - 1 || Steps[i + 1].From > first)).ToList();
+}
+
+/// <summary>
+/// How shared costs are divided between the user and the person they share with. Nothing it works out is stored: a payment's
+/// share follows from its date, its kind and the ratio of that kind on that day.
+/// </summary>
+public sealed class Sharing
+{
+    public static readonly Sharing None = new("", [], null, _ => null);
+
+    /// <summary>The kind there is when nobody asked for kinds.</summary>
+    public const string FirstKind = "shared";
+
+    /// <summary>On a subcategory: the usual kind, whichever that is, although its category has another.</summary>
+    public const string AsUsual = "usual";
+
+    private readonly Dictionary<string, SharedKind> _kinds;
+    private readonly Func<string, string?> _into;
+
+    /// <param name="into">What payments of a kind that was deleted became: another kind, or <see cref="Tags.Private"/>.</param>
+    public Sharing(string partner, IEnumerable<SharedKind> kinds, string? usual, Func<string, string?> into)
+    {
+        Partner = partner;
+        Kinds = kinds.Where(k => k.Steps.Count > 0).OrderBy(k => k.Id != usual).ThenBy(k => k.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(k => k.Id, StringComparer.Ordinal).ToList();
+        _kinds = Kinds.ToDictionary(k => k.Id);
+        _into = into;
+        Usual = usual is not null && _kinds.TryGetValue(usual, out var found) ? found : Kinds.Count > 0 ? Kinds[0] : null;
+    }
+
+    /// <summary>The name of the person costs are shared with, or "".</summary>
+    public string Partner { get; }
+
+    /// <summary>The usual one first. One for most people, and then it has no name on screen.</summary>
+    public IReadOnlyList<SharedKind> Kinds { get; }
+
+    public SharedKind? Usual { get; }
+
+    /// <summary>Whether a ratio is set. Without one a shared cost is shown as a whole, as before there were ratios.</summary>
+    public bool HasRatio => Usual is not null;
+
+    public bool HasKinds => Kinds.Count > 1;
+
+    public SharedKind? Find(string? id) => id is not null && _kinds.TryGetValue(id, out var kind) ? kind : null;
+
+    /// <summary>The kind a payment is of, given the one it names: that one, what it was changed into, or the usual one.</summary>
+    /// <returns><see cref="Tags.Private"/> when its kind was deleted and its payments became private.</returns>
+    public string? Resolve(string? id)
+    {
+        // Two PCs can each have changed one into the other. That comes to the usual one.
+        var passed = new HashSet<string>();
+        while (id is not null and not AsUsual && passed.Add(id))
+        {
+            if (id == Tags.Private || _kinds.ContainsKey(id))
+                return id;
+            id = _into(id);
+        }
+        return Usual?.Id;
+    }
+
+    /// <summary>The user's share of an amount paid on a day.</summary>
+    public decimal Mine(decimal amount, string? kindId, DateOnly date) => (Find(kindId) ?? Usual) is { } kind ? kind.On(date).Mine.ShareOf(amount) : amount;
+
+    /// <summary>The same with other steps for one kind, to see what a change comes to before it is made.</summary>
+    public Sharing With(string kindId, IEnumerable<RatioStep> steps) =>
+        new(Partner, Kinds.Select(k => k.Id == kindId ? k with { Steps = InOrder(steps) } : k), Usual?.Id, _into);
+
+    /// <summary>Oldest first, with one for each day.</summary>
+    public static IReadOnlyList<RatioStep> InOrder(IEnumerable<RatioStep> steps) => steps.GroupBy(s => s.From)
+        .Select(g => g.OrderBy(s => s.SavedAt, StringComparer.Ordinal).ThenBy(s => s.Id, StringComparer.Ordinal).Last()).OrderBy(s => s.From ?? DateOnly.MinValue).ToList();
+}
+
+/// <summary>What other ratios for a kind would do to the payments there are.</summary>
+/// <param name="Before">The partner's share of the payments that change, as it is now.</param>
+public sealed record SharingChange(int Payments, decimal Before, decimal After)
+{
+    public static SharingChange Of(Storage.Workspace workspace, SharedKind kind, IEnumerable<RatioStep> steps)
+    {
+        var after = kind with { Steps = Sharing.InOrder(steps) };
+        var changed = workspace.Rows.Where(r => r.Tx.Currency == workspace.BaseCurrency).SelectMany(r => r.Parts)
+            .Where(p => p.KindId == kind.Id && kind.On(p.Row.Tx.Date).Mine != after.On(p.Row.Tx.Date).Mine).ToList();
+        decimal Other(SharedKind at) => -changed.Sum(p => p.Amount - at.On(p.Row.Tx.Date).Mine.ShareOf(p.Amount));
+        return new SharingChange(changed.Select(p => p.Row).Distinct().Count(), Other(kind), Other(after));
+    }
+}

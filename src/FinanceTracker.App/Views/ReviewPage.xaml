@@ -27,7 +27,10 @@
                             <TextBlock Text="{x:Bind Header.Scope, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" />
                             <Button Content="Set category…" FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.CategoryTip, Mode=OneWay}" />
                             <Button Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" Visibility="{x:Bind Header.HasTagActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.SharedTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.SharedTip, Mode=OneWay}">
-                                <controls:TagLabel Text="Shared" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <controls:TagLabel Text="Shared" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
+                                    <FontIcon Glyph="&#xE70D;" FontSize="8" Visibility="{x:Bind Header.HasKinds, Mode=OneWay}" />
+                                </StackPanel>
                             </Button>
                             <Button Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" Visibility="{x:Bind Header.HasTagActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.PrivateTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.PrivateTip, Mode=OneWay}">
                                 <controls:TagLabel Text="Private" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
@@ -127,11 +130,14 @@
 
                         <Border Grid.Column="5" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasTag, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal">
-                                <RadioButton Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsShared, Mode=OneWay}" Click="OnSharedClick" Tag="{x:Bind}" AutomationProperties.Name="Shared" ToolTipService.ToolTip="Shared: you pay for it together">
-                                    <controls:TagLabel Text="Shared" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
+                                <RadioButton Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsShared, Mode=OneWay}" Click="OnSharedClick" Tag="{x:Bind}" AutomationProperties.Name="{x:Bind SharedLabel, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind SharedTip, Mode=OneWay}">
+                                    <controls:TagLabel Shared="{x:Bind SharedLabel, Mode=OneWay}" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
                                 </RadioButton>
+                                <Button Style="{StaticResource IconButtonStyle}" Width="24" MinWidth="0" Padding="0" VerticalAlignment="Stretch" Click="OnKindClick" Tag="{x:Bind}" Visibility="{x:Bind HasKindArrow, Mode=OneWay}" AutomationProperties.Name="{x:Bind KindName, Mode=OneWay}" ToolTipService.ToolTip="Choose the kind of shared">
+                                    <FontIcon Glyph="&#xE70D;" FontSize="8" />
+                                </Button>
                                 <RadioButton Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsPrivate, Mode=OneWay}" Click="OnPrivateClick" Tag="{x:Bind}" AutomationProperties.Name="Private" ToolTipService.ToolTip="Private: it is only yours">
-                                    <controls:TagLabel Text="Private" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
+                                    <controls:TagLabel Text="Private" FontSize="12" IsIconOnly="{x:Bind Layout.IsPrivateShort, Mode=OneWay}" />
                                 </RadioButton>
                             </StackPanel>
                         </Border>

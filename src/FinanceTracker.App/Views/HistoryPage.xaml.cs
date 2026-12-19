@@ -28,6 +28,9 @@ public sealed class HistoryKpi
         HasChange = Visibility.Visible;
     }
 
+    /// <summary>A figure that isn't shown, and why.</summary>
+    public HistoryKpi(string label, string why) => (Label, Value, ValueStyle, Average) = (label, "–", Ui.Style("KpiStyle"), why);
+
     public string Label { get; }
     public string Value { get; }
     public Style ValueStyle { get; }
@@ -184,6 +187,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     public HistoryPage()
     {
         InitializeComponent();
+        SizeChanged += (_, _) => PlaceControls();
         ShowChoices();
         Refresh();
         Data.Changed += OnDataChanged;
@@ -207,9 +211,9 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
 
     private static bool MayShow(YearMonth from) => TrialAllowance.MayShowHistory(from, Data.Months[0], StoreLicense.IsPurchased);
 
-    private sealed record ViewState(string? Range, string? Tag, YearMonth? PickedFrom, string View, string? Selected, string? Account, string? Currency, bool IsWithoutEvents = false, bool? InEvents = null);
+    private sealed record ViewState(string? Range, string? Tag, YearMonth? PickedFrom, string View, string? Selected, string? Account, string? Currency, bool IsWithoutEvents = false, bool? InEvents = null, bool Whole = false);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState(_rangeName, _tag, _pickedFrom, _view, _selected, _account?.Name, _account?.Currency, _isWithoutEvents, _inEvents));
+    public string SaveViewState() => ViewStates.Write(new ViewState(_rangeName, _tag, _pickedFrom, _view, _selected, _account?.Name, _account?.Currency, _isWithoutEvents, _inEvents, CountChoice.IsWhole));
 
     public YearMonth ShownMonth => AppServices.Month;
 
@@ -218,7 +222,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         if (ViewStates.Read<ViewState>(state) is not { } view)
             return;
         (_rangeName, _tag, _pickedFrom, _view, _selected) = (view.Range, view.Tag, view.PickedFrom, view.View, view.Selected);
-        (_isWithoutEvents, _inEvents) = (view.IsWithoutEvents, view.InEvents);
+        (_isWithoutEvents, _inEvents, CountChoice.IsWhole) = (view.IsWithoutEvents, view.InEvents, view.Whole);
         _account = view is { Account: { } account, Currency: { } currency } ? (account, currency) : null;
         ShowChoices();
         Refresh();
@@ -236,6 +240,10 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         Empty.Visibility = Ui.Show(!hasData);
         Body.Visibility = Subtitle.Visibility = Ranges.Visibility = Ui.Show(hasData);
         TagChoice.Visibility = Ui.Show(hasData && Data.SharesCosts);
+        CountAs.Show(_tag);
+        Showing.Visibility = Ui.Show(hasData && Data.Sharing.HasRatio);
+        if (!hasData)
+            CountAs.Visibility = Visibility.Collapsed;
         Foot.Visibility = LeaveOut.Visibility = Visibility.Collapsed;
         if (!hasData)
             return;
@@ -249,8 +257,11 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         TrialBar.IsOpen = _ranges.Any(r => !MayShow(r.From));
         BuyButton.Content = $"Buy – {StoreLicense.Price}";
 
-        var history = _history = HistorySummary.For(Data, range.From, range.To, _tag, compare: MayShow(range.From.Add(-12)), leaveOutEvents: _isWithoutEvents);
+        var history = _history = HistorySummary.For(Data, range.From, range.To, _tag, compare: MayShow(range.From.Add(-12)), leaveOutEvents: _isWithoutEvents, mine: CountChoice.IsMine);
+        ShowingText.Text = SharingText.Showing(_tag, CountChoice.IsMine, history.Rows.SelectMany(r => r.Parts).Select(p => p.KindId).OfType<string>().ToHashSet(),
+            new DateOnly(range.From.Year, range.From.Month, 1), new DateOnly(range.To.Year, range.To.Month, DateTime.DaysInMonth(range.To.Year, range.To.Month)));
         ShowEvents(history);
+        PlaceControls();
         if (_selected is { } id && history.Find(id) is null)
             _selected = null;
         var months = MonthCount(range.From, range.To);
@@ -348,6 +359,11 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         }
     }
 
+    // With whole costs, or only a part of them, what is left over isn't the user's.
+    private static bool HasNet => !Data.Sharing.HasRatio || (_tag is null && CountChoice.IsMine);
+    private const string WhyNoNet = "Shown with Everything and Your share, where every amount is yours";
+    private static string Spending => !Data.Sharing.HasRatio ? "Spending" : CountChoice.IsMine ? "Spending, your share" : "Spending, whole cost";
+
     private void ShowFigures()
     {
         var history = _history!;
@@ -361,9 +377,9 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             ShowKpis(new[]
             {
                 One("Income", picked.Income, history.Income),
-                One(_isWithoutEvents ? "Spending without events" : "Spending", picked.Spending, history.Spending, isOutflow: true, picked.InEvents.Events.Count == 0 ? "" : $"Includes {Money.Spent(picked.InEvents.Total)} for events"),
+                One(_isWithoutEvents ? $"{Spending} without events" : Spending, picked.Spending, history.Spending, isOutflow: true, picked.InEvents.Events.Count == 0 ? "" : $"Includes {Money.Spent(picked.InEvents.Total)} for events"),
                 One("Invested", -picked.Investments, -history.Investments),
-                One("Net", picked.Net, history.Net),
+                HasNet ? One("Net", picked.Net, history.Net) : new HistoryKpi($"Net in {NameOf(picked)}", WhyNoNet),
             });
             return;
         }
@@ -380,9 +396,9 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         ShowKpis(new[]
         {
             Kpi("Income", history.Income, before?.Income),
-            Kpi(_isWithoutEvents ? "Spending without events" : "Spending", history.Spending, before?.Spending, isOutflow: true, others),
+            Kpi(_isWithoutEvents ? $"{Spending} without events" : Spending, history.Spending, before?.Spending, isOutflow: true, others),
             Kpi("Invested", -history.Investments, -before?.Investments),
-            Kpi("Net (excl. transfers)", history.Net, before?.Net),
+            HasNet ? Kpi("Net (excl. transfers)", history.Net, before?.Net) : new HistoryKpi("Net (excl. transfers)", WhyNoNet),
         });
     }
 
@@ -468,9 +484,9 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         if (!Data.SharesCosts)
             (split, drawn) = (split.Select(s => new SpendingSplit(s.Total, 0, 0)).ToList(),
                 split.Select((s, i) => new EventShare(new SpendingSplit(events[i].Total, 0, 0), []).Drawn(new SpendingSplit(s.Total, 0, 0))).ToList());
-        SharedLegendText.Text = Data.SharesCosts ? "Shared spending" : "Spending";
+        SharedLegendText.Text = !Data.SharesCosts ? "Spending" : CountChoice.IsMine ? "Your share of shared" : "Shared spending";
         SharedLegendMark.Style = Ui.Style(Data.SharesCosts ? "SharedBarStyle" : "SpendBarStyle");
-        ChartTitle.Text = $"{line?.Name ?? "Income and spending"} per {(history.IsByYear ? "year" : "month")}";
+        ChartTitle.Text = $"{line?.Name ?? "Income and spending"} per {(history.IsByYear ? "year" : "month")}" + (!Data.Sharing.HasRatio || _tag == Tags.Private ? "" : CountChoice.IsMine ? " · your share" : " · whole cost");
         AllSpending.Visibility = Ui.Show(line is not null);
         IncomeLegend.Visibility = Ui.Show(line is null);
         SharedLegend.Visibility = Ui.Show(_tag != Tags.Private);
@@ -482,7 +498,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             var year = $"{p.From.Year}";
             var figures = p.MonthsWithData == 0 ? "no data"
                 : line is not null ? Spent(split[i])
-                : $"{Money.Base(p.Income)} in, {Spent(split[i])}, {Money.Base(p.Net)} net";
+                : $"{Money.Base(p.Income)} in, {Spent(split[i])}, {(HasNet ? $"{Money.Base(p.Net)} net" : "")}".TrimEnd(',', ' ');
             return new ChartColumn(history.IsByYear ? year : p.From.Name[..3], !history.IsByYear && (i == 0 || p.From.Month == 1) ? year : "",
                 $"{(history.IsByYear ? year : p.From.Label)}: {figures}{(events[i].Events.Count == 0 ? "" : $"\nIn events: {HistoryRow.EventWords([events[i]]).Replace("\n", ", ")}")}", line is null ? p.Income : null, drawn[i].Ordinary, drawn[i].Events, p.MonthsWithData > 0, () => Pick(p.From));
         }).ToList());
@@ -596,6 +612,21 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         Refresh();
     }
 
+    private void OnCount(object? sender, EventArgs e) => Refresh();
+
+    private void OnRatios(object sender, RoutedEventArgs e) => App.MainWindow.Go("settings", new SharingRequest());
+
+    private void PlaceControls()
+    {
+        Controls.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        // Next to the title only if that still has room for itself.
+        var isUnder = ActualWidth > 0 && ActualWidth - 48 < Controls.DesiredSize.Width + 260;
+        Grid.SetRow(Controls, isUnder ? 1 : 0);
+        Grid.SetColumn(Controls, isUnder ? 0 : 1);
+        Grid.SetColumnSpan(Controls, isUnder ? 2 : 1);
+        Controls.HorizontalAlignment = isUnder ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+    }
+
     private void OnAllSpending(object sender, RoutedEventArgs e) => Select(null);
 
     private void OnNotIncluded(object sender, RoutedEventArgs e) =>
@@ -621,6 +652,8 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             ((IReadOnlyList<HistoryAccount>)AccountLines.ItemsSource)[0].Click();
         else if (step == "excluded")
             OnNotIncluded(this, new RoutedEventArgs());
+        else if (step is "whole" or "mine")
+            CountAs.Choose(step == "whole");
         else if (step == "leave")
             LeaveOut.IsOn = !LeaveOut.IsOn;
         else if (step == "bottom")

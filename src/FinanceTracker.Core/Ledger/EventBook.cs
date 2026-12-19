@@ -2,7 +2,11 @@ namespace FinanceTracker.Ledger;
 
 /// <summary>A label for payments that belong together, such as a trip. Everything else about it follows from them.</summary>
 /// <param name="Into">The event this one was merged into. Its payments still name this one, and count for the other.</param>
-public sealed record LedgerEvent(string Id, string Name, string CreatedAt = "", string? Into = null);
+public sealed record LedgerEvent(string Id, string Name, string CreatedAt = "", string? Into = null)
+{
+    /// <summary>The kind of shared its shared payments are, where that isn't the usual one.</summary>
+    public string? Kind { get; init; }
+}
 
 /// <summary>
 /// The user's events. A payment can name one that is gone by now, or that was merged into another, also on

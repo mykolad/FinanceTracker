@@ -15,6 +15,7 @@ public sealed record LedgerInput(
     bool SplitLikeBefore = true)
 {
     public EventBook Events { get; init; } = EventBook.Empty;
+    public Sharing Sharing { get; init; } = Sharing.None;
 }
 
 /// <summary>
@@ -107,7 +108,7 @@ public static class LedgerBuilder
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
-        filed.Parts = PartsOf(filed, input);
+        Fill(filed, input);
         return filed;
     }
 
@@ -195,12 +196,21 @@ public static class LedgerBuilder
             LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
         };
-        row.Parts = PartsOf(row, input);
+        Fill(row, input);
         return row;
     }
 
+    // A kind that was deleted can have made its payments private, and then the row says so too.
+    private static void Fill(LedgerRow row, LedgerInput input)
+    {
+        row.Parts = PartsOf(row, input);
+        if (!row.IsSplit)
+            row.Tag = row.Parts[0].Tag;
+    }
+
     private static List<LedgerPart> PartsOf(LedgerRow row, LedgerInput input) => row.IsSplit ? row.Split.Select((l, i) => Part(row, l, row.Events.Of(i, row.Split.Count), input)).ToList()
-        : [new LedgerPart(row, row.CategoryId, row.SectionId, row.Tag, row.Tx.Amount, EventOf(row.SectionId, row.Events.Of(0, 1), input)) { StoredEventId = row.Events.Of(0, 1) }];
+        : [Shared(new LedgerPart(row, row.CategoryId, row.SectionId, row.Tag, row.Tx.Amount, EventOf(row.SectionId, row.Events.Of(0, 1), input)) { StoredEventId = row.Events.Of(0, 1) },
+            input.Assignments.GetValueOrDefault(row.Id, Assignment.None).Kind, input)];
 
     private static string? EventOf(string? sectionId, string? stored, LedgerInput input) => sectionId == CategoryTree.Transfers ? null : input.Events.Resolve(stored);
 
@@ -209,7 +219,19 @@ public static class LedgerBuilder
         var tree = input.Tree;
         var leaf = tree.Leaf(line.CategoryId)?.Id;
         var section = leaf is null ? null : tree.SectionOf(leaf);
-        return new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored };
+        return Shared(new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored }, line.Kind, input);
+    }
+
+    /// <summary>
+    /// The kind of what is shared: what the user chose, then the event's, then the category's, then the usual one. Only
+    /// spending is divided. Income and what is put aside belong to the user.
+    /// </summary>
+    private static LedgerPart Shared(LedgerPart part, string? chosen, LedgerInput input)
+    {
+        if (part.Tag != Tags.Shared || part.SectionId is not (CategoryTree.Spending or null) || !input.Sharing.HasRatio)
+            return part;
+        var kind = input.Sharing.Resolve(chosen ?? input.Events.Find(part.EventId)?.Kind ?? (part.CategoryId is { } id ? input.Tree.DefaultKind(id) : null));
+        return kind == Tags.Private ? part with { Tag = Tags.Private } : part with { KindId = kind };
     }
 
     /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none.</summary>
@@ -250,7 +272,7 @@ public static class LedgerBuilder
             Tx = row.Tx, CategoryId = CategoryTree.OwnAccounts, SectionId = CategoryTree.Transfers, Source = RowSource.OwnAccount, Reason = reason,
             DecidedAt = row.DecidedAt, IsReviewed = row.IsReviewed, Suggestion = row.Suggestion, Events = row.Events,
         };
-        filed.Parts = PartsOf(filed, input);
+        Fill(filed, input);
         return filed;
     }
 

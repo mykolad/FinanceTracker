@@ -99,6 +99,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var month = ShownMonth = AppServices.Month;
         Layout.SharesCosts = Data.SharesCosts;
+        Layout.HasKinds = Data.Sharing.HasKinds;
         Layout.Fit(ActualWidth);
         var only = _request?.RowIds.ToHashSet();
         var isAnyMonth = IsAnyMonth;
@@ -390,7 +391,65 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Ask(row, Data.SetCategory([row.Id], categoryId));
     }
 
-    private void OnSharedClick(object sender, RoutedEventArgs e) => SetTag(RowOf(sender), Tags.Shared);
+    // With kinds, the word means the usual one for the row's event or category, whatever was picked before.
+    private void OnSharedClick(object sender, RoutedEventArgs e)
+    {
+        var row = RowOf(sender);
+        if (Data.Sharing.HasKinds && row.Row.Tag == Tags.Shared && Data.HasChosenKind(row.Id))
+            SetKind(row, null);
+        else
+            SetTag(row, Tags.Shared);
+    }
+
+    private void OnKindClick(object sender, RoutedEventArgs e)
+    {
+        var row = RowOf(sender);
+        KindMenu(row.KindId, row.Row.Tx.Date, id => SetKind(row, id)).ShowAt((FrameworkElement)sender);
+    }
+
+    /// <summary>"Shared as": each kind, with its ratio on the day of the payment. Several payments can each have another.</summary>
+    private static MenuFlyout KindMenu(string? now, DateOnly? date, Action<string> pick)
+    {
+        var menu = new MenuFlyout();
+        foreach (var kind in Data.Sharing.Kinds)
+        {
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = $"Shared as {kind.Name}", GroupName = "kind", IsChecked = kind.Id == now,
+                KeyboardAcceleratorTextOverride = string.Join(" · ", new[] { date is { } day ? $"You {kind.On(day).Mine}" : "", kind == Data.Sharing.Usual ? "usual" : "" }.Where(t => t != "")),
+            };
+            item.Click += (_, _) => pick(kind.Id);
+            menu.Items.Add(item);
+        }
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var settings = new MenuFlyoutItem { Text = "Kinds and ratios…" };
+        settings.Click += (_, _) => App.MainWindow.Go("settings", new SharingRequest());
+        menu.Items.Add(settings);
+        return menu;
+    }
+
+    // A kind is about this payment. For a whole category or event it is chosen there.
+    private void SetKind(ReviewRow row, string? kind)
+    {
+        _changed.Add(row.Id);
+        var undo = Data.SetTag([row.Id], Tags.Shared, kind);
+        var name = Data.Sharing.Find(Data.Rows.FirstOrDefault(r => r.Id == row.Id)?.Parts[0].KindId)?.Name ?? Tags.Shared;
+        if (_shown.Contains(row))
+            row.Say($"Shared as {name}.", undo);
+        else
+            TellAbove($"'{row.Description}' is shared as {name}.", undo);
+    }
+
+    private void SetGroupKind(ReviewRow first, string kind)
+    {
+        var rows = GroupRows(first).Rows;
+        var ids = rows.Select(r => r.Id).ToHashSet();
+        if (ids.Count == 0)
+            return;
+        Tick(_shown.Where(r => ids.Contains(r.Id)), false);
+        _changed.UnionWith(ids);
+        TellAbove($"{Ui.Rows(ids.Count)} shared as {Data.Sharing.Find(kind)!.Name}.", Data.SetTag(ids, Tags.Shared, kind));
+    }
 
     private void OnPrivateClick(object sender, RoutedEventArgs e) => SetTag(RowOf(sender), Tags.Private);
 
@@ -430,7 +489,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         });
     }
 
-    private void OnGroupShared(object sender, RoutedEventArgs e) => _ = FileGroupAsync(RowOf(sender), null, Tags.Shared);
+    private void OnGroupShared(object sender, RoutedEventArgs e)
+    {
+        var first = RowOf(sender);
+        if (Data.Sharing.HasKinds)
+            KindMenu(null, null, id => SetGroupKind(first, id)).ShowAt((FrameworkElement)sender);
+        else
+            _ = FileGroupAsync(first, null, Tags.Shared);
+    }
 
     private void OnGroupPrivate(object sender, RoutedEventArgs e) => _ = FileGroupAsync(RowOf(sender), null, Tags.Private);
 
@@ -870,6 +936,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "tick":
                 _shown.Skip(1).First().IsTicked = true;
                 _shown.Skip(2).First().IsTicked = true;
+                break;
+            case "kind":
+                SetKind(_shown.First(r => r.IsShared), Data.Sharing.Kinds[^1].Id);
                 break;
             case "shared":
                 _ = FileGroupAsync(_shown[0], null, Tags.Shared);

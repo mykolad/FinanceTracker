@@ -67,6 +67,8 @@ public sealed partial class FlowChart : UserControl
         _note.Text = flow.IsEmpty ? "Nothing was spent or came in." : month.Tag is { } tag ? $"Income and investing aren't Shared or Private, so this flow starts at {tag.ToLowerInvariant()} spending."
             : flow.FromSavings > 0 ? $"Spending and investing were {Money.Base(flow.FromSavings)} more than income. That part is shown as From savings."
             : "Income on the left, where it went on the right. Shares of income in the middle, shares of spending on the right.";
+        if (!flow.IsEmpty && AppServices.Workspace.Sharing.HasRatio && month.Tag != Tags.Private)
+            _note.Text += month.IsMine ? " Of shared costs only your share is counted." : " Shared costs are counted in full.";
         if (flow.Refunded.Count > 0)
             _note.Text += $" {string.Join(", ", flow.Refunded.Select(r => $"{r.Name} got {Money.Base(-r.Total)} more back than was spent"))}, which is taken off the spending.";
         _canvas.Children.Clear();

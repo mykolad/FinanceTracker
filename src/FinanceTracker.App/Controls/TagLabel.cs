@@ -18,6 +18,8 @@ public sealed partial class TagLabel : StackPanel
         // The text beside it says the same.
         AutomationProperties.SetAccessibilityView(_icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         Children.Add(_icon);
+        _text.TextTrimming = TextTrimming.CharacterEllipsis;
+        _text.MaxWidth = 90;
         Children.Add(_text);
     }
 
@@ -44,6 +46,18 @@ public sealed partial class TagLabel : StackPanel
     {
         get => _text.FontSize;
         set => _text.FontSize = value;
+    }
+
+    /// <summary>The name of a kind of shared, which looks like Shared.</summary>
+    public string Shared
+    {
+        get => Text;
+        set
+        {
+            Text = value;
+            _icon.Glyph = Glyph(Tags.Shared);
+            _icon.Visibility = Visibility.Visible;
+        }
     }
 
     /// <summary>What a category shows whose subcategories differ.</summary>

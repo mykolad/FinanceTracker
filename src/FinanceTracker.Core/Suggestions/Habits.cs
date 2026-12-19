@@ -74,7 +74,8 @@ internal sealed class Habits
             if (!isDecided && !(row.Source is RowSource.Rule or RowSource.Learned && reviewed.Contains(row.Month)))
                 continue;
             // A split is remembered as it was made, and offered next to what a later tag rule makes of it.
-            var choice = row.IsSplit ? new PastChoice(null, null, row.Split, 1) { DecidedAt = row.DecidedAt }
+            // The kind of shared was about that one payment. Another goes by its own event and category.
+            var choice = row.IsSplit ? new PastChoice(null, null, row.Split.Select(l => l with { Kind = null }).ToList(), 1) { DecidedAt = row.DecidedAt }
                 : Retagged(new PastChoice(row.CategoryId, row.Tag, [], 1) { DecidedAt = row.DecidedAt }, row.Tx, tagRule);
             var rule = isDecided ? ruleChoice(row) : null;
             // The category rule came later, so it is the user's newer word on the category.

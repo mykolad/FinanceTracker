@@ -111,6 +111,7 @@
                                     </RadioButton>
                                 </StackPanel>
                             </Border>
+                            <ComboBox x:Name="KindBox" MinWidth="240" SelectionChanged="OnKindChosen" AutomationProperties.Name="Usual kind of shared" />
                             <TextBlock x:Name="UsuallyNote" Style="{StaticResource MutedCaptionStyle}" />
                             <InfoBar x:Name="AskBar" IsClosable="False" Severity="Informational">
                                 <InfoBar.Content>

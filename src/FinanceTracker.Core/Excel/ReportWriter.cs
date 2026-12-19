@@ -37,6 +37,10 @@ public sealed class ReportWriter
     private const int ColNotes = 17;        // Q
     private const int ColEvent = 18;        // R
 
+    // Only in a report that says how shared costs are counted.
+    private const int ColRatio = 19;        // S
+    private const int ColWhole = 20;        // T
+
     // Two transaction sheets, not one. Transfers are mostly machine-matched
     // noise (160+ pocket legs in a typical month) and drown the rows that
     // actually need review, so they get a sheet of their own. The split is by
@@ -78,8 +82,16 @@ public sealed class ReportWriter
     // The notes in the workbook point at where a lasting change is made: the app, or the config files.
     private readonly bool _isFromApp;
 
-    public ReportWriter(CategoriesConfig tree, IEnumerable<string> tags, bool isFromApp = false)
+    /// <summary>What shared costs can be counted as.</summary>
+    public const string YourShare = "your share", WholeCost = "whole cost";
+
+    private readonly string? _countedAs;
+    private int LastColumn => _countedAs is null ? ColEvent : ColWhole;
+
+    /// <param name="countedAs">What shared costs are counted as, where the user set a ratio: <see cref="YourShare"/> or <see cref="WholeCost"/>.</param>
+    public ReportWriter(CategoriesConfig tree, IEnumerable<string> tags, bool isFromApp = false, string? countedAs = null)
     {
+        _countedAs = countedAs;
         _isFromApp = isFromApp;
         _tree = tree;
         _tags = tags.ToList();
@@ -199,7 +211,8 @@ public sealed class ReportWriter
         [
             "Date", "Month", "Bank", "Account", "Description", "Counterparty",
             "Amount", "Currency", "Category path", "Section", "Category", "Subcategory",
-            "Tag", "Transfer", "Rule", "Tag rule", "Notes", "Event"
+            "Tag", "Transfer", "Rule", "Tag rule", "Notes", "Event",
+            .. _countedAs is null ? Array.Empty<string>() : ["Ratio", "Whole amount"],
         ];
 
         for (var i = 0; i < headers.Length; i++)
@@ -228,7 +241,12 @@ public sealed class ReportWriter
             ws.Cell(row, ColAccount).Value = tx.Account;
             ws.Cell(row, ColDescription).Value = tx.Description;
             ws.Cell(row, ColCounterparty).Value = tx.Counterparty;
-            ws.Cell(row, ColAmount).Value = tx.Amount;
+            // The user's share of what is shared, from the whole next to it: a row made Private, or moved out of Spending, in the
+            // workbook counts in full again.
+            if (tx is { WholeAmount: { } whole, Ratio: { Length: > 0 } ratio } && whole != tx.Amount)
+                ws.Cell(row, ColAmount).FormulaA1 = $"=IF(AND(${L(ColTag)}{row}=\"Shared\",${L(ColSection)}{row}=\"{Categorizer.SpendingSection}\"),ROUND(${L(ColWhole)}{row}*{ratio},2),${L(ColWhole)}{row})";
+            else
+                ws.Cell(row, ColAmount).Value = tx.Amount;
             ws.Cell(row, ColCurrency).Value = tx.Currency;
             // "?" rather than a guessed section when the category is not in the
             // tree: the row stays visible and obviously wrong instead of quietly
@@ -243,6 +261,12 @@ public sealed class ReportWriter
             ws.Cell(row, ColRule).Value = tx.MatchedRule;
             ws.Cell(row, ColTagRule).Value = tx.MatchedTagRule;
             ws.Cell(row, ColEvent).Value = tx.Event;
+            if (_countedAs is not null)
+            {
+                ws.Cell(row, ColRatio).Value = tx.Ratio;
+                if (tx.Ratio != "")
+                    ws.Cell(row, ColWhole).Value = tx.WholeAmount ?? tx.Amount;
+            }
             row++;
         }
 
@@ -294,6 +318,12 @@ public sealed class ReportWriter
         ws.Column(ColTagRule).Width = 22;
         ws.Column(ColNotes).Width = 30;
         ws.Column(ColEvent).Width = 22;
+        if (_countedAs is not null)
+        {
+            ws.Column(ColRatio).Width = 8;
+            ws.Column(ColWhole).Width = 14;
+            ws.Column(ColWhole).Style.NumberFormat.Format = MoneyFormat;
+        }
         ws.Columns(ColDate, ColBank).AdjustToContents();
 
         // Rule / Tag rule explain why a row was filed where it was - diagnostics,
@@ -330,9 +360,9 @@ public sealed class ReportWriter
             : "Pick a tag from the list, or add it in config/tags.json first.";
     }
 
-    private static void HighlightUncategorized(IXLWorksheet ws, int lastRow)
+    private void HighlightUncategorized(IXLWorksheet ws, int lastRow)
     {
-        ws.Range(2, 1, lastRow, ColEvent)
+        ws.Range(2, 1, lastRow, LastColumn)
             .AddConditionalFormat()
             .WhenIsTrue($"=AND($A2<>\"\",${L(ColCategory)}2=\"{Categorizer.UncategorizedCategory}\")")
             .Fill.SetBackgroundColor(XLColor.FromHtml("#FFF2CC"));
@@ -402,6 +432,12 @@ public sealed class ReportWriter
             + "category or tag, or add rows, and everything here updates.";
         ws.Cell(2, 1).Style.Font.Italic = true;
         ws.Cell(2, 1).Style.Font.FontColor = XLColor.Gray;
+
+        if (_countedAs is not null)
+        {
+            ws.Cell(3, 1).Value = $"Counted as: {_countedAs}";
+            ws.Cell(3, 1).Style.Font.Bold = true;
+        }
 
         // --- Checks first, pinned at the top: they are the to-do list and the
         // "can these numbers be trusted" signal, so they must be seen before the
@@ -496,11 +532,20 @@ public sealed class ReportWriter
         // category names, so it keeps working when the tree changes.
         var netRow = row;
         ws.Cell(netRow, 1).Value = "Net (excl. Transfers)";
-        for (var i = 0; i < months.Count; i++)
-            ws.Cell(netRow, 3 + i).FormulaA1 =
-                Across(x => $"SUMIFS({x.Amount},{x.Section},\"<>{Categorizer.TransfersSection}\",{x.Month},{MonthCol(i)}${headerRow})");
-        ws.Cell(netRow, totalCol).FormulaA1 =
-            Across(x => $"SUMIFS({x.Amount},{x.Section},\"<>{Categorizer.TransfersSection}\")");
+        if (_countedAs == WholeCost)
+        {
+            // The user's own income less what both of them spent would be nobody's figure.
+            ws.Cell(netRow, 2).Value = "Not shown with whole costs. Export with your share for it.";
+            ws.Cell(netRow, 2).Style.Font.Italic = true;
+        }
+        else
+        {
+            for (var i = 0; i < months.Count; i++)
+                ws.Cell(netRow, 3 + i).FormulaA1 =
+                    Across(x => $"SUMIFS({x.Amount},{x.Section},\"<>{Categorizer.TransfersSection}\",{x.Month},{MonthCol(i)}${headerRow})");
+            ws.Cell(netRow, totalCol).FormulaA1 =
+                Across(x => $"SUMIFS({x.Amount},{x.Section},\"<>{Categorizer.TransfersSection}\")");
+        }
         var netStyle = ws.Range(netRow, 1, netRow, totalCol).Style;
         netStyle.Font.Bold = true;
         netStyle.Border.TopBorder = XLBorderStyleValues.Double;

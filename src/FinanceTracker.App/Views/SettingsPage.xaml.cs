@@ -7,6 +7,9 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Views;
 
+/// <summary>Settings, at the part about sharing.</summary>
+internal sealed record SharingRequest;
+
 public sealed partial class SettingsPage : Page
 #if DEBUG
     , IDebugSteps
@@ -35,6 +38,14 @@ public sealed partial class SettingsPage : Page
         _ = StoreLicense.RefreshAsync();
     }
 
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        if (e.Parameter is SharingRequest)
+            Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                () => SharingTitle.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false }));
+    }
+
     private static Workspace Data => AppServices.Workspace;
 
     private void OnLicenseChanged(object? sender, EventArgs e) => Refresh();
@@ -59,6 +70,7 @@ public sealed partial class SettingsPage : Page
         ShowModel();
         SplitSwitch.IsOn = Data.SplitsLikeBefore;
         SharesSwitch.IsOn = Data.SharesCosts;
+        OnSharesToggled(this, new RoutedEventArgs());
         GoalBox.ItemsSource = Goals.Select(g => g is null ? "No goal" : $"{g}% of income").ToList();
         GoalBox.SelectedIndex = Goals.ToList().IndexOf(Data.InvestingGoal);
         ShowQuestions();
@@ -269,8 +281,12 @@ public sealed partial class SettingsPage : Page
 
     private void OnSharesToggled(object sender, RoutedEventArgs e)
     {
-        if (!_isFilling)
-            Data.SharesCosts = SharesSwitch.IsOn;
+        SharesText.Text = SharesSwitch.IsOn ? "Splits spending into what you share and what is yours. Turn it off if you budget alone."
+            : "Off. Nothing about sharing shows anywhere in the app. Your choices are kept for when you turn it on again.";
+        if (_isFilling)
+            return;
+        Data.SharesCosts = SharesSwitch.IsOn;
+        _ = SharingPart.AskAsync();
     }
 
     private void OnDownload(object sender, RoutedEventArgs e)
@@ -396,6 +412,12 @@ public sealed partial class SettingsPage : Page
             await AppServices.Model.LoadAsync(default);
         else if (step == "delete")
             await AppServices.Model.RemoveAllAsync();
+        else if (step.StartsWith("share ", StringComparison.Ordinal))
+        {
+            await SharingPart.DebugStepAsync(step[6..]);
+            SharingTitle.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+            return;
+        }
         else if (step == "alone")
             SharesSwitch.IsOn = false;
         else if (step == "off")

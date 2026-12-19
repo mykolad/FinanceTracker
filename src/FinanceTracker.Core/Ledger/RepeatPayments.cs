@@ -106,7 +106,30 @@ public sealed record RepeatPayment
         if (tag is null && !leaveOutEvents)
             return this;
         var (whole, own) = (Own(Latest, null), Own(Latest, tag, leaveOutEvents));
-        return whole <= 0 || own <= 0 ? null : own == whole ? this : this with { Amount = Math.Round(Amount * own / whole, 2), PriceChanges = [], MaybeChange = null };
+        return whole <= 0 || own <= 0 ? null : own == whole ? this : this with { Amount = Expecting(tag, leaveOutEvents, null, default), PriceChanges = [], MaybeChange = null };
+    }
+
+    /// <summary>The same with only the user's share of what is shared in it, at the ratio of a day.</summary>
+    public RepeatPayment? Mine(Sharing sharing, string? tag, bool leaveOutEvents, DateOnly date) =>
+        For(tag, leaveOutEvents) is { } own ? own with { Amount = Expecting(tag, leaveOutEvents, sharing, date) } : null;
+
+    // The whole price over the parts of the latest payment first, with what rounding leaves in the last, and only then the parts
+    // asked for and the share of each. So what is Shared and what is Private add up to all of it.
+    private decimal Expecting(string? tag, bool leaveOutEvents, Sharing? sharing, DateOnly date)
+    {
+        var parts = Parts;
+        var whole = parts.Sum(p => p.Amount);
+        if (whole == 0)
+            return Amount;
+        var (left, sum) = (Amount, 0m);
+        foreach (var (part, i) in parts.Select((p, i) => (p, i)))
+        {
+            var expected = i == parts.Count - 1 ? left : Math.Round(Amount * part.Amount / whole, 2);
+            left -= expected;
+            if ((tag is null || part.Tag == tag) && (!leaveOutEvents || part.EventId is null))
+                sum += sharing is null || part.KindId is null ? expected : sharing.Mine(expected, part.KindId, date);
+        }
+        return sum;
     }
 
     /// <summary>The day it usually comes on, such as the 14th.</summary>

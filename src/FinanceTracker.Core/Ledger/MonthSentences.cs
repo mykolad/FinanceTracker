@@ -35,16 +35,17 @@ public sealed record ExpectedPayment(DateOnly Date, RepeatPayment Payment, bool 
     /// <summary>What should still come up to the end of the newest month, when that isn't all imported yet. The first one first.</summary>
     /// <param name="tag">Only what is tagged so, and only that part of it. Income has no tag, so it is left out then.</param>
     /// <param name="leaveOutEvents">Without what of the latest payment was for an event.</param>
-    public static IReadOnlyList<ExpectedPayment> In(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false)
+    /// <param name="mine">With only the user's share of what is shared, at the ratio of the day it is due.</param>
+    public static IReadOnlyList<ExpectedPayment> In(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false, bool mine = false)
     {
         var (end, last) = (workspace.Coverage.End, StatementCoverage.LastDay(month));
         if (YearMonth.Of(end) != month || end == last)
             return [];
         IEnumerable<ExpectedPayment> Of(RepeatPayments found, bool isIncome) => found.Active.Where(p => p.Currency == workspace.BaseCurrency)
-            .Select(p => p.For(isIncome ? null : tag, leaveOutEvents)).OfType<RepeatPayment>()
+            .Where(p => p.For(isIncome ? null : tag, leaveOutEvents) is not null)
             // Longer ago it isn't late: its account's statements are behind. One that is a few days late is expected the day after the statements end, as no day before that can have it.
             .SelectMany(p => p.Expected(new(month.Year, month.Month, 1), last).Where(d => d > end || (p.State != RepeatState.NotSeen && d > end.AddDays(-RepeatPayments.RecentDays)))
-                .Select(d => new ExpectedPayment(d > end ? d : end.AddDays(1), p, isIncome)));
+                .Select(d => new ExpectedPayment(d > end ? d : end.AddDays(1), (mine ? p.Mine(workspace.Sharing, isIncome ? null : tag, leaveOutEvents, d) : p.For(isIncome ? null : tag, leaveOutEvents))!, isIncome)));
         return Of(workspace.Repeats, false).Concat(tag is null ? Of(workspace.RepeatIncome, true) : []).Where(e => e.Date <= last).OrderBy(e => e.Date).ThenByDescending(e => e.Payment.Amount).ToList();
     }
 }
@@ -61,6 +62,9 @@ public sealed class MonthSentences
     public required IReadOnlyList<Sentence> Sentences { get; init; }
 
     /// <summary>The statements end before the month does, so its totals can't be compared yet.</summary>
+    /// <summary>The user's share was asked for, but the ratio changed in the months compared, so their whole costs are compared.</summary>
+    public bool ComparesWhole { get; init; }
+
     public required bool IsIncomplete { get; init; }
 
     /// <summary>Months up to this one that there is data for, when they are too few to compare with. Empty otherwise.</summary>
@@ -77,7 +81,8 @@ public sealed class MonthSentences
 
     /// <param name="tag">Only sentences about spending tagged so.</param>
     /// <param name="leaveOutEvents">Compares months without the payments of events, on both sides.</param>
-    public static MonthSentences For(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false)
+    /// <param name="mine">Compares the user's share of shared costs. What a regular payment costs stays its price.</param>
+    public static MonthSentences For(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false, bool mine = false)
     {
         var isComplete = IsComplete(workspace, month);
         var found = new List<Sentence>();
@@ -111,14 +116,17 @@ public sealed class MonthSentences
                     found.Add(new MissingSentence(p with { Amount = amount, Varies = varies }, date));
             }
         }
-        if (!isComplete && ExpectedPayment.In(workspace, month, tag, leaveOutEvents) is { Count: > 0 } expected)
+        if (!isComplete && ExpectedPayment.In(workspace, month, tag, leaveOutEvents, mine) is { Count: > 0 } expected)
             found.Add(new ExpectedSentence(expected));
 
         var months = workspace.Months.Where(m => m.CompareTo(month) < 0 && IsComplete(workspace, m)).OrderDescending().ToList();
+        // At another ratio the user's share goes up or down while what things cost stays the same. Then the whole costs are compared.
+        var isWhole = mine && workspace.Sharing.Kinds.Any(k => k.Between(new DateOnly(month.Year, month.Month, 1).AddMonths(-12), new DateOnly(month.Year, month.Month, 1).AddMonths(1).AddDays(-1)).Count > 1);
         if (isComplete && months.Count >= FewestMonths)
-            found.AddRange(Compared(workspace, month, months, tag, leaveOutEvents));
+            found.AddRange(Compared(workspace, month, months, tag, leaveOutEvents, mine && !isWhole));
         return new MonthSentences
         {
+            ComparesWhole = isWhole,
             Sentences = found.Where(s => workspace.IsTold(s.Kind)).OrderBy(s => s.Kind).ThenBy(s => s is ExpectedSentence).ThenByDescending(s => s.PerYear).Take(Most).ToList(),
             IsIncomplete = !isComplete,
             KnownUntil = workspace.Coverage.KnownUntil(month),
@@ -126,9 +134,9 @@ public sealed class MonthSentences
         };
     }
 
-    private static IEnumerable<Sentence> Compared(Workspace workspace, YearMonth month, List<YearMonth> before, string? tag, bool leaveOutEvents)
+    private static IEnumerable<Sentence> Compared(Workspace workspace, YearMonth month, List<YearMonth> before, string? tag, bool leaveOutEvents, bool mine)
     {
-        Dictionary<string, decimal> Spent(YearMonth m) => MonthSummary.For(workspace.Rows, workspace.Tree, m, workspace.BaseCurrency, null, tag, leaveOutEvents)
+        Dictionary<string, decimal> Spent(YearMonth m) => MonthSummary.For(workspace.RowsAs(mine), workspace.Tree, m, workspace.BaseCurrency, null, tag, leaveOutEvents)
             .SpendingByCategory.Children.ToDictionary(c => c.Id, c => c.Total);
         var now = Spent(month);
         // A year back is as far as "since" is of interest.

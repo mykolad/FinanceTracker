@@ -65,6 +65,7 @@ public sealed partial class SentenceCard : UserControl
             return;
         _title.Text = $"Noticed in {_month.Name}" + (said.IsIncomplete ? " so far" : "");
         _note.Visibility = Ui.Show(said.Sentences.Count > 0);
+        _note.Text = (said.ComparesWhole && said.Sentences.Any(s => s.Kind is SentenceKind.Average or SentenceKind.Extreme) ? "Compared at whole cost, as the ratio changed · " : "") + "From fixed rules, not AI";
         _rows.Children.Clear();
         var columns = _isNarrow ? 1 : 2;
         var table = new Grid { ColumnSpacing = 24 };

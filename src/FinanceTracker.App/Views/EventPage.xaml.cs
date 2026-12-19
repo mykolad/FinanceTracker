@@ -92,6 +92,25 @@ public sealed partial class EventPage : Page, IKeepsViewState
             App.MainWindow.Go("event", new EventRequest(merged.TargetId, merged.Done));
     }
 
+    private void ShowKind()
+    {
+        var sharing = Data.Sharing;
+        KindButton.Visibility = Ui.Show(sharing.HasKinds);
+        if (!sharing.HasKinds)
+            return;
+        var now = _event!.Event.Kind is { } chosen ? sharing.Find(sharing.Resolve(chosen)) : null;
+        KindButton.Content = now is null ? "Shared as usual" : $"Shared as {now.Name}";
+        var menu = new MenuFlyout();
+        foreach (var kind in sharing.Kinds.Prepend(null))
+        {
+            var item = new RadioMenuFlyoutItem { Text = kind is null ? "As usual for each category" : kind.Name, GroupName = "kind", IsChecked = kind == now };
+            item.Click += (_, _) => Done.Say(kind is null ? $"Shared payments of {_event!.Event.Name} are what is usual for their category." : $"Shared payments of {_event!.Event.Name} are {kind.Name} now, except where you picked another kind.",
+                Data.SetEventKind(_event.Event.Id, kind?.Id));
+            menu.Items.Add(item);
+        }
+        KindButton.Flyout = menu;
+    }
+
     private async void OnDelete(object sender, RoutedEventArgs e)
     {
         if (await EventDialogs.DeleteAsync(_event!) is { } done)
@@ -108,6 +127,7 @@ public sealed partial class EventPage : Page, IKeepsViewState
         var (name, count) = (summary.Event.Name, summary.Payments.Count);
         var isEmpty = count == 0;
         Title.Text = name;
+        ShowKind();
         Subtitle.Text = isEmpty ? "No payments yet" : $"{EventText.Span(summary)} · {EventText.Payments(count)}";
         Figures.Visibility = Ui.Show(!isEmpty);
         NoPayments.Visibility = Ui.Show(isEmpty);

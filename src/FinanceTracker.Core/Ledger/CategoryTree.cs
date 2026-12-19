@@ -12,7 +12,8 @@ public static class Tags
 }
 
 /// <summary>A section, category or subcategory. Which one follows from its depth in the tree.</summary>
-public sealed record CategoryNode(string Id, string? ParentId, string Name, double Order, string? DefaultTag = null);
+/// <param name="Kind">The kind of shared its shared payments usually are, where that isn't the usual one.</param>
+public sealed record CategoryNode(string Id, string? ParentId, string Name, double Order, string? DefaultTag = null, string? Kind = null);
 
 /// <summary>
 /// Section > category > subcategory. Rows, rules and corrections refer to a subcategory by id, so
@@ -97,6 +98,9 @@ public sealed class CategoryTree
         var tag = SelfAndAncestors(id).Select(n => n.DefaultTag).FirstOrDefault(t => t is not null);
         return tag is Tags.Shared or Tags.Private ? tag : null;
     }
+
+    /// <summary>The kind of shared a node's payments usually are: its own, or its category's. Null, or <see cref="Sharing.AsUsual"/>, for the usual one.</summary>
+    public string? DefaultKind(string id) => SelfAndAncestors(id).FirstOrDefault(n => n.Kind is not null)?.Kind;
 
     /// <summary>
     /// Why a name can't be used, or null. Category names are unique across sections because the

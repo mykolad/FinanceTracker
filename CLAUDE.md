@@ -195,6 +195,23 @@ no advice, and none that compares a month whose statements aren't complete
 investing have no tag: `MonthSummary.Spending` stays that of everything, and
 `SpendingByCategory` is the part shown.
 
+**A shared cost is divided at the ratio of its own date** (`Sharing`). Ratios are fractions
+with a date they apply from, and nothing before that date may change, so a correction to the
+first one is its own action. The user's share is rounded to the cent and the partner gets the
+rest. No share is stored: `Workspace.RowsAs(mine)` gives rows whose parts hold only the user's
+share, with `LedgerPart.Whole` for all of it, so every total counts one way or the other without
+knowing about ratios. Only spending is divided. Net is shown only where every amount is the
+user's own. The report says which it is in `Counted as` and adds the columns `Ratio` and
+`Whole amount` only when a ratio is set.
+
+**A payment's kind of shared is what the user picked, else its event's, else its category's,
+else the usual one** (`LedgerBuilder.Shared`). Rules don't know kinds. A deleted kind says what
+its payments became (`Sharing.Resolve`), so undo works without touching them. With one kind no
+screen mentions kinds at all.
+
+**Months at different ratios are compared at whole cost** in the sentences on Summary, or a new
+ratio would read as if the user spent more.
+
 **The calendar's shades go by the month's own quartiles and the flow's blocks share one
 scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the
 spending when another one got money back, so the two ends of a link can differ in width.
