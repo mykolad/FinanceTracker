@@ -177,7 +177,7 @@ public sealed partial class SharingSettings : UserControl
         _texts.Add(() =>
         {
             title.Text = $"Between you and {SharingText.Partner}";
-            since.Text = Data.Sharing.Start is { } from ? $"Counted from {EventText.LongDate(from.From)}, starting {(from.Owed == 0 ? $"at {Money.Base(0)}" : $"with: {OwesText.Says(from.Owed)}")}. Earlier payments don't count."
+            since.Text = Data.Sharing.Start is { } from ? $"Counted from {EventText.LongDate(from.From)}, starting {(from.Owed == 0 ? $"at {OwesText.Sum(0)}" : $"with: {OwesText.Says(from.Owed)}")}. Earlier payments don't count."
                 : "Who owes whom for shared costs. Not counted now.";
         });
         _texts[^1]();

@@ -167,7 +167,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         _askedPayBack = asked;
         if (asked is null)
             return;
-        var (partner, name, sum) = (SharingText.Partner, Data.Sharing.Payee, Money.Base(Math.Abs(asked.Tx.Amount)));
+        var (partner, name, sum) = (SharingText.Partner, Data.Sharing.Payee, Money.Format(Math.Abs(asked.Tx.Amount), asked.Tx.Currency));
         var isIn = asked.Tx.Amount > 0;
         PayBackBar.Title = isIn ? $"{name} sent you {sum} on {Ui.ShortDate(asked.Tx.Date)}." : $"You sent {name} {sum} on {Ui.ShortDate(asked.Tx.Date)}.";
         PayBackBar.Message = isIn ? $"Count it as {partner} paying you back? Then it isn't income, and {partner} owes you {sum} less." : $"Count it as you paying {partner}? Then it isn't spending, and {partner} owes you {sum} more.";

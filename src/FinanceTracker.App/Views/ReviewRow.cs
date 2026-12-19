@@ -156,9 +156,9 @@ public sealed partial class ReviewRow : ObservableObject
         get
         {
             var sharing = AppServices.Workspace.Sharing;
-            if (sharing.Start is not { } start || Row.Tx.Date < start.From || Row.Tx.Currency != AppServices.Workspace.BaseCurrency || sharing.IsJoint(Row.Tx) || !Row.Parts.Any(p => p.KindId is not null))
+            if (sharing.Start is not { } start || Row.Tx.Date < start.From || Row.Tx.Currency != start.Currency || sharing.IsJoint(Row.Tx) || !Row.Parts.Any(p => p.KindId is not null))
                 return "";
-            return $"{SharingText.Partner} {Money.Spent(-Row.Parts.Where(p => p.KindId is not null).Sum(p => p.Amount - sharing.Mine(p.Amount, p.KindId, Row.Tx.Date)))}";
+            return $"{SharingText.Partner} {Money.Format(-Row.Parts.Where(p => p.KindId is not null).Sum(p => p.Amount - sharing.Mine(p.Amount, p.KindId, Row.Tx.Date)), start.Currency)}";
         }
     }
     public Visibility HasTheirShare => Ui.Show(TheirShare != "");

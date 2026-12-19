@@ -19,10 +19,15 @@ internal static class OwesText
 
     private static string Partner => SharingText.Partner;
 
+    /// <summary>What is counted, which stays the same when most statements are in another currency one day.</summary>
+    public static string Currency => Data.Sharing.Start?.Currency ?? Data.BaseCurrency;
+
+    public static string Sum(decimal amount) => Money.Format(amount, Currency);
+
     public static string Page => $"You and {Partner}";
 
     /// <summary>"Anna owes you €124.50".</summary>
-    public static string Says(decimal total) => total > 0 ? $"{Partner} owes you {Money.Base(total)}" : total < 0 ? $"You owe {Partner} {Money.Base(-total)}" : $"You and {Partner} are even";
+    public static string Says(decimal total) => total > 0 ? $"{Partner} owes you {OwesText.Sum(total)}" : total < 0 ? $"You owe {Partner} {OwesText.Sum(-total)}" : $"You and {Partner} are even";
 
     /// <summary>The same for the whole count, which can be at zero because the two settled up.</summary>
     public static string Says(Owed owed) => owed.Total == 0 && owed.Moves[0].Kind == OwedMoveKind.Settled ? $"You and {Partner} are settled" : Says(owed.Total);
@@ -40,7 +45,7 @@ internal static class OwesText
     public static string Direction(decimal amount) => amount > 0 ? $"{Partner} paid you back" : $"You paid {Partner}";
 
     /// <summary>Whether a row can be the two paying each other back: not in another currency or on a joint account, as those aren't in the balance.</summary>
-    public static bool CanPayBack(LedgerRow row) => Data.Sharing.HasRatio && !row.IsSplit && row.Added is null && row.Tx.Currency == Data.BaseCurrency && !Data.Sharing.IsJoint(row.Tx);
+    public static bool CanPayBack(LedgerRow row) => Data.Sharing.HasRatio && !row.IsSplit && row.Added is null && row.Tx.Currency == OwesText.Currency && !Data.Sharing.IsJoint(row.Tx);
 
     /// <summary>A payment from or to the partner that nobody has said anything about.</summary>
     public static bool IsAsked(LedgerRow row) => CanPayBack(row) && !row.IsPayingBack && !row.IsUserCategory && Data.Sharing.Start is { } start && row.Tx.Date >= start.From && Data.Sharing.IsWithPayee(row.Tx) && !Data.HasSaidPayingBack(row.Id);
@@ -81,7 +86,7 @@ internal static class OwesDialogs
         var kind = new ComboBox { ItemsSource = kinds.Select(k => k.Name).ToList(), SelectedIndex = Math.Max(0, kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId))), HorizontalAlignment = HorizontalAlignment.Stretch };
         var category = new CategoryButton { SelectedId = Data.Tree.Leaf(payment?.CategoryId)?.Id, HorizontalAlignment = HorizontalAlignment.Stretch };
         // One that was typed in another currency stays in it.
-        var currency = payment?.Currency ?? Data.BaseCurrency;
+        var currency = payment?.Currency ?? OwesText.Currency;
         var preview = SharingDialogs.Preview();
         var dialog = Ui.Dialog(payment is null ? $"Add a payment {Partner} made" : $"Change a payment {Partner} made", null!, payment is null ? "Add payment" : "Save");
         var id = payment?.Id ?? AppRule.NewId();
@@ -106,15 +111,15 @@ internal static class OwesDialogs
                 SharingDialogs.Say(preview, "Fill in what it was for, the date and the amount.");
                 return;
             }
-            if (currency != Data.BaseCurrency)
+            if (currency != OwesText.Currency)
             {
-                SharingDialogs.Say(preview, $"Only payments in {Data.BaseCurrency} count, so this one is in no total.");
+                SharingDialogs.Say(preview, $"Only payments in {OwesText.Currency} count, so this one is in no total.");
                 return;
             }
             var month = YearMonth.Of(typed.Date);
             var others = Data.PartnerPayments.Where(p => p.Id != id).Append(typed).ToList();
             SharingDialogs.Say(preview,
-                $"Your share: {Money.Base(sharing.Mine(typed.Amount, typed.KindId, typed.Date))} ({SharingText.Pair(sharing.Find(typed.KindId)!.On(typed.Date).Mine)}). "
+                $"Your share: {OwesText.Sum(sharing.Mine(typed.Amount, typed.KindId, typed.Date))} ({SharingText.Pair(sharing.Find(typed.KindId)!.On(typed.Date).Mine)}). "
                     + (typed.CategoryId is null ? "Without a category it isn't in Summary, only here."
                         : Data.Months.Contains(month) ? $"Counts in your spending for {month.Label}." : $"It is in Summary once {month.Label} has statements."),
                 sharing.Start is { } start && typed.Date < start.From ? $"It is before {EventText.LongDate(start.From)}, where the count starts, so nobody owes anything for it." : OwesText.Then(Owed.For(Data, added: others)));
@@ -168,20 +173,20 @@ internal static class OwesDialogs
     {
         var now = Data.Sharing.Start;
         var latest = Data.Months is [var last, ..] ? last : YearMonth.Of(Today);
-        var even = new RadioButton { GroupName = "start", IsChecked = now is null or { Owed: 0 }, Content = new StackPanel { Children = { Ui.Text($"Start at {Money.Base(0)}"), Ui.Text("You were even on that day.", "MutedCaptionStyle") } } };
+        var even = new RadioButton { GroupName = "start", IsChecked = now is null or { Owed: 0 }, Content = new StackPanel { Children = { Ui.Text($"Start at {OwesText.Sum(0)}"), Ui.Text("You were even on that day.", "MutedCaptionStyle") } } };
         var owing = new RadioButton { GroupName = "start", IsChecked = now is { Owed: not 0 }, Content = "Start with an amount already owed" };
         var none = new RadioButton { GroupName = "start", Content = new StackPanel { Children = { Ui.Text("Don't count who owes whom"), Ui.Text("Shared and Private stay on. This page goes away.", "MutedCaptionStyle") } }, Visibility = Ui.Show(now is not null) };
         var who = new ComboBox { ItemsSource = new[] { $"{Partner} owes you", $"You owe {Partner}" }, SelectedIndex = now is { Owed: < 0 } ? 1 : 0 };
         AutomationProperties.SetName(who, "Who owes whom");
         var amount = new TextBox { Text = now is { Owed: not 0 } ? Money.ForBox(Math.Abs(now.Owed)) : "", PlaceholderText = Money.ForBox(0), Width = 120, TextAlignment = TextAlignment.Right };
-        AutomationProperties.SetName(amount, $"Amount in {Data.BaseCurrency}");
+        AutomationProperties.SetName(amount, $"Amount in {OwesText.Currency}");
         var amounts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(28, 0, 0, 0), Children = { who, amount } };
         var date = SharingDialogs.Dates(now?.From ?? new DateOnly(latest.Year, latest.Month, 1));
         var on = Ui.Labelled("From", date);
         var preview = SharingDialogs.Preview();
         var dialog = Ui.Dialog("Where should the count start?", null!, "Save starting point");
-        OweStart? Typed() => SharingDialogs.Day(date) is not { } day ? null : even.IsChecked == true ? new OweStart(day, 0)
-            : Money.TryParse(amount.Text, out var sum) && sum > 0 && sum == Math.Round(sum, 2) ? new OweStart(day, who.SelectedIndex == 0 ? sum : -sum) : null;
+        OweStart? Typed() => SharingDialogs.Day(date) is not { } day ? null : even.IsChecked == true ? new OweStart(day, 0, OwesText.Currency)
+            : Money.TryParse(amount.Text, out var sum) && sum > 0 && sum == Math.Round(sum, 2) ? new OweStart(day, who.SelectedIndex == 0 ? sum : -sum, OwesText.Currency) : null;
         void Check()
         {
             var isNone = none.IsChecked == true;
@@ -230,10 +235,10 @@ internal static class OwesDialogs
         {
             var total = Then();
             dialog.IsPrimaryButtonEnabled = total != 0;
-            cash.Content = new StackPanel { Children = { Ui.Text(total >= 0 ? $"{Partner} paid you {Money.Base(total)} in cash" : $"You paid {Partner} {Money.Base(-total)} in cash"), Ui.Text("Use this when the money didn't go through your accounts.", "MutedCaptionStyle") } };
+            cash.Content = new StackPanel { Children = { Ui.Text(total >= 0 ? $"{Partner} paid you {OwesText.Sum(total)} in cash" : $"You paid {Partner} {OwesText.Sum(-total)} in cash"), Ui.Text("Use this when the money didn't go through your accounts.", "MutedCaptionStyle") } };
             var day = SharingDialogs.Day(date) is { } d ? EventText.LongDate(d) : "that day";
             SharingDialogs.Say(lead, total == 0 ? $"You were even on {day}, so there is nothing to settle." : $"{OwesText.Says(total)}{(SharingDialogs.Day(date) == Today ? "" : $" on {day}")}. How was it settled?");
-            note.Text = $"The balance starts again at {Money.Base(0)} after {day}. Nothing is deleted, and you can undo it from Payments between you. If the money comes by bank, count that transfer as paying back instead.";
+            note.Text = $"The balance starts again at {OwesText.Sum(0)} after {day}. Nothing is deleted, and you can undo it from Payments between you. If the money comes by bank, count that transfer as paying back instead.";
         }
         date.DateChanged += (_, _) => Check();
         Check();
