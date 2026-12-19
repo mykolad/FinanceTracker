@@ -60,18 +60,6 @@ public sealed class SyncFolder(StateStore store)
         return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last);
     }
 
-    /// <summary>What to look for in a folder this PC wrote to before. Nothing is sent there any more.</summary>
-    public SyncJob PrepareReading(string folder) => new(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), [], 0);
-
-    /// <summary>Takes in what came late to the folder from before, and passes it on to the one in use, where nobody else has it.</summary>
-    public SyncResult FinishReading(SyncJob job)
-    {
-        var received = new List<Change>();
-        foreach (var (name, changes) in job.Files)
-            received.AddRange(store.Apply(changes, name, passOn: Path is not null));
-        return new SyncResult(received, job.Waiting);
-    }
-
     /// <summary>Takes in what the job read, once it has run.</summary>
     public SyncResult Finish(SyncJob job)
     {

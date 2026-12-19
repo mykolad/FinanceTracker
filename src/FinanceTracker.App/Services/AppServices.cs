@@ -9,10 +9,13 @@ namespace FinanceTracker.App.Services;
 /// <summary>What every page shares: the data, the month being looked at, and this session's imports.</summary>
 internal static class AppServices
 {
+    /// <summary>What people know the app as, and what its folders are called.</summary>
+    public const string Name = "Offworld Budget";
+
     /// <summary>The data is this PC's, in the folder for the data of apps. FINANCETRACKER_DATA_FOLDER puts the data elsewhere, to try things out without touching the real thing.</summary>
     public static string DataFolder { get; } = Directory.CreateDirectory(Path.GetFullPath(
         Environment.GetEnvironmentVariable("FINANCETRACKER_DATA_FOLDER") is { Length: > 0 } folder ? folder
-            : MovedFolders.Local(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)))).FullName;
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name))).FullName;
 
     // Opened on first use, not with this class: a second launch reads DataFolder to find the running
     // app, and must not touch its database.
@@ -39,7 +42,7 @@ internal static class AppServices
     }
 
     /// <summary>Documents\Offworld Budget, where exports go.</summary>
-    public static string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), MovedFolders.Name);
+    public static string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Name);
 }
 
 /// <summary>Amounts the way Windows is set to write them.</summary>
@@ -146,7 +149,6 @@ internal sealed class SyncService
             _soon?.Start();
             return;
         }
-        var folder = AppServices.Workspace.Sync.Path;
         if (AppServices.Workspace.Sync.Prepare() is not { } job)
         {
             StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -157,8 +159,6 @@ internal sealed class SyncService
         {
             await Task.Run(job.Run);
             Waiting = AppServices.Workspace.FinishSync(job).Waiting;
-            var late = await ReadOldFolderAsync();
-            Waiting ??= late;
             if (Waiting is null)
                 LastSynced = DateTimeOffset.Now;
         }
@@ -166,49 +166,7 @@ internal sealed class SyncService
         {
             _isRunning = false;
         }
-        // Another one can have been chosen meanwhile, which nothing was read from yet.
-        if (folder != AppServices.Workspace.Sync.Path || !ChangeFolder())
-            StatusChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    // Another PC's last changes can still be on their way to the folder from before the rename, when OneDrive was paused there,
-    // or that PC has the old version and goes on writing to it. So it is read for as long as it is there.
-    /// <returns>Why not everything in it could be read, or null.</returns>
-    private static async Task<string?> ReadOldFolderAsync()
-    {
-        var data = AppServices.Workspace;
-        if (data.Sync.Path is not { } folder || data.GetLocal("oldSyncFolder") is not { } old || old == folder)
-            return null;
-        // Deleted, or out of reach just now. That can't be told apart, so it is looked for again next time.
-        if (!Directory.Exists(old))
-            return null;
-        var job = data.Sync.PrepareReading(old);
-        await Task.Run(job.Run);
-        // Turned off meanwhile, or another folder was chosen.
-        return data.Sync.Path == folder ? data.FinishReading(job).Waiting : null;
-    }
-
-    // Once everything in the folder with the app's old name is read, or when it is gone as another PC's user deleted it.
-    private bool ChangeFolder()
-    {
-        var data = AppServices.Workspace;
-        if (data.Sync.Path is not { } old || (Waiting is not null && Directory.Exists(old)) || MovedFolders.NewSyncFolder(old, OneDrives()) is not { } folder)
-            return false;
-        // Before the change itself: were the app to end in between, nothing would say any more that there is an old one to read.
-        data.SetLocal("oldSyncFolder", old);
-        data.SetLocal("toldOldSyncFolder", null);
-        try
-        {
-            data.Sync.Connect(folder);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Next time, then. The old one goes on working.
-            data.SetLocal("oldSyncFolder", null);
-            return false;
-        }
-        FolderChanged();
-        return true;
+        StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Sends the last edits before the app closes, so they are on their way to the user's other PC.</summary>
@@ -221,9 +179,9 @@ internal sealed class SyncService
             AppServices.Workspace.FinishSync(job);
     }
 
-    private static IEnumerable<string> OneDrives() => new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable).OfType<string>().Where(f => f != "");
-
     /// <summary>OneDrive\Apps\Offworld Budget, or null when OneDrive isn't set up on this PC.</summary>
     public static string? SuggestedFolder() =>
-        OneDrives().FirstOrDefault(Directory.Exists) is { } oneDrive ? MovedFolders.InOneDrive(oneDrive) : null;
+        new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable)
+            .FirstOrDefault(f => !string.IsNullOrEmpty(f) && Directory.Exists(f)) is { } oneDrive
+            ? Path.Combine(oneDrive, "Apps", AppServices.Name) : null;
 }

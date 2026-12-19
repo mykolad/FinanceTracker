@@ -70,12 +70,6 @@
                 </Grid>
             </Border>
 
-            <InfoBar x:Name="OldFolderBar" IsClosable="True" CloseButtonClick="OnOldFolderClosed" Margin="0,0,0,4">
-                <InfoBar.ActionButton>
-                    <Button Content="Show the old folder" Click="OnShowOldFolder" />
-                </InfoBar.ActionButton>
-            </InfoBar>
-
             <TextBlock Text="AI model" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">

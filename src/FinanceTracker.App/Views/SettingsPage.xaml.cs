@@ -95,9 +95,6 @@ public sealed partial class SettingsPage : Page
     {
         var folder = Data.Sync.Path;
         SyncFolderText.Text = folder ?? "Off. Data is kept on this PC only.";
-        var old = Data.GetLocal("oldSyncFolder");
-        OldFolderBar.IsOpen = folder is not null && old is not null && old != folder && Directory.Exists(old) && Data.GetLocal("toldOldSyncFolder") is null;
-        OldFolderBar.Message = $"Your shared data is in {folder} now. The old folder is still read, for what your other PCs send there. You can delete {old} once the app is updated on all of them, OneDrive has finished there, and the app has synced here after that.";
         SyncFolderButton.Content = folder is null ? "Turn on…" : "Change…";
         SyncOffButton.Visibility = Ui.Show(folder is not null);
         SyncStatusText.Text = folder is null ? "" : AppServices.Sync.Waiting ?? (AppServices.Sync.LastSynced is not { } last ? "Syncing…"
@@ -126,17 +123,6 @@ public sealed partial class SettingsPage : Page
     {
         var dialog = Ui.Dialog("Sync with your OneDrive", Ui.Text($"Keep the data in {folder}?"), "Use this folder", "Pick another…");
         return await Ui.ShowAsync(dialog) == ContentDialogResult.Primary;
-    }
-
-    // Only the notice goes. The folder is read for as long as it is there.
-    private void OnOldFolderClosed(InfoBar sender, object args) => Data.SetLocal("toldOldSyncFolder", "1");
-
-    private void OnShowOldFolder(object sender, RoutedEventArgs e)
-    {
-        if (Data.GetLocal("oldSyncFolder") is { } old && Directory.Exists(old))
-            Pickers.Open(old);
-        else
-            OldFolderBar.IsOpen = false;
     }
 
     private void OnSyncOff(object sender, RoutedEventArgs e)

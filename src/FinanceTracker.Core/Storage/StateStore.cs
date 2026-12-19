@@ -113,13 +113,12 @@ public sealed class StateStore : IDisposable
         Apply(values.Select(v => new Change(v.Entry.Kind, v.Entry.Id, v.Entry.Field, v.Value, SeedStamp)));
 
     /// <summary>Takes in changes from elsewhere: each one counts only if it is newer than what is here.</summary>
-    /// <param name="passOn">They came from a folder the others don't look at, so what is new goes out to the one in use, in the same step.</param>
-    public IReadOnlyList<Change> Apply(IEnumerable<Change> changes, string? appliedFile = null, bool passOn = false)
+    public IReadOnlyList<Change> Apply(IEnumerable<Change> changes, string? appliedFile = null)
     {
         var newer = changes.GroupBy(c => c.Entry).Select(g => g.MaxBy(c => c.Stamp, StringComparer.Ordinal)!)
             .Where(c => !_state.TryGetValue(c.Entry, out var cell) || string.CompareOrdinal(c.Stamp, cell.Stamp) > 0)
             .ToList();
-        Save(newer, toOutbox: passOn, appliedFile);
+        Save(newer, toOutbox: false, appliedFile);
         return newer;
     }
 
