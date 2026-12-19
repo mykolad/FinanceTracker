@@ -472,6 +472,14 @@ public sealed partial class Workspace : IDisposable
         // Or a field of a row or an event that says something else by now, such as a tag from another PC. By value, as undoing a
         // later edit brings this one's back under a new stamp.
         bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
+        // Something made by the step, such as a ratio or a mark that the two settled up, stays as a whole once another PC has changed
+        // anything in it. Without its date or its kind the rest of it would be there and count nowhere.
+        var made = step.Previous.Where(p => p.Entry.Kind is Kind or Step or Paid or Settled && (p.Entry.Field == Deleted ? p.Value is not null : p.Value is null && p.Entry.Field is "date" or "mine" or "name"))
+            .Select(p => (p.Entry.Kind, p.Entry.Id)).ToHashSet();
+        var changedSince = made.Where(m => _store.Fields(m.Kind, m.Id).Select(f => new Entry(m.Kind, m.Id, f))
+            .Any(e => _store.Get(e) is var now && (step.Values.TryGetValue(e, out var ours) ? now != ours : now is not null && !step.Previous.Any(p => p.Entry == e) && IsNewerThanStep(e)))).ToHashSet();
+        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id));
+        bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
         // A rule that a newer version of the app has added something to since stays as it is, too. Without what this
         // version doesn't know, the rule would be a broader one, and would run.
         bool IsReadable(Entry entry) => entry is not { Kind: RuleEntry, Field: Doc } || _store.Get(entry) is not { } stored
@@ -480,7 +488,7 @@ public sealed partial class Workspace : IDisposable
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
         bool IsBehind(Entry entry) => entry.Kind == Assign && step.Written.TryGetValue(entry, out var at) && shown.TryGetValue(entry.Id, out var full)
             && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
-        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsReadable(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
+        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && IsReadable(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))

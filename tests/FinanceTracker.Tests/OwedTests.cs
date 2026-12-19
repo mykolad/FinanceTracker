@@ -179,6 +179,35 @@ public class OwedTests
     }
 
     [Fact]
+    public void Undo_leaves_what_another_PC_has_changed_since()
+    {
+        using var w = With();
+        var day = new DateOnly(2026, 11, 30);
+        // A mark that came to another amount on another PC.
+        var undo = w.SettleUp(day, 150, isLetGo: false);
+        w.SettleUp(day, -48, isLetGo: false);
+        w.Undo(undo);
+        Assert.Equal((day, 102m), (Assert.Single(w.SettleMarks).Date, w.SettleMarks[0].Amount));
+        // A payment that got a category there, which it had none of here.
+        undo = w.SavePartnerPayment(Paid(11, 16, 96) with { CategoryId = null });
+        w.SavePartnerPayment(Paid(11, 16, 96));
+        w.Undo(undo);
+        Assert.Equal((96m, Groceries), (Assert.Single(w.PartnerPayments).Amount, w.PartnerPayments[0].CategoryId));
+        // One that nobody touched goes, and so does one that was deleted before and added again.
+        undo = w.SavePartnerPayment(Paid(11, 17, 5, "p2"));
+        w.Undo(undo);
+        w.DeletePartnerPayment("p1");
+        undo = w.SavePartnerPayment(Paid(11, 16, 90));
+        w.Undo(undo);
+        Assert.Empty(w.PartnerPayments);
+        // A ratio whose date another PC moved stays too.
+        undo = w.SetRatio(Sharing.FirstKind, new(2026, 12, 1), new Ratio(3, 4));
+        w.MoveRatio(w.Sharing.Usual!.Now, new(2026, 12, 5));
+        w.Undo(undo);
+        Assert.Equal((new DateOnly(2026, 12, 5), new Ratio(3, 4)), (w.Sharing.Usual!.Now.From!.Value, w.Sharing.Usual.Now.Mine));
+    }
+
+    [Fact]
     public void What_is_settled_later_the_same_day_is_added()
     {
         using var w = With();
