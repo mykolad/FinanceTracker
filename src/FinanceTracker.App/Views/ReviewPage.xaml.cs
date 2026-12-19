@@ -404,11 +404,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnKindClick(object sender, RoutedEventArgs e)
     {
         var row = RowOf(sender);
-        KindMenu(row.KindId, id => SetKind(row, id)).ShowAt((FrameworkElement)sender);
+        KindMenu(row.KindId, row.Row.Tx.Date, id => SetKind(row, id)).ShowAt((FrameworkElement)sender);
     }
 
-    /// <summary>"Shared as": each kind with its ratio.</summary>
-    private static MenuFlyout KindMenu(string? now, Action<string> pick)
+    /// <summary>"Shared as": each kind, with its ratio on the day of the payment. Several payments can each have another.</summary>
+    private static MenuFlyout KindMenu(string? now, DateOnly? date, Action<string> pick)
     {
         var menu = new MenuFlyout();
         foreach (var kind in Data.Sharing.Kinds)
@@ -416,7 +416,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var item = new RadioMenuFlyoutItem
             {
                 Text = $"Shared as {kind.Name}", GroupName = "kind", IsChecked = kind.Id == now,
-                KeyboardAcceleratorTextOverride = $"You {kind.Now.Mine}" + (kind == Data.Sharing.Usual ? " · usual" : ""),
+                KeyboardAcceleratorTextOverride = string.Join(" · ", new[] { date is { } day ? $"You {kind.On(day).Mine}" : "", kind == Data.Sharing.Usual ? "usual" : "" }.Where(t => t != "")),
             };
             item.Click += (_, _) => pick(kind.Id);
             menu.Items.Add(item);
@@ -493,7 +493,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var first = RowOf(sender);
         if (Data.Sharing.HasKinds)
-            KindMenu(null, id => SetGroupKind(first, id)).ShowAt((FrameworkElement)sender);
+            KindMenu(null, null, id => SetGroupKind(first, id)).ShowAt((FrameworkElement)sender);
         else
             _ = FileGroupAsync(first, null, Tags.Shared);
     }

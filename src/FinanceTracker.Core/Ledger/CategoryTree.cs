@@ -99,8 +99,8 @@ public sealed class CategoryTree
         return tag is Tags.Shared or Tags.Private ? tag : null;
     }
 
-    /// <summary>The kind of shared a node's payments usually are: its own, or its category's. Null for the usual one.</summary>
-    public string? DefaultKind(string id) => SelfAndAncestors(id).FirstOrDefault(n => n.DefaultTag is not null || n.Kind is not null)?.Kind;
+    /// <summary>The kind of shared a node's payments usually are: its own, or its category's. Null, or <see cref="Sharing.AsUsual"/>, for the usual one.</summary>
+    public string? DefaultKind(string id) => SelfAndAncestors(id).FirstOrDefault(n => n.Kind is not null)?.Kind;
 
     /// <summary>
     /// Why a name can't be used, or null. Category names are unique across sections because the

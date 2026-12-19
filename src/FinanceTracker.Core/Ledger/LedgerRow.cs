@@ -95,7 +95,7 @@ public sealed class LedgerRow
     /// <summary>The subcategory, or null for Uncategorized.</summary>
     public string? CategoryId { get; init; }
     public string? SectionId { get; init; }
-    public string? Tag { get; init; }
+    public string? Tag { get; internal set; }
     public RowSource Source { get; init; }
     public Confidence Confidence { get; init; } = Confidence.High;
 

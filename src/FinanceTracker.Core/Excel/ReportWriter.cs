@@ -238,7 +238,12 @@ public sealed class ReportWriter
             ws.Cell(row, ColAccount).Value = tx.Account;
             ws.Cell(row, ColDescription).Value = tx.Description;
             ws.Cell(row, ColCounterparty).Value = tx.Counterparty;
-            ws.Cell(row, ColAmount).Value = tx.Amount;
+            // The user's share of what is shared, from the whole next to it: a row made Private, or moved out of Spending, in the
+            // workbook counts in full again.
+            if (tx is { WholeAmount: { } whole, Ratio: { Length: > 0 } ratio } && whole != tx.Amount)
+                ws.Cell(row, ColAmount).FormulaA1 = $"=IF(AND(${L(ColTag)}{row}=\"Shared\",${L(ColSection)}{row}=\"{Categorizer.SpendingSection}\"),ROUND(${L(ColWhole)}{row}*{ratio},2),${L(ColWhole)}{row})";
+            else
+                ws.Cell(row, ColAmount).Value = tx.Amount;
             ws.Cell(row, ColCurrency).Value = tx.Currency;
             // "?" rather than a guessed section when the category is not in the
             // tree: the row stays visible and obviously wrong instead of quietly

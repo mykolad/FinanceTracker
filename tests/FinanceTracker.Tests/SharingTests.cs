@@ -204,6 +204,122 @@ public class SharingTests
     }
 
     [Fact]
+    public void In_the_report_a_row_made_private_counts_in_full()
+    {
+        using var w = With();
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
+        try
+        {
+            Excel.MonthExport.Write(path, w.RowsAs(true), w.Tree, November, w.Events, w.Sharing, mine: true);
+            using var book = new ClosedXML.Excel.XLWorkbook(path);
+            var sheet = book.Worksheet("Transactions");
+            // The first is 100 at 1/3. Only Excel works the formula out.
+            Assert.Equal("IF(AND($M2=\"Shared\",$J2=\"Spending\"),ROUND($T2*1/3,2),$T2)", sheet.Cell("G2").FormulaA1);
+            Assert.Equal((-100, -30), (sheet.Cell("T2").GetDouble(), sheet.Cell("G5").GetDouble()));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void A_category_gives_its_kind_whatever_the_tags_say()
+    {
+        using var w = With();
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        var travel = CategoryTree.SeedId("Spending", "Travel");
+        w.SetCategoryKind(travel, holidays);
+        w.SetDefaultTag(Hotels, Tags.Shared);
+        Assert.Equal(holidays, w.Row(2).Parts[0].KindId);
+        // One of its subcategories can go back to the usual one, and a new one goes with the category.
+        w.SetCategoryKind(Hotels, null);
+        Assert.Equal(Sharing.FirstKind, w.Row(2).Parts[0].KindId);
+        var (_, trains) = w.AddNode(travel, "Trains");
+        Assert.Equal(holidays, w.Sharing.Resolve(w.Tree.DefaultKind(trains)));
+    }
+
+    [Fact]
+    public void Of_two_ratios_for_one_day_the_latest_holds()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"ft-{Guid.NewGuid()}");
+        try
+        {
+            var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+            using var a = new Workspace(new StateStore(":memory:", () => clock));
+            using var b = new Workspace(new StateStore(":memory:", () => clock));
+            Directory.CreateDirectory(folder);
+            a.Sync.Connect(folder);
+            b.Sync.Connect(folder);
+            static void Sync(Workspace w)
+            {
+                var job = w.Sync.Prepare()!;
+                job.Run();
+                w.FinishSync(job);
+            }
+            a.SharesCosts = true;
+            a.StartSharing("Anna", new Ratio(1, 3));
+            Sync(a);
+            Sync(b);
+            // Both offline: each saves one for the same day, and the second is the later.
+            a.SetRatio(Sharing.FirstKind, Change, Ratio.Half);
+            clock = clock.AddMinutes(1);
+            b.SetRatio(Sharing.FirstKind, Change, new Ratio(1, 4));
+            Sync(a);
+            Sync(b);
+            Sync(a);
+            Assert.Equal(("1/4", "1/4"), (a.Sharing.Usual!.Now.Mine.ToString(), b.Sharing.Usual!.Now.Mine.ToString()));
+            // Taking it out leaves none of that day behind.
+            var undo = a.RemoveRatio(a.Sharing.Usual!.Now);
+            Assert.Equal("1/3", Assert.Single(a.Sharing.Usual!.Steps).Mine.ToString());
+            a.Undo(undo);
+            Assert.Equal("1/4", a.Sharing.Usual!.Now.Mine.ToString());
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Another_kind_for_a_line_is_saved_and_can_be_undone()
+    {
+        using var w = With();
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        List<SplitLine> lines = [new SplitLine(Groceries, Tags.Shared, -60), new SplitLine(Hotels, Tags.Shared, -40)];
+        w.Split(w.Row(1), lines);
+        var decided = w.Row(1).DecidedAt;
+        var undo = w.Split(w.Row(1), [lines[0], lines[1] with { Kind = holidays }]);
+        Assert.Equal((holidays, decided), (w.Row(1).Parts[1].KindId, w.Row(1).DecidedAt));
+        w.Undo(undo);
+        Assert.Equal(Sharing.FirstKind, w.Row(1).Parts[1].KindId);
+    }
+
+    [Fact]
+    public void What_became_private_with_its_kind_can_be_shared_again()
+    {
+        using var w = With();
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        w.SetCategoryKind(CategoryTree.SeedId("Spending", "Travel"), holidays);
+        w.DeleteKind(holidays, Tags.Private);
+        Assert.Equal((Tags.Private, Tags.Private), (w.Row(2).Tag, w.Row(2).Parts[0].Tag));
+        w.SetTag(["r2"], Tags.Shared);
+        Assert.Equal((Tags.Shared, Sharing.FirstKind), (w.Row(2).Tag, w.Row(2).Parts[0].KindId));
+    }
+
+    [Fact]
+    public void What_is_expected_is_shared_as_a_payment_would_be()
+    {
+        using var w = TestWorkspace.With([.. new[] { 100m, 102, 100, 102, 100, 102, 101, 101 }.Select((a, i) => On(i + 1, 5, -a, "POWER"))]);
+        w.SharesCosts = true;
+        w.SetCategoryAndTag(w.Rows.Select(r => r.Id).ToList(), CategoryTree.SeedId("Spending", "Home", "Electricity"), Tags.Shared);
+        w.StartSharing("Anna", new Ratio(1, 3));
+        var bill = Assert.Single(w.Repeats.All);
+        Assert.Equal(Math.Round(bill.Amount / 3, 2, MidpointRounding.AwayFromZero), bill.Mine(w.Sharing, null, false, new(2026, 9, 5)).Amount);
+        Assert.Equal(33.67m, (bill with { Amount = 101 }).Mine(w.Sharing, null, false, new(2026, 9, 5)).Amount);
+    }
+
+    [Fact]
     public void Two_PCs_that_each_start_make_one_ratio()
     {
         using var w = With(hasRatio: false);

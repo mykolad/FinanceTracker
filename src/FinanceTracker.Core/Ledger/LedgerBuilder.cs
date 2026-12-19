@@ -108,7 +108,7 @@ public static class LedgerBuilder
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
-        filed.Parts = PartsOf(filed, input);
+        Fill(filed, input);
         return filed;
     }
 
@@ -196,8 +196,16 @@ public static class LedgerBuilder
             LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
         };
-        row.Parts = PartsOf(row, input);
+        Fill(row, input);
         return row;
+    }
+
+    // A kind that was deleted can have made its payments private, and then the row says so too.
+    private static void Fill(LedgerRow row, LedgerInput input)
+    {
+        row.Parts = PartsOf(row, input);
+        if (!row.IsSplit)
+            row.Tag = row.Parts[0].Tag;
     }
 
     private static List<LedgerPart> PartsOf(LedgerRow row, LedgerInput input) => row.IsSplit ? row.Split.Select((l, i) => Part(row, l, row.Events.Of(i, row.Split.Count), input)).ToList()
@@ -264,7 +272,7 @@ public static class LedgerBuilder
             Tx = row.Tx, CategoryId = CategoryTree.OwnAccounts, SectionId = CategoryTree.Transfers, Source = RowSource.OwnAccount, Reason = reason,
             DecidedAt = row.DecidedAt, IsReviewed = row.IsReviewed, Suggestion = row.Suggestion, Events = row.Events,
         };
-        filed.Parts = PartsOf(filed, input);
+        Fill(filed, input);
         return filed;
     }
 

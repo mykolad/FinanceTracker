@@ -10,12 +10,17 @@ namespace FinanceTracker.App.Controls;
 /// <summary>"Your share" or "Whole cost": how Summary and History count what is shared. There is nothing to choose before a ratio is set.</summary>
 public sealed partial class CountChoice : UserControl
 {
-    private readonly RadioButton _mine = Choice("Your share", "\uE77B"), _whole = Choice("Whole cost", "\uE716");
+    private static int _made;
+
+    private readonly RadioButton _mine, _whole;
     private readonly Grid _holder;
 
     public CountChoice()
     {
         IsTabStop = false;
+        // One group for the two, so that the arrow keys go from one to the other, and not into the one of another page.
+        var group = $"count{++_made}";
+        (_mine, _whole) = (Choice("Your share", "\uE77B", group), Choice("Whole cost", "\uE716", group));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { _mine, _whole } };
         AutomationProperties.SetName(buttons, "Count shared costs as");
         // Around the buttons, as ones that are turned off have no tooltip of their own.
@@ -33,11 +38,11 @@ public sealed partial class CountChoice : UserControl
 
     public event EventHandler? Changed;
 
-    private static RadioButton Choice(string text, string glyph)
+    private static RadioButton Choice(string text, string glyph, string group)
     {
         var choice = new RadioButton
         {
-            Style = Ui.Style("SegmentStyle"), GroupName = "count" + Guid.NewGuid(),
+            Style = Ui.Style("SegmentStyle"), GroupName = group,
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = glyph, FontSize = 12 }, new TextBlock { Text = text, FontSize = 12 } } },
         };
         AutomationProperties.SetName(choice, text);
