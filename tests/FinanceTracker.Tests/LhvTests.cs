@@ -172,6 +172,38 @@ public sealed class LhvTests : IDisposable
         Assert.Contains("\"purpose\":\"SALA\"", store.Get(new Entry("tx", id, "doc")));
     }
 
+    [Fact]
+    public void Two_accounts_whose_numbers_end_the_same_stay_two()
+    {
+        const string twin = "EE117700000099990001";
+        Transaction[] same = [Of("LHV …0001", Lhv, "", -5m, 5, "KIOSK"), Of("LHV …0001", twin, "", -5m, 5, "KIOSK")];
+        Assert.NotEqual(TransactionId.ForFile([same[0]]), TransactionId.ForFile([same[1]]));
+        TestWorkspace.Add(_workspace, Of("LHV …0001", Lhv, twin, -50m, 5, "QUIBBLE"), Of("LHV …0001", twin, Lhv, 50m, 5, "QUIBBLE"));
+        Assert.Equal(("T001", "T001"), (_workspace.Row(0).PairId, _workspace.Row(1).PairId));
+        // Ids of rows from before numbers were kept don't change.
+        var seb = new SebCsvParser().Read(SebSample).Transactions;
+        Assert.Equal(TransactionId.ForFile(seb.Select(t => t.WithIbans("", "")).ToList()), TransactionId.ForFile(seb));
+    }
+
+    [Theory]
+    [InlineData(">1305.45<", ">lots<")]
+    [InlineData(">100.00<", "><")]
+    [InlineData("<Amt Ccy=\"EUR\">1305.45<", "<Amt Ccy=\"USD\">1305.45<")]
+    public void A_balance_that_is_there_but_cannot_be_used_stops_the_import(string stated, string instead)
+    {
+        var text = File.ReadAllText(Xml02);
+        Assert.Contains(stated, text);
+        var file = Import(Write("balance.xml", text.Replace(stated, instead)));
+        Assert.Equal((ImportStatus.Blocked, true), (file.Status, file.Result.FailedChecks.Single().IsUnclear));
+    }
+
+    [Fact]
+    public void A_description_with_a_line_break_is_no_obstacle()
+    {
+        var path = Write("break.csv", File.ReadAllText(Csv).Replace("Salary January", "Salary\r\nJanuary"));
+        Assert.Equal(("LHV", 5), (Import(path) is var f ? f.Bank : "", f.Rows.Count));
+    }
+
     // ------------------------------------------------------------------ own accounts
 
     private static Transaction Of(string account, string iban, string other, decimal amount, int day, string text) =>
@@ -198,6 +230,20 @@ public sealed class LhvTests : IDisposable
         TestWorkspace.Add(_workspace, Of("SEB …0001", Seb, Revolut, -50m, 5, "TOP UP"), Of("Revolut", Revolut, "", 50m, 6, "QUIBBLE"), Of("Revolut", Revolut, "", 50m, 25, "QUIBBLE"));
         Assert.Equal((RowSource.OwnAccount, "T001"), (_workspace.Row(1).Source, _workspace.Row(1).PairId));
         Assert.Null(_workspace.Row(2).CategoryId);
+    }
+
+    [Fact]
+    public void A_rule_without_a_name_or_a_category_moved_to_Spending_keeps_rows_out_of_transfers()
+    {
+        TestWorkspace.Add(_workspace, Of("SEB …0001", Seb, Revolut, -50m, 5, "SNORKEL"), Of("Revolut", Revolut, "", 50m, 5, "QUIBBLE"));
+        _workspace.SaveRules([TestWorkspace.Rule("QUIBBLE", null) with { Name = "" }]);
+        Assert.Equal((RowSource.OwnAccount, RowSource.None, null), (_workspace.Row(0).Source, _workspace.Row(1).Source, _workspace.Row(1).CategoryId));
+        _workspace.SaveRules([TestWorkspace.Rule("SNORKEL", _workspace.Tree.Children(_workspace.Tree.Find(CategoryTree.OwnAccounts)!.ParentId!).First(c => c.Id != CategoryTree.OwnAccounts).Id)]);
+        _workspace.MoveNode(CategoryTree.OwnAccounts, CategoryTree.SeedId("Spending", "Home"), 0);
+        Assert.Equal((true, null), (_workspace.Row(0).IsTransfer, _workspace.Row(1).CategoryId));
+        using var other = TestWorkspace.With(_workspace.Transactions.ToArray());
+        other.MoveNode(CategoryTree.OwnAccounts, CategoryTree.SeedId("Spending", "Home"), 0);
+        Assert.All(other.Rows, r => Assert.Null(r.CategoryId));
     }
 
     [Fact]

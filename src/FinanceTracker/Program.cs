@@ -158,7 +158,7 @@ if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, ou
 {
     void File(Transaction tx)
     {
-        if (tx.Category == Categorizer.UncategorizedCategory && tx.MatchedRule == "")
+        if (tx.Category == Categorizer.UncategorizedCategory && !tx.HasMatchedRule)
             (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Own account");
     }
     foreach (var tx in ordered.Where(t => own.OtherSide(t) is not null))

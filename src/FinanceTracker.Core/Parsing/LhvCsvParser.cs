@@ -25,15 +25,13 @@ public sealed class LhvCsvParser : IStatementParser
     // LHV's own account number, with its bank code after the two check digits, where the layout has it.
     private static char? Delimiter(string path)
     {
-        var lines = File.ReadLines(path).Take(2).ToList();
-        if (lines.Count < 2)
-            return null;
+        // Enough for two records, also where a description has line breaks in it.
+        var buffer = new char[32 * 1024];
+        using var reader = new StreamReader(path);
+        var text = new string(buffer, 0, reader.ReadBlock(buffer));
         foreach (var delimiter in (char[])[',', ';', '\t', '|'])
         {
-            // An empty line has no fields at all.
-            string[] Fields(string line) => DelimitedReader.Parse(line, delimiter) is [var fields, ..] ? fields : [];
-            var row = Fields(lines[1]);
-            if (Fields(lines[0]).Length == Columns && row.Length == Columns
+            if (DelimitedReader.Parse(text, delimiter) is [{ Length: Columns }, { Length: Columns } row, ..]
                 && AccountNumber.Iban(row[Account]) is ['E', 'E', _, _, '7', '7', ..] && row[DebitCredit] is "C" or "D")
                 return delimiter;
         }

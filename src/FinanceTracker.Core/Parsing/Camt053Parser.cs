@@ -62,9 +62,15 @@ public sealed partial class Camt053Parser : IStatementParser
                     Bank = bank, Account = label, AccountIban = iban, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = Raw(entry),
                 }));
             }
-            if (Balance(statement, "OPBD", "PRCD") is { } opening && Balance(statement, "CLBD") is { } closing && opening.Currency == closing.Currency)
+            var (before, after) = (Balance(statement, "OPBD") ?? Balance(statement, "PRCD"), Balance(statement, "CLBD"));
+            if (before is { Amount: null } || after is { Amount: null } || (before is not null && after is not null && before.Currency != after.Currency))
             {
-                checks.Add(new BalanceCheck(label, closing.Currency, opening.Amount, closing.Amount, transactions.Skip(first).Where(t => t.Currency == closing.Currency).Sum(t => t.Amount))
+                // They are there and can't be used, so nothing says whether the rows are all of them.
+                checks.Add(new BalanceCheck(label, after?.Currency ?? before!.Currency, 0m, 0m, 0m) { HasGap = true, IsUnclear = true, HasUnreadRows = problems.Count > firstProblem });
+            }
+            else if (before is { Amount: { } opening } && after is { Amount: { } closing })
+            {
+                checks.Add(new BalanceCheck(label, after.Currency, opening, closing, transactions.Skip(first).Where(t => t.Currency == after.Currency).Sum(t => t.Amount))
                 {
                     HasUnreadRows = problems.Count > firstProblem,
                 });
@@ -124,15 +130,12 @@ public sealed partial class Camt053Parser : IStatementParser
     private static decimal? Money(XElement? element) =>
         decimal.TryParse(element?.Value, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ? amount : null;
 
-    private static (decimal Amount, string Currency)? Balance(XElement statement, params string[] kinds)
-    {
-        foreach (var kind in kinds)
-        {
-            if (statement.All("Bal").FirstOrDefault(b => b.Text("Tp", "CdOrPrtry", "Cd") == kind) is { } found && Money(found.One("Amt")) is { } amount && Sign(found) is { } sign)
-                return (amount * sign, found.One("Amt")!.Attribute("Ccy")?.Value ?? "EUR");
-        }
-        return null;
-    }
+    /// <param name="Amount">Null when it can't be read.</param>
+    private sealed record StatedBalance(decimal? Amount, string Currency);
+
+    private static StatedBalance? Balance(XElement statement, string kind) =>
+        statement.All("Bal").FirstOrDefault(b => b.Text("Tp", "CdOrPrtry", "Cd") == kind) is { } found
+            ? new StatedBalance(Money(found.One("Amt")) * Sign(found), found.One("Amt")?.Attribute("Ccy")?.Value ?? "EUR") : null;
 
     private static string BankName(XElement? institution)
     {

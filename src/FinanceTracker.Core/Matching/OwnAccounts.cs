@@ -16,7 +16,9 @@ public sealed class OwnAccounts
         foreach (var tx in transactions.Where(t => t.AccountIban != ""))
         {
             _labels.TryAdd(tx.AccountIban, tx.Account);
-            _numbers.TryAdd(tx.Account, tx.AccountIban);
+            // Two accounts whose numbers end the same have one name, which then says nothing.
+            if (!_numbers.TryAdd(tx.Account, tx.AccountIban) && _numbers[tx.Account] != tx.AccountIban)
+                _numbers[tx.Account] = "";
         }
     }
 

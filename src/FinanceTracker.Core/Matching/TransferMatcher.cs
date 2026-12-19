@@ -90,8 +90,12 @@ public sealed class TransferMatcher
 
     /// <summary>Whether two rows could be the two sides of one transfer.</summary>
     public bool IsOtherSide(Transaction a, Transaction b) =>
-        a.Amount == -b.Amount && a.Currency == b.Currency && a.Account != b.Account
+        a.Amount == -b.Amount && a.Currency == b.Currency && AreTwoAccounts(a, b)
         && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays && !_own.Contradict(a, b);
+
+    // By name, as Revolut's pockets have the number of the account they are in, or by number, as two names can be the same.
+    private static bool AreTwoAccounts(Transaction a, Transaction b) =>
+        a.Account != b.Account || (a.AccountIban != "" && b.AccountIban != "" && a.AccountIban != b.AccountIban);
 }
 
 public sealed record MatchResult(int Pairs, decimal MatchedTotal, IReadOnlyList<Transaction> Unmatched)

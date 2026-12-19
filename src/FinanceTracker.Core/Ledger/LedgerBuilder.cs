@@ -150,7 +150,7 @@ public static class LedgerBuilder
                     source = rule.Learned ? RowSource.Learned : RowSource.Rule;
             }
             // The bank says whose account it is. Rules come first all the same: a move to savings can be an investment.
-            else if (!assignment.NotTransfer && own.OtherSide(tx) is { } account && tree.Leaf(CategoryTree.OwnAccounts) is not null)
+            else if (!assignment.NotTransfer && own.OtherSide(tx) is { } account && HasOwnAccounts(tree))
             {
                 (categoryId, source, reason) = (CategoryTree.OwnAccounts, RowSource.OwnAccount, $"The statement names {account} on the other side, which is your account too.");
             }
@@ -223,16 +223,19 @@ public static class LedgerBuilder
 
     private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
     {
-        if (input.Tree.Leaf(CategoryTree.OwnAccounts) is null)
+        if (!HasOwnAccounts(input.Tree))
             return;
         bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || (row.IsUserCategory && !row.IsTransfer);
         var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
         foreach (var (leg, other) in OtherSides.Find(rows.Where(r => r.IsTransfer).Select(r => r.Tx).ToList(), rows.Where(r => !IsRuledOut(r)).Select(r => r.Tx).ToList(), own))
         {
-            if (rows[index[other]] is { Source: RowSource.None or RowSource.Suggested, RuleName: "", IsLeftOpen: false, IsSplit: false } row)
+            if (rows[index[other]] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false } row)
                 rows[index[other]] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);
         }
     }
+
+    // The user can delete that category, or move it to another section, where it is no longer about transfers.
+    private static bool HasOwnAccounts(CategoryTree tree) => tree.Leaf(CategoryTree.OwnAccounts) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Transfers;
 
     private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input)
     {

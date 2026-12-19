@@ -56,6 +56,8 @@ public sealed class Transaction
     public string Category { get; set; } = "";
     public string Subcategory { get; set; } = "";
     public string MatchedRule { get; set; } = "";
+    /// <summary>Whether a rule matched. Its name is optional, so that alone doesn't tell.</summary>
+    public bool HasMatchedRule { get; set; }
 
     // Filled in by the Tagger. Independent of Category: the tag says whose money
     // it is (Shared vs Private), the category says what it was spent on.

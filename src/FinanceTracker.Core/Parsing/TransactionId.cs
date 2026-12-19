@@ -85,6 +85,10 @@ public static class TransactionId
         var key = string.Join('|', row.Bank, row.Account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
             row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
+        // The account's name has only the end of its number, which two accounts can share. A reference tells their payments
+        // apart, and without one the whole number does. Rows of SEB and Revolut had ids before the app kept the number.
+        if (row is { Reference: "", AccountIban: not "", Bank: not (SebCsvParser.Name or RevolutAccounts.Bank) })
+            key += "|" + row.AccountIban;
         // An id of its own, so neither statement's version of a row ever replaces the other.
         // The moment and the balance tell equal payments of one day apart even when they come in separate files.
         return !row.IsBrief ? key : key + string.Create(CultureInfo.InvariantCulture, $"|brief {row.BookedAt:s} {row.BalanceAfter:0.00####}");
