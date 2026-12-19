@@ -68,8 +68,11 @@ public sealed partial class MonthGrid : UserControl
     {
         var isSame = _month?.Month == month.Month;
         _month = month;
+        // None was chosen while the month was empty, or another view was shown.
+        if (day < 1)
+            day = null;
         // The last day anything is known of, as that is what is new.
-        _chosen = day ?? (isSame && _chosen > 0 ? _chosen : Math.Max(1, month.Days.LastOrDefault(d => d.IsKnown && d.Parts.Count > 0)?.Date.Day ?? 1));
+        _chosen = day is { } asked ? Math.Min(asked, month.Days.Count) : (isSame && _chosen > 0 ? _chosen : Math.Max(1, month.Days.LastOrDefault(d => d.IsKnown && d.Parts.Count > 0)?.Date.Day ?? 1));
         Draw();
         if (takeFocus)
             Cell(_chosen)?.Focus(FocusState.Keyboard);
