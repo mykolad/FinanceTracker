@@ -93,12 +93,13 @@ public sealed record RepeatPayment
     /// part private, and then each has its own share of the price.
     /// </summary>
     /// <param name="by">The payment whose tags count: the latest, unless it is about an earlier one.</param>
-    public RepeatPayment? For(string? tag, RepeatDay? by = null)
+    /// <param name="leaveOutEvents">Without the part that was for an event.</param>
+    public RepeatPayment? For(string? tag, RepeatDay? by = null, bool leaveOutEvents = false)
     {
-        if (tag is null)
+        if (tag is null && !leaveOutEvents)
             return this;
         var parts = (by ?? Latest).Rows.SelectMany(RepeatPayments.Costs).ToList();
-        var (whole, own) = (parts.Sum(p => p.Amount), parts.Where(p => p.Tag == tag).Sum(p => p.Amount));
+        var (whole, own) = (parts.Sum(p => p.Amount), parts.Where(p => (tag is null || p.Tag == tag) && (!leaveOutEvents || p.EventId is null)).Sum(p => p.Amount));
         if (whole == 0 || own / whole <= 0)
             return null;
         var share = own / whole;

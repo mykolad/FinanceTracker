@@ -171,6 +171,17 @@ public class MonthViewTests
     }
 
     [Fact]
+    public void Of_a_payment_partly_for_an_event_the_rest_counts()
+    {
+        using var w = With(Year());
+        var (streaming, id) = (Cat("Subscriptions", "Streaming"), w.AddEvent("Course").Id);
+        foreach (var row in w.Rows.Where(r => r.Tx.Description == "EXAMPLE MUSIC").ToList())
+            w.Split(row, [new SplitLine(streaming, Tags.Shared, -8), new SplitLine(streaming, Tags.Private, -2.99m)], [null, id]);
+        List<NewSentence> New(string? tag) => MonthSentences.For(w, November, tag, leaveOutEvents: true).Sentences.OfType<NewSentence>().ToList();
+        Assert.Equal((8m, 8m, 0), (New(null).Single().Payment.Amount, New(Tags.Shared).Single().Payment.Amount, New(Tags.Private).Count));
+    }
+
+    [Fact]
     public void An_event_that_only_got_money_back_is_still_in_the_month()
     {
         using var w = With(Year());

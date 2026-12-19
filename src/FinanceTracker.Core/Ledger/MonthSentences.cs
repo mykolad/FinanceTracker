@@ -33,14 +33,14 @@ public sealed record ExpectedPayment(DateOnly Date, RepeatPayment Payment, bool 
 {
     /// <summary>What should still come up to the end of the newest month, when that isn't all imported yet. The first one first.</summary>
     /// <param name="tag">Only what is tagged so, and only that part of it. Income has no tag, so it is left out then.</param>
-    /// <param name="leaveOutEvents">Without payments whose latest one was for an event.</param>
+    /// <param name="leaveOutEvents">Without what of the latest payment was for an event.</param>
     public static IReadOnlyList<ExpectedPayment> In(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false)
     {
         var (end, last) = (workspace.Coverage.End, StatementCoverage.LastDay(month));
         if (YearMonth.Of(end) != month || end == last)
             return [];
-        IEnumerable<ExpectedPayment> Of(RepeatPayments found, bool isIncome) => found.Active.Where(p => p.Currency == workspace.BaseCurrency && (!leaveOutEvents || MonthSentences.IsOrdinary(p.Latest)))
-            .Select(p => isIncome ? p : p.For(tag)).OfType<RepeatPayment>()
+        IEnumerable<ExpectedPayment> Of(RepeatPayments found, bool isIncome) => found.Active.Where(p => p.Currency == workspace.BaseCurrency)
+            .Select(p => p.For(isIncome ? null : tag, leaveOutEvents: leaveOutEvents)).OfType<RepeatPayment>()
             // Longer ago it isn't late: its account's statements are behind. One that is a few days late is expected the day after the statements end, as no day before that can have it.
             .SelectMany(p => p.Expected(new(month.Year, month.Month, 1), last).Where(d => d > end || (p.State != RepeatState.NotSeen && d > end.AddDays(-RepeatPayments.RecentDays)))
                 .Select(d => new ExpectedPayment(d > end ? d : end.AddDays(1), p, isIncome)));
@@ -71,8 +71,6 @@ public sealed class MonthSentences
     public static bool IsComplete(Workspace workspace, YearMonth month) =>
         workspace.Coverage.KnownUntil(month) == StatementCoverage.LastDay(month) && ExpectedPayment.In(workspace, month).Count == 0;
 
-    internal static bool IsOrdinary(RepeatDay day) => day.Rows.SelectMany(r => r.Parts).Any(p => p.EventId is null);
-
     /// <param name="tag">Only sentences about spending tagged so.</param>
     /// <param name="leaveOutEvents">Compares months without the payments of events, on both sides.</param>
     public static MonthSentences For(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false)
@@ -82,7 +80,7 @@ public sealed class MonthSentences
         var payments = workspace.Repeats.All.Where(p => p.Currency == workspace.BaseCurrency).ToList();
         // Each goes by the payment it is about, its tag and its event: the first at a new price, the first of all, or the last
         // before one that didn't come. What the latest one is tagged can be another month's business.
-        IEnumerable<RepeatPayment> By(RepeatPayment payment, RepeatDay day) => (!leaveOutEvents || IsOrdinary(day)) && payment.For(tag, day) is { } own ? [own] : [];
+        IEnumerable<RepeatPayment> By(RepeatPayment payment, RepeatDay day) => payment.For(tag, day, leaveOutEvents) is { } own ? [own] : [];
         found.AddRange(payments.SelectMany(p => p.PriceChanges.Select((c, i) => (Change: c, Index: i)).Where(c => YearMonth.Of(c.Change.Since) == month)
             .SelectMany(c => By(p, p.Paid.First(d => d.Date == c.Change.Since)).Select(own => new PriceSentence(own, own.PriceChanges[c.Index])))));
         found.AddRange(payments.Where(p => p.HasBegun && YearMonth.Of(p.Since) == month).SelectMany(p => By(p, p.Paid[0])).Select(p => new NewSentence(p)));
