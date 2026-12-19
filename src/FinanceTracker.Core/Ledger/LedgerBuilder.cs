@@ -38,9 +38,26 @@ public static class LedgerBuilder
         FileOtherSides(rows, input, own);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
+        MarkPayingBack(rows, input);
         PairTransfers(rows, own);
         FindLikelyTransfers(rows, input, own);
         return rows;
+    }
+
+    // Above every rule and choice of a category: the user said it of this very row, or of everything from this name.
+    private static void MarkPayingBack(List<LedgerRow> rows, LedgerInput input)
+    {
+        var sharing = input.Sharing;
+        if (!sharing.HasRatio)
+            return;
+        // Only the main currency is in the balance. Anything else would leave the income without being counted anywhere.
+        var currency = !sharing.IsPayeeSure ? null : rows.GroupBy(r => r.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack ?? (row.Tx.Currency == currency && !row.IsUserCategory && !row.IsSplit && sharing.IsWithPayee(row.Tx)))
+                rows[i] = row.AsPayingBack();
+        }
     }
 
     private static readonly Dictionary<string, Assignment> NoAssignments = [];
@@ -286,7 +303,7 @@ public static class LedgerBuilder
     // offered as a transfer. Filing it would silently take a real payment out of spending.
     private static void FindLikelyTransfers(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
     {
-        var open = rows.Where(r => r is { CategoryId: null, IsSplit: false }
+        var open = rows.Where(r => r is { CategoryId: null, IsSplit: false, IsPayingBack: false }
             && !input.Assignments.GetValueOrDefault(r.Id, Assignment.None).NotTransfer).ToList();
         if (open.Count == 0)
             return;

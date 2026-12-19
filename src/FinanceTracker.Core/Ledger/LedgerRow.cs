@@ -48,6 +48,9 @@ public sealed record Assignment
 
     /// <summary>With a Shared tag: the kind the user chose, or null for the usual one.</summary>
     public string? Kind { get; init; }
+
+    /// <summary>Whether the user said this is, or isn't, the two who share paying each other back. Null when nothing was said.</summary>
+    public bool? PaysBack { get; init; }
     public bool Reviewed { get; init; }
 
     /// <summary>The user answered "Not a transfer".</summary>
@@ -147,7 +150,23 @@ public sealed class LedgerRow
     /// <summary>The user decided about this row and it ended up Uncategorized, so no rule or suggestion may step in.</summary>
     public bool IsLeftOpen { get; init; }
 
-    public bool IsTransfer => SectionId == CategoryTree.Transfers && !IsSplit;
+    /// <summary>
+    /// Money between the two who share, which is neither income nor spending. It has no parts, so it is in no total, and
+    /// its category is kept for when the user takes this back.
+    /// </summary>
+    public bool IsPayingBack { get; private set; }
+
+    /// <summary>Paid by the partner and typed in by the user. It is in no statement, and so not among <see cref="Storage.Workspace.Rows"/>.</summary>
+    public PartnerPayment? Added { get; init; }
+
+    internal LedgerRow AsPayingBack()
+    {
+        var row = (LedgerRow)MemberwiseClone();
+        (row.IsPayingBack, row.Parts) = (true, []);
+        return row;
+    }
+
+    public bool IsTransfer => SectionId == CategoryTree.Transfers && !IsSplit && !IsPayingBack;
 
     /// <summary>"T004", when both sides of the transfer are known.</summary>
     public string? PairId { get; internal set; }
@@ -158,7 +177,7 @@ public sealed class LedgerRow
     public string? LikelyTransfer { get; internal set; }
 
     public bool NeedsReview =>
-        !IsReviewed && (IsGuess || (IsSplit
+        !IsReviewed && !IsPayingBack && (IsGuess || (IsSplit
             // A line can lose its category later, and would then be in no total.
             ? Parts.Any(p => p.CategoryId is null)
             : !IsUserCategory && (CategoryId is null || IsOneSided)));

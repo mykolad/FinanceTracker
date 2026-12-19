@@ -1,4 +1,5 @@
 using System.Globalization;
+using FinanceTracker.Models;
 
 namespace FinanceTracker.Ledger;
 
@@ -87,6 +88,27 @@ public sealed class Sharing
 
     public SharedKind? Usual { get; }
 
+    /// <summary>Where the count of who owes whom begins. Null while the user doesn't want one.</summary>
+    public OweStart? Start { get; init; }
+
+    /// <summary>The partner's name as the bank writes it, or "".</summary>
+    public string Payee { get; init; } = "";
+
+    /// <summary>Money from and to that name is paying back without asking.</summary>
+    public bool IsPayeeSure { get; init; }
+
+    /// <summary>The accounts that belong to both: nobody owes anything for what is paid from them.</summary>
+    public IReadOnlySet<(string Bank, string Account)> JointAccounts { get; init; } = new HashSet<(string, string)>();
+
+    public bool IsJoint(Transaction tx) => JointAccounts.Contains((tx.Bank, tx.Account));
+
+    /// <summary>Whether the bank names the partner on the other side. Not for a joint account, where both put money in.</summary>
+    public bool IsWithPayee(Transaction tx) => Payee != "" && !IsJoint(tx) && (IsPayee(tx.Counterparty) || IsPayee(tx.Description));
+
+    private bool IsPayee(string name) => Words(name).Equals(Words(Payee), StringComparison.OrdinalIgnoreCase);
+
+    private static string Words(string text) => string.Join(' ', text.Split([' ', ',', '.'], StringSplitOptions.RemoveEmptyEntries));
+
     /// <summary>Whether a ratio is set. Without one a shared cost is shown as a whole, as before there were ratios.</summary>
     public bool HasRatio => Usual is not null;
 
@@ -113,7 +135,13 @@ public sealed class Sharing
 
     /// <summary>The same with other steps for one kind, to see what a change comes to before it is made.</summary>
     public Sharing With(string kindId, IEnumerable<RatioStep> steps) =>
-        new(Partner, Kinds.Select(k => k.Id == kindId ? k with { Steps = InOrder(steps) } : k), Usual?.Id, _into);
+        Like(Kinds.Select(k => k.Id == kindId ? k with { Steps = InOrder(steps) } : k), _into);
+
+    /// <summary>The same without a kind, whose payments become another one or private.</summary>
+    public Sharing Without(string kindId, string into) => Like(Kinds.Where(k => k.Id != kindId), id => id == kindId ? into : _into(id));
+
+    private Sharing Like(IEnumerable<SharedKind> kinds, Func<string, string?> into) =>
+        new(Partner, kinds, Usual?.Id, into) { Start = Start, Payee = Payee, IsPayeeSure = IsPayeeSure, JointAccounts = JointAccounts };
 
     public static IReadOnlyList<RatioStep> InOrder(IEnumerable<RatioStep> steps) => steps.OrderBy(s => s.From is null ? DateOnly.MinValue : s.From).ThenBy(s => s.Id, StringComparer.Ordinal).ToList();
 }

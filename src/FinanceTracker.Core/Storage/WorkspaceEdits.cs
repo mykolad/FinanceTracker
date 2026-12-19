@@ -235,6 +235,45 @@ public sealed partial class Workspace
 
     public UndoStep SetEventKind(string eventId, string? kind) => Commit([Set(Event, eventId, "kind", kind)]);
 
+    // ---------------------------------------------------------------- who owes whom
+
+    private static string? Money(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture);
+
+    /// <param name="start">Null to count nothing.</param>
+    public UndoStep SetOweStart(OweStart? start) => Commit([Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null)]);
+
+    /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
+    /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>
+    /// <param name="isSure">From now on, money from and to that name is paying back without asking.</param>
+    public UndoStep SetPayingBack(IEnumerable<string> rowIds, bool isPayingBack, string? payee = null, bool isSure = false) =>
+        Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", "yes") } : []]);
+
+    public UndoStep SetPayee(string? name) => Commit([Set(Setting, "payee", "value", string.IsNullOrWhiteSpace(name) ? null : name.Trim())]);
+
+    public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? "yes" : null)]);
+
+    public UndoStep SetJoint(string bank, string account, bool isJoint) => Commit([Set(Setting, $"{Joint}{bank}|{account}", "value", isJoint ? "yes" : null)]);
+
+    /// <summary>Adds something the partner paid, or changes it when there is one with its id.</summary>
+    public UndoStep SavePartnerPayment(PartnerPayment payment)
+    {
+        if (payment.Amount <= 0)
+            throw new ArgumentException("The amount must be above zero.", nameof(payment));
+        return Commit([Set(Paid, payment.Id, "date", Day(payment.Date)), Set(Paid, payment.Id, "what", payment.What.Trim()), Set<decimal?>(Paid, payment.Id, "amount", payment.Amount),
+            Set(Paid, payment.Id, "kind", payment.KindId), Set(Paid, payment.Id, "category", payment.CategoryId)]);
+    }
+
+    public UndoStep DeletePartnerPayment(string id) => Commit([Delete(Paid, id)]);
+
+    /// <summary>Marks that the two are even on a day, with what was owed at the end of it.</summary>
+    public UndoStep SettleUp(DateOnly date, decimal owed, bool isLetGo)
+    {
+        var id = AppRule.NewId();
+        return Commit([Set(Settled, id, "date", Day(date)), Set<decimal?>(Settled, id, "amount", owed), Set<bool?>(Settled, id, "letGo", isLetGo ? true : null)]);
+    }
+
+    public UndoStep RemoveSettleMark(string id) => Commit([Delete(Settled, id)]);
+
     // ---------------------------------------------------------------- payments that repeat
 
     /// <summary>Says that a payment comes again at this interval, so it and the ones like it are listed even if the app saw no pattern.</summary>

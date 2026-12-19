@@ -57,6 +57,8 @@ public sealed class MonthSummary
     public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }
     public required IReadOnlyList<LedgerRow> LostCategory { get; init; }
+    /// <summary>What the partner paid and the user typed in. It counts too, and is in no statement.</summary>
+    public required IReadOnlyList<LedgerRow> Added { get; init; }
     public required IReadOnlyList<LedgerRow> Uncategorized { get; init; }
     public required decimal UncategorizedAmount { get; init; }
     public required IReadOnlyList<LedgerRow> UntaggedSpending { get; init; }
@@ -81,7 +83,8 @@ public sealed class MonthSummary
         {
             Month = month,
             Currency = currency,
-            Transactions = rows.Count,
+            Transactions = rows.Count(r => r.Added is null),
+            Added = rows.Where(r => r.Added is not null).ToList(),
             Tag = tag,
             IsWithoutEvents = leaveOutEvents,
             IsMine = mine,
@@ -93,8 +96,8 @@ public sealed class MonthSummary
             SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending && (tag is null || p.Tag == tag)).ToList()),
             PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
             OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
-            OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer).ToList(),
-            LostCategory = rows.Where(r => r.LostCategory).ToList(),
+            OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
+            LostCategory = rows.Where(r => r.LostCategory && !r.IsPayingBack).ToList(),
             Uncategorized = open.Select(p => p.Row).Distinct().ToList(),
             UncategorizedAmount = open.Sum(p => Math.Abs(p.Whole)),
             UntaggedSpending = parts.Where(p => p.SectionId == CategoryTree.Spending && p.Tag is null).Select(p => p.Row).Distinct().ToList(),
