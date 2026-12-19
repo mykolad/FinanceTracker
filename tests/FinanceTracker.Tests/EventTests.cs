@@ -302,6 +302,19 @@ public class EventTests
     }
 
     [Fact]
+    public void Undoing_an_empty_new_event_leaves_it_once_it_has_payments()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, 1, -10m, "SHOP"));
+        var (added, id) = w.AddEvent("Trip");
+        w.SetEvent(["r0"], id);
+        w.Undo(added);
+        Assert.Equal([id], w.Row(0).EventIds);
+        w.TakeOut(["r0"], id);
+        w.Undo(added);
+        Assert.Empty(w.Events.All);
+    }
+
+    [Fact]
     public void A_name_is_used_once()
     {
         using var w = TestWorkspace.With();

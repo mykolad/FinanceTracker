@@ -341,6 +341,9 @@ public sealed partial class Workspace : IDisposable
     /// <param name="earlier">Steps that can still be undone. One whose bank row comes back knows it by its new stamp.</param>
     public void Undo(UndoStep step, IReadOnlySet<string>? keepRows = null, IReadOnlyList<UndoStep>? earlier = null)
     {
+        // An event that was made stays once something is in it, such as payments from another PC.
+        if (step.Previous.Any(p => p.Entry is { Kind: Event, Field: "name" } && p.Value is null) && IsInUse(step))
+            return;
         // Something said about the row since then stays.
         // So does a bank row that another import has brought in again, with a balance that was put right.
         bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx or Import && step.Written.TryGetValue(entry, out stamp)))
