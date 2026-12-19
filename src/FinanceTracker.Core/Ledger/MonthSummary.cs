@@ -34,8 +34,15 @@ public sealed class MonthSummary
 
     public required SpendingLine SpendingByCategory { get; init; }
 
-    /// <summary>How much of the spending belongs to events.</summary>
+    /// <summary>How much of the spending shown belongs to events.</summary>
     public EventShare Events => EventShare.Of(SpendingByCategory.Parts);
+
+    /// <summary>What events had of the month's spending, also when that is left out.</summary>
+    public required EventShare AllEvents { get; init; }
+
+    /// <summary>Only the spending tagged so is in <see cref="SpendingByCategory"/>. Income and investing have no tag, so the totals stay those of everything.</summary>
+    public required string? Tag { get; init; }
+    public required bool IsWithoutEvents { get; init; }
 
     public required decimal PocketTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
@@ -46,17 +53,18 @@ public sealed class MonthSummary
     public required IReadOnlyList<LedgerRow> UntaggedSpending { get; init; }
     public required IReadOnlyList<AcceptedDifferenceIn> AcceptedDifferences { get; init; }
 
-    public static MonthSummary For(Workspace workspace, YearMonth month) =>
+    public static MonthSummary For(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false) =>
         For(workspace.Rows, workspace.Tree, month, workspace.BaseCurrency,
             workspace.Imports.Where(i => string.CompareOrdinal(i.From[..7], month.ToString()) <= 0 && string.CompareOrdinal(i.To[..7], month.ToString()) >= 0)
-                .SelectMany(i => i.Differences.Select(d => new AcceptedDifferenceIn(i.FileName, d.Account, d.Currency, d.Amount, d.HasUnreadRows, d.IsUnclear))).ToList());
+                .SelectMany(i => i.Differences.Select(d => new AcceptedDifferenceIn(i.FileName, d.Account, d.Currency, d.Amount, d.HasUnreadRows, d.IsUnclear))).ToList(), tag, leaveOutEvents);
 
     public static MonthSummary For(IEnumerable<LedgerRow> allRows, CategoryTree tree, YearMonth month, string currency,
-        IReadOnlyList<AcceptedDifferenceIn>? differences = null)
+        IReadOnlyList<AcceptedDifferenceIn>? differences = null, string? tag = null, bool leaveOutEvents = false)
     {
         var rows = allRows.Where(r => r.Month == month).ToList();
         var counted = rows.Where(r => r.Tx.Currency == currency).ToList();
-        var parts = counted.SelectMany(r => r.Parts).ToList();
+        var all = counted.SelectMany(r => r.Parts).ToList();
+        var parts = leaveOutEvents ? all.Where(p => p.EventId is null).ToList() : all;
         decimal Section(string id) => parts.Where(p => p.SectionId == id).Sum(p => p.Amount);
         var open = parts.Where(p => p.CategoryId is null).ToList();
 
@@ -65,10 +73,13 @@ public sealed class MonthSummary
             Month = month,
             Currency = currency,
             Transactions = rows.Count,
+            Tag = tag,
+            IsWithoutEvents = leaveOutEvents,
+            AllEvents = EventShare.Of(all),
             Income = Section(CategoryTree.Income),
             Spending = Section(CategoryTree.Spending),
             Investments = Section(CategoryTree.Investments),
-            SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending).ToList()),
+            SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending && (tag is null || p.Tag == tag)).ToList()),
             PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
             OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
             OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer).ToList(),

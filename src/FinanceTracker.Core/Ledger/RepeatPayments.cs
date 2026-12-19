@@ -157,10 +157,13 @@ public sealed class RepeatPayments
     private readonly HashSet<(string Account, YearMonth Month)> _months;
     private readonly Dictionary<string, (DateOnly Start, DateOnly End)> _known;
     private readonly DateOnly _end;
+    private readonly bool _isIncome;
     private readonly Dictionary<string, RepeatPayment> _byRow = [];
 
-    public RepeatPayments(Workspace workspace)
+    /// <param name="isIncome">Looks at what comes in regularly instead, such as a salary. The user says nothing about those.</param>
+    public RepeatPayments(Workspace workspace, bool isIncome = false)
     {
+        _isIncome = isIncome;
         (_tree, _sameService) = (workspace.Tree, workspace.SameService);
         var rows = workspace.Rows;
         // By account: what another one's statements say nothing about is whether this one paid.
@@ -244,7 +247,7 @@ public sealed class RepeatPayments
     public RepeatPayment? Of(LedgerRow row) => _byRow.GetValueOrDefault(row.Id);
 
     // Of a split payment, only the lines that are a cost.
-    private static decimal Cost(LedgerRow row) => -row.Parts.Where(p => p.SectionId is not (CategoryTree.Transfers or CategoryTree.Investments)).Sum(p => p.Amount);
+    private decimal Cost(LedgerRow row) => _isIncome ? row.Parts.Where(p => p.SectionId == CategoryTree.Income).Sum(p => p.Amount) : -row.Parts.Where(p => p.SectionId is not (CategoryTree.Transfers or CategoryTree.Investments)).Sum(p => p.Amount);
 
     // Where two PCs said opposite things about two payments of a run, it is shown rather than hidden.
     private static bool IsTurnedDown(RepeatPayment payment) => !payment.IsMarked && payment.Rows.Any(r => IsNo(r.Repeats));
@@ -325,7 +328,7 @@ public sealed class RepeatPayments
         return runs.Select(r => Describe(r, key));
     }
 
-    private static IEnumerable<RepeatDay> Days(IEnumerable<IGrouping<(DateOnly Date, decimal), LedgerRow>> groups) =>
+    private IEnumerable<RepeatDay> Days(IEnumerable<IGrouping<(DateOnly Date, decimal), LedgerRow>> groups) =>
         groups.Select(g => new RepeatDay(g.Key.Date, g.Sum(Cost), g.ToList()));
 
     private Run? Whole(List<RepeatDay> days) => Best(days, days.Count, varying: false) ?? Best(days, days.Count, varying: true) ?? Best(days, days.Count, varying: true, anyAmount: true);

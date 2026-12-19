@@ -79,7 +79,7 @@ public sealed partial class Workspace : IDisposable
     private CategoryTree? _tree;
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
-    private RepeatPayments? _repeats;
+    private RepeatPayments? _repeats, _repeatIncome;
     private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
 
@@ -118,6 +118,14 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>The payments that come again and again.</summary>
     public RepeatPayments Repeats => _repeats ??= new RepeatPayments(this);
+
+    /// <summary>What comes in again and again, such as a salary.</summary>
+    public RepeatPayments RepeatIncome => _repeatIncome ??= new RepeatPayments(this, isIncome: true);
+
+    /// <summary>The kinds of sentences on Summary the user doesn't want. Each is a setting of its own, as with <see cref="IsAsked"/>.</summary>
+    public bool IsTold(SentenceKind kind) => GetSetting("sentence:" + kind) != "off";
+
+    public UndoStep SetTold(IEnumerable<SentenceKind> kinds, bool isTold) => Commit(kinds.Select(k => Set(Setting, "sentence:" + k, "value", isTold ? null : "off")).ToList());
 
     private const string SameAs = "sameService:", Apart = "apart:";
 
@@ -476,7 +484,7 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_rows, _input, _repeats) = (null, null, null);
+        (_rows, _input, _repeats, _repeatIncome) = (null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
