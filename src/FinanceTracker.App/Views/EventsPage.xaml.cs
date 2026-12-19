@@ -112,12 +112,13 @@ public sealed partial class EventsPage : Page, IKeepsViewState
         Add(row, 2, EventBars.Of(most == 0 ? 0 : summary.Total / most, [(1, "SpendBarStyle")], 10));
         if (hasSplit && summary.Total > 0)
         {
-            var (shared, own) = (Math.Max(0, summary.Split.Shared), Math.Max(0, summary.Split.Private));
-            var bars = EventBars.Of(1, [(shared, "SharedBarStyle"), (own, "PrivateBarStyle"), (Math.Max(0, summary.Split.Untagged), "UntaggedBarStyle")], 6);
+            // Of what the bar shows. Against the total, a part could be more than all of it when another only got money back.
+            var (shared, own, untagged) = (Math.Max(0, summary.Split.Shared), Math.Max(0, summary.Split.Private), Math.Max(0, summary.Split.Untagged));
+            var bars = EventBars.Of(1, [(shared, "SharedBarStyle"), (own, "PrivateBarStyle"), (untagged, "UntaggedBarStyle")], 6);
             var text = Ui.Text($"{Percent(shared)} · {Percent(own)}", "MutedCaptionStyle");
             ToolTipService.SetToolTip(text, $"Shared {Money.Spent(summary.Split.Shared)}, Private {Money.Spent(summary.Split.Private)}");
             Add(row, 3, new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { bars, text } });
-            string Percent(decimal part) => $"{Math.Round(part / summary.Total * 100):0}%";
+            string Percent(decimal part) => $"{Math.Round(part / (shared + own + untagged) * 100):0}%";
         }
         var total = new TextBlock { Text = count == 0 ? "–" : EventText.Total(summary), Style = Ui.Style(summary.Total < 0 ? "IncomingAmountStyle" : "AmountStyle"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
         Add(row, 4, total);
