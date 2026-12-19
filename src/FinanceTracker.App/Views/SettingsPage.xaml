@@ -238,6 +238,26 @@
                 </Grid>
             </Border>
 
+            <TextBlock Text="Summary" Style="{StaticResource SettingGroupStyle}" />
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8BD;" FontSize="18" VerticalAlignment="Top" Margin="0,4,0,0" />
+                    <StackPanel Grid.Column="1" Spacing="8">
+                        <StackPanel>
+                            <TextBlock Text="Sentences on Summary" />
+                            <TextBlock Text="Facts about the month, at most 4. Turn off the kinds you don't want." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <StackPanel x:Name="SentenceChoices" />
+                    </StackPanel>
+                    <Button x:Name="TellAllButton" Grid.Column="2" Content="Turn all back on" Click="OnTellAll" VerticalAlignment="Top" />
+                </Grid>
+            </Border>
+
             <TextBlock Text="Confirmations" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">

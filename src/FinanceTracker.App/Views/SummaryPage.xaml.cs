@@ -171,7 +171,8 @@ public sealed class SummaryLine
         NameStyle = Ui.Style("MutedTextStyle");
     }
 
-    private static bool SharesCosts => AppServices.Workspace.SharesCosts;
+    /// <summary>Whether Shared and Private have columns. Not when only one of them is shown.</summary>
+    internal static bool SharesCosts { get; set; }
 
     public GridLength TagWidth { get; } = new(SharesCosts ? 100 : 0);
     public Visibility HasTags { get; } = Ui.Show(SharesCosts);
@@ -219,9 +220,49 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private readonly HashSet<string> _open = [];
     private MonthSummary? _summary;
 
+    private static readonly (string Id, string Name, string Glyph, string Title)[] Choices =
+        [("table", "Table", "\uE8FD", "Spending by category"), ("calendar", "Calendar", "\uE787", "Spending by day"), ("flow", "Flow", "\uE8AB", "Where the money went")];
+
+    private string? _tag, _part;
+    private bool _leaveOut, _isRefreshing;
+    private string _view = Data.GetLocal("summaryView") ?? "table";
+    private int? _day;
+
     public SummaryPage()
     {
         InitializeComponent();
+        foreach (var (id, name, glyph, _) in Choices)
+        {
+            var choice = new RadioButton
+            {
+                Tag = id, GroupName = "SummaryView", Style = Ui.Style("SegmentStyle"), IsChecked = id == _view,
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = glyph, FontSize = 12 }, new TextBlock { Text = name, FontSize = 12 } } },
+            };
+            AutomationProperties.SetName(choice, name);
+            choice.Click += (_, _) => ShowAs(id);
+            Views.Children.Add(choice);
+        }
+        Sentences.CategoryAsked += id =>
+        {
+            _open.Add(id);
+            ShowAs("table");
+            ViewCard.StartBringIntoView();
+        };
+        Sentences.DayAsked += day =>
+        {
+            _day = day.Day;
+            ShowAs("calendar");
+            ViewCard.StartBringIntoView();
+        };
+        Sentences.TurnedOff += (text, undo) => Done.Say(text, undo);
+        Calendar.MonthAsked += months =>
+        {
+            AppServices.Month = AppServices.Month.Add(months);
+            _open.Clear();
+            (_day, _isKeyed) = (1, true);
+            Refresh();
+            _isKeyed = false;
+        };
         Refresh();
         AppServices.Workspace.Changed += OnDataChanged;
         Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
@@ -231,13 +272,75 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    public string SaveViewState() => ViewStates.Write(_open);
+    private bool _isKeyed;
+
+    private sealed record ViewState(List<string> Open, string? Tag, bool LeaveOut, string View, int? Day, string? Part);
+
+    public string SaveViewState() => ViewStates.Write(new ViewState([.. _open], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen));
 
     public void RestoreViewState(string state)
     {
-        _open.UnionWith(ViewStates.Read<List<string>>(state) ?? []);
+        if (ViewStates.Read<ViewState>(state) is { Open: { } open, View: { } view } saved)
+        {
+            _open.UnionWith(open);
+            (_tag, _leaveOut, _view, _day, _part) = (saved.Tag, saved.LeaveOut, view, saved.Day, saved.Part);
+        }
         Refresh();
     }
+
+    private void OnTag(object sender, RoutedEventArgs e)
+    {
+        (_tag, _part) = (SharedTag.IsChecked == true ? Tags.Shared : PrivateTag.IsChecked == true ? Tags.Private : null, null);
+        Refresh();
+    }
+
+    private void OnLeaveOut(object sender, RoutedEventArgs e)
+    {
+        if (_isRefreshing)
+            return;
+        _leaveOut = LeaveOut.IsOn;
+        _part = Flow.Chosen;
+        Refresh();
+    }
+
+    // Remembered for the next time, also in another month.
+    private void ShowAs(string view)
+    {
+        _view = view;
+        Data.SetLocal("summaryView", view);
+        ShowView();
+    }
+
+    private void ShowView()
+    {
+        foreach (var choice in Views.Children.OfType<RadioButton>())
+            choice.IsChecked = (string)choice.Tag == _view;
+        ViewTitle.Text = Choices.FirstOrDefault(c => c.Id == _view, Choices[0]).Title;
+        Calendar.Visibility = Ui.Show(_view == "calendar");
+        Flow.Visibility = Ui.Show(_view == "flow");
+        TableView.Visibility = Ui.Show(_view is not ("calendar" or "flow"));
+        if (_view == "calendar")
+            Calendar.Show(MonthCalendar.For(Data, _summary!), _day is { } day ? Math.Min(day, DateTime.DaysInMonth(_summary!.Month.Year, _summary.Month.Month)) : null, _isKeyed);
+        else if (_view == "flow")
+            Flow.Show(_summary!, _part ?? Flow.Chosen);
+        else
+            ShowLines();
+        (_day, _part) = (null, null);
+    }
+
+    private void ShowChoices(MonthSummary s)
+    {
+        _isRefreshing = true;
+        TagChoice.Visibility = Ui.Show(Data.SharesCosts);
+        (AllTags.IsChecked, SharedTag.IsChecked, PrivateTag.IsChecked) = (_tag is null, _tag == Tags.Shared, _tag == Tags.Private);
+        var events = s.AllEvents.Events;
+        (LeaveOut.IsOn, LeaveOut.IsEnabled) = (_leaveOut && events.Count > 0, events.Count > 0);
+        ToolTipService.SetToolTip(LeaveOutHolder, events.Count == 0 ? "No event payments this month."
+            : _leaveOut ? $"Show the payments of {EventNames(s)} again." : $"Leave out {EventNames(s)} ({Money.Spent(s.AllEvents.Total)} this month) to see an ordinary month.");
+        _isRefreshing = false;
+    }
+
+    private static string EventNames(MonthSummary s) => s.AllEvents.Events is [var only] ? Data.Events.Find(only.EventId)!.Name : $"{s.AllEvents.Events.Count} events";
 
     private void OnMonthChanged(object? sender, EventArgs e)
     {
@@ -251,6 +354,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     {
         var month = ShownMonth = AppServices.Month;
         var months = Data.Months;
+        // The month can have changed from the calendar, with the keyboard.
+        Months.IsAnyMonth = false;
         var hasData = months.Contains(month);
         Empty.Visibility = Ui.Show(!hasData);
         Body.Visibility = Foot.Visibility = Subtitle.Visibility = Ui.Show(hasData);
@@ -265,14 +370,23 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             return;
         }
 
-        var s = _summary = MonthSummary.For(Data, month);
+        // Someone who budgets alone has no tags to choose from, whatever was chosen before.
+        if (!Data.SharesCosts)
+            _tag = null;
+        SummaryLine.SharesCosts = Data.SharesCosts && _tag is null;
+        var s = _summary = MonthSummary.For(Data, month, _tag, _leaveOut);
         var previousMonth = month.Add(-1);
-        var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth) : null;
+        var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth, _tag, _leaveOut) : null;
+        ShowChoices(s);
+        // With a tag the spending is only that part. The rest of the cards have no tag, and stay.
+        var spending = _tag is null ? s.Spending : -s.SpendingByCategory.Total;
+        var isWithout = _leaveOut && s.AllEvents.Events.Count > 0;
         Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}";
         Kpi[] kpis =
         [
             new Kpi("Income", s.Income, p?.Income, previousMonth.Name),
-            new Kpi("Spending", s.Spending, p?.Spending, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s) },
+            isWithout ? new Kpi(_tag is null ? "Spending" : $"{_tag} spending", Money.Signed(spending, s.Currency), spending > 0, $"Without {EventNames(s)}")
+                : new Kpi(_tag is null ? "Spending" : $"{_tag} spending", spending, _tag is null ? p?.Spending : -p?.SpendingByCategory.Total, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s) },
             new Kpi("Invested", Money.Base(s.Invested), s.Invested > 0, s.Invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{s.Invested / s.Income:P1} of income" : "", isMarked: true),
             s.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(s.Net), s.Net > 0, "Left over after spending and investing")
                 : new Kpi("Net (excl. transfers)", Money.Base(s.Net), false,
@@ -297,7 +411,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var passed = checks.Count(c => c.IsGood == Visibility.Visible);
         Checks.ItemsSource = (passed == 0 ? [] : new[] { new SanityCheck(passed == 1 ? "1 check passed" : $"{passed} checks passed", true) })
             .Concat(checks.Where(c => c.IsBad == Visibility.Visible)).ToList();
-        ShowLines();
+        Sentences.Show(MonthSentences.For(Data, month, _tag, _leaveOut), month);
+        ShowView();
 
         NotIncluded.Visibility = Ui.Show(s.Uncategorized.Count > 0);
         NotIncludedText.Text = $"Not included: {s.Uncategorized.Count:N0} Uncategorized {(s.Uncategorized.Count == 1 ? "row" : "rows")}, {Money.Base(s.UncategorizedAmount)} ·";
@@ -314,11 +429,13 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         FlowTotal.Text = $"{Money.Signed(s.Income, s.Currency)} in" + (withdrawn == 0 ? "" : $", {Money.Signed(withdrawn, s.Currency)} from investments")
             + (refunded == 0 ? "" : $", {Money.Signed(refunded, s.Currency)} refunded");
         // What the events took of it. One that only got money back takes nothing.
-        var onEvents = Math.Min(spent, Math.Max(0, s.Events.Total));
+        // Of all spending, whatever the tag, as the income is for all of it.
+        var events = s.IsWithoutEvents ? [] : s.AllEvents.Events;
+        var onEvents = Math.Min(spent, Math.Max(0, events.Sum(e => e.Amount)));
         SpentColumn.Width = SummaryLine.Star((double)(spent - onEvents));
         EventsColumn.Width = SummaryLine.Star((double)onEvents);
         EventsLegend.Visibility = Ui.Show(onEvents > 0);
-        EventsText.Text = $"of which {(s.Events.Events is [var only] ? Data.Events.Find(only.EventId)!.Name : "events")} {Money.Base(onEvents)}";
+        EventsText.Text = $"of which {(events is [var only] ? Data.Events.Find(only.EventId)!.Name : "events")} {Money.Base(onEvents)}";
         InvestedColumn.Width = SummaryLine.Star((double)invested);
         LeftColumn.Width = SummaryLine.Star((double)left);
         FlowBar.Visibility = Ui.Show(spent + invested + left > 0);
@@ -387,8 +504,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowSplit(SpendingLine spending)
     {
         SplitTotal.Text = $"{Money.Base(spending.Total)} in total";
-        SplitLegend.Visibility = SharedHeadText.Visibility = PrivateHeadText.Visibility = Ui.Show(Data.SharesCosts);
-        SharedHead.Width = PrivateHead.Width = new GridLength(Data.SharesCosts ? 100 : 0);
+        SplitLegend.Visibility = SharedHeadText.Visibility = PrivateHeadText.Visibility = Ui.Show(SummaryLine.SharesCosts);
+        SharedHead.Width = PrivateHead.Width = new GridLength(SummaryLine.SharesCosts ? 100 : 0);
         var (shared, own, untagged) = (Math.Max(0, spending.Shared), Math.Max(0, spending.Private), Math.Max(0, spending.Untagged));
         var total = shared + own + untagged;
         string Percent(decimal part) => total == 0 || part == 0 ? "" : $"{Math.Round(part / total * 100)}%";
@@ -471,6 +588,25 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             _open.Add(first.Children[0].Id);
             ShowLines();
         }
+        else if (Choices.Any(c => c.Id == step))
+            ShowAs(step);
+        else if (step.StartsWith("tag ", StringComparison.Ordinal))
+        {
+            _tag = step[4..];
+            Refresh();
+        }
+        else if (step == "leaveout")
+            LeaveOut.IsOn = true;
+        else if (step.StartsWith("day ", StringComparison.Ordinal))
+            Calendar.DebugChoose(int.Parse(step[4..]));
+        else if (step.StartsWith("part ", StringComparison.Ordinal))
+            Flow.DebugChoose(step[5..]);
+        else if (step == "list")
+            Flow.DebugList();
+        else if (step.StartsWith("hide ", StringComparison.Ordinal))
+            Sentences.DebugHide(int.Parse(step[5..]));
+        else if (step.StartsWith("to ", StringComparison.Ordinal))
+            Body.ChangeView(null, double.Parse(step[3..]), null, true);
         else if (step.StartsWith("goal ", StringComparison.Ordinal))
         {
             Data.InvestingGoal = int.Parse(step[5..]);

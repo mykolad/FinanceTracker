@@ -188,6 +188,17 @@ Settings offers only models that were measured with the current prompt
 Mistral-7B fails on it and Qwen3-8B never gets to an answer, so measure a model
 before adding it, and all of them again when the prompt changes.
 
+**The sentences on Summary are facts by fixed rules** (`MonthSentences`): no praise, no blame,
+no advice, and none that compares a month whose statements aren't complete
+(`MonthSentences.IsComplete`). What is worked out is in Core and tested there; the words are in
+`SentenceCard`. With Shared or Private chosen only spending is filtered, as income and
+investing have no tag: `MonthSummary.Spending` stays that of everything, and
+`SpendingByCategory` is the part shown.
+
+**The calendar's shades go by the month's own quartiles and the flow's blocks share one
+scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the
+spending when another one got money back, so the two ends of a link can differ in width.
+
 **Rows refer to categories by id**, so renaming or moving one touches no row or
 rule. Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.

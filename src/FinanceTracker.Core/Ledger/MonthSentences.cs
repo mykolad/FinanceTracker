@@ -24,8 +24,9 @@ public sealed record ExpectedSentence(IReadOnlyList<ExpectedPayment> Payments) :
 
 public sealed record AverageSentence(string CategoryId, string Name, decimal Spent, decimal Average) : Sentence(SentenceKind.Average, Math.Abs(Spent - Average) * 12);
 
-/// <param name="Since">The latest month that was at least as low, or as high. Null when none was since the statements begin.</param>
-public sealed record ExtremeSentence(string CategoryId, string Name, decimal Spent, bool IsLowest, YearMonth? Since, YearMonth First) : Sentence(SentenceKind.Extreme, 0);
+/// <param name="Since">The latest month that was at least as low, or as high. Null when none was in the year looked at.</param>
+/// <param name="Months">How many months that covers, this one included.</param>
+public sealed record ExtremeSentence(string CategoryId, string Name, decimal Spent, bool IsLowest, YearMonth? Since, int Months) : Sentence(SentenceKind.Extreme, 0);
 
 /// <summary>A regular payment or income that should come on a day.</summary>
 public sealed record ExpectedPayment(DateOnly Date, RepeatPayment Payment, bool IsIncome)
@@ -117,7 +118,7 @@ public sealed class MonthSentences
                 var run = inRow.TakeWhile(p => isLowest ? p.Spent > spent : p.Spent < spent).ToList();
                 if (run.Count < MonthsCompared || (spent <= 0 && isLowest) || run.Min(p => Math.Abs(p.Spent - spent)) < LeastApart)
                     continue;
-                yield return new ExtremeSentence(node.Id, node.Name, spent, isLowest, run.Count < inRow.Count ? inRow[run.Count].Month : null, run[^1].Month);
+                yield return new ExtremeSentence(node.Id, node.Name, spent, isLowest, run.Count < inRow.Count ? inRow[run.Count].Month : null, run.Count + 1);
             }
         }
     }
