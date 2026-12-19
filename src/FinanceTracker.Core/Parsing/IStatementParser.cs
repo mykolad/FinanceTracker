@@ -15,6 +15,9 @@ public interface IStatementParser
     /// <summary>Which of the user's accounts one file has.</summary>
     string Covers { get; }
 
+    /// <summary>The kind of file, as the bank offers it.</summary>
+    string FileFormat => "CSV";
+
     /// <summary>Sniffs the file so the user can drop any export into input/ without naming it.</summary>
     bool CanParse(string path);
 

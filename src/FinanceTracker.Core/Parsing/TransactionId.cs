@@ -50,6 +50,10 @@ public static class TransactionId
                 }
                 // Those behind a gap, where the import of one before them was undone.
                 known.AddRange(storedByKey[equal.Key].Where(t => known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
+                // And those from before the app knew the bank, when the user described its file and the number wasn't kept. The
+                // import adds it to them, so another account whose number ends the same doesn't find them after that.
+                if (open[0].Tx.AccountIban != "")
+                    known.AddRange(storedByKey[Key(open[0].Tx.WithIbans("", ""))].Where(t => t.AccountIban == "" && !corrected.Contains(t.Id) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 if (open[0].Tx.IsBrief)
                     known.AddRange(withoutBalance[KeyWithoutBalance(open[0].Tx)].Where(t => (t.IsDoubtful || open[0].Tx.IsDoubtful) && !corrected.Contains(t.Id) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 // On its first and last day a file can have only some of the payments. In between it has them all,
@@ -80,11 +84,19 @@ public static class TransactionId
         return [.. ids];
     }
 
+    private const int LongReference = 32;
+
     private static string Key(Transaction row)
     {
         var key = string.Join('|', row.Bank, row.Account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
             row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
+        // The account's name has only the end of its number, which two accounts can share, and a bank can number the payments
+        // of each from one. LHV's long references are the bank's only ones, and then the number stays out: a row from
+        // a file the user described doesn't have it, and has to get the same id on every PC. Rows of SEB and Revolut had ids
+        // before the app kept the number.
+        if (row is { AccountIban: not "", Bank: not (SebCsvParser.Name or RevolutAccounts.Bank) } and not { Bank: LhvCsvParser.Name, Reference.Length: >= LongReference })
+            key += "|" + row.AccountIban;
         // An id of its own, so neither statement's version of a row ever replaces the other.
         // The moment and the balance tell equal payments of one day apart even when they come in separate files.
         return !row.IsBrief ? key : key + string.Create(CultureInfo.InvariantCulture, $"|brief {row.BookedAt:s} {row.BalanceAfter:0.00####}");

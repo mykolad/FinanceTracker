@@ -499,13 +499,25 @@ public sealed partial class Workspace : IDisposable
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
         decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw,
-        string? BookedAt = null, bool? Doubtful = null)
+        string? BookedAt = null, bool? Doubtful = null, string? Iban = null, string? OtherIban = null)
     {
+        /// <summary>What a newer version of the app, on another PC, stored with the row. Kept when this one writes it again.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; init; }
+
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
-            t.SourceFile, t.SourceLine, t.RawLine, t.BookedAt?.ToString("s", CultureInfo.InvariantCulture), t.IsDoubtful ? true : null);
+            t.SourceFile, t.SourceLine, t.RawLine, t.BookedAt?.ToString("s", CultureInfo.InvariantCulture), t.IsDoubtful ? true : null,
+            NullIfEmpty(t.AccountIban), NullIfEmpty(t.CounterpartyIban));
 
-        public Transaction ToTransaction(string id, bool isBrief) => new()
+        public Transaction ToTransaction(string id, bool isBrief)
+        {
+            // Rows stored before the app kept the numbers still have the bank's own line.
+            var (iban, other) = Iban is null && OtherIban is null && Bank == SebCsvParser.Name ? SebCsvParser.Ibans(Raw, Account, Reference ?? "") : (Iban ?? "", OtherIban ?? "");
+            return Plain(id, isBrief).WithIbans(iban, other);
+        }
+
+        private Transaction Plain(string id, bool isBrief) => new()
         {
             Id = id,
             Date = DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture),

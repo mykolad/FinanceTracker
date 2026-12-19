@@ -19,7 +19,9 @@ public sealed class SebCsvParser : IStatementParser
         NumberGroupSeparator = " ",
     };
 
-    public string Bank => "SEB";
+    internal const string Name = "SEB";
+
+    public string Bank => Name;
     public string Statement => "Account statement";
     public string FileToExport => "Account statement from the internet bank";
     public string Covers => "One or more accounts in one file";
@@ -48,6 +50,7 @@ public sealed class SebCsvParser : IStatementParser
 
         var iAccount = Col("Account");
         var iDate = Col("Date");
+        var iOther = Col("Beneficiary's account");
         var iName = Col("Beneficiary's name");
         var iDc = Col("(D/C)");
         var iAmount = Col("Amount");
@@ -94,7 +97,9 @@ public sealed class SebCsvParser : IStatementParser
             {
                 Date = date,
                 Bank = Bank,
-                Account = ShortAccount(row.At(iAccount)),
+                Account = AccountNumber.Label(Bank, row.At(iAccount)),
+                AccountIban = AccountNumber.Iban(row.At(iAccount)),
+                CounterpartyIban = AccountNumber.Iban(row.At(iOther)),
                 Description = string.IsNullOrWhiteSpace(description) ? counterparty : description,
                 Counterparty = counterparty,
                 Amount = signed,
@@ -110,8 +115,13 @@ public sealed class SebCsvParser : IStatementParser
         return new StatementParseResult(transactions, problems, []);
     }
 
-    /// <summary>IBANs are noisy in a report; keep the tail so accounts stay distinguishable.</summary>
-    private static string ShortAccount(string iban) =>
-        string.IsNullOrWhiteSpace(iban) ? "SEB" :
-        iban.Length <= 8 ? iban : $"SEB …{iban[^4..]}";
+    /// <summary>The account numbers in a line of the statement, which has its columns in a fixed order.</summary>
+    /// <param name="account">The row's account and reference as stored. Where the line doesn't have them in their places, it is from
+    /// a file the user described, whose columns can be in any order.</param>
+    public static (string Account, string Counterparty) Ibans(string raw, string account, string reference)
+    {
+        var fields = DelimitedReader.Parse(raw, ';').FirstOrDefault() ?? [];
+        return fields.Length == 15 && fields[7].ToUpperInvariant() is "D" or "C" && AccountNumber.Label(Name, fields[0]) == account && fields[10] == reference
+            ? (AccountNumber.Iban(fields[0]), AccountNumber.Iban(fields[3])) : ("", "");
+    }
 }

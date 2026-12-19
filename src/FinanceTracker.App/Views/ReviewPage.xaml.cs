@@ -778,7 +778,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             _changed.Add(row.Id);
             row.Say("Marked as reviewed.", Data.MarkReviewed([row.Id]));
         }, row.Row.NeedsReview);
-        Add("Show original CSV line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
+        Add("Show the bank's own line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Make a rule from this", "", () => App.MainWindow.Go("rules", new RulesRequest(FromRow: row.Row)));
         return menu;

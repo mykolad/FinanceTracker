@@ -16,6 +16,15 @@ public sealed class Transaction
 
     public required string Bank { get; init; }
     public required string Account { get; init; }
+    /// <summary>
+    /// The account's number, and the one on the other side, where the statement gives them. "" otherwise. Where the account
+    /// has no IBAN, its own one is the bank's name and the number there, which no other side is ever given as.
+    /// </summary>
+    public string AccountIban { get => _accountIban; init => _accountIban = value; }
+    private string _accountIban = "";
+    public string CounterpartyIban { get => _counterpartyIban; init => _counterpartyIban = value; }
+    private string _counterpartyIban = "";
+
     public required string Description { get; init; }
     public string Counterparty { get; init; } = "";
     public required decimal Amount { get; init; }
@@ -46,10 +55,15 @@ public sealed class Transaction
     public int SourceLine { get; init; }
     public string RawLine { get; init; } = "";
 
+    /// <summary>From an XML statement. A bank's XML and CSV can tell the same payment differently.</summary>
+    public bool IsXml => RawLine.StartsWith('<');
+
     // Filled in by the Categorizer.
     public string Category { get; set; } = "";
     public string Subcategory { get; set; } = "";
     public string MatchedRule { get; set; } = "";
+    /// <summary>Whether a rule matched. Its name is optional, so that alone doesn't tell.</summary>
+    public bool HasMatchedRule { get; set; }
 
     // Filled in by the Tagger. Independent of Category: the tag says whose money
     // it is (Shared vs Private), the category says what it was spent on.
@@ -82,6 +96,13 @@ public sealed class Transaction
     {
         var copy = (Transaction)MemberwiseClone();
         copy._isDoubtful = true;
+        return copy;
+    }
+
+    public Transaction WithIbans(string account, string counterparty)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        (copy._accountIban, copy._counterpartyIban) = (account, counterparty);
         return copy;
     }
 

@@ -11,7 +11,7 @@ namespace FinanceTracker.App.Views;
 public sealed class BankLine(SupportedBank bank, Action edit)
 {
     public string Name => bank.Name;
-    public string Files => $"{bank.FilesToExport}, CSV";
+    public string Files => $"{bank.FilesToExport}, {bank.FileFormat}";
     public string Covers => bank.Covers;
     public Visibility IsAdded => Ui.Show(bank.IsAdded);
     public Uri? Help => bank.HelpUrl is null ? null : new Uri(bank.HelpUrl);
