@@ -346,6 +346,20 @@ public class OwedTests
     }
 
     [Fact]
+    public void A_category_stays_once_something_the_partner_paid_is_in_it()
+    {
+        using var w = With();
+        var parent = CategoryTree.SeedId("Spending", "Groceries");
+        var (undo, used) = w.AddNode(parent, "Market");
+        var (undoOther, unused) = w.AddNode(parent, "Other market");
+        w.SavePartnerPayment(Paid(11, 16, 96) with { CategoryId = used });
+        w.SharesCosts = false;
+        w.UndoUnlessUsed(undo);
+        w.UndoUnlessUsed(undoOther);
+        Assert.Equal((true, false), (w.Tree.Leaf(used) is not null, w.Tree.Leaf(unused) is not null));
+    }
+
+    [Fact]
     public void The_report_finds_a_free_name_for_paying_back()
     {
         using var w = With();

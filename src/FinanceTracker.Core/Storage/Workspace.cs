@@ -517,6 +517,8 @@ public sealed partial class Workspace : IDisposable
         var added = step.Previous.Where(p => p.Entry.Kind is Node or Event && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
         bool Is(string? id) => id is not null && added.Contains(id);
         return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId)) == true || a.Events.All.Any(Is))
+            // What the partner paid, also while sharing is off, or where a deleted one can come back.
+            || _store.Ids(Paid).Any(id => Is(Read<string>(Paid, id, "category")))
             || _events.Values.Any(e => Is(e.Into) && !added.Contains(e.Id))
             || _rules.Values.Any(r => Is(r.CategoryId) || r.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(Is)))
             || _nodes.Values.Any(n => Is(n.ParentId) && !added.Contains(n.Id));
