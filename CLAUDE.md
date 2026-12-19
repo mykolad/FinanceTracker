@@ -163,7 +163,7 @@ part of the split itself, or undoing one change would undo the other.
 **Repeat payments are worked out, not stored** (`RepeatPayments`). What is stored is the user
 saying of one payment that it repeats, or doesn't (`Assignment.Repeats`), which counts for the
 whole run the payment is in, so it holds for later payments and when a price change joins two
-runs. A missing payment only counts against a run, or means it stopped, in a month that has
+runs. A missing payment only counts against a run, or means it stopped, in a month its account has
 data and once the account's statement goes past the date. Try changes on years of random
 shopping too: with enough purchases some equal amounts are a month or a year apart by chance.
 

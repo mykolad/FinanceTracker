@@ -98,7 +98,10 @@ public class RepeatPaymentTests
         // The card's statement ends in May, the other account's in mid June.
         var music = Enumerable.Range(0, 5).Select(m => On(Start.AddMonths(m), 10.99m, "EXAMPLE MUSIC", "Card")).Append(On(new(2025, 5, 31), 3, "KIOSK", "Card"));
         Assert.Equal(RepeatState.Active, Assert.Single(Find(Life(6).Where(t => t.Date < new DateOnly(2025, 6, 21)), music)).State);
-        Assert.Equal(RepeatState.Stopped, Assert.Single(Find(Life(9), music)).State);
+        // However far the other account goes. It says until when it is known.
+        var still = Assert.Single(Find(Life(9), music));
+        Assert.Equal((RepeatState.Active, new DateOnly(2025, 5, 31), new DateOnly(2025, 6, 5)), (still.State, still.KnownUntil, still.Next));
+        Assert.Equal(RepeatState.Stopped, Assert.Single(Find(Life(9), music, [On(new(2025, 6, 28), 3, "KIOSK", "Card")])).State);
     }
 
     [Fact]
@@ -131,6 +134,46 @@ public class RepeatPaymentTests
         Assert.Equal((true, RepeatInterval.Yearly, 70m, new DateOnly(2026, 1, 5)), (club.IsMarked, club.Every, club.PerYear, club.Next));
         w.ForgetRepeats(club);
         Assert.Null(new RepeatPayments(w).Of(w.Row(5)));
+    }
+
+    [Fact]
+    public void Another_accounts_statements_do_not_fill_the_gap_of_this_one()
+    {
+        // The card has no statements from April to July, and the other account has every month.
+        var card = Monthly("EXAMPLE MUSIC", 0, 10, 10.99m).Where(t => t.Date.Month is < 4 or > 7).Select(t => On(t.Date, 10.99m, "EXAMPLE MUSIC", "Card")).ToArray();
+        Assert.Equal(6, Assert.Single(Find(Life(10), card)).Paid.Count);
+        // The user's word covers the whole run, also across the gap.
+        using var w = TestWorkspace.With([.. card, .. Life(10)]);
+        w.MarkRepeating(w.Row(5), RepeatInterval.Monthly);
+        Assert.Equal((true, 6), (new RepeatPayments(w).All.Single().IsMarked, new RepeatPayments(w).All.Single().Paid.Count));
+        // At another interval it is a run of its own, and nothing is listed twice.
+        w.MarkRepeating(w.Row(5), RepeatInterval.Yearly);
+        Assert.Equal((RepeatInterval.Yearly, 1), (new RepeatPayments(w).All.Single().Every, new RepeatPayments(w).All.Single().Paid.Count));
+    }
+
+    [Fact]
+    public void Two_that_overlap_are_not_a_price_rise()
+    {
+        var found = Find(Life(18), Monthly("EXAMPLE STORE", 0, 12, 10), Monthly("EXAMPLE STORE", 6, 12, 12));
+        Assert.Equal([(12m, 12, RepeatState.Active), (10m, 12, RepeatState.Stopped)], found.Select(f => (f.Amount, f.Paid.Count, f.State)));
+        Assert.All(found, f => Assert.Empty(f.PriceChanges));
+    }
+
+    [Fact]
+    public void The_end_of_a_month_is_a_month_after_the_end_of_another()
+    {
+        DateOnly[] dates = [new(2025, 1, 31), new(2025, 3, 31), new(2025, 4, 30)];
+        var rows = dates.Select(d => On(d, 12, "EXAMPLE MUSIC"));
+        Assert.Equal(3, Assert.Single(Find(Life(5).Where(t => t.Date.Month != 2), rows)).Paid.Count);
+    }
+
+    [Fact]
+    public void One_bill_at_another_price_is_not_a_new_price_yet()
+    {
+        var music = Assert.Single(Find(Life(5), Monthly("EXAMPLE MUSIC", 0, 4, 10), Monthly("EXAMPLE MUSIC", 4, 1, 12)));
+        Assert.Equal((10m, 120m, 0, 12m), (music.Amount, music.PerYear, music.PriceChanges.Count, music.MaybeChange!.To));
+        var confirmed = Assert.Single(Find(Life(6), Monthly("EXAMPLE MUSIC", 0, 4, 10), Monthly("EXAMPLE MUSIC", 4, 2, 12)));
+        Assert.Equal((12m, 1, null), (confirmed.Amount, confirmed.PriceChanges.Count, confirmed.MaybeChange));
     }
 
     [Fact]

@@ -37,6 +37,12 @@ public sealed record RepeatPayment
     /// <summary>Oldest first. None where the amount varies.</summary>
     public IReadOnlyList<PriceChange> PriceChanges { get; init; } = [];
 
+    /// <summary>The latest one cost something else. Whether that is the new price or a one-off, the next one tells.</summary>
+    public PriceChange? MaybeChange { get; init; }
+
+    /// <summary>How far the statements of the account that pays it go. Whether it was paid after that isn't known.</summary>
+    public required DateOnly KnownUntil { get; init; }
+
     /// <summary>The user said it is one.</summary>
     public bool IsMarked { get; init; }
 
@@ -61,39 +67,50 @@ public sealed class RepeatPayments
     // How many days off an interval may be, also for bills paid by hand, and how many payments it takes: of one price, or of
     // varying amounts. Fewer do when the category says what it is, more when the merchant gets other payments as well: in a
     // shop one goes to often, some equal amounts are a month or a year apart by chance.
-    private sealed record Shape(RepeatInterval Every, double Days, double Off, double OffVarying, int Least, int LeastVarying, int LeastKnown, int LeastAmongOthers);
+    private sealed record Shape(RepeatInterval Every, double Off, double OffVarying, int Least, int LeastVarying, int LeastKnown, int LeastAmongOthers)
+    {
+        /// <summary>The date so many intervals later, or earlier, by the calendar.</summary>
+        public DateOnly From(DateOnly date, int count) => Every switch
+        {
+            RepeatInterval.Weekly => date.AddDays(7 * count),
+            RepeatInterval.Monthly => date.AddMonths(count),
+            RepeatInterval.Quarterly => date.AddMonths(3 * count),
+            _ => date.AddYears(count),
+        };
+    }
+
+    private sealed record Run(Shape Shape, List<RepeatDay> Days, bool IsMarked = false);
 
     private static readonly Shape[] Shapes =
     [
-        new(RepeatInterval.Weekly, 7, 1.5, 1.5, 6, 6, 4, 10),
-        new(RepeatInterval.Monthly, 30.44, 6.5, 11.5, 3, 5, 2, 6),
-        new(RepeatInterval.Quarterly, 91.3, 12, 17, 3, 4, 2, 6),
-        new(RepeatInterval.Yearly, 365.25, 15, 25, 2, 3, 2, 8),
+        new(RepeatInterval.Weekly, 1.5, 1.5, 6, 6, 4, 10),
+        new(RepeatInterval.Monthly, 6.5, 11.5, 3, 5, 2, 6),
+        new(RepeatInterval.Quarterly, 12, 17, 3, 4, 2, 6),
+        new(RepeatInterval.Yearly, 15, 25, 2, 3, 2, 8),
     ];
 
     // Going to the same shop once a month isn't a bill, unless it takes the same amount each time.
     private static readonly HashSet<string> Visits = [.. new[] { "Groceries", "Eating out", "Health & Beauty", "Shopping", "Travel", "Leisure", "Gifts", "Cash" }.Select(c => CategoryTree.SeedId("Spending", c)),
         CategoryTree.SeedId("Spending", "Transport", "Fuel"), CategoryTree.SeedId("Spending", "Transport", "Parking"), CategoryTree.SeedId("Spending", "Transport", "Public transport")];
 
-    private static readonly HashSet<string> Known = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Transport", "Car lease"),
+    private static readonly HashSet<string> Bills = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Transport", "Car lease"),
         .. new[] { "Insurance", "Loan principal", "Loan interest" }.Select(c => CategoryTree.SeedId("Spending", "Financial", c)),
         .. new[] { "Rent", "Electricity", "Gas", "Water", "Waste", "Security", "Internet & TV" }.Select(c => CategoryTree.SeedId("Spending", "Home", c))];
 
     private readonly CategoryTree _tree;
-    private readonly HashSet<YearMonth> _months;
-    private readonly Dictionary<string, DateOnly> _accountEnd;
-    private readonly DateOnly _start, _end;
-    private readonly bool _hasEveryMonth;
+    private readonly HashSet<(string Account, YearMonth Month)> _months;
+    private readonly Dictionary<string, (DateOnly Start, DateOnly End)> _known;
+    private readonly DateOnly _end;
     private readonly Dictionary<string, RepeatPayment> _byRow = [];
 
     public RepeatPayments(Workspace workspace)
     {
         _tree = workspace.Tree;
         var rows = workspace.Rows;
-        _months = rows.Select(r => r.Month).ToHashSet();
-        _accountEnd = rows.GroupBy(r => Account(r.Tx)).ToDictionary(g => g.Key, g => g.Max(r => r.Tx.Date));
-        (_start, _end) = rows.Count == 0 ? default : (rows.Min(r => r.Tx.Date), rows.Max(r => r.Tx.Date));
-        _hasEveryMonth = _months.Count == 0 || _months.Count == (_end.Year - _start.Year) * 12 + _end.Month - _start.Month + 1;
+        // By account: what another one's statements say nothing about is whether this one paid.
+        _months = rows.Select(r => (Account(r.Tx), r.Month)).ToHashSet();
+        _known = rows.GroupBy(r => Account(r.Tx)).ToDictionary(g => g.Key, g => (g.Min(r => r.Tx.Date), g.Max(r => r.Tx.Date)));
+        _end = rows.Count == 0 ? default : rows.Max(r => r.Tx.Date);
         // What is moved between the user's accounts, or put aside, isn't a cost.
         var found = rows.Where(r => r.Tx.Amount < 0 && !r.IsTransfer && r.SectionId != CategoryTree.Investments && Merchant.IsNamed(r.Tx))
             .GroupBy(r => (Merchant.Key(r.Tx), r.Tx.Currency)).SelectMany(g => Of(g.ToList()))
@@ -119,6 +136,10 @@ public sealed class RepeatPayments
 
     private static string Account(Models.Transaction tx) => $"{tx.Bank} {tx.Account}";
 
+    private static string Account(RepeatDay day) => Account(day.Rows[0].Tx);
+
+    private bool IsKnown(string account, DateOnly date) => _months.Contains((account, YearMonth.Of(date)));
+
     // ------------------------------------------------------------------ finding them
 
     private IEnumerable<RepeatPayment> Of(List<LedgerRow> rows)
@@ -132,33 +153,49 @@ public sealed class RepeatPayments
             else
                 prices.Add([day]);
 
-        var left = prices.SelectMany(p => p).ToHashSet();
-        var runs = new List<(Shape Shape, List<RepeatDay> Days, string? Marked)>();
-        void Take(Shape shape, List<RepeatDay> days, string? marked = null)
+        // Prices that come back regularly. All are found before any is added to, so that two subscriptions running side by side
+        // don't take each other's payments, while one that ends where the next begins is the same thing at a new price.
+        var runs = Joined(prices.Select(p => Best(p.OrderBy(d => d.Date).ToList(), rows.Count, varying: false)).OfType<Run>());
+        var left = prices.SelectMany(p => p).Except(runs.SelectMany(r => r.Days)).ToHashSet();
+        Run Grow(Run run, decimal least, decimal most, bool isAnyAmount)
         {
-            runs.Add((shape, days, marked));
-            left.ExceptWith(days);
+            // In a shop with many other payments there is always one that would fit.
+            var grown = run with { Days = Grown(run.Shape, run.Days, left, least, most) };
+            if (!isAnyAmount && !IsFixed(grown.Days))
+                return run;
+            left.ExceptWith(grown.Days);
+            return grown;
         }
-
-        // What the user marked comes first, so nothing else claims its payments.
-        foreach (var row in rows.Where(r => r.Repeats is not (null or No)).OrderByDescending(r => r.Tx.Date))
-            if (left.FirstOrDefault(d => d.Rows.Contains(row)) is { } marked && Shapes.FirstOrDefault(s => s.Every.ToString() == row.Repeats) is { } shape)
-                Take(shape, Grown(shape, [marked], left, 0.5m, 2m), row.Repeats);
-
-        // A price that comes back regularly, with the payments around it that were the same thing at another price.
-        foreach (var price in prices.OrderByDescending(p => p.Count))
-            if (Best(price.Where(left.Contains).OrderBy(d => d.Date).ToList(), rows.Count, varying: false) is var (shape, days))
-                // In a shop with many other payments there is always one that would fit.
-                Take(shape, Grown(shape, days, left, 0.75m, 1.4m) is var grown && IsFixed(grown) ? grown : days);
+        runs = runs.Select(r => Grow(r, 0.75m, 1.4m, isAnyAmount: false)).ToList();
 
         // Or amounts that are always different, where that is all the merchant gets.
         var whole = Days(left.SelectMany(d => d.Rows).GroupBy(r => (r.Tx.Date, 0m))).OrderBy(d => d.Date).ToList();
-        if (prices.Where(p => p.Count(left.Contains) > 1).Sum(p => p.Count) * 2 >= whole.Count && Best(whole, whole.Count, varying: false) is var (fixedShape, fixedDays))
-            Take(fixedShape, fixedDays);
-        else if (Best(whole, whole.Count, varying: true) is var (varyingShape, varyingDays))
-            Take(varyingShape, varyingDays);
+        var isMostlyEqual = prices.Select(p => p.Count(left.Contains)).Where(n => n > 1).Sum() * 2 >= whole.Count;
+        if (((isMostlyEqual ? Best(whole, whole.Count, varying: false) : null) ?? Best(whole, whole.Count, varying: true)) is { } rest)
+        {
+            runs = Joined(runs.Append(rest));
+            left.RemoveWhere(d => rest.Days.Any(r => r.Rows.Intersect(d.Rows).Any()));
+        }
 
-        return Joined(runs).Select(r => Describe(r.Shape, r.Days, r.Marked is not null));
+        // The user's word is about the run the payment is in. Where it is in none, or comes at another interval, one is made from it.
+        foreach (var row in rows.Where(r => r.Repeats is not (null or No)).OrderByDescending(r => r.Tx.Date))
+        {
+            var at = runs.FindIndex(r => r.Days.Any(d => d.Rows.Contains(row)));
+            if (Shapes.FirstOrDefault(s => s.Every.ToString() == row.Repeats) is not { } shape || (at >= 0 && runs[at].IsMarked))
+                continue;
+            if (at >= 0 && runs[at].Shape == shape)
+            {
+                runs[at] = runs[at] with { IsMarked = true };
+                continue;
+            }
+            if (at >= 0)
+            {
+                left.UnionWith(runs[at].Days);
+                runs.RemoveAt(at);
+            }
+            runs.Add(Grow(new Run(shape, [left.First(d => d.Rows.Contains(row))], IsMarked: true), 0.5m, 2m, isAnyAmount: true));
+        }
+        return runs.Select(Describe);
     }
 
     private static IEnumerable<RepeatDay> Days(IEnumerable<IGrouping<(DateOnly Date, decimal), LedgerRow>> groups) =>
@@ -167,7 +204,7 @@ public sealed class RepeatPayments
     private static bool IsSame(decimal a, decimal b) => Math.Abs(a - b) <= 0.005m * Math.Max(a, b);
 
     /// <summary>The longest regular run among these days, when there is enough of it and little beside it.</summary>
-    private (Shape, List<RepeatDay>)? Best(List<RepeatDay> days, int merchantRows, bool varying)
+    private Run? Best(List<RepeatDay> days, int merchantRows, bool varying)
     {
         if (days.Count < 2 || (varying && (IsVisit(days[^1]) || days.Max(d => d.Amount) > 4 * days.Min(d => d.Amount))))
             return null;
@@ -176,11 +213,11 @@ public sealed class RepeatPayments
         {
             var run = Longest(days, shape, varying);
             var isAlone = run.Count * 4 >= merchantRows * 3;
-            var least = IsKnown(run[^1]) ? shape.LeastKnown + (varying ? 1 : 0) + (isAlone ? 0 : 1)
+            var least = IsBill(run[^1]) ? shape.LeastKnown + (varying ? 1 : 0) + (isAlone ? 0 : 1)
                 : !isAlone ? shape.LeastAmongOthers : varying ? shape.LeastVarying : shape.Least;
             var between = days.Count(d => d.Date >= run[0].Date && d.Date <= run[^1].Date);
             if (run.Count >= least && run.Count * 4 >= between * 3 && (varying || IsFixed(run)))
-                return (shape, run);
+                return new Run(shape, run);
         }
         return null;
     }
@@ -190,15 +227,27 @@ public sealed class RepeatPayments
     private List<RepeatDay> Longest(List<RepeatDay> days, Shape shape, bool varying)
     {
         var (length, before, missed) = (new int[days.Count], new int[days.Count], new int[days.Count]);
+        var accounts = days.Select(Account).Distinct().ToList();
+        var dates = days.Select(d => d.Date).ToList();
+        var off = (int)Math.Ceiling(varying ? shape.OffVarying : shape.Off);
         var best = 0;
-        // More than one payment missing in a row ends a run, so there is no need to look further back than that.
-        var furthest = _hasEveryMonth ? 2 * shape.Days + shape.OffVarying : double.MaxValue;
         for (var i = 0; i < days.Count; i++)
         {
             (length[i], before[i]) = (1, -1);
-            for (var j = i - 1; j >= 0 && days[i].Date.DayNumber - days[j].Date.DayNumber <= furthest; j--)
-                if (length[j] + 1 > length[i] && Missed(days[j].Date, days[i].Date, shape, varying) is { } gaps && (missed[j] + gaps) * 4 <= length[j] + 1)
-                    (length[i], before[i], missed[i]) = (length[j] + 1, j, missed[j] + gaps);
+            // Only looks at the dates an earlier one can have. More than one payment missing in a row ends a run, so it stops
+            // there. One slot is to spare, as counting back can end up in another month than counting on from the earlier date.
+            for (int count = 1, gone = 0; gone < 3; count++)
+            {
+                // Three days more, for the same reason: the end of January comes back from February as the 28th.
+                var due = shape.From(days[i].Date, -count);
+                if (due.AddDays(off + 3) < dates[0])
+                    break;
+                var first = dates.BinarySearch(due.AddDays(-off - 3));
+                for (var j = first < 0 ? ~first : first; j < i && dates[j] <= due.AddDays(off + 3); j++)
+                    if (length[j] + 1 > length[i] && Missed(days[j], days[i], count, shape, varying) is { } gaps && (missed[j] + gaps) * 4 <= length[j] + 1)
+                        (length[i], before[i], missed[i]) = (length[j] + 1, j, missed[j] + gaps);
+                gone += accounts.All(a => IsKnown(a, due)) ? 1 : 0;
+            }
             if (length[i] >= length[best])
                 best = i;
         }
@@ -209,77 +258,94 @@ public sealed class RepeatPayments
     }
 
     /// <summary>
-    /// How many payments are missing between two dates, none or one, or null when they don't follow each other.
-    /// Those that would be in a month nothing was imported for aren't missing: there is no telling.
+    /// How many payments are missing between two that are so many intervals apart, none or one, or null when they don't follow
+    /// each other. One that would be in a month without a statement of the account isn't missing: there is no telling.
     /// </summary>
-    private int? Missed(DateOnly from, DateOnly to, Shape shape, bool varying)
+    private int? Missed(RepeatDay from, RepeatDay to, int count, Shape shape, bool varying)
     {
-        var gap = to.DayNumber - from.DayNumber;
-        var count = (int)Math.Round(gap / shape.Days);
-        if (count < 1 || Math.Abs(gap - count * shape.Days) > (varying ? shape.OffVarying : shape.Off))
+        if (Math.Abs(shape.From(from.Date, count).DayNumber - to.Date.DayNumber) > (varying ? shape.OffVarying : shape.Off))
             return null;
-        var missed = 0;
-        for (var i = 1; i < count && missed < 2; i++)
-            if (_months.Contains(YearMonth.Of(from.AddDays((int)(i * shape.Days)))))
-                missed++;
+        var missed = Enumerable.Range(1, count - 1).Select(i => shape.From(from.Date, i)).Count(d => IsKnown(Account(from), d) && IsKnown(Account(to), d));
         return missed < 2 ? missed : null;
     }
 
     /// <summary>Adds the payments of the same merchant that come where the run's next, previous or a missing one would.</summary>
-    private static List<RepeatDay> Grown(Shape shape, List<RepeatDay> run, HashSet<RepeatDay> left, decimal least, decimal most)
+    private List<RepeatDay> Grown(Shape shape, List<RepeatDay> run, HashSet<RepeatDay> left, decimal least, decimal most)
     {
         run = [.. run];
         var free = left.Except(run).ToHashSet();
-        RepeatDay? At(double day, decimal amount) => free.Where(d => Math.Abs(d.Date.DayNumber - day) <= shape.Off && d.Amount >= least * amount && d.Amount <= most * amount)
-            .OrderBy(d => Math.Abs(d.Amount - amount)).ThenBy(d => Math.Abs(d.Date.DayNumber - day)).FirstOrDefault();
-        bool Add(RepeatDay? day, int at)
+        bool Add(RepeatDay near, int way, int at)
         {
-            if (day is null)
-                return false;
-            free.Remove(day);
-            run.Insert(at, day);
-            return true;
+            // Past months without a statement of the account, as far as there are payments left.
+            for (var count = way; free.Count > 0; count += way)
+            {
+                var due = shape.From(near.Date, count);
+                var day = free.Where(d => Math.Abs(d.Date.DayNumber - due.DayNumber) <= shape.Off && d.Amount >= least * near.Amount && d.Amount <= most * near.Amount)
+                    .OrderBy(d => Math.Abs(d.Amount - near.Amount)).ThenBy(d => Math.Abs(d.Date.DayNumber - due.DayNumber)).FirstOrDefault();
+                if (day is not null)
+                {
+                    free.Remove(day);
+                    run.Insert(at, day);
+                    return true;
+                }
+                if (IsKnown(Account(near), due) || due < free.Min(d => d.Date).AddDays(-31) || due > free.Max(d => d.Date).AddDays(31))
+                    return false;
+            }
+            return false;
         }
-        while (Add(At(run[^1].Date.DayNumber + shape.Days, run[^1].Amount), run.Count)) { }
-        while (Add(At(run[0].Date.DayNumber - shape.Days, run[0].Amount), 0)) { }
+        while (Add(run[^1], 1, run.Count)) { }
+        while (Add(run[0], -1, 0)) { }
         for (var i = 1; i < run.Count; i++)
-            if (run[i].Date.DayNumber - run[i - 1].Date.DayNumber > shape.Days + shape.Off)
-                Add(At(run[i - 1].Date.DayNumber + shape.Days, run[i - 1].Amount), i);
+        {
+            var due = shape.From(run[i - 1].Date, 1);
+            if (run[i].Date.DayNumber - due.DayNumber > shape.Off && free.Any(d => d.Date < run[i].Date && Math.Abs(d.Date.DayNumber - due.DayNumber) <= shape.Off))
+                Add(run[i - 1], 1, i);
+        }
         return run;
     }
 
     /// <summary>Makes one of two runs where the second begins when the first one's next payment was due: the price jumped.</summary>
-    private static List<(Shape Shape, List<RepeatDay> Days, string? Marked)> Joined(List<(Shape Shape, List<RepeatDay> Days, string? Marked)> runs)
+    private List<Run> Joined(IEnumerable<Run> runs)
     {
-        var joined = new List<(Shape Shape, List<RepeatDay> Days, string? Marked)>();
+        var joined = new List<Run>();
         foreach (var run in runs.OrderBy(r => r.Days[0].Date))
         {
-            var at = joined.FindIndex(e => e.Shape == run.Shape && Math.Abs(run.Days[0].Date.DayNumber - e.Days[^1].Date.DayNumber - run.Shape.Days) <= run.Shape.Off
-                && run.Days[0].Amount <= 3 * e.Days[^1].Amount && e.Days[^1].Amount <= 3 * run.Days[0].Amount);
-            if (at < 0)
+            var (first, shape) = (run.Days[0], run.Shape);
+            bool Follows(RepeatDay last)
+            {
+                for (var count = 1; shape.From(last.Date, count).AddDays(-(int)shape.Off) <= first.Date; count++)
+                    if (Missed(last, first, count, shape, varying: false) == 0)
+                        return true;
+                return false;
+            }
+            var before = joined.Where(e => e.Shape == shape && e.Days[^1].Date < first.Date && first.Amount <= 3 * e.Days[^1].Amount && e.Days[^1].Amount <= 3 * first.Amount && Follows(e.Days[^1]))
+                .MinBy(e => Math.Abs(e.Days[^1].Amount - first.Amount));
+            if (before is null)
                 joined.Add(run);
             else
-                joined[at] = (run.Shape, [.. joined[at].Days, .. run.Days], joined[at].Marked ?? run.Marked);
+                joined[joined.IndexOf(before)] = before with { Days = [.. before.Days, .. run.Days] };
         }
         return joined;
     }
 
     private bool IsVisit(RepeatDay day) => IsUnder(day, Visits);
 
-    private bool IsKnown(RepeatDay day) => IsUnder(day, Known);
+    private bool IsBill(RepeatDay day) => IsUnder(day, Bills);
 
     private bool IsUnder(RepeatDay day, HashSet<string> categories) => day.Rows[0].CategoryId is { } id && _tree.SelfAndAncestors(id).Any(n => categories.Contains(n.Id));
 
     // ------------------------------------------------------------------ what there is to say about them
 
-    private RepeatPayment Describe(Shape shape, List<RepeatDay> days, bool isMarked)
+    private RepeatPayment Describe(Run run)
     {
+        var (shape, days) = (run.Shape, run.Days);
         var varies = !IsFixed(days);
         var lastYear = days.Where(d => d.Date > days[^1].Date.AddYears(-1)).ToList();
-        var changes = varies ? [] : PriceChanges(days);
-        var (next, isOverdue) = Next(shape, days);
-        // In the newest three months, and not just because that is where the data begins.
-        var isNew = shape.Every is RepeatInterval.Weekly or RepeatInterval.Monthly && days[0].Date > _end.AddDays(-100) && days[0].Date > _start.AddDays((int)(shape.Days + shape.Off));
+        var (changes, maybe) = varies ? ([], null) : PriceChanges(days, shape);
+        var (next, isOverdue) = Next(shape, days[^1]);
+        // In the newest three months, and not just because that is where the account's statements begin.
+        var isNew = shape.Every is RepeatInterval.Weekly or RepeatInterval.Monthly && days[0].Date > _end.AddDays(-100)
+            && shape.From(days[0].Date, -1).AddDays(-(int)shape.Off) > _known[Account(days[0])].Start;
         var latest = days[^1].Rows[0];
         return new RepeatPayment
         {
@@ -292,50 +358,47 @@ public sealed class RepeatPayments
             Amount = varies ? Math.Round(lastYear.Average(d => d.Amount), 2) : Price(days, changes),
             Next = next,
             PriceChanges = changes,
-            IsMarked = isMarked,
+            MaybeChange = maybe,
+            KnownUntil = _known[Account(days[^1])].End,
+            IsMarked = run.IsMarked,
         };
     }
 
     // A single odd bill among equal ones isn't the price.
     private static decimal Price(List<RepeatDay> days, IReadOnlyList<PriceChange> changes) => changes.Count > 0 ? changes[^1].To : days[0].Amount;
 
-    private static List<PriceChange> PriceChanges(List<RepeatDay> days)
+    private static (List<PriceChange> Changes, PriceChange? Maybe) PriceChanges(List<RepeatDay> days, Shape shape)
     {
         var changes = new List<PriceChange>();
         var price = days[0].Amount;
         for (var i = 1; i < days.Count; i++)
-            // One that goes straight back was a one-off, such as calls from abroad. Of the latest there is no telling yet.
-            if (!IsSame(days[i].Amount, price) && (i == days.Count - 1 || !IsSame(days[i + 1].Amount, price)))
-            {
-                changes.Add(new PriceChange(days[i].Date, price, days[i].Amount));
-                price = days[i].Amount;
-            }
-        return changes;
+        {
+            if (IsSame(days[i].Amount, price))
+                continue;
+            var change = new PriceChange(days[i].Date, price, days[i].Amount);
+            // It takes a second one at the new price: a single one can be a one-off, such as calls from abroad. A yearly one
+            // is all that is paid for that year.
+            if (i == days.Count - 1 && shape.Every != RepeatInterval.Yearly)
+                return (changes, change);
+            if (i < days.Count - 1 && !IsSame(days[i + 1].Amount, days[i].Amount) && (shape.Every != RepeatInterval.Yearly || IsSame(days[i + 1].Amount, price)))
+                continue;
+            changes.Add(change);
+            price = change.To;
+        }
+        return (changes, null);
     }
 
-    /// <summary>The next date, and whether it has passed without a payment in a month whose statements are there.</summary>
-    private (DateOnly Next, bool IsOverdue) Next(Shape shape, List<RepeatDay> days)
+    /// <summary>The next date, and whether it has passed without a payment in a month the account has a statement of.</summary>
+    private (DateOnly Next, bool IsOverdue) Next(Shape shape, RepeatDay last)
     {
-        var last = days[^1];
-        var accountEnd = _accountEnd[Account(last.Rows[0].Tx)];
-        var wait = (int)(shape.Off + 5);
+        var account = Account(last);
         for (var i = 1; ; i++)
         {
-            var due = shape.Every switch
-            {
-                RepeatInterval.Weekly => last.Date.AddDays(7 * i),
-                RepeatInterval.Monthly => last.Date.AddMonths(i),
-                RepeatInterval.Quarterly => last.Date.AddMonths(3 * i),
-                _ => last.Date.AddYears(i),
-            };
-            // Another account's statement can be ahead of this one's, so that alone takes an interval longer to tell.
-            var late = due.AddDays(wait);
-            if (late >= _end)
+            var due = shape.From(last.Date, i);
+            if (due.AddDays((int)shape.Off + 5) >= _known[account].End)
                 return (due, false);
-            if (_months.Contains(YearMonth.Of(due)) && (late < accountEnd || late.AddDays((int)shape.Days) < _end))
+            if (IsKnown(account, due))
                 return (due, true);
-            if (_months.Contains(YearMonth.Of(due)))
-                return (due, false);
         }
     }
 }
