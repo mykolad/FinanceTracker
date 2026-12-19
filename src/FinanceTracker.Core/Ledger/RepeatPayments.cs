@@ -82,18 +82,39 @@ public sealed record RepeatPayment
     public string? CategoryId => Latest.Rows[0].CategoryId;
     public decimal PerYear => Amount * Every switch { RepeatInterval.Weekly => 52, RepeatInterval.Monthly => 12, RepeatInterval.Quarterly => 4, _ => 1 };
     public decimal PerMonth => PerYear / 12;
-    /// <summary>What the latest one went on: more than one category when it is split, as with the principal and the interest of a loan.</summary>
-    public IReadOnlyList<LedgerPart> Parts => RepeatPayments.Costs(Latest.Rows[0]).ToList();
+    /// <summary>What the latest one went on: more than one category when it is split, as with the principal and the interest of a loan, or when two were paid that day.</summary>
+    public IReadOnlyList<LedgerPart> Parts => Latest.Rows.SelectMany(PartsOf).ToList();
 
     public string? Tag => Parts.Select(p => p.Tag).Distinct().ToList() is [var only] ? only : null;
     public IEnumerable<LedgerRow> Rows => Paid.SelectMany(p => p.Rows);
 
+    /// <summary>What comes in regularly, such as a salary.</summary>
+    public bool IsIncome { get; init; }
+
+    /// <summary>What of a payment is tagged so, or isn't for an event. Positive, unless that part is money the other way.</summary>
+    public decimal Own(RepeatDay day, string? tag, bool leaveOutEvents = false) => (IsIncome ? 1 : -1) * day.Rows.SelectMany(PartsOf)
+        .Where(p => (tag is null || p.Tag == tag) && (!leaveOutEvents || p.EventId is null)).Sum(p => p.Amount);
+
+    private IEnumerable<LedgerPart> PartsOf(LedgerRow row) => IsIncome ? row.Parts.Where(p => p.SectionId == CategoryTree.Income) : RepeatPayments.Costs(row);
+
+    /// <summary>
+    /// The part of it that is tagged so, or isn't for an event, with its amount as of the latest one: what to expect. Null when
+    /// there is none. A split one can be part shared and part private, and then each has its own share of the price.
+    /// </summary>
+    public RepeatPayment? For(string? tag, bool leaveOutEvents = false)
+    {
+        if (tag is null && !leaveOutEvents)
+            return this;
+        var (whole, own) = (Own(Latest, null), Own(Latest, tag, leaveOutEvents));
+        return whole <= 0 || own <= 0 ? null : own == whole ? this : this with { Amount = Math.Round(Amount * own / whole, 2), PriceChanges = [], MaybeChange = null };
+    }
+
     /// <summary>The day it usually comes on, such as the 14th.</summary>
     public int UsualDay => Due(1).Day;
 
-    /// <summary>The usual dates from one day to another that it wasn't paid for yet. None of one that ended.</summary>
+    /// <summary>The usual dates from one day to another that it wasn't paid for yet, without those the user knows of. None of one that ended.</summary>
     public IEnumerable<DateOnly> Expected(DateOnly from, DateOnly to) =>
-        State == RepeatState.Ended ? [] : Enumerable.Range(1, int.MaxValue).Select(Due).TakeWhile(d => d <= to).Where(d => d >= from && d > Latest.Date);
+        State == RepeatState.Ended ? [] : Enumerable.Range(1, int.MaxValue).Select(Due).TakeWhile(d => d <= to).Where(d => d >= from && d >= Next);
 }
 
 public enum RepeatChangeKind { NotSeen, Price, New, Ended }
@@ -163,10 +184,13 @@ public sealed class RepeatPayments
     private readonly HashSet<(string Account, YearMonth Month)> _months;
     private readonly Dictionary<string, (DateOnly Start, DateOnly End)> _known;
     private readonly DateOnly _end;
+    private readonly bool _isIncome;
     private readonly Dictionary<string, RepeatPayment> _byRow = [];
 
-    public RepeatPayments(Workspace workspace)
+    /// <param name="isIncome">Looks at what comes in regularly instead, such as a salary. The user says nothing about those.</param>
+    public RepeatPayments(Workspace workspace, bool isIncome = false)
     {
+        _isIncome = isIncome;
         (_tree, _sameService) = (workspace.Tree, workspace.SameService);
         var rows = workspace.Rows;
         // By account: what another one's statements say nothing about is whether this one paid.
@@ -198,6 +222,9 @@ public sealed class RepeatPayments
     /// <summary>Insurance and the like, paid once so far. Whether it is yearly shows when it comes again.</summary>
     public IReadOnlyList<LedgerRow> Waiting { get; }
 
+    /// <summary>What was due so many days before the newest statement, and isn't in it, can be in the next one.</summary>
+    internal const int RecentDays = 7;
+
     /// <summary>The newest date of any statement.</summary>
     public DateOnly End => _end;
 
@@ -207,7 +234,34 @@ public sealed class RepeatPayments
     /// </summary>
     public IReadOnlyList<DateOnly> Upcoming(RepeatPayment payment, int days) =>
         // The one that wasn't seen isn't waited for any more, only what comes after it.
-        payment.Expected(new[] { payment.State == RepeatState.NotSeen ? payment.Next.AddDays(1) : payment.Next, _end.AddDays(-6) }.Max(), _end.AddDays(days)).ToList();
+        payment.Expected(new[] { payment.State == RepeatState.NotSeen ? payment.Next.AddDays(1) : payment.Next, _end.AddDays(1 - RecentDays) }.Max(), _end.AddDays(days)).ToList();
+
+    /// <summary>
+    /// The dates in a month that one should have come on and didn't, each with the payment before it. Also those it came again
+    /// after, so that what a month says stays true. Not in a month its account has no statement of, nor where the user knew.
+    /// </summary>
+    public IEnumerable<(DateOnly Date, RepeatDay Before)> MissedIn(RepeatPayment payment, YearMonth month)
+    {
+        foreach (var (before, after) in payment.Paid.Zip(payment.Paid.Skip(1)))
+        {
+            var known = before.Rows.Select(r => r.RepeatEnds).FirstOrDefault(e => e is not null);
+            for (var count = 1; known != Ended; count++)
+            {
+                var due = payment.Every.From(before.Date, count);
+                // The one that came is nearer to this date than to the one after it.
+                if (after.Date.DayNumber - due.DayNumber <= (payment.Every.From(before.Date, count + 1).DayNumber - due.DayNumber) / 2)
+                    break;
+                if (!IsKnown(Account(before), due) || !IsKnown(Account(after), due) || string.CompareOrdinal(known, due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)) >= 0)
+                    continue;
+                // Of a pause only the first: the months after it have nothing new to say.
+                if (YearMonth.Of(due) == month)
+                    yield return (due, before);
+                break;
+            }
+        }
+        if (payment is { IsEndedByUser: false, State: RepeatState.NotSeen or RepeatState.Ended } && YearMonth.Of(payment.Next) == month)
+            yield return (payment.Next, payment.Latest);
+    }
 
     /// <summary>The ones that still count.</summary>
     public IEnumerable<RepeatPayment> Active => All.Where(p => p.State != RepeatState.Ended);
@@ -258,7 +312,7 @@ public sealed class RepeatPayments
     public RepeatPayment? Of(LedgerRow row) => _byRow.GetValueOrDefault(row.Id);
 
     // Of a split payment, only the lines that are a cost.
-    private static decimal Cost(LedgerRow row) => -Costs(row).Sum(p => p.Amount);
+    private decimal Cost(LedgerRow row) => _isIncome ? row.Parts.Where(p => p.SectionId == CategoryTree.Income).Sum(p => p.Amount) : -Costs(row).Sum(p => p.Amount);
 
     internal static IEnumerable<LedgerPart> Costs(LedgerRow row) => row.Parts.Where(p => p.SectionId is not (CategoryTree.Transfers or CategoryTree.Investments));
 
@@ -341,7 +395,7 @@ public sealed class RepeatPayments
         return runs.Select(r => Describe(r, key));
     }
 
-    private static IEnumerable<RepeatDay> Days(IEnumerable<IGrouping<(DateOnly Date, decimal), LedgerRow>> groups) =>
+    private IEnumerable<RepeatDay> Days(IEnumerable<IGrouping<(DateOnly Date, decimal), LedgerRow>> groups) =>
         groups.Select(g => new RepeatDay(g.Key.Date, g.Sum(Cost), g.ToList()));
 
     private Run? Whole(List<RepeatDay> days) => Best(days, days.Count, varying: false) ?? Best(days, days.Count, varying: true) ?? Best(days, days.Count, varying: true, anyAmount: true);
@@ -521,7 +575,7 @@ public sealed class RepeatPayments
 
     private bool IsBill(RepeatDay day) => IsUnder(day, Bills);
 
-    private bool IsUnder(RepeatDay day, HashSet<string> categories) => Costs(day.Rows[0]).ToList() is { Count: > 0 } parts
+    private bool IsUnder(RepeatDay day, HashSet<string> categories) => day.Rows.SelectMany(Costs).ToList() is { Count: > 0 } parts
         && parts.All(p => p.CategoryId is { } id && _tree.SelfAndAncestors(id).Any(n => categories.Contains(n.Id)));
 
     // ------------------------------------------------------------------ what there is to say about them
@@ -564,6 +618,7 @@ public sealed class RepeatPayments
             MaybeChange = maybe,
             KnownUntil = known,
             IsMarked = run.IsMarked,
+            IsIncome = _isIncome,
         };
     }
 

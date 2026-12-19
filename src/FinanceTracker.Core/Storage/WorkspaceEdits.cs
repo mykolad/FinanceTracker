@@ -218,9 +218,26 @@ public sealed partial class Workspace
     public UndoStep SetSameService(string name, IEnumerable<string> others)
     {
         var now = others.Where(o => o != name).ToHashSet();
-        // Those that went by one of the others don't come along by themselves: only what the user ticked is joined.
-        var before = SameService.Where(s => s.Value == name || now.Contains(s.Value)).Select(s => s.Key).Append(name);
-        return Commit([.. before.Where(b => !now.Contains(b)).Select(b => Set<string>(Setting, SameAs + b, "value", null)), .. now.Select(o => Set(Setting, SameAs + o, "value", name))]);
+        var (stored, before) = (StoredSameService(), SameService);
+        // Only what the user ticked is joined. A name that went by this one or by a ticked one stands for itself, and any
+        // other stays where it was.
+        string Wanted(string other) => other == name || now.Contains(other) ? name
+            : before.GetValueOrDefault(other, other) is var same && (same == name || now.Contains(same)) ? other : same;
+        var links = new Dictionary<string, string>(stored);
+        links.Remove(name);
+        foreach (var other in now)
+            links[other] = name;
+        // Some went by another through a name that moves now, also round in a circle. Those get a link of their own, and no
+        // others are written: that would outrank what another PC said about them meanwhile.
+        var after = Resolved(links);
+        foreach (var other in stored.Keys.Where(o => after.GetValueOrDefault(o, o) != Wanted(o)))
+        {
+            links.Remove(other);
+            if (Wanted(other) != other)
+                links[other] = Wanted(other);
+        }
+        return Commit(stored.Keys.Union(links.Keys).Where(o => stored.GetValueOrDefault(o) != links.GetValueOrDefault(o))
+            .Select(o => Set(Setting, SameAs + o, "value", links.GetValueOrDefault(o))).ToList());
     }
 
     public UndoStep KeepApart(SameServiceHint hint) => Commit([Set(Setting, ApartId(hint.Old.Key, hint.New.Key), "value", "yes")]);

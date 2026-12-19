@@ -104,10 +104,28 @@
 
         <StackPanel Padding="24,12,24,12" Spacing="10">
             <controls:MonthPicker x:Name="Months" Changed="OnMonthChanged" />
-            <StackPanel Spacing="2">
-                <TextBlock Text="Summary" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
-            </StackPanel>
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Summary" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
+                </StackPanel>
+                <!-- Around the switch, as one that is turned off has no tooltip of its own. -->
+                <Grid x:Name="LeaveOutHolder" Grid.Column="1" VerticalAlignment="Bottom" Background="Transparent">
+                    <ToggleSwitch x:Name="LeaveOut" OnContent="Leave out events" OffContent="Leave out events" MinWidth="0" Toggled="OnLeaveOut" AutomationProperties.Name="Leave out events" />
+                </Grid>
+                <Border x:Name="TagChoice" Grid.Column="2" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Bottom">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton x:Name="AllTags" Content="All" GroupName="SummaryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" IsChecked="True" />
+                        <RadioButton x:Name="SharedTag" Content="Shared" GroupName="SummaryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
+                        <RadioButton x:Name="PrivateTag" Content="Private" GroupName="SummaryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
+                    </StackPanel>
+                </Border>
+            </Grid>
         </StackPanel>
 
         <ScrollViewer x:Name="Body" Grid.Row="1">
@@ -121,6 +139,9 @@
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                 </Grid>
+
+                <controls:DoneBar x:Name="Done" />
+                <controls:SentenceCard x:Name="Sentences" />
 
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
@@ -206,15 +227,23 @@
                     </Border>
                 </Grid>
 
-                <Border Style="{StaticResource CardStyle}">
+                <Border x:Name="ViewCard" Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <Grid Padding="16,14,16,10" ColumnSpacing="16">
+                        <Grid Padding="16,12,16,10">
+                            <TextBlock x:Name="ViewTitle" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
+                            <Border Style="{StaticResource SegmentTrackStyle}" HorizontalAlignment="Right">
+                                <StackPanel x:Name="Views" Orientation="Horizontal" AutomationProperties.Name="How to show the month" />
+                            </Border>
+                        </Grid>
+                        <controls:MonthGrid x:Name="Calendar" Margin="16,4,16,16" />
+                        <controls:FlowChart x:Name="Flow" Margin="16,0,16,14" />
+                        <StackPanel x:Name="TableView">
+                        <Grid x:Name="TableHead" Padding="16,0,16,8" ColumnSpacing="16">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Spending by category" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <StackPanel x:Name="SplitLegend" Grid.Column="1" Orientation="Horizontal" Spacing="16">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <Rectangle Width="10" Height="10" Style="{StaticResource SharedBarStyle}" />
@@ -249,6 +278,7 @@
                             </Grid>
                         </Border>
                         <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource LineTemplate}" Padding="0,0,0,8" />
+                        </StackPanel>
                     </StackPanel>
                 </Border>
             </StackPanel>

@@ -10,6 +10,13 @@ internal static class Ui
 {
     public static Style Style(string key) => (Style)Application.Current.Resources[key];
 
+    /// <summary>Windows is set to show text a good deal larger. What has no room for that shows less, not smaller.</summary>
+    public static bool IsLargeText =>
+#if DEBUG
+        Environment.GetEnvironmentVariable("FINANCETRACKER_LARGE_TEXT") == "1" ||
+#endif
+        new Windows.UI.ViewManagement.UISettings().TextScaleFactor >= 1.4;
+
     public static Visibility Show(bool isShown) => isShown ? Visibility.Visible : Visibility.Collapsed;
 
     public static TextBlock Text(string text, string style = "BodyTextBlockStyle") => new() { Text = text, Style = Style(style), TextWrapping = TextWrapping.Wrap };

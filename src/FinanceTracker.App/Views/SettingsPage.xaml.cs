@@ -62,6 +62,7 @@ public sealed partial class SettingsPage : Page
         GoalBox.ItemsSource = Goals.Select(g => g is null ? "No goal" : $"{g}% of income").ToList();
         GoalBox.SelectedIndex = Goals.ToList().IndexOf(Data.InvestingGoal);
         ShowQuestions();
+        ShowSentences();
         OwnNameBox.Text = Data.OwnName ?? "";
         var added = Data.Formats.Count;
         var builtIn = string.Join(", ", Importing.SupportedBank.All([]).Select(b => b.Name));
@@ -223,6 +224,33 @@ public sealed partial class SettingsPage : Page
     }
 
     private static List<Question> TurnedOff => Question.All.Where(q => !Data.IsAsked(q.Key)).ToList();
+
+    private void ShowSentences()
+    {
+        // Made once, so that the keyboard's place stays on the one that was changed.
+        if (SentenceChoices.Children.Count == 0)
+        {
+            foreach (var (kind, setting, _) in SentenceKinds.All)
+            {
+                var choice = new CheckBox { Content = setting, Tag = kind };
+                choice.Click += (_, _) =>
+                {
+                    Data.SetTold([kind], choice.IsChecked == true);
+                    ShowSentences();
+                };
+                SentenceChoices.Children.Add(choice);
+            }
+        }
+        foreach (var choice in SentenceChoices.Children.OfType<CheckBox>())
+            choice.IsChecked = Data.IsTold((FinanceTracker.Ledger.SentenceKind)choice.Tag);
+        TellAllButton.Visibility = Ui.Show(SentenceKinds.All.Any(k => !Data.IsTold(k.Kind)));
+    }
+
+    private void OnTellAll(object sender, RoutedEventArgs e)
+    {
+        Data.SetTold(SentenceKinds.All.Select(k => k.Kind), true);
+        ShowSentences();
+    }
 
     private void ShowQuestions()
     {

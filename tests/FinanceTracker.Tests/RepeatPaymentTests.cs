@@ -509,6 +509,33 @@ public class RepeatPaymentTests
         w.SetSameService("ALPHA", ["BRAVO"]);
         w.SetSameService("CHARLIE", ["ALPHA"]);
         Assert.Equal([("ALPHA", "CHARLIE")], w.SameService.Select(s => (s.Key, s.Value)));
+        // Two PCs can leave a chain: BRAVO by ALPHA, and CHARLIE by BRAVO.
+        using var chain = TestWorkspace.With(On(Start, 1, "ALPHA"));
+        chain.SetSetting("sameService:BRAVO", "ALPHA");
+        chain.SetSetting("sameService:CHARLIE", "BRAVO");
+        chain.SetSameService("DELTA", ["BRAVO"]);
+        Assert.Equal([("BRAVO", "DELTA"), ("CHARLIE", "ALPHA")], chain.SameService.Select(s => (s.Key, s.Value)).Order());
+        // A chain that has nothing to do with it isn't written again.
+        chain.SetSetting("sameService:GOLF", "FOXTROT");
+        chain.SetSetting("sameService:HOTEL", "GOLF");
+        chain.SetSameService("DELTA", ["BRAVO", "ECHO"]);
+        Assert.Equal("GOLF", chain.GetSetting("sameService:HOTEL"));
+        // Two PCs joined the same two the other way round, and then one of them goes elsewhere.
+        using var circle = TestWorkspace.With(On(Start, 1, "ALPHA"));
+        circle.SetSetting("sameService:ALPHA", "BRAVO");
+        circle.SetSetting("sameService:BRAVO", "ALPHA");
+        circle.SetSameService("DELTA", ["BRAVO"]);
+        Assert.Equal([("BRAVO", "DELTA")], circle.SameService.Select(s => (s.Key, s.Value)));
+    }
+
+    [Fact]
+    public void Two_paid_on_one_day_both_say_what_it_is()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE PHONE", 0, 4, 10), .. Monthly("EXAMPLE PHONE", 0, 4, 10), .. Life(4)]);
+        w.SetTag(["r0", "r1", "r2", "r3"], Tags.Shared);
+        w.SetTag(["r4", "r5", "r6", "r7"], Tags.Private);
+        var both = w.Repeats.All.Single();
+        Assert.Equal((20m, null, 10m), (both.Amount, both.Tag, both.For(Tags.Private)!.Amount));
     }
 
     [Fact]
