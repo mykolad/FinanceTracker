@@ -82,8 +82,8 @@ public sealed record RepeatPayment
     public string? CategoryId => Latest.Rows[0].CategoryId;
     public decimal PerYear => Amount * Every switch { RepeatInterval.Weekly => 52, RepeatInterval.Monthly => 12, RepeatInterval.Quarterly => 4, _ => 1 };
     public decimal PerMonth => PerYear / 12;
-    /// <summary>What the latest one went on: more than one category when it is split, as with the principal and the interest of a loan.</summary>
-    public IReadOnlyList<LedgerPart> Parts => RepeatPayments.Costs(Latest.Rows[0]).ToList();
+    /// <summary>What the latest one went on: more than one category when it is split, as with the principal and the interest of a loan, or when two were paid that day.</summary>
+    public IReadOnlyList<LedgerPart> Parts => Latest.Rows.SelectMany(RepeatPayments.Costs).ToList();
 
     public string? Tag => Parts.Select(p => p.Tag).Distinct().ToList() is [var only] ? only : null;
     public IEnumerable<LedgerRow> Rows => Paid.SelectMany(p => p.Rows);
@@ -545,7 +545,7 @@ public sealed class RepeatPayments
 
     private bool IsBill(RepeatDay day) => IsUnder(day, Bills);
 
-    private bool IsUnder(RepeatDay day, HashSet<string> categories) => Costs(day.Rows[0]).ToList() is { Count: > 0 } parts
+    private bool IsUnder(RepeatDay day, HashSet<string> categories) => day.Rows.SelectMany(Costs).ToList() is { Count: > 0 } parts
         && parts.All(p => p.CategoryId is { } id && _tree.SelfAndAncestors(id).Any(n => categories.Contains(n.Id)));
 
     // ------------------------------------------------------------------ what there is to say about them

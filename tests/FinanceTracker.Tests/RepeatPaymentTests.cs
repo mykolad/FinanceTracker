@@ -512,6 +512,16 @@ public class RepeatPaymentTests
     }
 
     [Fact]
+    public void Two_paid_on_one_day_both_say_what_it_is()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE PHONE", 0, 4, 10), .. Monthly("EXAMPLE PHONE", 0, 4, 10), .. Life(4)]);
+        w.SetTag(["r0", "r1", "r2", "r3"], Tags.Shared);
+        w.SetTag(["r4", "r5", "r6", "r7"], Tags.Private);
+        var both = w.Repeats.All.Single();
+        Assert.Equal((20m, null, 10m), (both.Amount, both.Tag, both.For(Tags.Private)!.Amount));
+    }
+
+    [Fact]
     public void An_empty_workspace_has_none()
     {
         using var w = TestWorkspace.With();
