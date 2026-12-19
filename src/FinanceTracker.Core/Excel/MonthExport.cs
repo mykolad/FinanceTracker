@@ -11,11 +11,7 @@ public static class MonthExport
     public static string FileName(YearMonth month) => $"FinanceTracker {month.Label}.xlsx";
 
     public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month, EventBook? events = null, Sharing? sharing = null, bool mine = false) =>
-<<<<<<< HEAD
-        new ReportWriter(WithPayingBack(tree), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? "your share" : "whole cost")
-=======
-        new ReportWriter(tree.ToConfig(), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost)
->>>>>>> claude/shared-ratios-1797708467
+        new ReportWriter(WithPayingBack(tree), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost)
             .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing));
 
     // In the workbook every row has a category, and only Transfers are left out of Net.
