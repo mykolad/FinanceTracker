@@ -11,7 +11,7 @@ public static class MonthExport
     public static string FileName(YearMonth month) => $"FinanceTracker {month.Label}.xlsx";
 
     public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month, EventBook? events = null, Sharing? sharing = null, bool mine = false) =>
-        new ReportWriter(tree.ToConfig(), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? "your share" : "whole cost")
+        new ReportWriter(tree.ToConfig(), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost)
             .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing));
 
     /// <summary>One transaction per row, or per line of a split one, with the classification filled in.</summary>

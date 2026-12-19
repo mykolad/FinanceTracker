@@ -105,8 +105,9 @@ public sealed class Sharing
     /// <returns><see cref="Tags.Private"/> when its kind was deleted and its payments became private.</returns>
     public string? Resolve(string? id)
     {
-        // The cap is for two PCs that each changed one into the other.
-        for (var i = 0; id is not null and not AsUsual && i < 10; i++)
+        // Two PCs can each have changed one into the other. That comes to the usual one.
+        var passed = new HashSet<string>();
+        while (id is not null and not AsUsual && passed.Add(id))
         {
             if (id == Tags.Private || _kinds.ContainsKey(id))
                 return id;

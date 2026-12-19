@@ -82,10 +82,13 @@ public sealed class ReportWriter
     // The notes in the workbook point at where a lasting change is made: the app, or the config files.
     private readonly bool _isFromApp;
 
+    /// <summary>What shared costs can be counted as.</summary>
+    public const string YourShare = "your share", WholeCost = "whole cost";
+
     private readonly string? _countedAs;
     private int LastColumn => _countedAs is null ? ColEvent : ColWhole;
 
-    /// <param name="countedAs">What shared costs are counted as, where the user set a ratio: "your share" or "whole cost".</param>
+    /// <param name="countedAs">What shared costs are counted as, where the user set a ratio: <see cref="YourShare"/> or <see cref="WholeCost"/>.</param>
     public ReportWriter(CategoriesConfig tree, IEnumerable<string> tags, bool isFromApp = false, string? countedAs = null)
     {
         _countedAs = countedAs;
@@ -529,11 +532,20 @@ public sealed class ReportWriter
         // category names, so it keeps working when the tree changes.
         var netRow = row;
         ws.Cell(netRow, 1).Value = "Net (excl. Transfers)";
-        for (var i = 0; i < months.Count; i++)
-            ws.Cell(netRow, 3 + i).FormulaA1 =
-                Across(x => $"SUMIFS({x.Amount},{x.Section},\"<>{Categorizer.TransfersSection}\",{x.Month},{MonthCol(i)}${headerRow})");
-        ws.Cell(netRow, totalCol).FormulaA1 =
-            Across(x => $"SUMIFS({x.Amount},{x.Section},\"<>{Categorizer.TransfersSection}\")");
+        if (_countedAs == WholeCost)
+        {
+            // The user's own income less what both of them spent would be nobody's figure.
+            ws.Cell(netRow, 2).Value = "Not shown with whole costs. Export with your share for it.";
+            ws.Cell(netRow, 2).Style.Font.Italic = true;
+        }
+        else
+        {
+            for (var i = 0; i < months.Count; i++)
+                ws.Cell(netRow, 3 + i).FormulaA1 =
+                    Across(x => $"SUMIFS({x.Amount},{x.Section},\"<>{Categorizer.TransfersSection}\",{x.Month},{MonthCol(i)}${headerRow})");
+            ws.Cell(netRow, totalCol).FormulaA1 =
+                Across(x => $"SUMIFS({x.Amount},{x.Section},\"<>{Categorizer.TransfersSection}\")");
+        }
         var netStyle = ws.Range(netRow, 1, netRow, totalCol).Style;
         netStyle.Font.Bold = true;
         netStyle.Border.TopBorder = XLBorderStyleValues.Double;

@@ -182,7 +182,7 @@ public sealed partial class Workspace : IDisposable
     }
 
     /// <summary>Whether the user picked the kind of a payment, so that it isn't just the usual one.</summary>
-    public bool HasChosenKind(string rowId) => Read<string>(Assign, rowId, "kind") is not null;
+    public bool HasChosenKind(string rowId) => Parse<string>(Current(new Entry(Assign, rowId, "kind"))) is not null;
 
     private static bool IsDay(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
