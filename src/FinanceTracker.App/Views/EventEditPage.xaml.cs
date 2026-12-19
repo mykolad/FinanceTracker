@@ -17,18 +17,21 @@ internal sealed record EventEditRequest(string? EventId = null, IReadOnlyList<st
 public sealed partial class EventCandidate : ObservableObject
 {
     private readonly Action<EventCandidate> _changed;
+    private readonly decimal _amount;
 
     /// <param name="changed">Ticked or unticked, or the button was pressed.</param>
     internal EventCandidate(LedgerRow row, string? eventId, string? monthly, bool isTicked, bool isAdded, Action<EventCandidate> changed)
     {
         Row = row;
+        // Of a split row, only what would be added.
+        _amount = row.Parts.Where(p => p.SectionId != CategoryTree.Transfers && (eventId is null || p.EventId != eventId)).Sum(p => p.Amount);
         var other = row.EventIds.Any(e => e != eventId) ? EventDialogs.Names(row) : null;
         (Badge, BadgeTip) = monthly is not null ? ("Monthly", $"{monthly} Tick it if it belongs to the event.")
             : other is not null ? ($"In {other}", $"A payment belongs to one event at a time. Adding it here takes it out of {other}.") : ("", "");
         DetailAndEvent = string.Join(" · ", new[] { Detail, other is null ? "" : $"in {other}" }.Where(t => t != ""));
         (ActionLabel, ActionTip) = isAdded ? ("Remove", "Leave this payment out of the event.")
-            : ("Add", row.Tx.Amount > 0 ? $"Add this {(row.SectionId == CategoryTree.Spending ? "refund" : "amount")}. It lowers the event's total by {Money.Format(row.Tx.Amount, row.Tx.Currency)}."
-                : $"Add this {Money.Format(-row.Tx.Amount, row.Tx.Currency)} payment from {LongDate}.");
+            : ("Add", _amount > 0 ? $"Add this {(row.SectionId == CategoryTree.Spending ? "refund" : "amount")}. It lowers the event's total by {Money.Format(_amount, row.Tx.Currency)}."
+                : $"Add this {Money.Format(-_amount, row.Tx.Currency)} payment from {LongDate}.");
         IsTicked = isTicked;
         _changed = changed;
     }
@@ -47,8 +50,8 @@ public sealed partial class EventCandidate : ObservableObject
     public string Detail => EventText.Detail(Row);
     public string DetailAndEvent { get; }
     public string Category => EventText.Category(Row.Parts);
-    public string Amount => EventText.Amount(Row.Tx.Amount, Row.Tx.Currency);
-    public Style AmountStyle => Ui.Style(Row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
+    public string Amount => EventText.Amount(_amount, Row.Tx.Currency);
+    public Style AmountStyle => Ui.Style(_amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
     public string Badge { get; }
     public string BadgeTip { get; }
     public Visibility HasBadge => Ui.Show(Badge != "");
@@ -218,7 +221,7 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
     private void ShowFigures()
     {
         var chosen = Chosen();
-        var figures = EventSummary.Of(chosen, Data.Tree, Data.BaseCurrency);
+        var figures = EventSummary.Of(chosen, Data.Tree, Data.BaseCurrency, _eventId);
         var known = Data.Events.Find(_eventId);
         var name = known?.Name ?? NameBox.Text.Trim();
         var problem = known is null ? Data.Events.NameProblem(name) : null;

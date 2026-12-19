@@ -192,6 +192,15 @@ public class EventTests
     }
 
     [Fact]
+    public void A_line_that_is_in_the_event_already_adds_nothing_to_it()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
+        var (_, id) = w.AddEvent("Trip");
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)], [id, null]);
+        Assert.Equal((100m, 30m), (EventSummary.Of(w.Rows, w.Tree, "EUR").Total, EventSummary.Of(w.Rows, w.Tree, "EUR", id).Total));
+    }
+
+    [Fact]
     public void The_split_and_its_events_are_undone_apart()
     {
         using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));

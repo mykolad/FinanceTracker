@@ -88,6 +88,11 @@ internal static class EventDialogs
             return null;
         if (!await IsStillThereAsync(summary))
             return null;
+        if (Data.Events.NameProblem(now, summary.Event.Id) is { } problemNow)
+        {
+            await Ui.MessageAsync("Nothing was changed", problemNow);
+            return null;
+        }
         return new EventDone($"Renamed {summary.Event.Name} to {now}.", Data.RenameEvent(summary.Event.Id, now));
     }
 
@@ -203,7 +208,7 @@ internal static class EventDialogs
     /// <param name="transfers">How many more were chosen that can't be added.</param>
     public static Task<bool> MayAddAsync(IReadOnlyList<LedgerRow> rows, int transfers, string? toId, string toName)
     {
-        var added = EventSummary.Of(rows, Data.Tree, Data.BaseCurrency);
+        var added = EventSummary.Of(rows, Data.Tree, Data.BaseCurrency, toId);
         var names = rows.Select(r => Suggestions.Merchant.Stem(Suggestions.Merchant.Text(r.Tx))).Distinct().ToList();
         var dates = rows.Select(r => r.Tx.Date).Distinct().Order().ToList();
         // "on 7, 13 and 18 Jul" while that is short.

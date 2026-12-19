@@ -405,7 +405,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         AccountLines.ItemsSource = _history!.Accounts(Picked, currency).Select(a => new HistoryAccount(a, currency, () =>
         {
             // All that moved on it, as in the figures that were clicked.
-            (_account, _view, _tag, _selected) = ((a.Account, a.Currency), "transactions", null, null);
+            (_account, _view, _tag, _selected, _inEvents) = ((a.Account, a.Currency), "transactions", null, null, null);
             TransactionsView.IsChecked = AllTags.IsChecked = true;
             Refresh();
         })).ToList();
@@ -429,7 +429,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
 
     private void ShowEventFilter()
     {
-        EventFilter.Visibility = Ui.Show(_history!.Rows.Any(r => r.EventIds.Count > 0));
+        EventFilter.Visibility = Ui.Show(_inEvents is not null || _history!.Rows.Any(r => r.EventIds.Count > 0));
         // With events left out everywhere else, they can't be in this list either.
         EventFilter.IsEnabled = !_isWithoutEvents;
         var now = _isWithoutEvents ? false : _inEvents;
