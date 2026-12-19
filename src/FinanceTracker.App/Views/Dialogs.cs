@@ -80,7 +80,7 @@ internal static class CategoryDialogs
         var isLeaf = tree.Leaf(node.Id) is not null;
         var targets = (isLeaf ? tree.Leaves : tree.Sections.SelectMany(s => tree.Children(s.Id))).Where(n => n.Id != node.Id).ToList();
         var box = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, ItemsSource = targets.Select(t => tree.Path(t.Id)).ToList(), PlaceholderText = "Choose a category" };
-        var rows = workspace.RowsUnder(node.Id).Count();
+        var rows = workspace.RowsUnder(node.Id).Count() + workspace.PartnerPaymentsUnder(node.Id);
         var dialog = Ui.Dialog($"Merge '{node.Name}' into…", new StackPanel
         {
             Spacing = 12,
@@ -100,7 +100,7 @@ internal static class CategoryDialogs
         var workspace = AppServices.Workspace;
         var tree = workspace.Tree;
         var gone = tree.LeavesUnder(node.Id).Select(l => l.Id).ToHashSet();
-        var rows = workspace.RowsUnder(node.Id).Count();
+        var rows = workspace.RowsUnder(node.Id).Count() + workspace.PartnerPaymentsUnder(node.Id);
         var rules = workspace.RulesUnder(node.Id).Count();
         var content = new StackPanel { Spacing = 12, Width = 440 };
 

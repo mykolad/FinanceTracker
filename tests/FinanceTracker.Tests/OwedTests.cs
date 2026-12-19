@@ -305,6 +305,20 @@ public class OwedTests
     }
 
     [Fact]
+    public void What_the_partner_paid_goes_along_when_its_category_is_merged_or_deleted()
+    {
+        using var w = With();
+        w.SavePartnerPayment(Paid(11, 16, 96));
+        Assert.Equal(1, w.PartnerPaymentsUnder(Groceries));
+        var undo = w.MergeInto(Groceries, TestWorkspace.Restaurant);
+        Assert.Equal((TestWorkspace.Restaurant, 1), (w.PartnerPayments[0].CategoryId, MonthSummary.For(w, new(2026, 11)).Added.Count));
+        w.Undo(undo);
+        Assert.Equal(Groceries, w.PartnerPayments[0].CategoryId);
+        w.DeleteNode(Groceries, null, keepRules: false);
+        Assert.Equal((null, 102m), (w.PartnerPayments[0].CategoryId, Owed.For(w)!.Total));
+    }
+
+    [Fact]
     public void The_report_finds_a_free_name_for_paying_back()
     {
         using var w = With();
