@@ -30,7 +30,7 @@ public class RepeatPaymentTests
         var music = Assert.Single(Find(Life(12), Monthly("EXAMPLE MUSIC", 0, 12, 10.99m)));
         Assert.Equal(("EXAMPLE MUSIC", RepeatInterval.Monthly, RepeatState.Active, false, 12), (music.Merchant, music.Every, music.State, music.Varies, music.Paid.Count));
         Assert.Equal((10.99m, 131.88m, 10.99m, 0), (music.Amount, music.PerYear, music.PerMonth, music.PriceChanges.Count));
-        Assert.Equal(new DateOnly(2026, 1, 7), music.Next);
+        Assert.Equal(new DateOnly(2026, 1, 6), music.Next);
     }
 
     [Fact]
@@ -76,8 +76,8 @@ public class RepeatPaymentTests
     public void Stopped_and_new_ones_are_told()
     {
         var found = Find(Life(12), Monthly("EXAMPLE GYM", 0, 7, 30), Monthly("EXAMPLE MUSIC", 9, 3, 11));
-        Assert.Equal([("EXAMPLE GYM", RepeatState.Stopped), ("EXAMPLE MUSIC", RepeatState.New)], found.Select(f => (f.Merchant, f.State)));
-        Assert.Equal(new DateOnly(2025, 8, 5), found[0].Next);
+        Assert.Equal([("EXAMPLE GYM", RepeatState.Ended), ("EXAMPLE MUSIC", RepeatState.New)], found.Select(f => (f.Merchant, f.State)));
+        Assert.Equal(new DateOnly(2025, 8, 6), found[0].Next);
         // The first months there is data for don't make everything new.
         Assert.All(Find(Life(3), Monthly("EXAMPLE MUSIC", 0, 3, 11)), f => Assert.Equal(RepeatState.Active, f.State));
     }
@@ -101,7 +101,7 @@ public class RepeatPaymentTests
         // However far the other account goes. It says until when it is known.
         var still = Assert.Single(Find(Life(9), music));
         Assert.Equal((RepeatState.Active, new DateOnly(2025, 5, 31), new DateOnly(2025, 6, 5)), (still.State, still.KnownUntil, still.Next));
-        Assert.Equal(RepeatState.Stopped, Assert.Single(Find(Life(9), music, [On(new(2025, 6, 28), 3, "KIOSK", "Card")])).State);
+        Assert.Equal(RepeatState.NotSeen, Assert.Single(Find(Life(9), music, [On(new(2025, 6, 28), 3, "KIOSK", "Card")])).State);
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public class RepeatPaymentTests
     public void Two_that_overlap_are_not_a_price_rise()
     {
         var found = Find(Life(18), Monthly("EXAMPLE STORE", 0, 12, 10), Monthly("EXAMPLE STORE", 6, 12, 12));
-        Assert.Equal([(12m, 12, RepeatState.Active), (10m, 12, RepeatState.Stopped)], found.Select(f => (f.Amount, f.Paid.Count, f.State)));
+        Assert.Equal([(12m, 12, RepeatState.Active), (10m, 12, RepeatState.Ended)], found.Select(f => (f.Amount, f.Paid.Count, f.State)));
         Assert.All(found, f => Assert.Empty(f.PriceChanges));
     }
 
@@ -306,7 +306,7 @@ public class RepeatPaymentTests
         DateOnly[] dates = [new(2023, 3, 1), new(2024, 3, 20), new(2025, 3, 1)];
         var rows = dates.Select((d, i) => On(d, 300 + i * 25, "EXAMPLE TAX")).ToArray();
         RepeatState After(int days) => Assert.Single(Find(rows, Enumerable.Range(0, 365 * 3 / 7 + 10).Select(i => On(new DateOnly(2023, 1, 1).AddDays(i * 7), 11 + i * 7 % 43 + i % 10 / 10m, "LIDL")).Where(t => t.Date < new DateOnly(2026, 3, 1).AddDays(days)), [On(new DateOnly(2026, 3, 1).AddDays(days), 1, "KIOSK")])).State;
-        Assert.Equal((RepeatState.Active, RepeatState.Stopped), (After(28), After(32)));
+        Assert.Equal((RepeatState.Active, RepeatState.NotSeen), (After(19), After(21)));
     }
 
     [Fact]
@@ -322,7 +322,193 @@ public class RepeatPaymentTests
     {
         using var w = TestWorkspace.With([.. Monthly("EXAMPLE INSURANCE", 0, 4, 10), .. Monthly("EXAMPLE INSURANCE", 7, 5, 80), .. Life(12)]);
         w.SetCategory([.. Enumerable.Range(0, 9).Select(i => $"r{i}")], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
-        Assert.Equal([(5, RepeatState.Active), (4, RepeatState.Stopped)], new RepeatPayments(w).All.Select(p => (p.Paid.Count, p.State)));
+        Assert.Equal([(5, RepeatState.Active), (4, RepeatState.Ended)], new RepeatPayments(w).All.Select(p => (p.Paid.Count, p.State)));
+    }
+
+    [Fact]
+    public void One_is_not_seen_a_week_after_its_usual_day_and_ended_after_the_second()
+    {
+        // Always on the 5th, and the statements go on to the day given.
+        RepeatPayment Until(DateOnly end) => Assert.Single(Find(Life(8).Where(t => t.Date < end), Enumerable.Range(0, 5).Select(m => On(Start.AddMonths(m), 39, "EXAMPLE GYM")), [On(end, 1, "KIOSK")]));
+        Assert.Equal((RepeatState.Active, new DateOnly(2025, 6, 5)), (Until(new(2025, 6, 11)).State, Until(new(2025, 6, 11)).Next));
+        Assert.Equal((RepeatState.NotSeen, new DateOnly(2025, 6, 5)), (Until(new(2025, 6, 12)).State, Until(new(2025, 6, 12)).Next));
+        Assert.Equal((RepeatState.Ended, new DateOnly(2025, 6, 5)), (Until(new(2025, 7, 12)).State, Until(new(2025, 7, 12)).Next));
+        Assert.Equal([new DateOnly(2025, 7, 5), new DateOnly(2025, 8, 5)], Until(new(2025, 6, 12)).Expected(new(2025, 6, 13), new(2025, 8, 20)));
+        Assert.Empty(Until(new(2025, 7, 12)).Expected(new(2025, 7, 13), new(2025, 12, 1)));
+    }
+
+    [Fact]
+    public void The_user_can_end_one_or_say_it_goes_on_and_a_new_payment_brings_it_back()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(0, 5).Select(m => On(Start.AddMonths(m), 39, "EXAMPLE GYM")), .. Life(6).Where(t => t.Date < new DateOnly(2025, 6, 20))]);
+        Assert.Equal((RepeatState.NotSeen, RepeatChangeKind.NotSeen), (w.Repeats.All[0].State, w.Repeats.Changes[0].Kind));
+        w.KeepRepeats(w.Repeats.All[0]);
+        Assert.Equal((RepeatState.Active, new DateOnly(2025, 7, 5)), (w.Repeats.All[0].State, w.Repeats.All[0].Next));
+        var undo = w.EndRepeats(w.Repeats.All[0]);
+        Assert.Equal((RepeatState.Ended, true, 0), (w.Repeats.All[0].State, w.Repeats.All[0].IsEndedByUser, w.Repeats.Active.Count()));
+        w.Undo(undo);
+        Assert.Equal(RepeatState.Active, w.Repeats.All[0].State);
+        w.EndRepeats(w.Repeats.All[0]);
+        w.AddImport(new Importing.ImportRecord("j", "next.csv", "SEB", "", "2025-07-01", "2025-07-31", 1, 1, 0, []), [On(new(2025, 7, 5), 39, "EXAMPLE GYM").WithId("next")]);
+        Assert.Equal((RepeatState.Active, 6), (w.Repeats.All[0].State, w.Repeats.All[0].Paid.Count));
+    }
+
+    [Fact]
+    public void Loans_and_bills_are_told_from_subscriptions_unless_the_user_says()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE LEASE", 0, 4, 300), .. Monthly("EXAMPLE MUSIC", 0, 4, 11), .. Life(4)]);
+        w.SetCategory(["r0", "r1", "r2", "r3"], CategoryTree.SeedId("Spending", "Transport", "Car lease"));
+        Assert.Equal([true, false], w.Repeats.All.Select(p => p.IsCommitment));
+        var undo = w.SetCommitment(w.Repeats.All[0], false);
+        Assert.Equal([false, false], w.Repeats.All.Select(p => p.IsCommitment));
+        w.Undo(undo);
+        Assert.True(w.Repeats.All[0].IsCommitment);
+    }
+
+    [Fact]
+    public void Two_names_that_are_one_service_can_be_joined_and_kept_apart()
+    {
+        using var w = TestWorkspace.With([.. Monthly("STREAMPLUS AB", 0, 5, 14), .. Monthly("STREAMPLUS*AB", 5, 5, 14), .. Life(10)]);
+        var hint = Assert.Single(w.Repeats.Hints(w));
+        Assert.Equal(("STREAMPLUS AB", "STREAMPLUS*AB"), (hint.Old.Merchant, hint.New.Merchant));
+        var apart = w.KeepApart(hint);
+        Assert.Empty(w.Repeats.Hints(w));
+        w.Undo(apart);
+        var undo = w.SetSameService(hint.New.Key, [hint.Old.Key]);
+        var joined = Assert.Single(w.Repeats.All);
+        Assert.Equal((10, "STREAMPLUS*AB", RepeatState.Active), (joined.Paid.Count, joined.Merchant, joined.State));
+        // The payments keep their own names.
+        Assert.Equal("STREAMPLUS AB", w.Row(0).Tx.Description);
+        w.SetSameService(hint.New.Key, []);
+        Assert.Equal(2, w.Repeats.All.Count);
+        w.SetSameService(hint.New.Key, [hint.Old.Key]);
+        // Joined the other way round on another PC: still one.
+        w.SetSameService(hint.Old.Key, [hint.New.Key]);
+        Assert.Single(w.Repeats.All);
+    }
+
+    [Fact]
+    public void One_the_user_marked_can_be_turned_down_and_brought_back()
+    {
+        using var w = TestWorkspace.With([On(Start, 70, "EXAMPLE CLUB"), .. Life(3)]);
+        w.MarkRepeating(w.Row(0), RepeatInterval.Yearly, varies: true);
+        Assert.True(w.Repeats.All.Single().Varies);
+        w.TurnDown(w.Repeats.All.Single());
+        Assert.Equal((0, 1), (w.Repeats.All.Count, w.Repeats.TurnedDown.Count));
+        Assert.True(w.Repeats.TurnedDown[0].Varies);
+        w.MarkRepeating(w.Row(0), w.Repeats.TurnedDown[0].Every);
+        Assert.Single(w.Repeats.All);
+    }
+
+    [Fact]
+    public void Insurance_paid_once_waits_for_a_second_year()
+    {
+        using var w = TestWorkspace.With([On(Start, 184, "EXAMPLE SHIELD"), On(Start, 99, "EXAMPLE SHOP"), .. Life(6)]);
+        Assert.Empty(w.Repeats.Waiting);
+        w.SetCategory(["r0"], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        Assert.Equal(["r0"], w.Repeats.Waiting.Select(r => r.Id));
+        w.MarkRepeating(w.Row(0), RepeatInterval.Yearly);
+        Assert.Equal((0, 1), (w.Repeats.Waiting.Count, w.Repeats.All.Count));
+    }
+
+    [Fact]
+    public void Insurance_that_costs_a_little_more_every_year_has_a_new_price_each_time()
+    {
+        using var w = TestWorkspace.With([On(Start, 298, "EXAMPLE SHIELD"), On(Start.AddYears(1).AddDays(3), 312, "EXAMPLE SHIELD"), .. Life(14)]);
+        w.SetCategory(["r0", "r1"], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        var shield = w.Repeats.All.Single();
+        Assert.Equal((RepeatInterval.Yearly, false, 312m, 298m), (shield.Every, shield.Varies, shield.Amount, shield.PriceChanges.Single().From));
+    }
+
+    [Fact]
+    public void The_next_days_hold_only_what_is_still_to_come()
+    {
+        // The card's statements end in March, the other account's in July.
+        using var w = TestWorkspace.With([.. Enumerable.Range(0, 3).Select(m => On(Start.AddMonths(m), 11, "EXAMPLE MUSIC", "Card")), .. Life(7).Where(t => t.Date <= new DateOnly(2025, 7, 20))]);
+        Assert.Equal([new DateOnly(2025, 8, 5)], w.Repeats.Upcoming(w.Repeats.All.Single(), 30));
+        // One the user knows didn't come isn't waited for.
+        using var kept = TestWorkspace.With([.. Enumerable.Range(0, 5).Select(m => On(Start.AddMonths(m), 39, "EXAMPLE GYM")), .. Life(6).Where(t => t.Date < new DateOnly(2025, 6, 13)), On(new(2025, 6, 12), 1, "KIOSK")]);
+        kept.KeepRepeats(kept.Repeats.All.Single());
+        Assert.Equal([new DateOnly(2025, 7, 5)], kept.Repeats.Upcoming(kept.Repeats.All.Single(), 30));
+    }
+
+    [Fact]
+    public void A_yearly_one_that_ended_is_among_the_changes_when_that_became_clear()
+    {
+        var paid = Enumerable.Range(0, 3).Select(y => On(new DateOnly(2021 + y, 3, 1), 80, "EXAMPLE DOMAIN"));
+        using var w = TestWorkspace.With([.. paid, .. Enumerable.Range(0, 250).Select(i => On(new DateOnly(2021, 1, 1).AddDays(i * 7), 11 + i * 7 % 43 + i % 10 / 10m, "LIDL"))]);
+        var change = Assert.Single(w.Repeats.Changes);
+        Assert.Equal((RepeatChangeKind.Ended, new DateOnly(2025, 3, 8)), (change.Kind, change.Date));
+    }
+
+    [Fact]
+    public void One_at_the_end_of_the_month_stays_there()
+    {
+        DateOnly[] dates = [new(2025, 2, 28), new(2025, 3, 31), new(2025, 4, 30), new(2025, 5, 31), new(2025, 6, 30), new(2025, 7, 31)];
+        var rent = Assert.Single(Find(dates.Select(d => On(d, 900, "EXAMPLE RENT"))));
+        Assert.Equal([new(2025, 8, 31), new(2025, 9, 30), new(2025, 10, 31), new(2025, 11, 30), new(2025, 12, 31), new(2026, 1, 31), new DateOnly(2026, 2, 28)], Enumerable.Range(1, 7).Select(rent.Due));
+    }
+
+    [Fact]
+    public void Undoing_a_join_leaves_a_newer_one_from_another_PC()
+    {
+        using var w = TestWorkspace.With([.. Monthly("STREAMPLUS AB", 0, 5, 14), .. Monthly("STREAMPLUS*AB", 5, 5, 14), .. Life(10)]);
+        var undo = w.SetSameService("STREAMPLUS*AB", ["STREAMPLUS AB"]);
+        w.SetSameService("EXAMPLE OTHER", ["STREAMPLUS AB"]);
+        w.Undo(undo);
+        Assert.Equal("EXAMPLE OTHER", w.SameService["STREAMPLUS AB"]);
+    }
+
+    [Fact]
+    public void After_one_that_was_not_seen_the_next_is_still_waited_for()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(0, 4).Select(m => On(Start.AddMonths(m), 39, "EXAMPLE GYM")), .. Life(6).Where(t => t.Date < new DateOnly(2025, 6, 9)), On(new(2025, 6, 9), 1, "KIOSK")]);
+        Assert.Equal((RepeatState.NotSeen, new DateOnly(2025, 5, 5)), (w.Repeats.All.Single().State, w.Repeats.All.Single().Next));
+        Assert.Equal([new(2025, 6, 5), new DateOnly(2025, 7, 5)], w.Repeats.Upcoming(w.Repeats.All.Single(), 30));
+    }
+
+    [Fact]
+    public void One_that_goes_on_again_is_expected_after_what_the_user_knew_of()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(0, 5).Select(m => On(Start.AddMonths(m), 39, "EXAMPLE GYM")), .. Life(6).Where(t => t.Date < new DateOnly(2025, 6, 10)), On(new(2025, 6, 10), 1, "KIOSK")]);
+        w.EndRepeats(w.Repeats.All.Single());
+        w.KeepRepeats(w.Repeats.All.Single());
+        Assert.Equal([new DateOnly(2025, 7, 5)], w.Repeats.Upcoming(w.Repeats.All.Single(), 30));
+    }
+
+    [Fact]
+    public void A_hidden_one_keeps_the_interval_and_the_kind_of_amount_the_user_gave_it()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE CLUB", 0, 6, 70), .. Life(6)]);
+        w.MarkRepeating(w.Row(5), RepeatInterval.Yearly, varies: true);
+        w.TurnDown(w.Repeats.All.Single());
+        Assert.Equal((0, RepeatInterval.Yearly, true), (w.Repeats.All.Count, w.Repeats.TurnedDown.Single().Every, w.Repeats.TurnedDown.Single().Varies));
+    }
+
+    [Fact]
+    public void A_bill_marked_as_varying_can_also_come_on_other_days()
+    {
+        using var w = TestWorkspace.With([On(new(2025, 1, 5), 60, "EXAMPLE POWER"), On(new(2025, 2, 16), 80, "EXAMPLE POWER"), .. Life(2)]);
+        w.MarkRepeating(w.Row(0), RepeatInterval.Monthly, varies: true);
+        Assert.Equal((2, RepeatInterval.Monthly), (w.Repeats.All.Single().Paid.Count, w.Repeats.All.Single().Every));
+    }
+
+    [Fact]
+    public void A_loan_split_into_principal_and_interest_is_a_commitment()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE LOAN", 0, 4, 300), .. Life(4)]);
+        foreach (var i in Enumerable.Range(0, 4))
+            w.Split(w.Row(i), [new SplitLine(CategoryTree.SeedId("Spending", "Financial", "Loan principal"), Tags.Shared, -200), new SplitLine(CategoryTree.SeedId("Spending", "Financial", "Loan interest"), Tags.Shared, -100)]);
+        Assert.Equal((true, 300m, Tags.Shared), (w.Repeats.All.Single().IsCommitment, w.Repeats.All.Single().Amount, w.Repeats.All.Single().Tag));
+    }
+
+    [Fact]
+    public void Only_the_ticked_names_are_joined()
+    {
+        using var w = TestWorkspace.With(On(Start, 1, "ALPHA"), On(Start, 1, "BRAVO"), On(Start, 1, "CHARLIE"));
+        w.SetSameService("ALPHA", ["BRAVO"]);
+        w.SetSameService("CHARLIE", ["ALPHA"]);
+        Assert.Equal([("ALPHA", "CHARLIE")], w.SameService.Select(s => (s.Key, s.Value)));
     }
 
     [Fact]

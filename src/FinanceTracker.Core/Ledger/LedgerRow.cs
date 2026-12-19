@@ -55,6 +55,12 @@ public sealed record Assignment
     /// <summary>Whether the user said this is a payment that repeats: an interval, or <see cref="RepeatPayments.No"/>.</summary>
     public string? Repeats { get; init; }
 
+    /// <summary>On the latest payment of a run: that it was the last one, or the date up to which a missing one means nothing.</summary>
+    public string? RepeatEnds { get; init; }
+
+    /// <summary>Whether the user put its run among the subscriptions or the commitments.</summary>
+    public string? RepeatKind { get; init; }
+
     /// <summary>When the user last said something about the row, in the store's clock.</summary>
     public string DecidedAt { get; init; } = "";
 }
@@ -103,6 +109,8 @@ public sealed class LedgerRow
 
     /// <summary>What the user said about it repeating, as in <see cref="Assignment.Repeats"/>.</summary>
     public string? Repeats { get; init; }
+    public string? RepeatEnds { get; init; }
+    public string? RepeatKind { get; init; }
 
     /// <summary>The events its parts belong to: at most one, unless it is split.</summary>
     public IReadOnlyList<string> EventIds => Parts.Select(p => p.EventId).OfType<string>().Distinct().ToList();

@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FinanceTracker.App.Views.RegularOnePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FinanceTracker.App.Controls"
+    SizeChanged="OnSizeChanged">
+    <ScrollViewer x:Name="Body">
+        <StackPanel Padding="24,16,24,20" Spacing="12">
+            <Grid ColumnSpacing="16" RowSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <StackPanel Spacing="2">
+                    <HyperlinkButton Content="Regular payments" Style="{StaticResource LinkStyle}" FontSize="12" Margin="-4,0,0,0" Click="OnAll" />
+                    <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel x:Name="Actions" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
+                    <Button x:Name="RowsButton" Click="OnRows" ToolTipService.ToolTip="Opens Review on all months, with only these payments." />
+                    <Button Content="Same service as…" Background="Transparent" BorderBrush="Transparent" Click="OnSame" ToolTipService.ToolTip="Join another spelling of this merchant to it, so they count as one." />
+                    <Button x:Name="NotButton" Content="Not a regular payment" Background="Transparent" BorderBrush="Transparent" Click="OnNot" ToolTipService.ToolTip="Stop counting it here. Its payments stay as they are. You can bring it back from Hidden." />
+                </StackPanel>
+            </Grid>
+
+            <controls:DoneBar x:Name="Done" />
+
+            <Grid x:Name="Figures" ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+            </Grid>
+
+            <Grid ColumnSpacing="12" RowSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition x:Name="StepsColumn" Width="2*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border Style="{StaticResource CardStyle}" Padding="18,16">
+                    <StackPanel Spacing="10">
+                        <Grid>
+                            <TextBlock x:Name="ChartTitle" Text="Every payment" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <StackPanel x:Name="Legend" Orientation="Horizontal" Spacing="14" HorizontalAlignment="Right" />
+                        </Grid>
+                        <Grid x:Name="Chart" ColumnSpacing="3" />
+                    </StackPanel>
+                </Border>
+                <Border x:Name="StepsCard" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="18,16">
+                    <StackPanel x:Name="Steps" Spacing="8" />
+                </Border>
+            </Grid>
+
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel x:Name="Latest" />
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

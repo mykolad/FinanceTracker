@@ -1,3 +1,4 @@
+using System.Globalization;
 using FinanceTracker.Categorization;
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
@@ -189,16 +190,40 @@ public sealed partial class Workspace
 
     /// <summary>Says that a payment comes again at this interval, so it and the ones like it are listed even if the app saw no pattern.</summary>
     /// <remarks>Replaces whatever was said about the other payments of the run it is in.</remarks>
-    public UndoStep MarkRepeating(LedgerRow row, RepeatInterval every) => SetRepeats(row, every.ToString(), new RepeatPayments(this).Of(row));
+    public UndoStep MarkRepeating(LedgerRow row, RepeatInterval every, bool varies = false) => SetRepeats(row, varies ? $"{every} {RepeatPayments.Varying}" : every.ToString(), Repeats.Of(row));
 
     /// <summary>Says that a run isn't one. Payments that join it later are covered as well.</summary>
-    public UndoStep TurnDown(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], RepeatPayments.No, payment);
+    public UndoStep TurnDown(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], $"{RepeatPayments.No} {payment.Every}{(payment.Varies ? $" {RepeatPayments.Varying}" : "")}", payment);
 
     /// <summary>Leaves it to the app again.</summary>
     public UndoStep ForgetRepeats(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], null, payment);
 
-    private UndoStep SetRepeats(LedgerRow row, string? value, RepeatPayment? run) =>
-        Commit([.. (run?.Rows ?? []).Where(r => r.Id != row.Id && r.Repeats is not null).Select(r => Set<string>(Assign, r.Id, "repeats", null)), Set(Assign, row.Id, "repeats", value)]);
+    private UndoStep SetRepeats(LedgerRow row, string? value, RepeatPayment? run) => OnRun("repeats", row, value, run);
+
+    // One value for a run is on one of its payments. The others say nothing, or an older word could win later.
+    private UndoStep OnRun(string field, LedgerRow row, string? value, RepeatPayment? run) =>
+        Commit([.. (run?.Rows ?? []).Where(r => r.Id != row.Id).Select(r => Set<string>(Assign, r.Id, field, null)), Set(Assign, row.Id, field, value)]);
+
+    /// <summary>The latest payment was the last one. Another one after it brings the run back by itself.</summary>
+    public UndoStep EndRepeats(RepeatPayment payment) => OnRun("repeatEnds", payment.Latest.Rows[0], RepeatPayments.Ended, payment);
+
+    /// <summary>It goes on, although a payment didn't come. The next one that doesn't is asked about again.</summary>
+    public UndoStep KeepRepeats(RepeatPayment payment) => OnRun("repeatEnds", payment.Latest.Rows[0],
+        payment.State == RepeatState.Ended ? payment.KnownUntil.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : payment.Next.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), payment);
+
+    public UndoStep SetCommitment(RepeatPayment payment, bool isCommitment) =>
+        OnRun("repeatKind", payment.Latest.Rows[0], isCommitment ? RepeatPayments.CommitmentKind : RepeatPayments.SubscriptionKind, payment);
+
+    /// <summary>Makes these the names that are one service, for regular payments only. Names that were joined before and aren't here come apart.</summary>
+    public UndoStep SetSameService(string name, IEnumerable<string> others)
+    {
+        var now = others.Where(o => o != name).ToHashSet();
+        // Those that went by one of the others don't come along by themselves: only what the user ticked is joined.
+        var before = SameService.Where(s => s.Value == name || now.Contains(s.Value)).Select(s => s.Key).Append(name);
+        return Commit([.. before.Where(b => !now.Contains(b)).Select(b => Set<string>(Setting, SameAs + b, "value", null)), .. now.Select(o => Set(Setting, SameAs + o, "value", name))]);
+    }
+
+    public UndoStep KeepApart(SameServiceHint hint) => Commit([Set(Setting, ApartId(hint.Old.Key, hint.New.Key), "value", "yes")]);
 
     public UndoStep SetSuggestions(IEnumerable<(string RowId, Suggestion Suggestion)> suggestions) =>
         Commit(suggestions.Select(s => Set(Assign, s.RowId, "suggestion", s.Suggestion)));
