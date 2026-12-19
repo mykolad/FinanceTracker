@@ -143,8 +143,7 @@ public sealed partial class RegularPage : Page, IKeepsViewState
         var active = found.Active.Where(p => p.Currency == Data.BaseCurrency).ToList();
         var others = found.Active.Count() - active.Count;
         var until = found.End.AddDays(30);
-        // Also what was due in the last days and can still turn up in the next statement.
-        var expected = active.SelectMany(p => p.Expected(p.State == RepeatState.NotSeen ? p.KnownUntil.AddDays(1) : default, until).Select(_ => p.Amount)).ToList();
+        var expected = active.SelectMany(p => found.Upcoming(p, 30).Select(_ => p.Amount)).ToList();
         var shared = active.Count(p => p.Tag == Tags.Shared);
         Totals.Children.Clear();
         Card(0, "Per month", Money.Base(active.Sum(p => p.PerMonth)), Count(active.Count) + (Data.SharesCosts ? $", {shared:N0} of them Shared" : "") + (others > 0 ? $". {others:N0} in other currencies left out" : ""));

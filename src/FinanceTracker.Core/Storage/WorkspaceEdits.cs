@@ -193,7 +193,7 @@ public sealed partial class Workspace
     public UndoStep MarkRepeating(LedgerRow row, RepeatInterval every, bool varies = false) => SetRepeats(row, varies ? $"{every} {RepeatPayments.Varying}" : every.ToString(), Repeats.Of(row));
 
     /// <summary>Says that a run isn't one. Payments that join it later are covered as well.</summary>
-    public UndoStep TurnDown(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], $"{RepeatPayments.No} {payment.Every}", payment);
+    public UndoStep TurnDown(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], $"{RepeatPayments.No} {payment.Every}{(payment.Varies ? $" {RepeatPayments.Varying}" : "")}", payment);
 
     /// <summary>Leaves it to the app again.</summary>
     public UndoStep ForgetRepeats(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], null, payment);
