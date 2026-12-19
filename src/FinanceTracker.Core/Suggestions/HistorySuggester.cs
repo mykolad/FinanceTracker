@@ -17,8 +17,9 @@ public sealed class HistorySuggester
     public HistorySuggester(CategoryTree tree, IEnumerable<LedgerRow> rows)
     {
         _tree = tree;
-        // Filed by the user or by the user's rules. A suggestion never backs up another suggestion.
-        var filed = rows.Where(r => r is { CategoryId: not null, IsSplit: false, Source: RowSource.Rule or RowSource.Learned or RowSource.You }
+        // Filed by the user or by the user's rules. A suggestion never backs up another suggestion, and what
+        // the two who share pay each other back is in no category, although the row keeps the one it had.
+        var filed = rows.Where(r => r is { CategoryId: not null, IsSplit: false, IsPayingBack: false, Source: RowSource.Rule or RowSource.Learned or RowSource.You }
             && Merchant.IsNamed(r.Tx)).ToList();
         _byMerchant = filed.ToLookup(r => Merchant.Key(r.Tx));
         _byWord = filed.SelectMany(r => Words(r.Tx).Select(w => (Word: w, Row: r))).ToLookup(x => x.Word, x => x.Row);

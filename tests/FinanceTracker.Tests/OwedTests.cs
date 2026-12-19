@@ -270,8 +270,12 @@ public class OwedTests
         w.StartSharing("Anna", Ratio.Half);
         w.SetCategory(["r0", "r1", "r2"], Other);
         Assert.Equal(Other, w.Row(3).CategoryId);
+        Assert.NotNull(new Suggestions.HistorySuggester(w.Tree, w.Rows).Suggest(w.Row(3).Tx));
         w.SetPayingBack(["r0", "r1", "r2"], true);
         Assert.Null(w.Row(3).CategoryId);
+        var history = new Suggestions.HistorySuggester(w.Tree, w.Rows);
+        Assert.Null(history.Suggest(w.Row(3).Tx));
+        Assert.Empty(history.Examples(w.Row(3).Tx, 24));
     }
 
     [Fact]
