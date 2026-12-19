@@ -136,7 +136,8 @@ public sealed partial class Camt053Parser : IStatementParser
             var batch = Of(null, amount * sign, reference);
             return [batch.Description != "" ? batch : batch with { Description = $"Batch of {details.Count} payments" }];
         }
-        return [Of(details.FirstOrDefault(), amount * sign, FirstOf(reference, details.FirstOrDefault().Text("Refs", "AcctSvcrRef")))];
+        // The payment's own reference first, as in a batch: the next statement can have it in one, or on its own.
+        return [Of(details.FirstOrDefault(), amount * sign, FirstOf(details.FirstOrDefault().Text("Refs", "AcctSvcrRef"), reference))];
     }
 
     private static int? Sign(XElement element) => element.Text("CdtDbtInd") switch { "DBIT" => -1, "CRDT" => 1, _ => null };

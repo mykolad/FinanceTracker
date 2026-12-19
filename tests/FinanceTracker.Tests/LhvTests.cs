@@ -119,6 +119,13 @@ public sealed class LhvTests : IDisposable
         Assert.Empty(TransactionId.ForFile(rows).Intersect(TransactionId.ForFile(twin)));
         // Without a reference the payments go by what they say.
         Assert.All(new Camt053Parser().Read(Write("noref.xml", start + batch.Replace("<AcctSvcrRef>B1</AcctSvcrRef>", "") + end)).Transactions, r => Assert.Equal("", r.Reference));
+        // On its own in the next statement, a payment is still the one that was in the batch.
+        var named = batch.Replace("<TxDtls><AmtDtls><TxAmt><Amt Ccy=\"SEK\">10", "<TxDtls><Refs><AcctSvcrRef>P1</AcctSvcrRef></Refs><AmtDtls><TxAmt><Amt Ccy=\"SEK\">10");
+        var inBatch = new Camt053Parser().Read(Write("inbatch.xml", start + named + end)).Transactions;
+        var alone = named.Replace("30.00", "10.00");
+        alone = alone.Remove(alone.LastIndexOf("<TxDtls>", StringComparison.Ordinal)) + "</NtryDtls></Ntry>";
+        var single = new Camt053Parser().Read(Write("single.xml", start + alone + end)).Transactions;
+        Assert.Equal(TransactionId.ForFile(inBatch)[0], Assert.Single(TransactionId.ForFile(single)));
         // Parts that don't add up, in another currency say, leave the entry whole.
         var whole = new Camt053Parser().Read(Write("whole.xml", start + batch.Replace("20.00", "21.00") + end)).Transactions;
         Assert.Equal([(-30m, "B1", "Batch of 2 payments", "")], whole.Select(r => (r.Amount, r.Reference, r.Description, r.Counterparty)));
@@ -154,6 +161,28 @@ public sealed class LhvTests : IDisposable
         var lines = File.ReadAllLines(Csv);
         string Day(string name, string end) => Write(name, string.Join("\r\n", Enumerable.Range(1, 3).Select(i => lines[2].Replace("\"" + 2.ToString("X32") + "\"", $"\"{end}{i}\"")).Prepend(lines[0])));
         Assert.Equal((3, 3), (Import(Day("a.csv", "A")).NewRowIds.Count, Import(Day("b.csv", "B")).NewRowIds.Count));
+    }
+
+    [Fact]
+    public void Rows_from_a_file_the_user_described_before_are_known_again()
+    {
+        // As the column mapper stored them: no account number.
+        var rows = new LhvCsvParser().Read(Csv).Transactions.Select(t => t.WithIbans("", "")).ToList();
+        var ids = TransactionId.ForFile(rows);
+        _workspace.AddImport(new ImportRecord("i", "old", "LHV", "", "2026-01-01", "2026-01-31", 5, 5, 0, []), rows.Select((t, i) => t.WithId(ids[i])));
+        Assert.Equal((ImportStatus.Imported, 0), (Import(Csv) is var f ? f.Status : default, f.NewRowIds.Count));
+        Assert.Equal(0, Import(Xml02).NewRowIds.Count);
+        Assert.All(_workspace.Transactions, t => Assert.Equal(Lhv, t.AccountIban));
+        // They belong to that account now, so another one whose number ends the same doesn't find them.
+        Assert.Equal(5, Import(Write("twin.xml", File.ReadAllText(Xml02).Replace(Lhv, "EE117700000099990001"))).NewRowIds.Count);
+    }
+
+    [Fact]
+    public void A_file_described_without_its_references_is_a_repeat()
+    {
+        var rows = new LhvCsvParser().Read(Csv).Transactions;
+        TestWorkspace.Add(_workspace, rows.Select(t => Tx(t.Amount, t.Description, account: t.Account, bank: "LHV", date: t.Date)).ToArray());
+        Assert.Equal(ImportStatus.Repeated, Import(Csv).Status);
     }
 
     [Fact]
