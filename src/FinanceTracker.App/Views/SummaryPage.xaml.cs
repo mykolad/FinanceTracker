@@ -40,7 +40,8 @@ public sealed class Kpi
     /// <summary>How shared costs are counted in it, and what else there is to know.</summary>
     public string Badge { get; init; } = "";
     public bool IsYours { get; init; }
-    public string Detail { get; init; } = "";
+    // The sign stays with its amount at the end of a line.
+    public string Detail { get; init => field = value.Replace(" €", "\u00A0€"); } = "";
     public Visibility HasBadge => Ui.Show(Badge != "");
     public Visibility HasDetail => Ui.Show(Detail != "");
     public Visibility IsMine => Ui.Show(IsYours);
@@ -584,7 +585,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         SharedHeadText.Visibility = Ui.Show(SummaryLine.SharedWide > 0);
         (SharedHead.Width, PrivateHead.Width) = (new GridLength(SummaryLine.SharedWide), new GridLength(SummaryLine.PrivateWide));
         var hasRatio = Data.Sharing.HasRatio && _tag != Tags.Private;
-        SharedHeadText.Text = !hasRatio ? "Shared" : SummaryLine.SharesCosts ? "Shared, whole cost" : "Whole cost";
+        SharedHeadText.Text = !hasRatio || !SummaryLine.ShowsMine ? "Shared" : SummaryLine.SharesCosts ? "Shared, whole cost" : "Whole cost";
         TotalHeadText.Text = !hasRatio ? "Spent" : !SummaryLine.ShowsMine ? "Whole cost" : SummaryLine.SharesCosts ? "Yours" : "Your share";
         var (shared, own, untagged) = (Math.Max(0, spending.Shared), Math.Max(0, spending.Private), Math.Max(0, spending.Untagged));
         var total = shared + own + untagged;

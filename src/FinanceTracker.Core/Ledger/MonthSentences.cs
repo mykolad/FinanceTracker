@@ -62,6 +62,9 @@ public sealed class MonthSentences
     public required IReadOnlyList<Sentence> Sentences { get; init; }
 
     /// <summary>The statements end before the month does, so its totals can't be compared yet.</summary>
+    /// <summary>The user's share was asked for, but the ratio changed in the months compared, so their whole costs are compared.</summary>
+    public bool ComparesWhole { get; init; }
+
     public required bool IsIncomplete { get; init; }
 
     /// <summary>Months up to this one that there is data for, when they are too few to compare with. Empty otherwise.</summary>
@@ -117,10 +120,13 @@ public sealed class MonthSentences
             found.Add(new ExpectedSentence(expected));
 
         var months = workspace.Months.Where(m => m.CompareTo(month) < 0 && IsComplete(workspace, m)).OrderDescending().ToList();
+        // At another ratio the user's share goes up or down while what things cost stays the same. Then the whole costs are compared.
+        var isWhole = mine && workspace.Sharing.Kinds.Any(k => k.Between(new DateOnly(month.Year, month.Month, 1).AddMonths(-12), new DateOnly(month.Year, month.Month, 1).AddMonths(1).AddDays(-1)).Count > 1);
         if (isComplete && months.Count >= FewestMonths)
-            found.AddRange(Compared(workspace, month, months, tag, leaveOutEvents, mine));
+            found.AddRange(Compared(workspace, month, months, tag, leaveOutEvents, mine && !isWhole));
         return new MonthSentences
         {
+            ComparesWhole = isWhole,
             Sentences = found.Where(s => workspace.IsTold(s.Kind)).OrderBy(s => s.Kind).ThenBy(s => s is ExpectedSentence).ThenByDescending(s => s.PerYear).Take(Most).ToList(),
             IsIncomplete = !isComplete,
             KnownUntil = workspace.Coverage.KnownUntil(month),

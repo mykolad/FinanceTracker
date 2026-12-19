@@ -195,6 +195,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             : tag == TagLabel.Mixed ? $"Mixed now: {string.Join(", ", children.Select(c => $"{c.Name} {Data.Tree.DefaultTag(c.Id) ?? "not set"}"))}. Pick one to set them together."
             : "New subcategories start this way. Payments you tagged yourself stay as they are.";
 
+        ShowKind(node, isCategory, tag);
         AskBar.IsOpen = _asked is not null;
         if (_asked is null)
             return;
@@ -213,6 +214,33 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         App.MainWindow.Go("rules", new RulesRequest(LedgerBuilder.InOrder(Data.RulesUnder(_selectedId), Rules.RuleKind.Category).First().Id));
 
     // ------------------------------------------------------------ Shared or Private
+
+    private bool _isFillingKind;
+
+    private void ShowKind(CategoryNode node, bool isCategory, string? tag)
+    {
+        // For what is Shared, also by hand. Nothing to choose with one kind, or where everything starts as Private.
+        KindBox.Visibility = Ui.Show(Data.Sharing.HasKinds && tag != Tags.Private && _asked is null);
+        if (!Data.Sharing.HasKinds)
+            return;
+        var now = Data.Tree.LeavesUnder(node.Id).Select(l => Data.Tree.DefaultKind(l.Id)).DefaultIfEmpty(Data.Tree.DefaultKind(node.Id)).Distinct().ToList();
+        _isFillingKind = true;
+        KindBox.ItemsSource = Data.Sharing.Kinds.Select((k, i) => i == 0 ? $"Shared as usual ({k.Name})" : $"Shared as {k.Name}").ToList();
+        KindBox.PlaceholderText = "Subcategories differ";
+        KindBox.SelectedIndex = now.Count > 1 ? -1 : now[0] is not { } id ? 0 : Data.Sharing.Kinds.ToList().FindIndex(k => k.Id == Data.Sharing.Resolve(id));
+        _isFillingKind = false;
+    }
+
+    private void OnKindChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isFillingKind || KindBox.SelectedIndex < 0)
+            return;
+        var kind = Data.Sharing.Kinds[KindBox.SelectedIndex];
+        _undoTag = Data.SetCategoryKind(_selectedId, KindBox.SelectedIndex == 0 ? null : kind.Id);
+        TaggedBar.Message = $"Shared payments of {Selected.Name} are {kind.Name} now, except where you picked another kind.";
+        TaggedBar.IsOpen = true;
+        ShowDetails();
+    }
 
     private void OnUsuallyClick(object sender, RoutedEventArgs e) => PickUsual(ReferenceEquals(sender, UsuallyShared) ? Tags.Shared : Tags.Private);
 

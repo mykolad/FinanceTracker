@@ -25,6 +25,7 @@
                                 <TextBlock Text="Add payments" />
                             </StackPanel>
                         </Button>
+                        <DropDownButton x:Name="KindButton" Background="Transparent" BorderBrush="Transparent" ToolTipService.ToolTip="The kind of shared that the shared payments of this event are" />
                         <Button x:Name="RenameButton" Content="Rename" Background="Transparent" BorderBrush="Transparent" Click="OnRename" />
                         <Button x:Name="MergeButton" Content="Merge into…" Background="Transparent" BorderBrush="Transparent" Click="OnMerge" />
                         <Button x:Name="DeleteButton" Background="Transparent" BorderBrush="Transparent" Click="OnDelete" AutomationProperties.Name="Delete">

@@ -189,6 +189,21 @@ public class SharingTests
     }
 
     [Fact]
+    public void Months_at_different_ratios_are_compared_at_whole_cost()
+    {
+        // The same groceries every month: only the share changed.
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 10).SelectMany(m => new[] { On(m, 1, -300, "SHOP"), On(m, 28, -300, "SHOP") })]);
+        w.SharesCosts = true;
+        w.SetCategoryAndTag(w.Rows.Select(r => r.Id).ToList(), Groceries, Tags.Shared);
+        w.StartSharing("Anna", new Ratio(1, 4));
+        Assert.False(MonthSentences.For(w, new(2026, 9), mine: true).ComparesWhole);
+        w.SetRatio(Sharing.FirstKind, new(2026, 9, 1), new Ratio(3, 4));
+        var said = MonthSentences.For(w, new(2026, 9), mine: true);
+        Assert.True(said.ComparesWhole);
+        Assert.DoesNotContain(said.Sentences, s => s.Kind is SentenceKind.Average or SentenceKind.Extreme);
+    }
+
+    [Fact]
     public void Two_PCs_that_each_start_make_one_ratio()
     {
         using var w = With(hasRatio: false);

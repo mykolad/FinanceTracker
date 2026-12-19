@@ -178,6 +178,9 @@ public sealed partial class Workspace : IDisposable
         return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"));
     }
 
+    /// <summary>Whether the user picked the kind of a payment, so that it isn't just the usual one.</summary>
+    public bool HasChosenKind(string rowId) => Read<string>(Assign, rowId, "kind") is not null;
+
     private static bool IsDay(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     /// <summary>Every transaction, with the whole of shared costs or only the user's share of them.</summary>
