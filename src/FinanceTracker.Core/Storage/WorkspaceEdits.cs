@@ -491,6 +491,13 @@ public sealed partial class Workspace
         return Rows.Where(r => r.Parts.Any(p => p.CategoryId is not null && leaves.Contains(p.CategoryId)));
     }
 
+    /// <summary>What the partner paid for something filed here.</summary>
+    public int PartnerPaymentsUnder(string nodeId)
+    {
+        var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
+        return PartnerPayments.Count(p => p.CategoryId is not null && leaves.Contains(p.CategoryId));
+    }
+
     public IEnumerable<AppRule> RulesUnder(string nodeId)
     {
         var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
@@ -512,6 +519,13 @@ public sealed partial class Workspace
                 yield return Set(Assign, id, "suggestion", New(s.CategoryId) is { } target ? s with { CategoryId = target } : null);
             if (a.Split is { } split && split.Any(l => Goes(l.CategoryId)))
                 yield return Set(Assign, id, "split", split.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList());
+        }
+
+        // What the partner paid, also while sharing is off or where it was deleted and can come back.
+        foreach (var id in _store.Ids(Paid))
+        {
+            if (Read<string>(Paid, id, "category") is { } category && Goes(category))
+                yield return Set(Paid, id, "category", New(category));
         }
 
         foreach (var rule in _rules.Values)
