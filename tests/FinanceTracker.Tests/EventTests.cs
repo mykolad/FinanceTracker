@@ -111,22 +111,21 @@ public class EventTests
         using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"), On(2026, 2, 1, -100m, "ROOMS"));
         var (one, two) = (w.AddEvent("One").Id, w.AddEvent("Two").Id);
         w.SetEvent(["r0"], one);
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, one), new(Takeaway, Tags.Private, -30m, two)]);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)], [one, two]);
         Assert.Equal((70m, 30m), (EventSummary.For(w, one)!.Total, EventSummary.For(w, two)!.Total));
         // The same split offered for the next payment says nothing about an event.
         Assert.All(w.Row(1).Parts, p => Assert.Null(p.EventId));
-        Assert.All(w.Row(1).PastChoices.SelectMany(c => c.Split), l => Assert.Null(l.EventId));
 
         w.TakeOut(["r0"], two);
         Assert.Equal((70m, 0m), (EventSummary.For(w, one)!.Total, EventSummary.For(w, two)!.Total));
         w.SetEvent(["r0"], two);
         Assert.Equal((0m, 100m), (EventSummary.For(w, one)!.Total, EventSummary.For(w, two)!.Total));
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, one), new(Takeaway, Tags.Private, -30m)]);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)], [one, null]);
         Assert.Equal((70m, 0m), (EventSummary.For(w, one)!.Total, EventSummary.For(w, two)!.Total));
         // Whole again, it stays where most of it was.
         w.Join(w.Row(0));
         Assert.Equal([one], w.Row(0).EventIds);
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, two), new(Takeaway, Tags.Private, -30m, two)]);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)], [two, two]);
         w.FileAlike([w.Row(0)], Supermarket, null, forLater: false);
         Assert.Equal([two], w.Row(0).EventIds);
     }
@@ -161,7 +160,7 @@ public class EventTests
     {
         using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
         var (one, two) = (w.AddEvent("One").Id, w.AddEvent("Two").Id);
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, one), new(Takeaway, Tags.Private, -30m)]);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)], [one, null]);
         var merged = w.MergeEvent(one, two);
         Assert.Equal((two, one), (w.Row(0).Parts[0].EventId, w.Row(0).Parts[0].StoredEventId));
         w.Join(w.Row(0));
@@ -172,7 +171,7 @@ public class EventTests
         var deleted = w.DeleteEvent(one);
         // Split while the event is gone, as the dialog does: each line takes over what the row named.
         var named = w.Row(0).Parts[0].StoredEventId;
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, named), new(Takeaway, Tags.Private, -30m, named)]);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)], [named, named]);
         Assert.Empty(w.Row(0).EventIds);
         w.Undo(deleted);
         Assert.Equal([one], w.Row(0).EventIds);
@@ -183,7 +182,7 @@ public class EventTests
     {
         using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
         var (a, b, c, d) = (w.AddEvent("A").Id, w.AddEvent("B").Id, w.AddEvent("C").Id, w.AddEvent("D").Id);
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, a), new(Takeaway, Tags.Private, -30m, b)]);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)], [a, b]);
         var first = w.SetEvent(["r0"], c);
         var second = w.SetEvent(["r0"], d);
         w.Undo(first);
@@ -193,19 +192,55 @@ public class EventTests
     }
 
     [Fact]
-    public void Taking_a_line_out_does_not_hand_it_to_the_event_of_the_row()
+    public void The_split_and_its_events_are_undone_apart()
     {
-        // As two PCs can leave it: one put the row in an event, the other its lines.
+        using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
+        var (_, id) = w.AddEvent("Trip");
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)]);
+        var added = w.SetEvent(["r0"], id);
+        var filed = w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -60m), new(Takeaway, Tags.Private, -40m)]);
+        w.Undo(added);
+        Assert.Empty(w.Row(0).EventIds);
+        Assert.Equal(-60m, w.Row(0).Parts[0].Amount);
+        w.SetEvent(["r0"], id);
+        w.Undo(filed);
+        Assert.Equal((-70m, id), (w.Row(0).Parts[0].Amount, w.Row(0).Parts[0].EventId));
+    }
+
+    [Fact]
+    public void Lines_changed_on_another_PC_keep_only_an_event_that_all_of_them_had()
+    {
+        Assert.Equal(["a", null], Enumerable.Range(0, 2).Select(i => new EventNames(["a", null]).Of(i, 2)));
+        Assert.Null(new EventNames(["a", null]).Of(0, 3));
+        Assert.Equal("a", new EventNames(["a"]).Of(2, 3));
+        Assert.Null(EventNames.None.Of(0, 1));
+    }
+
+    [Fact]
+    public void A_split_from_before_decision_times_stays_as_old_when_it_gets_an_event()
+    {
+        using var store = new StateStore(":memory:");
+        var stamp = $"{1000:D15}-00000-older";
+        TestWorkspace.Add(new Workspace(store), On(2026, 1, 1, -100m, "ROOMS"));
+        store.Apply([new Change("assign", "r0", "split", $$"""[{"categoryId":"{{Restaurant}}","tag":"Shared","amount":-70},{"categoryId":"{{Takeaway}}","tag":"Private","amount":-30}]""", stamp)]);
+        using var opened = new Workspace(store);
+        Assert.Equal(stamp, opened.Row(0).DecidedAt);
+        opened.SetEvent(["r0"], opened.AddEvent("Trip").Id);
+        using var again = new Workspace(store);
+        Assert.Equal((stamp, 1), (again.Row(0).DecidedAt, again.Row(0).EventIds.Count));
+    }
+
+    [Fact]
+    public void Undoing_a_rename_leaves_a_later_one_from_another_PC()
+    {
         using var store = new StateStore(":memory:");
         using var w = new Workspace(store);
-        TestWorkspace.Add(w, On(2026, 1, 1, -100m, "ROOMS"));
-        var (line, row) = (w.AddEvent("Line").Id, w.AddEvent("Row").Id);
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, line), new(Takeaway, Tags.Private, -30m)]);
-        store.Apply([new Change("assign", "r0", "event", $"\"{row}\"", $"{DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds():D15}-00000-other")]);
-        using var both = new Workspace(store);
-        Assert.Equal([line, row], both.Row(0).EventIds);
-        both.TakeOut(["r0"], line);
-        Assert.Equal([null, row], both.Row(0).Parts.Select(p => p.EventId));
+        var (_, id) = w.AddEvent("Trip");
+        var renamed = w.RenameEvent(id, "Croatia");
+        store.Apply([new Change("event", id, "name", "\"Croatia 2026\"", $"{DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds():D15}-00000-other")]);
+        w.Undo(renamed);
+        using var again = new Workspace(store);
+        Assert.Equal("Croatia 2026", again.Events.Find(id)!.Name);
     }
 
     [Fact]
@@ -215,9 +250,9 @@ public class EventTests
         var (_, id) = w.AddEvent("Trip");
         w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)]);
         var decided = w.Row(0).DecidedAt;
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m, id), new(Takeaway, Tags.Private, -30m)]);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)], [id, null]);
         Assert.Equal((decided, 70m), (w.Row(0).DecidedAt, EventSummary.For(w, id)!.Total));
-        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -60m, id), new(Takeaway, Tags.Private, -40m)]);
+        w.Split(w.Row(0), [new(Restaurant, Tags.Shared, -60m), new(Takeaway, Tags.Private, -40m)], [id, null]);
         Assert.NotEqual(decided, w.Row(0).DecidedAt);
     }
 
@@ -272,7 +307,7 @@ public class EventTests
     {
         const string line = """{"categoryId":"x","tag":"Shared","amount":-5,"mood":"good"}""";
         var read = System.Text.Json.JsonSerializer.Deserialize<SplitLine>(line, System.Text.Json.JsonSerializerOptions.Web)!;
-        Assert.Contains("\"mood\":\"good\"", System.Text.Json.JsonSerializer.Serialize(read with { EventId = "e" }, System.Text.Json.JsonSerializerOptions.Web));
+        Assert.Contains("\"mood\":\"good\"", System.Text.Json.JsonSerializer.Serialize(read with { Tag = "Private" }, System.Text.Json.JsonSerializerOptions.Web));
     }
 
     [Fact]

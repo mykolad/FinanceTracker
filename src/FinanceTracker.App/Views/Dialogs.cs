@@ -260,11 +260,10 @@ internal static class RowDialogs
                         : l.Saved is { } before ? before.Tag : row.IsUserTag ? row.Tag : (string)l.Tag.SelectedItem;
                     return (l.Saved ?? new SplitLine(null, null, 0)) with
                     {
-                        CategoryId = l.Category.SelectedId, Tag = tag, Amount = amount * sign, 
-                        // Left as it was, it stays as stored: an event that was deleted or merged can come back with an undo.
-                        EventId = l.Event.SelectedIndex == l.EventWas ? l.StoredEvent : l.Event.SelectedIndex > 0 ? events[l.Event.SelectedIndex - 1].Id : null,
+                        CategoryId = l.Category.SelectedId, Tag = tag, Amount = amount * sign,
                     };
-                }).ToList());
+                // Left as it was, it stays as stored: an event that was deleted or merged can come back with an undo.
+                }).ToList(), lines.Select(l => l.Event.SelectedIndex == l.EventWas ? l.StoredEvent : l.Event.SelectedIndex > 0 ? events[l.Event.SelectedIndex - 1].Id : null).ToList());
                 return true;
             case ContentDialogResult.Secondary:
                 workspace.Join(row);

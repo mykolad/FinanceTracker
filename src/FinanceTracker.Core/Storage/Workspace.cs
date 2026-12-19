@@ -21,7 +21,7 @@ public sealed class UndoStep
     /// <summary>The stamps of the other entries that were written.</summary>
     internal Dictionary<Entry, string> Written { get; } = [];
 
-    /// <summary>What was written to the fields of rows.</summary>
+    /// <summary>What was written to the fields of rows and events.</summary>
     internal Dictionary<Entry, string?> Values { get; } = [];
 
     /// <summary>The bank rows it wrote, new ones and ones it put right.</summary>
@@ -306,7 +306,7 @@ public sealed partial class Workspace : IDisposable
             undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
         }
         var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
-        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind == Assign && !keepsPlace(c.Entry)))
+        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is Assign or Event && !keepsPlace(c.Entry)))
             undo.Values[entry] = value;
         foreach (var change in written)
             (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
@@ -345,7 +345,7 @@ public sealed partial class Workspace : IDisposable
         // So does a bank row that another import has brought in again, with a balance that was put right.
         bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx or Import && step.Written.TryGetValue(entry, out stamp)))
             || _store.StampOf(entry) == stamp;
-        // Or a field of a row that says something else by now, such as a tag from another PC. By value, as undoing a
+        // Or a field of a row or an event that says something else by now, such as a tag from another PC. By value, as undoing a
         // later edit brings this one's back under a new stamp.
         bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
         // A rule that a newer version of the app has added something to since stays as it is, too. Without what this
@@ -384,7 +384,7 @@ public sealed partial class Workspace : IDisposable
     {
         var added = step.Previous.Where(p => p.Entry.Kind is Node or Event && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
         bool Is(string? id) => id is not null && added.Contains(id);
-        return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId) || Is(l.EventId)) == true || Is(a.Event))
+        return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId)) == true || a.Events.All.Any(Is))
             || _events.Values.Any(e => Is(e.Into) && !added.Contains(e.Id))
             || _rules.Values.Any(r => Is(r.CategoryId) || r.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(Is)))
             || _nodes.Values.Any(n => Is(n.ParentId) && !added.Contains(n.Id));
@@ -454,7 +454,13 @@ public sealed partial class Workspace : IDisposable
             NotTransfer = Value<bool?>("notTransfer") == true,
             Suggestion = Value<Suggestion>("suggestion"),
             Split = Value<List<SplitLine>>("split"),
-            Event = Value<string>("event"),
+            // One for the row, or a list with one for each line.
+            Events = Value<JsonElement?>("event") switch
+            {
+                { ValueKind: JsonValueKind.String } one => new EventNames([one.GetString()]),
+                { ValueKind: JsonValueKind.Array } lines => new EventNames(lines.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null).ToList()),
+                _ => EventNames.None,
+            },
             DecidedAt = Value<string>(DecidedAt) ?? "",
         };
     }

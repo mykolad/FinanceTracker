@@ -98,7 +98,7 @@ public static class LedgerBuilder
             IsUserTag = row.IsUserTag,
             Suggestion = row.Suggestion,
             Split = keepsRow ? [] : best.Split,
-            StoredEventId = row.StoredEventId,
+            Events = row.Events,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
@@ -178,7 +178,7 @@ public static class LedgerBuilder
             IsReviewed = assignment.Reviewed,
             Suggestion = assignment.Suggestion,
             Split = split,
-            StoredEventId = assignment.Event,
+            Events = assignment.Events,
             LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
         };
@@ -186,20 +186,17 @@ public static class LedgerBuilder
         return row;
     }
 
-    private static List<LedgerPart> PartsOf(LedgerRow row, LedgerInput input) => row.IsSplit ? row.Split.Select(l => Part(row, l, input)).ToList()
-        : [new LedgerPart(row, row.CategoryId, row.SectionId, row.Tag, row.Tx.Amount, EventOf(row.SectionId, row.StoredEventId, input)) { StoredEventId = row.StoredEventId }];
+    private static List<LedgerPart> PartsOf(LedgerRow row, LedgerInput input) => row.IsSplit ? row.Split.Select((l, i) => Part(row, l, row.Events.Of(i, row.Split.Count), input)).ToList()
+        : [new LedgerPart(row, row.CategoryId, row.SectionId, row.Tag, row.Tx.Amount, EventOf(row.SectionId, row.Events.Of(0, 1), input)) { StoredEventId = row.Events.Of(0, 1) }];
 
     private static string? EventOf(string? sectionId, string? stored, LedgerInput input) => sectionId == CategoryTree.Transfers ? null : input.Events.Resolve(stored);
 
-    private static LedgerPart Part(LedgerRow row, SplitLine line, LedgerInput input)
+    private static LedgerPart Part(LedgerRow row, SplitLine line, string? stored, LedgerInput input)
     {
         var tree = input.Tree;
         var leaf = tree.Leaf(line.CategoryId)?.Id;
         var section = leaf is null ? null : tree.SectionOf(leaf);
-        return new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount, EventOf(section, line.EventId ?? row.StoredEventId, input))
-        {
-            StoredEventId = line.EventId ?? row.StoredEventId,
-        };
+        return new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored };
     }
 
     /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none.</summary>
