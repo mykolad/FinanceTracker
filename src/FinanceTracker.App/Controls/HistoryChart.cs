@@ -8,7 +8,8 @@ using Microsoft.UI.Xaml.Shapes;
 namespace FinanceTracker.App.Controls;
 
 /// <summary>A column of the chart: money in, when there is any to show, next to money spent.</summary>
-internal sealed record ChartColumn(string Label, string SubLabel, string Spoken, decimal? Income, SpendingSplit Spending, bool HasData, Action Pick);
+/// <param name="Spending">Without what was for events, which is drawn on top of it.</param>
+internal sealed record ChartColumn(string Label, string SubLabel, string Spoken, decimal? Income, SpendingSplit Spending, decimal Events, bool HasData, Action Pick);
 
 /// <summary>
 /// Bars over time. Each column is a button, so the keyboard and Narrator reach every figure. One of them can be
@@ -32,7 +33,7 @@ public sealed partial class HistoryChart : UserControl
 
     internal void Show(IReadOnlyList<ChartColumn> columns)
     {
-        var top = RoundUp(columns.Max(c => Math.Max(c.Income ?? 0, Positive(c.Spending.Shared) + Positive(c.Spending.Private) + Positive(c.Spending.Untagged))));
+        var top = RoundUp(columns.Max(c => Math.Max(c.Income ?? 0, Positive(c.Spending.Shared) + Positive(c.Spending.Private) + Positive(c.Spending.Untagged) + Positive(c.Events))));
         var root = new Grid { ColumnSpacing = 10 };
         root.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         root.ColumnDefinitions.Add(new ColumnDefinition());
@@ -78,7 +79,7 @@ public sealed partial class HistoryChart : UserControl
             plot.ColumnDefinitions.Add(new ColumnDefinition());
             plot.Children.Add(Stack(top, (income, "IncomeBarStyle")));
         }
-        var spending = Stack(top, (column.Spending.Untagged, "UntaggedBarStyle"), (column.Spending.Private, "PrivateBarStyle"), (column.Spending.Shared, AppServices.Workspace.SharesCosts ? "SharedBarStyle" : "SpendBarStyle"));
+        var spending = Stack(top, (column.Events, null), (column.Spending.Untagged, "UntaggedBarStyle"), (column.Spending.Private, "PrivateBarStyle"), (column.Spending.Shared, AppServices.Workspace.SharesCosts ? "SharedBarStyle" : "SpendBarStyle"));
         Grid.SetColumn(spending, plot.ColumnDefinitions.Count);
         plot.ColumnDefinitions.Add(new ColumnDefinition());
         plot.Children.Add(spending);
@@ -103,14 +104,14 @@ public sealed partial class HistoryChart : UserControl
         return button;
     }
 
-    // Parts on top of each other, the last one lowest. What came out ahead on refunds has no bar.
-    private static Grid Stack(decimal top, params (decimal Amount, string Style)[] parts)
+    // Parts on top of each other, the last one lowest. One without a style is striped. What came out ahead on refunds has no bar.
+    private static Grid Stack(decimal top, params (decimal Amount, string? Style)[] parts)
     {
         var grid = new Grid();
         grid.RowDefinitions.Add(new RowDefinition { Height = Star(top - parts.Sum(p => Positive(p.Amount))) });
         foreach (var (amount, style) in parts)
         {
-            var bar = new Rectangle { Style = Ui.Style(style) };
+            FrameworkElement bar = style is null ? new HatchedBar() : new Rectangle { Style = Ui.Style(style) };
             Grid.SetRow(bar, grid.RowDefinitions.Count);
             grid.RowDefinitions.Add(new RowDefinition { Height = Star(Positive(amount)) });
             grid.Children.Add(bar);

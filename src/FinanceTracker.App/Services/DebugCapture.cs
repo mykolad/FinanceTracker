@@ -41,6 +41,9 @@ internal static class DebugCapture
                 window.Go(step[1]);
                 await Task.Delay(700);
                 break;
+            case "month":
+                AppServices.Month = Ledger.YearMonth.Parse(step[1]);
+                break;
             case "theme":
                 AppServices.Workspace.SetLocal("theme", step[1]);
                 window.ApplyTheme();

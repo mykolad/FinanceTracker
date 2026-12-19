@@ -63,6 +63,8 @@ public sealed class GroupHeader
     public string SharedTip { get; init; } = "";
     public string PrivateTip { get; init; } = "";
     public string ConfirmTip { get; init; } = "";
+    public string EventLabel { get; init; } = "";
+    public string EventTip { get; init; } = "";
 
     public Visibility HasMore => Ui.Show(More != "");
     public Visibility CanClear => Ui.Show(HasTicks);
@@ -151,6 +153,13 @@ public sealed partial class ReviewRow : ObservableObject
         var counterparty = Row.Tx.Counterparty == Row.Tx.Description ? Row.Tx.BankCategory : Row.Tx.Counterparty;
         return isNarrow ? string.Join(" · ", new[] { counterparty, Account }.Where(t => t != "")) : counterparty;
     }
+
+    // -------------------------------------------------------------------- events
+
+    /// <summary>The events it is in: one, unless the lines of a split are in different ones.</summary>
+    public string EventName => EventDialogs.Names(Row);
+    public Visibility HasEvent => Ui.Show(Row.EventIds.Count > 0);
+    public string EventTip => Row.EventIds.Count == 0 ? "" : Row.EventIds.Count == 1 ? $"Part of the event {EventName}. Open the event." : $"Parts of it are in {EventName}. Open the first.";
 
     // ------------------------------------------------------------ classification
 

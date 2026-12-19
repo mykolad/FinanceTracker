@@ -64,6 +64,33 @@
                 <Setter Property="RadiusX" Value="2" />
                 <Setter Property="RadiusY" Value="2" />
             </Style>
+            <!-- What belongs to an event, or stands out in one. -->
+            <Style x:Key="EventBarStyle" TargetType="Rectangle">
+                <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="RadiusX" Value="2" />
+                <Setter Property="RadiusY" Value="2" />
+            </Style>
+            <!-- The two parts of a striped bar (HatchedBar). -->
+            <Style x:Key="EventGroundStyle" TargetType="Rectangle">
+                <Setter Property="Fill" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="Opacity" Value="0.25" />
+                <Setter Property="RadiusX" Value="2" />
+                <Setter Property="RadiusY" Value="2" />
+            </Style>
+            <Style x:Key="EventStripesStyle" TargetType="Path">
+                <Setter Property="Stroke" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                <Setter Property="StrokeThickness" Value="2" />
+            </Style>
+            <Style x:Key="SpendGroundStyle" TargetType="Rectangle">
+                <Setter Property="Fill" Value="{ThemeResource SpendBrush}" />
+                <Setter Property="Opacity" Value="0.35" />
+                <Setter Property="RadiusX" Value="2" />
+                <Setter Property="RadiusY" Value="2" />
+            </Style>
+            <Style x:Key="SpendStripesStyle" TargetType="Path">
+                <Setter Property="Stroke" Value="{ThemeResource SpendBrush}" />
+                <Setter Property="StrokeThickness" Value="2" />
+            </Style>
             <Style x:Key="GrowSoftBarStyle" TargetType="Rectangle">
                 <Setter Property="Fill" Value="{ThemeResource GrowSoftBrush}" />
                 <Setter Property="RadiusX" Value="2" />
@@ -288,6 +315,9 @@
                 <Setter Property="BorderBrush" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="0,0,0,1" />
                 <Setter Property="Background" Value="Transparent" />
+            </Style>
+            <Style x:Key="GroupRowStyle" TargetType="Border" BasedOn="{StaticResource RowStyle}">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}" />
             </Style>
             <Style x:Key="CautionRowStyle" TargetType="Border" BasedOn="{StaticResource RowStyle}">
                 <Setter Property="Background" Value="{ThemeResource SystemFillColorCautionBackgroundBrush}" />

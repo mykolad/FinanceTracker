@@ -34,6 +34,9 @@ public sealed class MonthSummary
 
     public required SpendingLine SpendingByCategory { get; init; }
 
+    /// <summary>How much of the spending belongs to events.</summary>
+    public EventShare Events => EventShare.Of(SpendingByCategory.Parts);
+
     public required decimal PocketTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }

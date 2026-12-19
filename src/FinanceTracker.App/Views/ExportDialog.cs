@@ -110,10 +110,10 @@ internal static class ExportDialog
 
     private static async Task<bool> WriteAsync(YearMonth month, string path)
     {
-        var (rows, tree) = (AppServices.Workspace.Rows, AppServices.Workspace.Tree);
+        var (rows, tree, events) = (AppServices.Workspace.Rows, AppServices.Workspace.Tree, AppServices.Workspace.Events);
         try
         {
-            await Task.Run(() => MonthExport.Write(path, rows, tree, month));
+            await Task.Run(() => MonthExport.Write(path, rows, tree, month, events));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

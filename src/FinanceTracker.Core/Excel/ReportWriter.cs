@@ -35,6 +35,7 @@ public sealed class ReportWriter
     private const int ColRule = 15;         // O
     private const int ColTagRule = 16;      // P
     private const int ColNotes = 17;        // Q
+    private const int ColEvent = 18;        // R
 
     // Two transaction sheets, not one. Transfers are mostly machine-matched
     // noise (160+ pocket legs in a typical month) and drown the rows that
@@ -198,7 +199,7 @@ public sealed class ReportWriter
         [
             "Date", "Month", "Bank", "Account", "Description", "Counterparty",
             "Amount", "Currency", "Category path", "Section", "Category", "Subcategory",
-            "Tag", "Transfer", "Rule", "Tag rule", "Notes"
+            "Tag", "Transfer", "Rule", "Tag rule", "Notes", "Event"
         ];
 
         for (var i = 0; i < headers.Length; i++)
@@ -241,6 +242,7 @@ public sealed class ReportWriter
             ws.Cell(row, ColTransfer).Value = tx.Transfer;
             ws.Cell(row, ColRule).Value = tx.MatchedRule;
             ws.Cell(row, ColTagRule).Value = tx.MatchedTagRule;
+            ws.Cell(row, ColEvent).Value = tx.Event;
             row++;
         }
 
@@ -291,6 +293,7 @@ public sealed class ReportWriter
         ws.Column(ColRule).Width = 22;
         ws.Column(ColTagRule).Width = 22;
         ws.Column(ColNotes).Width = 30;
+        ws.Column(ColEvent).Width = 22;
         ws.Columns(ColDate, ColBank).AdjustToContents();
 
         // Rule / Tag rule explain why a row was filed where it was - diagnostics,
@@ -329,7 +332,7 @@ public sealed class ReportWriter
 
     private static void HighlightUncategorized(IXLWorksheet ws, int lastRow)
     {
-        ws.Range(2, 1, lastRow, ColNotes)
+        ws.Range(2, 1, lastRow, ColEvent)
             .AddConditionalFormat()
             .WhenIsTrue($"=AND($A2<>\"\",${L(ColCategory)}2=\"{Categorizer.UncategorizedCategory}\")")
             .Fill.SetBackgroundColor(XLColor.FromHtml("#FFF2CC"));

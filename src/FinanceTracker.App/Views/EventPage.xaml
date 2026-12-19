@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Page
+    x:Class="FinanceTracker.App.Views.EventPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FinanceTracker.App.Controls"
+    SizeChanged="OnSizeChanged">
+    <Grid>
+        <ScrollViewer x:Name="Body">
+            <StackPanel Padding="24,16,24,20" Spacing="12">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="2">
+                        <HyperlinkButton Content="Events" Style="{StaticResource LinkStyle}" FontSize="12" Margin="-4,0,0,0" Click="OnEvents" />
+                        <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
+                        <Button x:Name="AddButton" Click="OnAdd">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE710;" FontSize="12" />
+                                <TextBlock Text="Add payments" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="RenameButton" Content="Rename" Background="Transparent" BorderBrush="Transparent" Click="OnRename" />
+                        <Button x:Name="MergeButton" Content="Merge into…" Background="Transparent" BorderBrush="Transparent" Click="OnMerge" />
+                        <Button x:Name="DeleteButton" Background="Transparent" BorderBrush="Transparent" Click="OnDelete" AutomationProperties.Name="Delete">
+                            <TextBlock Text="Delete" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <controls:DoneBar x:Name="Done" />
+
+                <StackPanel x:Name="Figures" Spacing="12">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="2*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource CardStyle}" Padding="18,16">
+                            <StackPanel x:Name="TotalCard" Spacing="8" />
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource CardStyle}" Padding="18,16">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="Dates, from its payments" Style="{StaticResource MutedCaptionStyle}" />
+                                <Grid x:Name="Dates" ColumnSpacing="16" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Grid x:Name="Charts" ColumnSpacing="12" RowSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="3*" />
+                            <ColumnDefinition x:Name="CategoryColumn" Width="2*" MinWidth="460" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Border x:Name="MonthCard" Style="{StaticResource CardStyle}" Padding="18,16">
+                            <StackPanel Spacing="10">
+                                <Grid>
+                                    <TextBlock Text="Month by month" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                    <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Right">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Rectangle Width="10" Height="10" Style="{StaticResource EventBarStyle}" />
+                                            <TextBlock Text="Busiest month" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <StackPanel x:Name="BackLegend" Orientation="Horizontal" Spacing="6">
+                                            <Rectangle Width="10" Height="10" Style="{StaticResource IncomeBarStyle}" />
+                                            <TextBlock Text="Money back" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid x:Name="Months" />
+                            </StackPanel>
+                        </Border>
+                        <Border x:Name="CategoryCard" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="0,14,0,6" VerticalAlignment="Top">
+                            <StackPanel>
+                                <TextBlock Text="By category" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="16,0,16,6" />
+                                <StackPanel x:Name="Categories" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <Border Style="{StaticResource CardStyle}">
+                        <StackPanel>
+                            <Grid Padding="16,14,16,10">
+                                <TextBlock Text="Payments" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="Oldest first. Taking a payment out keeps its category and month." Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" />
+                            </Grid>
+                            <StackPanel x:Name="Payments" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <Border x:Name="NoPayments" Style="{StaticResource CardStyle}" Padding="32,40">
+                    <StackPanel HorizontalAlignment="Center" Spacing="10">
+                        <TextBlock Text="No payments yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Find them by date or by merchant, or tick them in Review and choose Add to event…" Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Center" />
+                        <Button Content="Add payments" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAdd" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Deleted or merged, here or on another PC, while this was kept to come back to. -->
+        <StackPanel x:Name="Gone" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="12">
+            <TextBlock Text="This event is gone" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
+            <Button Content="See all events" HorizontalAlignment="Center" Click="OnEvents" />
+        </StackPanel>
+    </Grid>
+</Page>

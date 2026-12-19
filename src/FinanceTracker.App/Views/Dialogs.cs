@@ -147,7 +147,7 @@ internal static class CategoryDialogs
 internal static class RowDialogs
 {
     /// <param name="Saved">The line as it was saved before, when the split is being changed.</param>
-    private sealed record Line(Grid View, CategoryButton Category, ComboBox Tag, TextBox Amount, SplitLine? Saved);
+    private sealed record Line(Grid View, CategoryButton Category, ComboBox Tag, ComboBox Event, TextBox Amount, SplitLine? Saved, int EventWas, string? StoredEvent);
 
     /// <summary>Splits a transaction into lines that add up to it. True when it was changed.</summary>
     public static async Task<bool> SplitAsync(LedgerRow row)
@@ -160,6 +160,9 @@ internal static class RowDialogs
         var list = new StackPanel { Spacing = 8 };
         var status = new InfoBar { IsOpen = true, IsClosable = false };
         var dialog = Ui.Dialog("Split transaction", null!, "Split");
+        // Each line can be in an event of its own. Without any there is nothing to choose.
+        var events = workspace.Events.All;
+        string[] eventNames = ["No event", .. events.Select(e => e.Name)];
 
         void Check()
         {
@@ -176,10 +179,12 @@ internal static class RowDialogs
             dialog.IsPrimaryButtonEnabled = left == 0 && isComplete && lines.Count > 1;
         }
 
-        void Add(string? categoryId, string? tag, decimal? amount, SplitLine? saved = null)
+        void Add(string? categoryId, string? tag, decimal? amount, LedgerPart part, SplitLine? saved = null)
         {
             var category = new CategoryButton { SelectedId = categoryId, HorizontalAlignment = HorizontalAlignment.Stretch };
             var tags = new ComboBox { ItemsSource = new[] { Tags.Shared, Tags.Private }, SelectedItem = tag ?? Tags.Shared, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var inEvent = new ComboBox { ItemsSource = eventNames, SelectedIndex = events.ToList().FindIndex(e => e.Id == part.EventId) + 1, HorizontalAlignment = HorizontalAlignment.Stretch, Visibility = Ui.Show(events.Count > 0) };
+            AutomationProperties.SetName(inEvent, "Event");
             var box = new TextBox { Text = amount is { } a ? Money.ForBox(a) : "", PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
             var remove = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = "", FontSize = 12 } };
             AutomationProperties.SetName(tags, "Tag");
@@ -187,13 +192,13 @@ internal static class RowDialogs
             AutomationProperties.SetName(box, "Amount");
             AutomationProperties.SetName(remove, "Remove line");
             var view = Columns();
-            FrameworkElement[] cells = [category, tags, box, remove];
+            FrameworkElement[] cells = [category, tags, inEvent, box, remove];
             for (var i = 0; i < cells.Length; i++)
             {
                 Grid.SetColumn(cells[i], i);
                 view.Children.Add(cells[i]);
             }
-            var line = new Line(view, category, tags, box, saved);
+            var line = new Line(view, category, tags, inEvent, box, saved, inEvent.SelectedIndex, part.StoredEventId);
             lines.Add(line);
             list.Children.Add(view);
             box.TextChanged += (_, _) => Check();
@@ -213,35 +218,35 @@ internal static class RowDialogs
         }
 
         var head = Columns();
-        string[] titles = ["Category", workspace.SharesCosts ? "Tag" : "", $"Amount ({row.Tx.Currency})"];
+        string[] titles = ["Category", workspace.SharesCosts ? "Tag" : "", events.Count > 0 ? "Event" : "", $"Amount ({row.Tx.Currency})"];
         for (var i = 0; i < titles.Length; i++)
         {
             var title = Ui.Text(titles[i], "MutedCaptionStyle");
-            title.HorizontalAlignment = i == 2 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            title.HorizontalAlignment = i == 3 ? HorizontalAlignment.Right : HorizontalAlignment.Left;
             Grid.SetColumn(title, i);
             head.Children.Add(title);
         }
         var addLine = new HyperlinkButton { Content = "Add line", Style = Ui.Style("LinkStyle") };
-        addLine.Click += (_, _) => { Add(null, row.Tag, null); Check(); };
+        addLine.Click += (_, _) => { Add(null, row.Tag, null, row.Parts[0]); Check(); };
 
         if (row.IsSplit)
         {
-            foreach (var line in row.Split)
-                Add(line.CategoryId, line.Tag, line.Amount * sign, line);
+            foreach (var (line, i) in row.Split.Select((l, i) => (l, i)))
+                Add(line.CategoryId, line.Tag, line.Amount * sign, row.Parts[i], line);
             dialog.SecondaryButtonText = "Remove split";
         }
         else
         {
-            Add(row.CategoryId, row.Tag, Math.Abs(total));
-            Add(null, row.Tag, null);
+            Add(row.CategoryId, row.Tag, Math.Abs(total), row.Parts[0]);
+            Add(null, row.Tag, null, row.Parts[0]);
         }
         dialog.Content = new StackPanel
         {
             Spacing = 10,
-            Width = 560,
+            Width = events.Count > 0 ? 680 : 560,
             Children = { Ui.Text($"{row.Tx.Description} · {Ui.ShortDate(row.Tx.Date)} · {Money.Format(total, row.Tx.Currency)}", "MutedTextStyle"), head, list, addLine, status },
         };
-        dialog.Resources["ContentDialogMaxWidth"] = 680.0;
+        dialog.Resources["ContentDialogMaxWidth"] = events.Count > 0 ? 780.0 : 680.0;
         Check();
 
         switch (await Ui.ShowAsync(dialog))
@@ -253,8 +258,12 @@ internal static class RowDialogs
                     // While tags are hidden the user can't see one change, so a line keeps its own, or the one the user gave the row.
                     var tag = workspace.SharesCosts ? (string)l.Tag.SelectedItem
                         : l.Saved is { } before ? before.Tag : row.IsUserTag ? row.Tag : (string)l.Tag.SelectedItem;
-                    return new SplitLine(l.Category.SelectedId, tag, amount * sign);
-                }).ToList());
+                    return (l.Saved ?? new SplitLine(null, null, 0)) with
+                    {
+                        CategoryId = l.Category.SelectedId, Tag = tag, Amount = amount * sign,
+                    };
+                // Left as it was, it stays as stored: an event that was deleted or merged can come back with an undo.
+                }).ToList(), lines.Select(l => l.Event.SelectedIndex == l.EventWas ? l.StoredEvent : l.Event.SelectedIndex > 0 ? events[l.Event.SelectedIndex - 1].Id : null).ToList());
                 return true;
             case ContentDialogResult.Secondary:
                 workspace.Join(row);
@@ -263,12 +272,12 @@ internal static class RowDialogs
                 return false;
         }
 
-        static Grid Columns() => new()
+        Grid Columns() => new()
         {
             ColumnSpacing = 8,
             ColumnDefinitions =
             {
-                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(AppServices.Workspace.SharesCosts ? 110 : 0) },
+                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(AppServices.Workspace.SharesCosts ? 110 : 0) }, new ColumnDefinition { Width = new GridLength(events.Count > 0 ? 150 : 0) },
                 new ColumnDefinition { Width = new GridLength(110) }, new ColumnDefinition { Width = new GridLength(32) },
             },
         };

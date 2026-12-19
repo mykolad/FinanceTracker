@@ -12,6 +12,7 @@
                     <TextBlock Text="{x:Bind Label}" Style="{StaticResource MutedCaptionStyle}" />
                     <TextBlock Text="{x:Bind Value}" Style="{x:Bind ValueStyle}" />
                     <TextBlock Text="{x:Bind Average}" Style="{StaticResource MutedCaptionStyle}" />
+                    <TextBlock Text="{x:Bind Events}" Style="{StaticResource MutedCaptionStyle}" Visibility="{x:Bind HasEvents}" />
                     <TextBlock Text="{x:Bind Change}" Style="{StaticResource MutedCaptionStyle}" Visibility="{x:Bind HasChange}" />
                 </StackPanel>
             </Border>
@@ -26,6 +27,7 @@
                         <ColumnDefinition Width="5*" />
                         <ColumnDefinition Width="110" />
                         <ColumnDefinition Width="110" />
+                        <ColumnDefinition Width="{x:Bind EventsWidth}" />
                         <ColumnDefinition Width="140" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="{x:Bind Indent}" VerticalAlignment="Center">
@@ -35,7 +37,8 @@
                     <controls:TrendBars Grid.Column="1" Values="{x:Bind Trend}" IsTabStop="False" />
                     <TextBlock Grid.Column="2" Text="{x:Bind Average}" Style="{StaticResource MutedFigureStyle}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="3" Text="{x:Bind Total}" Style="{x:Bind TotalStyle}" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="4" Text="{x:Bind Change}" Style="{StaticResource MutedFigureStyle}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="4" Text="{x:Bind InEvents}" Style="{StaticResource MutedFigureStyle}" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind EventsTip}" />
+                    <TextBlock Grid.Column="5" Text="{x:Bind Change}" Style="{StaticResource MutedFigureStyle}" VerticalAlignment="Center" />
                 </Grid>
             </Button>
         </DataTemplate>
@@ -90,7 +93,9 @@
 
         <Grid Padding="24,20,24,12" ColumnSpacing="12">
             <Grid.ColumnDefinitions>
+                <!-- The title, the switch for events, whose spending, and which months. -->
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -98,14 +103,15 @@
                 <TextBlock Text="History" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
             </StackPanel>
-            <Border x:Name="TagChoice" Grid.Column="1" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Bottom">
+            <ToggleSwitch x:Name="LeaveOut" Grid.Column="1" OnContent="Leave out events" OffContent="Leave out events" MinWidth="0" VerticalAlignment="Bottom" Toggled="OnLeaveOut" AutomationProperties.Name="Leave out events" />
+            <Border x:Name="TagChoice" Grid.Column="2" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Bottom">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="AllTags" Content="Everything" GroupName="HistoryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
                     <RadioButton x:Name="SharedTag" Content="Shared" GroupName="HistoryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
                     <RadioButton x:Name="PrivateTag" Content="Private" GroupName="HistoryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
                 </StackPanel>
             </Border>
-            <ComboBox x:Name="Ranges" Grid.Column="2" MinWidth="190" VerticalAlignment="Bottom" SelectionChanged="OnRange" AutomationProperties.Name="Range" />
+            <ComboBox x:Name="Ranges" Grid.Column="3" MinWidth="190" VerticalAlignment="Bottom" SelectionChanged="OnRange" AutomationProperties.Name="Range" />
         </Grid>
 
         <ScrollViewer x:Name="Body" Grid.Row="1">
@@ -116,11 +122,23 @@
                     </InfoBar.ActionButton>
                 </InfoBar>
 
-                <ItemsRepeater x:Name="Kpis" ItemTemplate="{StaticResource KpiTemplate}">
-                    <ItemsRepeater.Layout>
-                        <UniformGridLayout MinItemWidth="200" MinColumnSpacing="12" MinRowSpacing="12" ItemsStretch="Fill" MaximumRowsOrColumns="4" />
-                    </ItemsRepeater.Layout>
-                </ItemsRepeater>
+                <!-- A grid, so that the cards are as tall as the one with the longest text. -->
+                <Grid x:Name="Kpis" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                </Grid>
+
+                <Border x:Name="EventsCard" Style="{StaticResource CardStyle}" Padding="18,10">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <FontIcon Glyph="&#xE709;" FontSize="14" />
+                        <TextBlock x:Name="EventsText" VerticalAlignment="Center" />
+                        <StackPanel x:Name="EventLinks" Orientation="Horizontal" Spacing="4" />
+                    </StackPanel>
+                </Border>
 
                 <Border Style="{StaticResource CardStyle}" Padding="18,16">
                     <StackPanel Spacing="12">
@@ -145,6 +163,10 @@
                                 <StackPanel x:Name="UntaggedLegend" Orientation="Horizontal" Spacing="6">
                                     <Rectangle Width="10" Height="10" Style="{StaticResource UntaggedBarStyle}" />
                                     <TextBlock Text="Not tagged" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <StackPanel x:Name="EventsLegend" Orientation="Horizontal" Spacing="6">
+                                    <controls:HatchedBar Width="10" Height="10" />
+                                    <TextBlock Text="Events" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                 </StackPanel>
                             </StackPanel>
                         </Grid>
@@ -177,13 +199,15 @@
                                         <ColumnDefinition Width="5*" />
                                         <ColumnDefinition Width="110" />
                                         <ColumnDefinition Width="110" />
+                                        <ColumnDefinition x:Name="EventsHead" Width="100" />
                                         <ColumnDefinition Width="140" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="Category" Style="{StaticResource ColumnHeadStyle}" />
                                     <TextBlock x:Name="TrendHead" Grid.Column="1" Style="{StaticResource ColumnHeadStyle}" />
                                     <TextBlock x:Name="AverageHead" Grid.Column="2" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                                     <TextBlock Grid.Column="3" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                                    <TextBlock x:Name="ChangeHead" Grid.Column="4" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                    <TextBlock x:Name="EventsHeadText" Grid.Column="4" Text="In events" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                    <TextBlock x:Name="ChangeHead" Grid.Column="5" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                                 </Grid>
                             </Border>
                             <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource LineTemplate}" Padding="0,0,0,8" />
@@ -212,6 +236,7 @@
 
                         <StackPanel x:Name="TransactionTable">
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="16,0,16,8">
+                                <DropDownButton x:Name="EventFilter" FontSize="12" Padding="10,4" ToolTipService.ToolTip="Show the payments of events, or only the others" />
                                 <TextBlock x:Name="FilterText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
                                 <HyperlinkButton x:Name="ClearFilter" Content="Show all" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnClearFilter" />
                             </StackPanel>

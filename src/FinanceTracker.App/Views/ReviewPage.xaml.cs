@@ -39,7 +39,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // With "Group by merchant": all rows of each merchant in view, and the merchants shown in full.
     private Dictionary<string, List<LedgerRow>> _groups = [];
     private readonly HashSet<string> _open = [];
-    private UndoStep? _bulk;
     private bool _isTicking;
 
     public ReviewPage()
@@ -167,7 +166,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private static string SearchText(LedgerRow row) =>
         $"{row.Tx.Description} {row.Tx.Counterparty} {row.Tx.Account} {row.Tx.Reference} {row.PairId} "
         + (row.IsSplit ? string.Join(" ", row.Split.Select(l => Data.Tree.Leaf(l.CategoryId) is { } leaf ? Data.Tree.Path(leaf.Id) : ""))
-            : row.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory);
+            : row.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)
+        + " " + EventDialogs.Names(row);
 
     // The two sides of a transfer one after the other, where the newer of them would be.
     private static List<LedgerRow> PairsTogether(List<LedgerRow> rows)
@@ -220,6 +220,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var ticked = shown.Count(r => r.IsTicked);
             var count = ticked > 0 ? ticked : group.Count;
             var which = $"the {(ticked > 0 ? $"{(count == 1 ? "" : $"{count:N0} ")}ticked {(count == 1 ? "row" : "rows")}" : $"{count:N0} rows of {name}")}";
+            var chosen = ticked > 0 ? shown.Where(r => r.IsTicked).Select(r => r.Row).ToList() : group;
             var isTransfer = group.All(r => r.LikelyTransfer is not null && r.NeedsReview);
             foreach (var row in shown)
                 row.IsAskedInGroup = isTransfer;
@@ -236,6 +237,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 CategoryTip = $"Choose one category for {which}.",
                 SharedTip = $"Mark {which} as Shared.",
                 PrivateTip = $"Mark {which} as Private.",
+                EventLabel = chosen.All(r => r.EventIds.Count > 0) ? "Change event…" : "Add to event…",
+                EventTip = chosen.All(r => r.EventIds.Count > 0) ? $"Move {which} to another event, or take {(count == 1 ? "it" : "them")} out."
+                    : $"Add {which} to an event. {(count == 1 ? "Its category and month stay" : "Their categories and months stay")} the same.",
                 ConfirmTip = $"Files {which} under {Data.Tree.Path(CategoryTree.OwnAccounts)}, so {(count == 1 ? "it is" : "they are")} left out of spending.",
             };
         }
@@ -315,7 +319,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         _open.Clear();
         foreach (var row in _shown.Where(r => r.InfoText != ""))
             row.ClearInfo();
-        BulkBar.IsOpen = false;
+        BulkBar.Close();
         Refresh();
         if (_shown.Count > 0)
             List.ScrollIntoView(_shown[0]);
@@ -497,11 +501,103 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Refresh();
     }
 
-    private void TellAbove(string text, UndoStep undo)
+    private void TellAbove(string text, UndoStep undo, (string, Action)? next = null) => BulkBar.Say(text, undo, next);
+
+    // -------------------------------------------------------------------- events
+
+    private void OnOpenEvent(object sender, RoutedEventArgs e) => OpenEvent(RowOf(sender).Row.EventIds[0]);
+
+    private static void OpenEvent(string id) => App.MainWindow.Go("event", new EventRequest(id));
+
+    private void OnGroupEvent(object sender, RoutedEventArgs e)
     {
-        _bulk = undo;
-        BulkBar.Message = text;
-        BulkBar.IsOpen = true;
+        var first = RowOf(sender);
+        PickEvent((FrameworkElement)sender, EventRows(first), null);
+    }
+
+    // As for the other buttons, but with split rows: all their lines go along.
+    private List<LedgerRow> EventRows(ReviewRow first)
+    {
+        var key = Merchant.GroupKey(first.Row.Tx);
+        var ticked = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).Select(r => r.Row).ToList();
+        return ticked.Count > 0 ? ticked : _groups.GetValueOrDefault(key) ?? [];
+    }
+
+    /// <param name="row">The row itself when it is about just that one.</param>
+    private void PickEvent(FrameworkElement anchor, List<LedgerRow> rows, ReviewRow? row)
+    {
+        var usable = rows.Where(r => r.CanBeInEvent).ToList();
+        EventPicker.Show(anchor, usable, new EventChoices(
+            id => _ = AddToEventAsync(rows, id, null, row),
+            name =>
+            {
+                if (name is null)
+                    App.MainWindow.Go("event.edit", new EventEditRequest(RowIds: usable.Select(r => r.Id).ToList()));
+                else
+                    _ = AddToEventAsync(rows, null, name, row);
+            },
+            id => TakeOut(usable, id, row)));
+    }
+
+    /// <param name="eventId">Null for a new one with the name.</param>
+    private async Task AddToEventAsync(List<LedgerRow> rows, string? eventId, string? newName, ReviewRow? row)
+    {
+        // As they are now: the list of events can have been open for a while, and a sync can have changed any of it.
+        var chosen = rows.Select(r => r.Id).ToHashSet();
+        rows = Data.Rows.Where(r => chosen.Contains(r.Id)).ToList();
+        if (eventId is not null && (eventId = Data.Events.Resolve(eventId)) is null)
+            return;
+        var usable = rows.Where(r => r.CanBeInEvent && !(r.EventIds is [var now] && now == eventId && r.Parts.All(p => p.EventId == now || p.SectionId == CategoryTree.Transfers))).ToList();
+        if (usable.Count == 0)
+            return;
+        var name = Data.Events.Find(eventId)?.Name ?? newName!;
+        if (EventDialogs.InOther(usable, eventId).Count > 0)
+        {
+            if (!await EventDialogs.MayMoveAsync(usable, eventId, name))
+                return;
+        }
+        else if (usable.Count > 1 && !await EventDialogs.MayAddAsync(usable, rows.Count(r => !r.CanBeInEvent), eventId, name))
+        {
+            return;
+        }
+        var ids = usable.Select(r => r.Id).ToHashSet();
+        // It can have been deleted, or the name taken, while the question was open.
+        if (eventId is not null ? (eventId = Data.Events.Resolve(eventId)) is null : Data.Events.NameProblem(name) is not null)
+            return;
+        name = Data.Events.Find(eventId)?.Name ?? name;
+        var (made, id) = eventId is null ? Data.AddEvent(name) : (null, eventId);
+        var undo = Data.SetEvent(ids, id).With(made);
+        Tick(_shown.Where(r => ids.Contains(r.Id)), false);
+        var summary = EventSummary.For(Data, id)!;
+        var holds = $"It now has {EventText.Payments(summary.Payments.Count)}, {EventText.Total(summary)}.";
+        var merchants = usable.Select(NameOf).Distinct().ToList();
+        if (row is not null && _shown.Contains(row))
+            row.Say($"Added to {name}. {holds}", undo);
+        else
+            TellAbove($"Added {(usable.Count == 1 ? usable[0].Tx.Description : merchants is [var one] ? $"{usable.Count:N0} {one} payments" : EventText.Payments(usable.Count))} to {name}. {holds}", undo, ("Open event", () => OpenEvent(id)));
+    }
+
+    private void TakeOut(List<LedgerRow> rows, string eventId, ReviewRow? row)
+    {
+        // The menu can have been open while a sync deleted the event or merged it.
+        if (Data.Events.Find(eventId) is not { Name: var name } now)
+            return;
+        eventId = now.Id;
+        var ids = rows.Select(r => r.Id).ToHashSet();
+        var undo = Data.TakeOut(ids, eventId);
+        Tick(_shown.Where(r => ids.Contains(r.Id)), false);
+        var isLast = EventSummary.For(Data, eventId) is { Payments.Count: 0 };
+        if (row is not null && _shown.Contains(row) && !isLast)
+            row.Say($"Taken out of {name}. It still counts in its category and month.", undo);
+        else
+            TellAbove($"Took {(rows.Count == 1 ? rows[0].Tx.Description : EventText.Payments(rows.Count))} out of {name}. {(rows.Count == 1 ? "It still counts in its category and month." : "They still count in their categories and months.")}"
+                + (isLast ? $" {name} has no payments now." : ""), undo, isLast ? ("Delete event", () => _ = DeleteEmptyAsync(eventId, name)) : null);
+    }
+
+    private async Task DeleteEmptyAsync(string eventId, string name)
+    {
+        if (await EventDialogs.DeleteEmptyAsync(eventId, name) is { } done)
+            TellAbove(done.Text, done.Undo);
     }
 
     // What was just done to one row can usually be done to all of the merchant, and the app learns it from that.
@@ -640,26 +736,40 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     // ------------------------------------------------------------------- row menu
 
-    private void OnMoreClick(object sender, RoutedEventArgs e) => Menu(RowOf(sender)).ShowAt((FrameworkElement)sender);
+    private void OnMoreClick(object sender, RoutedEventArgs e) => Menu(RowOf(sender), (FrameworkElement)sender).ShowAt((FrameworkElement)sender);
 
     private void OnRowContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
         var options = new FlyoutShowOptions();
         if (args.TryGetPosition(sender, out var at))
             options.Position = at;
-        Menu(RowOf(sender)).ShowAt(sender, options);
+        Menu(RowOf(sender), (FrameworkElement)sender).ShowAt(sender, options);
         args.Handled = true;
     }
 
-    private MenuFlyout Menu(ReviewRow row)
+    private MenuFlyout Menu(ReviewRow row, FrameworkElement anchor)
     {
         var menu = new MenuFlyout();
         void Add(string text, string glyph, Action run, bool isEnabled = true)
         {
-            var item = new MenuFlyoutItem { Text = text, Icon = new FontIcon { Glyph = glyph }, IsEnabled = isEnabled };
+            var item = new MenuFlyoutItem { Text = text, Icon = glyph == "" ? null : new FontIcon { Glyph = glyph }, IsEnabled = isEnabled };
             item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
+        if (!row.Row.CanBeInEvent)
+        {
+            Add(EventText.NoTransfers, EventText.Glyph, () => { }, isEnabled: false);
+        }
+        else
+        {
+            foreach (var id in row.Row.EventIds)
+                Add($"Take out of {Data.Events.Find(id)!.Name}", EventText.Glyph, () => TakeOut([row.Row], id, row));
+            var closest = row.Row.EventIds.Count > 0 ? null : EventSummary.Closest(EventSummary.All(Data), [row.Row]);
+            if (closest is not null)
+                Add($"Add to {closest.Event.Name}", EventText.Glyph, () => _ = AddToEventAsync([row.Row], closest.Event.Id, null, row));
+            Add(row.Row.EventIds.Count > 0 ? "Change event…" : closest is not null ? "Add to another event…" : "Add to event…", closest is null && row.Row.EventIds.Count == 0 ? EventText.Glyph : "", () => PickEvent(anchor, [row.Row], row));
+        }
+        menu.Items.Add(new MenuFlyoutSeparator());
         Add(row.Row.IsSplit ? "Change split…" : "Split transaction…", "", () => _ = SplitAsync(row));
         if (row.IsLikely)
             Add("Confirm only this one as a transfer", "\uE8AB", () => ConfirmTransfer(row));
@@ -689,17 +799,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnApprove(object sender, RoutedEventArgs e)
     {
         var rows = Approvable(RowsInView());
-        _bulk = Data.MarkReviewed(rows.Select(r => r.Id));
-        BulkBar.Message = rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.";
-        BulkBar.IsOpen = true;
-    }
-
-    private void OnUndoBulk(object sender, RoutedEventArgs e)
-    {
-        if (_bulk is { } undo)
-            Data.Undo(undo);
-        _bulk = null;
-        BulkBar.IsOpen = false;
+        TellAbove(rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
 
     private void OnSeeSummary(object sender, RoutedEventArgs e) => App.MainWindow.Go("summary");
@@ -763,6 +863,16 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "group":
                 ByMerchant.IsChecked = true;
                 StartOver();
+                break;
+            case "event":
+                // In a dialog: a flyout closes itself when the window isn't in front.
+                _ = Ui.ShowAsync(Ui.Dialog("Event", EventPicker.Content(EventRows(_shown[0]), new EventChoices(_ => { }, _ => { }, _ => { }), () => { }).Content));
+                break;
+            case "addevent":
+                _ = AddToEventAsync(EventRows(_shown[0]), Data.Events.All.First(x => x.Name == step[9..]).Id, null, null);
+                break;
+            case "outevent":
+                TakeOut(EventRows(_shown[0]), Data.Events.All.First(x => x.Name == step[9..]).Id, null);
                 break;
             case "split":
                 _ = SplitAsync(_shown[0]);

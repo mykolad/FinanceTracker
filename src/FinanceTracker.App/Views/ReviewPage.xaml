@@ -27,10 +27,16 @@
                             <TextBlock Text="{x:Bind Header.Scope, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" />
                             <Button Content="Set category…" FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.CategoryTip, Mode=OneWay}" />
                             <Button Padding="10,4" Click="OnGroupShared" Tag="{x:Bind}" Visibility="{x:Bind Header.HasTagActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.SharedTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.SharedTip, Mode=OneWay}">
-                                <controls:TagLabel Text="Shared" FontSize="12" />
+                                <controls:TagLabel Text="Shared" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
                             </Button>
                             <Button Padding="10,4" Click="OnGroupPrivate" Tag="{x:Bind}" Visibility="{x:Bind Header.HasTagActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.PrivateTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.PrivateTip, Mode=OneWay}">
-                                <controls:TagLabel Text="Private" FontSize="12" />
+                                <controls:TagLabel Text="Private" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
+                            </Button>
+                            <Button Padding="10,4" Click="OnGroupEvent" Tag="{x:Bind}" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.EventTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.EventTip, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="5">
+                                    <FontIcon Glyph="&#xE709;" FontSize="12" />
+                                    <TextBlock Text="{x:Bind Header.EventLabel, Mode=OneWay}" FontSize="12" />
+                                </StackPanel>
                             </Button>
                             <TextBlock Text="These look like transfers to your own account." Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" />
                             <Button Content="{x:Bind Header.Confirm, Mode=OneWay}" FontSize="12" Padding="10,4" Style="{StaticResource AccentButtonStyle}" Click="OnGroupTransfer" Tag="{x:Bind}" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.ConfirmTip, Mode=OneWay}" />
@@ -82,7 +88,19 @@
                                     </StackPanel>
                                 </Border>
                             </Grid>
-                            <TextBlock Text="{x:Bind SecondLine(Layout.IsNarrow), Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <HyperlinkButton Style="{StaticResource LinkStyle}" Padding="0" Margin="0,0,8,0" Click="OnOpenEvent" Tag="{x:Bind}" Visibility="{x:Bind HasEvent, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind EventTip, Mode=OneWay}" AutomationProperties.Name="{x:Bind EventTip, Mode=OneWay}">
+                                    <StackPanel Orientation="Horizontal" Spacing="4">
+                                        <FontIcon Glyph="&#xE709;" FontSize="11" />
+                                        <TextBlock Text="{x:Bind EventName, Mode=OneWay}" FontSize="12" MaxWidth="150" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </HyperlinkButton>
+                                <TextBlock Grid.Column="1" Text="{x:Bind SecondLine(Layout.IsNarrow), Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                            </Grid>
                             <TextBlock Text="Likely a transfer to your own account" Style="{StaticResource CaptionTextBlockStyle}" Visibility="{x:Bind IsLikelyInGroup, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind LikelyReason, Mode=OneWay}" />
                         </StackPanel>
 
@@ -221,7 +239,7 @@
                     <ToggleButton x:Name="ByMerchant" ToolTipService.ToolTip="Put each merchant's rows together, to change several at once" Content="Group by merchant" Click="OnFilterChanged" />
                     <ToggleButton x:Name="AllMonths" ToolTipService.ToolTip="Show the rows of every month, not only the one above" Content="All months" Click="OnFilterChanged" />
                 </StackPanel>
-                <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, note, category" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
+                <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, category, event" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
             </Grid>
         </StackPanel>
 
@@ -253,11 +271,7 @@
                         <TextBlock Grid.Column="6" Text="Source" Style="{StaticResource ColumnHeadStyle}" />
                     </Grid>
                 </Border>
-                <InfoBar x:Name="BulkBar" Grid.Row="1" Severity="Success" IsOpen="False" Margin="12,8" Visibility="{x:Bind BulkBar.IsOpen, Mode=OneWay}">
-                    <InfoBar.ActionButton>
-                        <Button Content="Undo" Click="OnUndoBulk" />
-                    </InfoBar.ActionButton>
-                </InfoBar>
+                <controls:DoneBar x:Name="BulkBar" Grid.Row="1" Margin="12,8" />
                 <ListView x:Name="List" Grid.Row="2" SelectionMode="None" ItemTemplate="{StaticResource RowTemplate}" ItemContainerStyle="{StaticResource PlainRowStyle}" AutomationProperties.Name="Transactions" />
                 <StackPanel x:Name="NothingLeft" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6" Padding="24">
                     <FontIcon Glyph="&#xE930;" FontSize="32" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />

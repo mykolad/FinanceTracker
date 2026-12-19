@@ -7,7 +7,29 @@ namespace FinanceTracker.Ledger;
 public enum RowSource { None, Rule, Learned, Suggested, You }
 
 /// <summary>One line of a split transaction.</summary>
-public sealed record SplitLine(string? CategoryId, string? Tag, decimal Amount);
+public sealed record SplitLine(string? CategoryId, string? Tag, decimal Amount)
+{
+    /// <summary>What a newer version of the app, on another PC, put in the line that this one doesn't know. Kept and written back.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+}
+
+/// <summary>
+/// The event a row names: one for all of it, or one for each line of a split. It is one value, apart from the split itself,
+/// so a change of either can be undone or come from another PC without touching the other.
+/// </summary>
+public sealed class EventNames(IReadOnlyList<string?> names)
+{
+    public static readonly EventNames None = new([]);
+
+    public IEnumerable<string> All => names.OfType<string>();
+
+    /// <summary>Whether lines are told apart.</summary>
+    public bool IsPerLine => names.Count > 1;
+
+    /// <summary>What one line names. Where another PC has split the row into other lines since, only what all of them named still says something.</summary>
+    public string? Of(int line, int lines) => names.Count == lines ? names[line] : names.Distinct().Count() == 1 ? names[0] : null;
+}
 
 /// <summary>What the user, or the Suggested step, has said about a row. What the rules say is not stored: they are applied afresh.</summary>
 public sealed record Assignment
@@ -26,12 +48,20 @@ public sealed record Assignment
     public Suggestion? Suggestion { get; init; }
     public List<SplitLine>? Split { get; init; }
 
+    /// <summary>The event the user put the row in.</summary>
+    public EventNames Events { get; init; } = EventNames.None;
+
     /// <summary>When the user last said something about the row, in the store's clock.</summary>
     public string DecidedAt { get; init; } = "";
 }
 
 /// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
-public sealed record LedgerPart(LedgerRow Row, string? CategoryId, string? SectionId, string? Tag, decimal Amount);
+/// <param name="EventId">The event it belongs to, never one that is gone. Transfers have none.</param>
+public sealed record LedgerPart(LedgerRow Row, string? CategoryId, string? SectionId, string? Tag, decimal Amount, string? EventId = null)
+{
+    /// <summary>The event it was put in, as stored. That one can be deleted or merged by now, and be back after an undo, so this is what is written on.</summary>
+    public string? StoredEventId { get; init; }
+}
 
 /// <summary>A transaction with everything worked out about it.</summary>
 public sealed class LedgerRow
@@ -63,6 +93,15 @@ public sealed class LedgerRow
     public bool IsReviewed { get; init; }
     public Suggestion? Suggestion { get; init; }
     public IReadOnlyList<SplitLine> Split { get; init; } = [];
+
+    /// <summary>What the user put it in, as stored: also while the row can't be in an event, or when that one is gone.</summary>
+    internal EventNames Events { get; init; } = EventNames.None;
+
+    /// <summary>The events its parts belong to: at most one, unless it is split.</summary>
+    public IReadOnlyList<string> EventIds => Parts.Select(p => p.EventId).OfType<string>().Distinct().ToList();
+
+    /// <summary>Whether any of it can be in an event. Money between the user's own accounts isn't spent on anything.</summary>
+    public bool CanBeInEvent => Parts.Any(p => p.SectionId != CategoryTree.Transfers);
 
     /// <summary>Up to three things the user did with this merchant before, the likeliest first, to choose from in one tap.</summary>
     public IReadOnlyList<PastChoice> PastChoices { get; init; } = [];
