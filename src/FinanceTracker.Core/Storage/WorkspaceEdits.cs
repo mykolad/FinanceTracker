@@ -218,7 +218,8 @@ public sealed partial class Workspace
     public UndoStep SetSameService(string name, IEnumerable<string> others)
     {
         var now = others.Where(o => o != name).ToHashSet();
-        var before = SameService.Where(s => s.Value == name).Select(s => s.Key).Append(name);
+        // Those that went by one of the others don't come along by themselves: only what the user ticked is joined.
+        var before = SameService.Where(s => s.Value == name || now.Contains(s.Value)).Select(s => s.Key).Append(name);
         return Commit([.. before.Where(b => !now.Contains(b)).Select(b => Set<string>(Setting, SameAs + b, "value", null)), .. now.Select(o => Set(Setting, SameAs + o, "value", name))]);
     }
 

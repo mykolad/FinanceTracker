@@ -460,6 +460,58 @@ public class RepeatPaymentTests
     }
 
     [Fact]
+    public void After_one_that_was_not_seen_the_next_is_still_waited_for()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(0, 4).Select(m => On(Start.AddMonths(m), 39, "EXAMPLE GYM")), .. Life(6).Where(t => t.Date < new DateOnly(2025, 6, 9)), On(new(2025, 6, 9), 1, "KIOSK")]);
+        Assert.Equal((RepeatState.NotSeen, new DateOnly(2025, 5, 5)), (w.Repeats.All.Single().State, w.Repeats.All.Single().Next));
+        Assert.Equal([new(2025, 6, 5), new DateOnly(2025, 7, 5)], w.Repeats.Upcoming(w.Repeats.All.Single(), 30));
+    }
+
+    [Fact]
+    public void One_that_goes_on_again_is_expected_after_what_the_user_knew_of()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(0, 5).Select(m => On(Start.AddMonths(m), 39, "EXAMPLE GYM")), .. Life(6).Where(t => t.Date < new DateOnly(2025, 6, 10)), On(new(2025, 6, 10), 1, "KIOSK")]);
+        w.EndRepeats(w.Repeats.All.Single());
+        w.KeepRepeats(w.Repeats.All.Single());
+        Assert.Equal([new DateOnly(2025, 7, 5)], w.Repeats.Upcoming(w.Repeats.All.Single(), 30));
+    }
+
+    [Fact]
+    public void A_hidden_one_keeps_the_interval_and_the_kind_of_amount_the_user_gave_it()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE CLUB", 0, 6, 70), .. Life(6)]);
+        w.MarkRepeating(w.Row(5), RepeatInterval.Yearly, varies: true);
+        w.TurnDown(w.Repeats.All.Single());
+        Assert.Equal((0, RepeatInterval.Yearly, true), (w.Repeats.All.Count, w.Repeats.TurnedDown.Single().Every, w.Repeats.TurnedDown.Single().Varies));
+    }
+
+    [Fact]
+    public void A_bill_marked_as_varying_can_also_come_on_other_days()
+    {
+        using var w = TestWorkspace.With([On(new(2025, 1, 5), 60, "EXAMPLE POWER"), On(new(2025, 2, 16), 80, "EXAMPLE POWER"), .. Life(2)]);
+        w.MarkRepeating(w.Row(0), RepeatInterval.Monthly, varies: true);
+        Assert.Equal((2, RepeatInterval.Monthly), (w.Repeats.All.Single().Paid.Count, w.Repeats.All.Single().Every));
+    }
+
+    [Fact]
+    public void A_loan_split_into_principal_and_interest_is_a_commitment()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE LOAN", 0, 4, 300), .. Life(4)]);
+        foreach (var i in Enumerable.Range(0, 4))
+            w.Split(w.Row(i), [new SplitLine(CategoryTree.SeedId("Spending", "Financial", "Loan principal"), Tags.Shared, -200), new SplitLine(CategoryTree.SeedId("Spending", "Financial", "Loan interest"), Tags.Shared, -100)]);
+        Assert.Equal((true, 300m, Tags.Shared), (w.Repeats.All.Single().IsCommitment, w.Repeats.All.Single().Amount, w.Repeats.All.Single().Tag));
+    }
+
+    [Fact]
+    public void Only_the_ticked_names_are_joined()
+    {
+        using var w = TestWorkspace.With(On(Start, 1, "ALPHA"), On(Start, 1, "BRAVO"), On(Start, 1, "CHARLIE"));
+        w.SetSameService("ALPHA", ["BRAVO"]);
+        w.SetSameService("CHARLIE", ["ALPHA"]);
+        Assert.Equal([("ALPHA", "CHARLIE")], w.SameService.Select(s => (s.Key, s.Value)));
+    }
+
+    [Fact]
     public void An_empty_workspace_has_none()
     {
         using var w = TestWorkspace.With();
