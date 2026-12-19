@@ -90,6 +90,9 @@ public sealed class StateStore : IDisposable
 
     public IEnumerable<string> Ids(string kind) => _fields.Keys.Where(k => k.Kind == kind).Select(k => k.Id).ToList();
 
+    /// <summary>The fields that were ever written of something.</summary>
+    public IReadOnlyCollection<string> Fields(string kind, string id) => _fields.TryGetValue((kind, id), out var fields) ? fields : [];
+
     public IEnumerable<string> Kinds => _fields.Keys.Select(k => k.Kind).Distinct().ToList();
 
     /// <summary>Saves edits made on this PC, all or nothing, and returns them with their stamps.</summary>
