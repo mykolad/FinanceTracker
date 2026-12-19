@@ -28,7 +28,8 @@ public static class MovedFolders
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return old;
+            // Another start of the app can have moved it just now.
+            return File.Exists(Path.Combine(folder, Database)) ? folder : old;
         }
     }
 

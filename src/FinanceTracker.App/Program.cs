@@ -34,7 +34,8 @@ public static class Program
         return 0;
     }
 
-    // One instance per data folder, so a throwaway folder can be used next to the real one.
+    // One instance per data folder, so a throwaway folder can be used next to the real one. The prefix is the app's old name: a version
+    // from then can still be running with the old folder, and two must never have one database open.
     private static string InstanceKey() =>
-        "OffworldBudget-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppServices.DataFolder.ToUpperInvariant())))[..16];
+        "FinanceTracker-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppServices.DataFolder.ToUpperInvariant())))[..16];
 }

@@ -146,6 +146,7 @@ internal sealed class SyncService
             _soon?.Start();
             return;
         }
+        var folder = AppServices.Workspace.Sync.Path;
         if (AppServices.Workspace.Sync.Prepare() is not { } job)
         {
             StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -163,7 +164,8 @@ internal sealed class SyncService
         {
             _isRunning = false;
         }
-        if (!ChangeFolder())
+        // Another one can have been chosen meanwhile, which nothing was read from yet.
+        if (folder != AppServices.Workspace.Sync.Path || !ChangeFolder())
             StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 

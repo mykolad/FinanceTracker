@@ -51,6 +51,16 @@ public sealed class MovedFoldersTests : IDisposable
     }
 
     [Fact]
+    public void Of_many_starts_at_once_all_find_the_data()
+    {
+        Fill(Old, "old");
+        var found = new string[16];
+        Parallel.For(0, found.Length, i => found[i] = MovedFolders.Local(_parent));
+        Assert.All(found, f => Assert.Equal(New, f));
+        Assert.Equal(("old", false), (File.ReadAllText(Path.Combine(New, "data.db")), Directory.Exists(Old)));
+    }
+
+    [Fact]
     public void Only_the_folder_the_app_itself_suggested_changes()
     {
         string[] oneDrives = [Path.Combine(_parent, "OneDrive"), Path.Combine(_parent, "OneDrive - Work")];
