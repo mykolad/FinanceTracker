@@ -121,6 +121,10 @@ public sealed class LhvTests : IDisposable
         Assert.All(new Camt053Parser().Read(Write("noref.xml", start + batch.Replace("<AcctSvcrRef>B1</AcctSvcrRef>", "") + end)).Transactions, r => Assert.Equal("", r.Reference));
         // On its own in the next statement, a payment is still the one that was in the batch.
         var named = batch.Replace("<TxDtls><AmtDtls><TxAmt><Amt Ccy=\"SEK\">10", "<TxDtls><Refs><AcctSvcrRef>P1</AcctSvcrRef></Refs><AmtDtls><TxAmt><Amt Ccy=\"SEK\">10");
+        // Whether or not the entry has the same reference as one of them.
+        var shared = named.Replace(">P1<", ">B1<").Replace("<TxDtls><AmtDtls>", "<TxDtls><Refs><AcctSvcrRef>P2</AcctSvcrRef></Refs><AmtDtls>");
+        Assert.Equal(["B1", "P2"], new Camt053Parser().Read(Write("shared.xml", start + shared + end)).Transactions.Select(r => r.Reference));
+        Assert.Equal(["B1/1", "B1/2"], new Camt053Parser().Read(Write("same.xml", start + shared.Replace(">P2<", ">B1<") + end)).Transactions.Select(r => r.Reference));
         var inBatch = new Camt053Parser().Read(Write("inbatch.xml", start + named + end)).Transactions;
         var alone = named.Replace("30.00", "10.00");
         alone = alone.Remove(alone.LastIndexOf("<TxDtls>", StringComparison.Ordinal)) + "</NtryDtls></Ntry>";
@@ -173,6 +177,9 @@ public sealed class LhvTests : IDisposable
         Assert.Equal((ImportStatus.Imported, 0), (Import(Csv) is var f ? f.Status : default, f.NewRowIds.Count));
         Assert.Equal(0, Import(Xml02).NewRowIds.Count);
         Assert.All(_workspace.Transactions, t => Assert.Equal(Lhv, t.AccountIban));
+        // Two such accounts in one file don't both get the same row.
+        var both = new[] { Lhv, "EE117700000099990001" }.Select(n => rows[0].WithIbans(n, "")).ToList();
+        Assert.Equal(2, TransactionId.ForFile(both, [rows[0].WithId(ids[0])]).Distinct().Count());
         // They belong to that account now, so another one whose number ends the same doesn't find them.
         Assert.Equal(5, Import(Write("twin.xml", File.ReadAllText(Xml02).Replace(Lhv, "EE117700000099990001"))).NewRowIds.Count);
     }

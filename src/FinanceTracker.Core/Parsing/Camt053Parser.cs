@@ -130,7 +130,9 @@ public sealed partial class Camt053Parser : IStatementParser
                     alone.One("NtryDtls")!.Add(payment);
                     return Raw(alone);
                 }
-                return parts.Select((p, i) => Of(p.Payment, p.Amount!.Value, FirstOf(p.Payment.Text("Refs", "AcctSvcrRef") is var own && own != reference ? own : "", reference != "" ? $"{reference}/{i + 1}" : ""), Alone(p.Payment))).ToList();
+                // Its own reference, as when it comes alone, unless they all just repeat the entry's.
+                var own = parts.Select(p => p.Payment.Text("Refs", "AcctSvcrRef")).ToList();
+                return parts.Select((p, i) => Of(p.Payment, p.Amount!.Value, FirstOf(own.Count(o => o == own[i]) == 1 ? own[i] : "", reference != "" ? $"{reference}/{i + 1}" : ""), Alone(p.Payment))).ToList();
             }
             // Whoever is named in one of the payments isn't who got all of it.
             var batch = Of(null, amount * sign, reference);
