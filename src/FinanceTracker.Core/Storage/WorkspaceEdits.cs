@@ -301,8 +301,8 @@ public sealed partial class Workspace
         // One mark for a day: two PCs can each say the same of one debt before they sync, and it was settled only once.
         // What is settled later that day is added to it.
         var id = $"{Day(date)} {currency}";
-        var already = SettleMarks.FirstOrDefault(m => m.Id == id)?.Amount ?? 0;
-        return Commit([Set(Settled, id, "date", Day(date)), Set<decimal?>(Settled, id, "amount", already + owed), Set(Settled, id, "currency", currency), Set<bool?>(Settled, id, "letGo", isLetGo ? true : null), Set<bool?>(Settled, id, Deleted, null)]);
+        var already = SettleMarks.FirstOrDefault(m => m.Id == id);
+        return Commit([Set(Settled, id, "date", Day(date)), Set<decimal?>(Settled, id, "amount", (already?.Amount ?? 0) + owed), Set(Settled, id, "currency", currency), Set<decimal?>(Settled, id, "letGo", (already?.LetGo ?? 0) + (isLetGo ? owed : 0)), Set<bool?>(Settled, id, Deleted, null)]);
     }
 
     public UndoStep RemoveSettleMark(string id) => Commit([Delete(Settled, id)]);

@@ -107,7 +107,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Headline.Text = OwesText.Says(owed);
         var added = owed.CountOf(OwedMoveKind.Added);
         Basis.Text = owed is { Total: 0, Moves: [{ Mark: { } mark }, ..] }
-            ? $"Settled up on {EventText.LongDate(mark.Date)}: {OwesText.Sum(Math.Abs(mark.Amount))} {(mark.IsLetGo ? "let go" : mark.Amount > 0 ? $"{Partner} paid in cash" : "you paid in cash")}. New shared costs count from here."
+            ? $"Settled up on {EventText.LongDate(mark.Date)}: {OwesText.HowSettled(mark)}. New shared costs count from here."
             : added == 0 ? $"From your statements only. Nothing added for {Partner} yet." : $"From your statements and {Count(added, "payment", "payments")} you added";
         AddText.Text = $"Add a payment {Partner} made";
         SettleButton.Visibility = Ui.Show(owed.Total != 0);
@@ -311,7 +311,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         {
             { Added: { } p } => ("\uE70F", p.What, $"{Partner} paid · added by you" + (Data.Sharing.HasKinds ? $" · {Data.Sharing.Find(Data.Sharing.Resolve(p.KindId))?.Name}" : "") + (Data.Tree.Leaf(p.CategoryId) is { } leaf ? $" · {Data.Tree.ShortPath(leaf.Id)}" : " · no category, so not in Summary") + (why is null ? "" : $" · {why}")),
             { Row: { } r } => ("\uE8AB", OwesText.Direction(r.Tx.Amount), string.Join(" · ", new[] { r.Tx.Description, r.Tx.BankCategory, r.Tx.Account }.Where(t => t != "").Distinct())),
-            { Mark: { } m } => ("\uE73E", m.IsLetGo ? "Settled up, let go" : "Settled up, in cash", m.IsLetGo ? "You agreed it's even" : m.Amount > 0 ? $"{Partner} paid you · marked by you" : $"You paid {Partner} · marked by you"),
+            { Mark: { } m } => ("\uE73E", "Settled up", $"{OwesText.HowSettled(m)} · marked by you"),
             _ => ("\uE7C1", "The count starts here", move.Effect == 0 ? $"At {OwesText.Sum(0)}. Earlier payments don't count." : $"{OwesText.Says(move.Effect)}. Earlier payments don't count."),
         };
         var amount = move.Added?.Amount ?? Math.Abs(move.Effect);

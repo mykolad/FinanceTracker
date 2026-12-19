@@ -12,7 +12,11 @@ public sealed record PartnerPayment(string Id, DateOnly Date, string What, decim
 
 /// <summary>The two agreed that they are even. A marker, not a payment: it changes the balance and no other figure.</summary>
 /// <param name="Amount">What was owed then, signed as the balance is.</param>
-public sealed record SettleMark(string Id, DateOnly Date, decimal Amount, bool IsLetGo, string Currency = "EUR");
+/// <param name="LetGo">How much of it nobody paid. The rest was paid in cash.</param>
+public sealed record SettleMark(string Id, DateOnly Date, decimal Amount, decimal LetGo, string Currency = "EUR")
+{
+    public decimal InCash => Amount - LetGo;
+}
 
 public enum OwedMoveKind { Start, Added, PaidBack, PaidPartner, Settled }
 

@@ -41,6 +41,13 @@ internal static class OwesText
     // In the middle of a sentence, where only a name keeps its capital.
     private static string Inside(string text) => text.StartsWith("You ", StringComparison.Ordinal) ? "you" + text[3..] : text;
 
+    /// <summary>"Anna paid €100.00 in cash, €50.00 let go".</summary>
+    public static string HowSettled(SettleMark mark) => string.Join(", ", new[]
+    {
+        mark.InCash == 0 ? "" : $"{(mark.InCash > 0 ? $"{Partner} paid" : "you paid")} {Sum(Math.Abs(mark.InCash))} in cash",
+        mark.LetGo == 0 ? "" : $"{Sum(Math.Abs(mark.LetGo))} let go",
+    }.Where(t => t != ""));
+
     /// <summary>"Anna paid you back" or "You paid Anna".</summary>
     public static string Direction(decimal amount) => amount > 0 ? $"{Partner} paid you back" : $"You paid {Partner}";
 

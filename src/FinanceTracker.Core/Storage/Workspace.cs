@@ -208,7 +208,7 @@ public sealed partial class Workspace : IDisposable
         .OrderByDescending(p => p.Date).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
 
     public IReadOnlyList<SettleMark> SettleMarks => _store.Ids(Settled).Where(id => Read<bool?>(Settled, id, Deleted) != true && Read<string>(Settled, id, "date") is { } date && IsDay(date))
-        .Select(id => new SettleMark(id, DateOnly.ParseExact(Read<string>(Settled, id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<decimal?>(Settled, id, "amount") ?? 0, Read<bool?>(Settled, id, "letGo") == true, Read<string>(Settled, id, "currency") ?? BaseCurrency)).ToList();
+        .Select(id => new SettleMark(id, DateOnly.ParseExact(Read<string>(Settled, id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<decimal?>(Settled, id, "amount") ?? 0, Read<decimal?>(Settled, id, "letGo") ?? 0, Read<string>(Settled, id, "currency") ?? BaseCurrency)).ToList();
 
     // As rows, for the totals only. One without a category is in the balance alone, and so is one in a month without
     // statements, which would otherwise look like a month with hardly any spending.
