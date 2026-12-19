@@ -59,6 +59,9 @@ public sealed record RepeatPayment
 
     public bool IsEndedByUser { get; init; }
 
+    /// <summary>When it was clear that it ended by itself: a week or so after the second one that didn't come.</summary>
+    public DateOnly? EndedOn { get; init; }
+
     /// <summary>A loan, a lease, insurance or a bill, rather than something one can cancel. By its category, unless the user said.</summary>
     public bool IsCommitment { get; init; }
 
@@ -198,6 +201,13 @@ public sealed class RepeatPayments
     /// <summary>The newest date of any statement.</summary>
     public DateOnly End => _end;
 
+    /// <summary>
+    /// What one should cost in so many days after the newest statement, each time it is due. Also what was due in the week
+    /// before and can be in the next statement. Not what an account whose statements are behind would have paid since.
+    /// </summary>
+    public IReadOnlyList<DateOnly> Upcoming(RepeatPayment payment, int days) =>
+        payment.Expected(payment.State == RepeatState.NotSeen ? _end.AddDays(1) : payment.Next > _end.AddDays(-7) ? payment.Next : _end.AddDays(-6), _end.AddDays(days)).ToList();
+
     /// <summary>The ones that still count.</summary>
     public IEnumerable<RepeatPayment> Active => All.Where(p => p.State != RepeatState.Ended);
 
@@ -212,7 +222,7 @@ public sealed class RepeatPayments
                     {
                         RepeatState.NotSeen => [new RepeatChange(RepeatChangeKind.NotSeen, p, p.Next)],
                         // The user knows of the ones they ended.
-                        RepeatState.Ended when !p.IsEndedByUser => [new RepeatChange(RepeatChangeKind.Ended, p, p.Latest.Date)],
+                        RepeatState.Ended when !p.IsEndedByUser => [new RepeatChange(RepeatChangeKind.Ended, p, p.EndedOn!.Value)],
                         _ => [],
                     })
                     .Concat(p.HasBegun && p.State != RepeatState.Ended ? [new RepeatChange(RepeatChangeKind.New, p, p.Since)] : []))
@@ -312,7 +322,7 @@ public sealed class RepeatPayments
             var isNo = IsNo(row.Repeats);
             if (ShapeOf(row.Repeats) is not { } shape || (at >= 0 && (isNo || runs[at].IsMarked)))
                 continue;
-            var varies = isNo ? (bool?)null : row.Repeats!.Contains(Varying, StringComparison.Ordinal);
+            bool? varies = row.Repeats!.Contains(Varying, StringComparison.Ordinal) ? true : isNo ? null : false;
             if (at >= 0 && runs[at].Shape == shape)
             {
                 runs[at] = runs[at] with { IsMarked = true, Varies = varies };
@@ -523,7 +533,7 @@ public sealed class RepeatPayments
         var (due, late) = Usual(shape, days);
         var known = _known[Account(days[^1])].End;
         var ends = days[^1].Rows.Select(r => r.RepeatEnds).FirstOrDefault(e => e is not null);
-        var (next, missing) = Next(due, late, Account(days[^1]), DateOnly.TryParseExact(ends, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var kept) ? kept : null);
+        var (next, missing, endedOn) = Next(due, late, Account(days[^1]), DateOnly.TryParseExact(ends, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var kept) ? kept : null);
         // Not just because the account's statements begin there, or begin again.
         var hasBegun = shape.From(days[0].Date, -1) is var before && before.AddDays(-(int)shape.Off) > _known[Account(days[0])].Start && IsKnown(Account(days[0]), before);
         var isNew = hasBegun && shape.Every is RepeatInterval.Weekly or RepeatInterval.Monthly && days[0].Date > _end.AddDays(-100);
@@ -544,6 +554,7 @@ public sealed class RepeatPayments
             Due = due,
             HasBegun = hasBegun,
             IsEndedByUser = ends == Ended,
+            EndedOn = ends == Ended || missing < 2 ? null : endedOn,
             IsCommitment = kind is null ? IsUnder(days[^1], Commitments) : kind == CommitmentKind,
             PriceChanges = changes,
             MaybeChange = maybe,
@@ -582,33 +593,38 @@ public sealed class RepeatPayments
     private static (Func<int, DateOnly> Due, int Late) Usual(Shape shape, List<RepeatDay> days)
     {
         var dates = days.TakeLast(6).Select(d => d.Date).ToList();
-        // Where each is in the calendar counted from the first, and how far off that date.
+        // Counted from the one latest in its month: from the 31st every month has its last day, while from 28 February none has.
+        var from = dates.MaxBy(d => d.Day);
+        // Where each is in the calendar counted from that, and how far off that date.
         var places = dates.Select(d =>
         {
-            var count = Enumerable.Range(0, 600).TakeWhile(c => c == 0 || shape.From(dates[0], c) <= d.AddDays((int)shape.Off + 12)).MinBy(c => Math.Abs(shape.From(dates[0], c).DayNumber - d.DayNumber));
-            return (Count: count, Off: d.DayNumber - shape.From(dates[0], count).DayNumber);
+            var about = (int)Math.Round((d.DayNumber - from.DayNumber) / (shape.From(from, 1).DayNumber - from.DayNumber + 0.0));
+            var count = Enumerable.Range(about - 3, 7).MinBy(c => Math.Abs(shape.From(from, c).DayNumber - d.DayNumber));
+            return (Count: count, Off: d.DayNumber - shape.From(from, count).DayNumber);
         }).ToList();
         var usual = places.Select(p => p.Off).Order().ElementAt((places.Count - 1) / 2);
         var late = Math.Max(0, places.Max(p => p.Off) - usual);
         // A weekly one that moved to another day stays there.
-        return shape.Every == RepeatInterval.Weekly ? (i => shape.From(dates[^1], i), late) : (i => shape.From(dates[0], places[^1].Count + i).AddDays(usual), late);
+        return shape.Every == RepeatInterval.Weekly ? (i => shape.From(dates[^1], i), late) : (i => shape.From(from, places[^1].Count + i).AddDays(usual), late);
     }
 
     /// <summary>The next date, or the first one that passed without a payment, and how many did.</summary>
     /// <param name="kept">The user said it still goes on, knowing of those up to then.</param>
-    private (DateOnly Next, int Missing) Next(Func<int, DateOnly> due, int late, string account, DateOnly? kept)
+    private (DateOnly Next, int Missing, DateOnly EndedOn) Next(Func<int, DateOnly> due, int late, string account, DateOnly? kept)
     {
         // A week at least, as a statement can end early and a bank holiday moves a payment, or as late as it has been before.
-        var (wait, missing, first) = (Math.Max(7, late + 1), 0, default(DateOnly));
+        var (wait, missing, first, second) = (Math.Max(7, late + 1), 0, default(DateOnly), default(DateOnly));
         for (var i = 1; ; i++)
         {
             var date = due(i);
             if (date.AddDays(wait) > _known[account].End)
-                return (missing == 0 ? date : first, missing);
+                return (missing == 0 ? date : first, missing, second.AddDays(wait));
             if (!IsKnown(account, date) || date <= kept)
                 continue;
-            if (missing++ == 0)
+            if (++missing == 1)
                 first = date;
+            else if (missing == 2)
+                second = date;
         }
     }
 }

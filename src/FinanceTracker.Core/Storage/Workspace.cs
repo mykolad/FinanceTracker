@@ -21,7 +21,7 @@ public sealed class UndoStep
     /// <summary>The stamps of the other entries that were written.</summary>
     internal Dictionary<Entry, string> Written { get; } = [];
 
-    /// <summary>What was written to the fields of rows and events.</summary>
+    /// <summary>What was written to the fields of rows and events, and to settings.</summary>
     internal Dictionary<Entry, string?> Values { get; } = [];
 
     /// <summary>The bank rows it wrote, new ones and ones it put right.</summary>
@@ -347,7 +347,7 @@ public sealed partial class Workspace : IDisposable
             undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
         }
         var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
-        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is Assign or Event && !keepsPlace(c.Entry)))
+        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is Assign or Event or Setting && !keepsPlace(c.Entry)))
             undo.Values[entry] = value;
         foreach (var change in written)
             (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
