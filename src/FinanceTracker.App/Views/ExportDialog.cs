@@ -110,10 +110,11 @@ internal static class ExportDialog
 
     private static async Task<bool> WriteAsync(YearMonth month, string path)
     {
-        var (rows, tree, events) = (AppServices.Workspace.Rows, AppServices.Workspace.Tree, AppServices.Workspace.Events);
+        var mine = CountChoice.IsMine;
+        var (rows, tree, events, sharing) = (AppServices.Workspace.RowsAs(mine), AppServices.Workspace.Tree, AppServices.Workspace.Events, AppServices.Workspace.Sharing);
         try
         {
-            await Task.Run(() => MonthExport.Write(path, rows, tree, month, events));
+            await Task.Run(() => MonthExport.Write(path, rows, tree, month, events, sharing, mine));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -133,7 +134,7 @@ internal static class ExportDialog
             Spacing = 16,
             Children =
             {
-                Ui.Text($"Saved as {Path.GetFileName(path)} in {place}."),
+                Ui.Text($"Saved as {Path.GetFileName(path)} in {place}." + (!sharing.HasRatio ? "" : mine ? " Shared costs are counted as your share." : " Shared costs are counted in full.")),
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { show, open } },
             },
         }, close: "Done"));

@@ -146,6 +146,49 @@ public class SharingTests
     }
 
     [Fact]
+    public void What_a_change_comes_to_is_known_before_it_is_made()
+    {
+        using var w = With();
+        var kind = w.Sharing.Usual!;
+        // The two of 15 and 20 November go from 1/2 to 1/5: 75 of 150 becomes 120.
+        Assert.Equal(new SharingChange(2, 75m, 120m), SharingChange.Of(w, kind, [kind.Steps[0], kind.Now with { Mine = new Ratio(1, 5) }]));
+        Assert.Equal(new SharingChange(0, 0m, 0m), SharingChange.Of(w, kind, kind.Steps));
+        Assert.Equal(new SharingChange(2, 75m, 100m), SharingChange.Of(w, kind, [kind.Steps[0]]));
+    }
+
+    [Fact]
+    public void A_share_can_be_typed_as_a_fraction_or_a_percentage()
+    {
+        string? Read(string text) => Ratio.TryRead(text, out var ratio) ? ratio.ToString() : null;
+        Assert.Equal(("2/5", "3/7", "1/2", "9/20"), (Read("40%"), Read("3 / 7"), Read("2/4"), Read("45 %")));
+        Assert.All(new[] { "", "40", "0%", "100%", "120%", "1/0", "x" }, t => Assert.Null(Read(t)));
+    }
+
+    [Fact]
+    public void The_report_says_how_it_counts_and_at_which_ratio()
+    {
+        using var w = With();
+        List<Transaction> Export(bool mine) => Excel.MonthExport.ToTransactions(w.RowsAs(mine), w.Tree, w.Events, w.Sharing);
+        Assert.Equal([("1/3", -33.33m, -100m), ("1/2", -50m, -100m), ("1/2", -25m, -50m), ("", -30m, null), ("", 2000m, null)], Export(true).OrderBy(t => t.Date).Select(t => (t.Ratio, t.Amount, t.WholeAmount)));
+        Assert.Equal([-100m, -100m, -50m, -30m, 2000m], Export(false).OrderBy(t => t.Date).Select(t => t.Amount));
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
+        try
+        {
+            Excel.MonthExport.Write(path, w.RowsAs(true), w.Tree, November, w.Events, w.Sharing, mine: true);
+            using var book = new ClosedXML.Excel.XLWorkbook(path);
+            Assert.Equal("Counted as: your share", book.Worksheet("Summary").Cell(3, 1).GetString());
+            Assert.Equal(["Event", "Ratio", "Whole amount"], book.Worksheet("Transactions").Table("TxTable").Fields.TakeLast(3).Select(f => f.Name));
+            Excel.MonthExport.Write(path, w.Rows, w.Tree, November, w.Events);
+            using var plain = new ClosedXML.Excel.XLWorkbook(path);
+            Assert.Equal("Event", plain.Worksheet("Transactions").Table("TxTable").Fields.Last().Name);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void Two_PCs_that_each_start_make_one_ratio()
     {
         using var w = With(hasRatio: false);

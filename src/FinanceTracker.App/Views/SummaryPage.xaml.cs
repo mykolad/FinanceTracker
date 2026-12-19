@@ -37,6 +37,15 @@ public sealed class Kpi
     /// <summary>How much of the figure was for events.</summary>
     public IReadOnlyList<KpiEvent> Events { get; init; } = [];
 
+    /// <summary>How shared costs are counted in it, and what else there is to know.</summary>
+    public string Badge { get; init; } = "";
+    public bool IsYours { get; init; }
+    public string Detail { get; init; } = "";
+    public Visibility HasBadge => Ui.Show(Badge != "");
+    public Visibility HasDetail => Ui.Show(Detail != "");
+    public Visibility IsMine => Ui.Show(IsYours);
+    public Style BadgeStyle => Ui.Style(IsYours ? "AccentPillStyle" : "PillStyle");
+
     public Visibility IsCaution { get; } = Visibility.Collapsed;
     public Visibility IsMarked { get; } = Visibility.Collapsed;
     public string Label { get; }
@@ -91,7 +100,7 @@ public sealed class KpiEvent
             0 => "",
             1 => others[0].Total < 0 ? $", with {Money.Base(-others[0].Total)} back in {others[0].Month.Label}" : $", with {Money.Base(others[0].Total)} paid in {others[0].Month.Label}",
             _ => $", over {others.Count + 1} months",
-        }) + ".";
+        }) + (CountChoice.IsMine ? ", whole cost" : "") + ".";
         return new KpiEvent(Words(eventId, amount), tip, eventId);
     }
 }
@@ -121,7 +130,7 @@ public sealed class SummaryLine
         NameStyle = Ui.Style(level == 0 ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle");
         TotalStyle = Ui.Style(line.Total < 0 ? level == 0 ? "IncomingAmountStyle" : "RefundFigureStyle" : level == 0 ? "AmountStyle" : "FigureStyle");
         BarHeight = level == 0 ? 14 : 8;
-        Shared = line.Shared == 0 ? "–" : Money.Spent(line.Shared);
+        Shared = line is { Shared: 0, WholeShared: 0 } ? "–" : SharedAs(line.WholeShared, line.Shared);
         Private = line.Private == 0 ? "–" : Money.Spent(line.Private);
         SharedStyle = Ui.Style(line.Shared < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
         PrivateStyle = Ui.Style(line.Private < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
@@ -154,7 +163,7 @@ public sealed class SummaryLine
         var amount = Money.Spent(-part.Amount);
         if (part.Amount > 0)
             SharedStyle = PrivateStyle = Ui.Style("RefundFigureStyle");
-        Shared = part.Tag == Tags.Shared ? amount : "";
+        Shared = part.Tag == Tags.Shared ? SharedAs(-part.Whole, -part.Amount) : "";
         Private = part.Tag == Tags.Private ? amount : "";
         Total = amount;
         NameSpan = 2;
@@ -174,8 +183,18 @@ public sealed class SummaryLine
     /// <summary>Whether Shared and Private have columns. Not when only one of them is shown.</summary>
     internal static bool SharesCosts { get; set; }
 
-    public GridLength TagWidth { get; } = new(SharesCosts ? 100 : 0);
-    public Visibility HasTags { get; } = Ui.Show(SharesCosts);
+    /// <summary>Shared costs count for the user's share. The whole cost is in a column of its own.</summary>
+    internal static bool ShowsMine { get; set; }
+
+    private static string SharedAs(decimal whole, decimal mine) => !ShowsMine ? Money.Spent(mine) : SharesCosts ? $"{Money.Spent(whole)} → {Money.Spent(mine)}" : Money.Spent(whole);
+
+    internal static double SharedWide => ShowsMine && SharesCosts ? 170 : ShowsMine || SharesCosts ? 100 : 0;
+    internal static double PrivateWide => SharesCosts ? 100 : 0;
+    public GridLength SharedColumn { get; } = new(SharedWide);
+    public GridLength PrivateColumn { get; } = new(PrivateWide);
+    public Visibility HasShared { get; } = Ui.Show(SharedWide > 0);
+    public Visibility HasPrivate { get; } = Ui.Show(PrivateWide > 0);
+    public Visibility HasGround { get; } = Ui.Show(ShowsMine);
     public Style FirstBarStyle { get; } = Ui.Style("SharedBarStyle");
     public Style SharedStyle { get; } = Ui.Style("MutedFigureStyle");
     public Style PrivateStyle { get; } = Ui.Style("MutedFigureStyle");
@@ -263,6 +282,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             Refresh();
             _isKeyed = false;
         };
+        SizeChanged += (_, _) => PlaceControls();
         Refresh();
         AppServices.Workspace.Changed += OnDataChanged;
         Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
@@ -274,9 +294,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private bool _isKeyed;
 
-    private sealed record ViewState(List<string> Open, string? Tag, bool LeaveOut, string View, int? Day, string? Part);
+    private sealed record ViewState(List<string> Open, string? Tag, bool LeaveOut, string View, int? Day, string? Part, bool Whole = false);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState([.. _open], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen));
+    public string SaveViewState() => ViewStates.Write(new ViewState([.. _open], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen, CountChoice.IsWhole));
 
     public void RestoreViewState(string state)
     {
@@ -284,6 +304,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         {
             _open.UnionWith(open);
             (_tag, _leaveOut, _view, _day, _part) = (saved.Tag, saved.LeaveOut, view, saved.Day, saved.Part);
+            CountChoice.IsWhole = saved.Whole;
         }
         Refresh();
     }
@@ -292,6 +313,26 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     {
         (_tag, _part) = (SharedTag.IsChecked == true ? Tags.Shared : PrivateTag.IsChecked == true ? Tags.Private : null, null);
         Refresh();
+    }
+
+    private void OnCount(object? sender, EventArgs e)
+    {
+        _part = Flow.Chosen;
+        Refresh();
+    }
+
+    private void OnRatios(object sender, RoutedEventArgs e) => App.MainWindow.Go("settings", new SharingRequest());
+
+    private void PlaceControls()
+    {
+        Controls.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        // Next to the title only if that still has room for itself.
+        var isUnder = ActualWidth > 0 && ActualWidth - 48 < Controls.DesiredSize.Width + 260;
+        Grid.SetRow(Controls, isUnder ? 1 : 0);
+        Grid.SetColumn(Controls, isUnder ? 0 : 1);
+        Grid.SetColumnSpan(Controls, isUnder ? 2 : 1);
+        Controls.HorizontalAlignment = isUnder ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        Controls.Margin = new Thickness(0, isUnder ? 10 : 0, 0, 0);
     }
 
     private void OnLeaveOut(object sender, RoutedEventArgs e)
@@ -318,7 +359,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         // A month without data has nothing to show in any view.
         if (_summary is null)
             return;
-        ViewTitle.Text = Choices.FirstOrDefault(c => c.Id == _view, Choices[0]).Title;
+        var title = Choices.FirstOrDefault(c => c.Id == _view, Choices[0]).Title;
+        ViewTitle.Text = !Data.Sharing.HasRatio || _tag == Tags.Private ? title : $"{title}, {(_summary.IsMine ? "your share" : "whole cost")}";
         Calendar.Visibility = Ui.Show(_view == "calendar");
         Flow.Visibility = Ui.Show(_view == "flow");
         TableView.Visibility = Ui.Show(_view is not ("calendar" or "flow"));
@@ -338,6 +380,11 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         (AllTags.IsChecked, SharedTag.IsChecked, PrivateTag.IsChecked) = (_tag is null, _tag == Tags.Shared, _tag == Tags.Private);
         var hasEvents = s.EventIds.Count > 0;
         (LeaveOut.IsOn, LeaveOut.IsEnabled) = (_leaveOut && hasEvents, hasEvents);
+        Count.Show(_tag);
+        Showing.Visibility = Ui.Show(Data.Sharing.HasRatio);
+        ShowingText.Text = SharingText.Showing(_tag, s.IsMine, s.SpendingByCategory.Parts.Select(p => p.KindId).OfType<string>().ToHashSet(),
+            new DateOnly(s.Month.Year, s.Month.Month, 1), new DateOnly(s.Month.Year, s.Month.Month, DateTime.DaysInMonth(s.Month.Year, s.Month.Month)));
+        PlaceControls();
         ToolTipService.SetToolTip(LeaveOutHolder, !hasEvents ? "No event payments this month."
             : _leaveOut ? $"Show the payments of {EventNames(s)} again." : $"Leave out {EventNames(s)}{(s.AllEvents.Total == 0 ? "" : $" ({Money.Spent(s.AllEvents.Total)} this month)")} to see an ordinary month.");
         _isRefreshing = false;
@@ -377,21 +424,28 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         if (!Data.SharesCosts)
             _tag = null;
         SummaryLine.SharesCosts = Data.SharesCosts && _tag is null;
-        var s = _summary = MonthSummary.For(Data, month, _tag, _leaveOut);
+        var mine = CountChoice.IsMine;
+        // With Private only there is nothing to divide, and no column that says so.
+        SummaryLine.ShowsMine = mine && _tag != Tags.Private;
+        var s = _summary = MonthSummary.For(Data, month, _tag, _leaveOut, mine);
         var previousMonth = month.Add(-1);
-        var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth, _tag, _leaveOut) : null;
+        var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth, _tag, _leaveOut, mine) : null;
         ShowChoices(s);
         // With a tag the spending is only that part. The rest of the cards have no tag, and stay.
         var spending = _tag is null ? s.Spending : -s.SpendingByCategory.Total;
         var isWithout = _leaveOut && s.EventIds.Count > 0;
         Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}";
+        var (badge, detail) = Counted(s, spending);
+        // What is left over is only the user's where every amount is.
+        var isOwn = !Data.Sharing.HasRatio || (mine && _tag is null);
         Kpi[] kpis =
         [
             new Kpi("Income", s.Income, p?.Income, previousMonth.Name),
-            isWithout ? new Kpi(_tag is null ? "Spending" : $"{_tag} spending", Money.Signed(spending, s.Currency), spending > 0, $"Without {EventNames(s)}")
-                : new Kpi(_tag is null ? "Spending" : $"{_tag} spending", spending, _tag is null ? p?.Spending : -p?.SpendingByCategory.Total, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s) },
+            isWithout ? new Kpi(_tag is null ? "Spending" : $"{_tag} spending", Money.Signed(spending, s.Currency), spending > 0, $"Without {EventNames(s)}") { Badge = badge, IsYours = mine, Detail = detail }
+                : new Kpi(_tag is null ? "Spending" : $"{_tag} spending", spending, _tag is null ? p?.Spending : -p?.SpendingByCategory.Total, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s), Badge = badge, IsYours = mine, Detail = detail },
             new Kpi("Invested", Money.Base(s.Invested), s.Invested > 0, s.Invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{s.Invested / s.Income:P1} of income" : "", isMarked: true),
-            s.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(s.Net), s.Net > 0, "Left over after spending and investing")
+            !isOwn ? new Kpi("Net (excl. transfers)", "–", false, "Shown with All and Your share, where every amount is yours")
+                : s.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(s.Net), s.Net > 0, "Left over after spending and investing")
                 : new Kpi("Net (excl. transfers)", Money.Base(s.Net), false,
                     $"{Money.Base(-s.Net)} more out than in." + (s.Invested > 0 ? $" That includes {Money.Base(s.Invested)} you invested." : ""), isCaution: true),
         ];
@@ -406,20 +460,39 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             Grid.SetColumn(card, Kpis.Children.Count);
             Kpis.Children.Add(card);
         }
-        ShowFlow(s);
-        ShowInvesting(s);
+        // Where the income went is about what is the user's, also while the page shows whole costs.
+        var own = s.IsMine || !Data.Sharing.HasRatio ? s : MonthSummary.For(Data, month, _tag, _leaveOut, mine: true);
+        ShowFlow(own);
+        ShowInvesting(own);
         ShowSplit(s.SpendingByCategory);
         // What is fine takes one line; what isn't is worth reading.
         var checks = SanityChecks(s).ToList();
         var passed = checks.Count(c => c.IsGood == Visibility.Visible);
         Checks.ItemsSource = (passed == 0 ? [] : new[] { new SanityCheck(passed == 1 ? "1 check passed" : $"{passed} checks passed", true) })
             .Concat(checks.Where(c => c.IsBad == Visibility.Visible)).ToList();
-        Sentences.Show(MonthSentences.For(Data, month, _tag, _leaveOut), month);
+        Sentences.Show(MonthSentences.For(Data, month, _tag, _leaveOut, mine), month);
         ShowView();
 
         NotIncluded.Visibility = Ui.Show(s.Uncategorized.Count > 0);
         NotIncludedText.Text = $"Not included: {s.Uncategorized.Count:N0} Uncategorized {(s.Uncategorized.Count == 1 ? "row" : "rows")}, {Money.Base(s.UncategorizedAmount)} ·";
         ReviewLink.Content = s.Uncategorized.Count == 1 ? "Review it" : "Review them";
+    }
+
+    /// <summary>The badge of the spending card, and what the figure is made of.</summary>
+    private (string Badge, string Detail) Counted(MonthSummary s, decimal spending)
+    {
+        if (!Data.Sharing.HasRatio)
+            return ("", "");
+        if (_tag == Tags.Private)
+            return (Tags.Private, "");
+        var line = s.SpendingByCategory;
+        if (!s.IsMine)
+        {
+            var mine = MonthSummary.For(Data, s.Month, _tag, _leaveOut, mine: true);
+            return ("Whole cost", $"Your share alone is {Money.Spent(mine.SpendingByCategory.Total)}");
+        }
+        return ("Your share", _tag is not null ? $"Of {Money.Spent(line.WholeShared)} whole cost"
+            : $"Private {Money.Spent(line.Private)} + your share {Money.Spent(line.Shared)}" + (line.Untagged == 0 ? "" : $" + not tagged {Money.Spent(line.Untagged)}"));
     }
 
     private void ShowFlow(MonthSummary s)
@@ -507,12 +580,16 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowSplit(SpendingLine spending)
     {
         SplitTotal.Text = $"{Money.Base(spending.Total)} in total";
-        SplitLegend.Visibility = SharedHeadText.Visibility = PrivateHeadText.Visibility = Ui.Show(SummaryLine.SharesCosts);
-        SharedHead.Width = PrivateHead.Width = new GridLength(SummaryLine.SharesCosts ? 100 : 0);
+        SplitLegend.Visibility = PrivateHeadText.Visibility = Ui.Show(SummaryLine.SharesCosts);
+        SharedHeadText.Visibility = Ui.Show(SummaryLine.SharedWide > 0);
+        (SharedHead.Width, PrivateHead.Width) = (new GridLength(SummaryLine.SharedWide), new GridLength(SummaryLine.PrivateWide));
+        var hasRatio = Data.Sharing.HasRatio && _tag != Tags.Private;
+        SharedHeadText.Text = !hasRatio ? "Shared" : SummaryLine.SharesCosts ? "Shared, whole cost" : "Whole cost";
+        TotalHeadText.Text = !hasRatio ? "Spent" : !SummaryLine.ShowsMine ? "Whole cost" : SummaryLine.SharesCosts ? "Yours" : "Your share";
         var (shared, own, untagged) = (Math.Max(0, spending.Shared), Math.Max(0, spending.Private), Math.Max(0, spending.Untagged));
         var total = shared + own + untagged;
         string Percent(decimal part) => total == 0 || part == 0 ? "" : $"{Math.Round(part / total * 100)}%";
-        (SharedText.Text, SharedPercent.Text) = ($"Shared {Money.Spent(spending.Shared)}", Percent(shared));
+        (SharedText.Text, SharedPercent.Text) = ($"{(SummaryLine.ShowsMine ? "Your share of shared" : "Shared")} {Money.Spent(spending.Shared)}", Percent(shared));
         (PrivateText.Text, PrivatePercent.Text) = ($"Private {Money.Spent(spending.Private)}", Percent(own));
         (UntaggedText.Text, UntaggedPercent.Text) = ($"Not tagged {Money.Spent(spending.Untagged)}", Percent(untagged));
         UntaggedLegend.Visibility = Ui.Show(spending.Untagged != 0);
@@ -598,6 +675,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             _tag = step[4..];
             Refresh();
         }
+        else if (step is "whole" or "mine")
+            Count.Choose(step == "whole");
         else if (step == "leaveout")
             LeaveOut.IsOn = true;
         else if (step.StartsWith("day ", StringComparison.Ordinal))

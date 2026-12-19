@@ -19,6 +19,19 @@ public readonly record struct Ratio(int Mine, int Of)
         return true;
     }
 
+    /// <summary>What a person types: "3/7", "45%" or "45 %". Either of the two has to pay something.</summary>
+    public static bool TryRead(string? text, out Ratio ratio)
+    {
+        text = (text ?? "").Replace(" ", "");
+        if (text.EndsWith('%'))
+            text = text[..^1] + "/100";
+        if (!TryParse(text, out ratio) || ratio.Mine == 0 || ratio.Mine == ratio.Of)
+            return false;
+        var shared = (int)System.Numerics.BigInteger.GreatestCommonDivisor(ratio.Mine, ratio.Of);
+        ratio = new Ratio(ratio.Mine / shared, ratio.Of / shared);
+        return true;
+    }
+
     /// <summary>The user's share, to the cent. The partner gets the rest, so the two always add up to the payment.</summary>
     public decimal ShareOf(decimal amount) => Math.Round(amount * Mine / Of, 2, MidpointRounding.AwayFromZero);
 
@@ -103,4 +116,18 @@ public sealed class Sharing
         new(Partner, Kinds.Select(k => k.Id == kindId ? k with { Steps = InOrder(steps) } : k), Usual?.Id, _into);
 
     public static IReadOnlyList<RatioStep> InOrder(IEnumerable<RatioStep> steps) => steps.OrderBy(s => s.From is null ? DateOnly.MinValue : s.From).ThenBy(s => s.Id, StringComparer.Ordinal).ToList();
+}
+
+/// <summary>What other ratios for a kind would do to the payments there are.</summary>
+/// <param name="Before">The partner's share of the payments that change, as it is now.</param>
+public sealed record SharingChange(int Payments, decimal Before, decimal After)
+{
+    public static SharingChange Of(Storage.Workspace workspace, SharedKind kind, IEnumerable<RatioStep> steps)
+    {
+        var after = kind with { Steps = Sharing.InOrder(steps) };
+        var changed = workspace.Rows.Where(r => r.Tx.Currency == workspace.BaseCurrency).SelectMany(r => r.Parts)
+            .Where(p => p.KindId == kind.Id && kind.On(p.Row.Tx.Date).Mine != after.On(p.Row.Tx.Date).Mine).ToList();
+        decimal Other(SharedKind at) => -changed.Sum(p => p.Amount - at.On(p.Row.Tx.Date).Mine.ShareOf(p.Amount));
+        return new SharingChange(changed.Select(p => p.Row).Distinct().Count(), Other(kind), Other(after));
+    }
 }

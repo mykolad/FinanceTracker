@@ -1,0 +1,399 @@
+using FinanceTracker.App.Controls;
+using FinanceTracker.App.Services;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+
+namespace FinanceTracker.App.Views;
+
+/// <summary>What the screens say about ratios in the same words.</summary>
+internal static class SharingText
+{
+    private static Workspace Data => AppServices.Workspace;
+
+    public static string Partner => Data.Sharing.Partner is { Length: > 0 } name ? name : "Partner";
+
+    /// <summary>"You 1/3 · Anna 2/3".</summary>
+    public static string Pair(Ratio mine) => $"You {mine} · {Partner} {mine.Other}";
+
+    /// <summary>"Household" where there are several kinds. With one it has no name.</summary>
+    public static string Name(SharedKind kind) => Data.Sharing.HasKinds ? kind.Name : "The ratio";
+
+    /// <summary>"Since 15 Nov 2026 · 1 change".</summary>
+    public static string Since(SharedKind kind) => kind.Now.From is not { } from ? "For all payments"
+        : $"{(from > DateOnly.FromDateTime(DateTime.Today) ? "From" : "Since")} {EventText.LongDate(from)} · {(kind.Steps.Count == 2 ? "1 change" : $"{kind.Steps.Count - 1} changes")}";
+
+    /// <summary>What the figures on a page count, in one line.</summary>
+    /// <param name="kinds">The kinds of shared there are in the figures.</param>
+    public static string Showing(string? tag, bool mine, IReadOnlyCollection<string> kinds, DateOnly first, DateOnly last)
+    {
+        if (tag == Tags.Private)
+            return "Private only. Every amount here is all yours.";
+        if (!mine)
+            return $"{(tag is null ? "Whole costs" : "Shared, whole cost")}: what is shared counts in full, also {Partner}'s part of it.";
+        // More changes than anyone reads in a line are in Settings.
+        var used = Data.Sharing.Kinds.Where(k => kinds.Contains(k.Id)).ToList();
+        var ratios = used.Count == 0 ? "" : used.Any(k => k.Between(first, last).Count > 2) ? ", each payment at the ratio of its own date"
+            : ": " + string.Join(", ", used.Select(k => $"{(Data.Sharing.HasKinds ? k.Name + " " : "")}{In(k, first, last)}"));
+        return tag is null ? $"What is yours: Private in full, plus your share of shared costs{ratios}." : $"Your share of shared costs{ratios}. {Partner}'s part is left out.";
+    }
+
+    /// <summary>"1/3 until 14 Nov and 1/2 from 15 Nov", for the days between two.</summary>
+    public static string In(SharedKind kind, DateOnly first, DateOnly last)
+    {
+        var steps = kind.Between(first, last);
+        return string.Join(" and ", steps.Select((s, i) => steps.Count == 1 ? $"{s.Mine}"
+            : i == 0 ? $"{s.Mine} until {Day(steps[1].From!.Value.AddDays(-1))}" : $"{s.Mine} from {Day(s.From!.Value)}"));
+
+        string Day(DateOnly date) => first.Year == last.Year ? Ui.ShortDate(date) : EventText.LongDate(date);
+    }
+}
+
+/// <summary>Chooses the user's share: the common fractions, or any other typed in.</summary>
+internal sealed partial class RatioPicker : UserControl
+{
+    private static readonly Ratio[] Common = [Ratio.Half, new(1, 3), new(2, 3), new(1, 4), new(3, 4), new(2, 5), new(3, 5)];
+    private readonly ComboBox _choice = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBox _typed = new() { PlaceholderText = "3/7 or 45%", Margin = new Thickness(0, 6, 0, 0) };
+
+    public RatioPicker(Ratio start, Func<string> partner)
+    {
+        IsTabStop = false;
+        Show(partner());
+        AutomationProperties.SetName(_choice, "Your share");
+        AutomationProperties.SetName(_typed, "Your share, as a fraction or a percentage");
+        var index = Array.IndexOf(Common, start);
+        _choice.SelectedIndex = index >= 0 ? index : Common.Length;
+        _typed.Text = index >= 0 ? "" : start.ToString();
+        _typed.Visibility = Ui.Show(index < 0);
+        Content = new StackPanel { Children = { _choice, _typed } };
+        _choice.SelectionChanged += (_, _) =>
+        {
+            if (_choice.SelectedIndex < 0)
+                return;
+            _typed.Visibility = Ui.Show(_choice.SelectedIndex == Common.Length);
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
+        _typed.TextChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public event EventHandler? Changed;
+
+    /// <summary>Null while what is typed isn't a share.</summary>
+    public Ratio? Chosen => _choice.SelectedIndex < Common.Length ? Common[_choice.SelectedIndex] : Ratio.TryRead(_typed.Text, out var typed) ? typed : null;
+
+    /// <summary>Shows the other part under the partner's name.</summary>
+    public void Show(string partner)
+    {
+        var index = _choice.SelectedIndex;
+        _choice.ItemsSource = Common.Select(r => r == Ratio.Half ? "1/2 – half each" : $"{r} – {partner} {r.Other}").Append("Other…").ToList();
+        _choice.SelectedIndex = index;
+    }
+}
+
+/// <summary>The questions about ratios and kinds of shared. Each returns what was done, or null.</summary>
+internal static class SharingDialogs
+{
+    private static Workspace Data => AppServices.Workspace;
+
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
+
+    // At noon, so no time zone turns it into the day before.
+    internal static DateTimeOffset Moment(DateOnly day) => new(day.ToDateTime(new TimeOnly(12, 0)));
+
+    internal static CalendarDatePicker Dates(DateOnly start, DateOnly? first = null, DateOnly? last = null) => new()
+    {
+        Date = Moment(start), MinDate = Moment(first ?? new DateOnly(2000, 1, 1)), MaxDate = Moment(last ?? new DateOnly(2099, 12, 31)),
+        DateFormat = "{day.integer} {month.abbreviated} {year.full}", FirstDayOfWeek = Windows.Globalization.DayOfWeek.Monday, HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+
+    internal static DateOnly? Day(CalendarDatePicker picker) => picker.Date is { } date ? DateOnly.FromDateTime(date.Date) : null;
+
+    /// <summary>What a choice comes to, read out when it changes.</summary>
+    internal static TextBlock Preview()
+    {
+        var text = Ui.Text("");
+        AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
+        return text;
+    }
+
+    internal static void Say(TextBlock preview, params string[] lines)
+    {
+        var text = string.Join("\n", lines.Where(l => l != ""));
+        if (preview.Text == text)
+            return;
+        preview.Text = text;
+        FrameworkElementAutomationPeer.FromElement(preview)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    internal static Border Framed(TextBlock preview) => new() { Style = Ui.Style("MonoBoxStyle"), Child = preview };
+
+    private static string Payments(int count) => count == 1 ? "1 shared payment" : $"{count:N0} shared payments";
+
+    /// <summary>"3 shared payments change. Anna's share of them goes from €108.90 to €130.68."</summary>
+    private static string Changes(SharingChange change) => change.Payments == 0 ? "None of your payments so far change."
+        : $"{Payments(change.Payments)} {(change.Payments == 1 ? "changes" : "change")}. {SharingText.Partner}'s share of {(change.Payments == 1 ? "it" : "them")} goes from {Money.Base(change.Before)} to {Money.Base(change.After)}.";
+
+    /// <summary>Asks who costs are shared with, and the first ratio.</summary>
+    public static async Task<EventDone?> StartAsync()
+    {
+        var name = new TextBox { Text = Data.StoredPartner, PlaceholderText = "First name", MaxLength = 40 };
+        var ratio = new RatioPicker(Ratio.Half, () => name.Text.Trim() is { Length: > 0 } n ? n : "the other");
+        var dialog = Ui.Dialog("Who do you share costs with?", null!, "Done", "Not now");
+        void Check() => dialog.IsPrimaryButtonEnabled = name.Text.Trim() != "" && ratio.Chosen is not null;
+        name.TextChanged += (_, _) => { ratio.Show(name.Text.Trim() is { Length: > 0 } n ? n : "the other"); Check(); };
+        ratio.Changed += (_, _) => Check();
+        Check();
+        dialog.Content = new StackPanel
+        {
+            Spacing = 14,
+            Width = 420,
+            Children =
+            {
+                Ui.Text("FinanceTracker only reads your own statements. Their name is only used on these screens."),
+                Ui.Labelled("Their name", name),
+                Ui.Labelled("Your share of shared costs", ratio),
+                Ui.Text("You can change both in Settings › Shared and private. A new share can apply from a date, and what was before it stays as it is.", "MutedCaptionStyle"),
+            },
+        };
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } mine)
+            return null;
+        var undo = Data.StartSharing(name.Text, mine);
+        return new EventDone($"Shared costs are {SharingText.Pair(mine)}. Summary counts your share now.", undo);
+    }
+
+    /// <summary>A new ratio from a date on.</summary>
+    public static async Task<EventDone?> ChangeAsync(SharedKind kind)
+    {
+        var start = new DateOnly(Today.Year, Today.Month, 1);
+        if (kind.Now.From >= start)
+            start = kind.Now.From < Today ? Today : kind.Now.From.Value.AddDays(1);
+        var ratio = new RatioPicker(kind.Now.Mine, () => SharingText.Partner);
+        var date = Dates(start);
+        var preview = Preview();
+        var dialog = Ui.Dialog(Data.Sharing.HasKinds ? $"New ratio for {kind.Name}" : "New ratio for shared costs", null!, "Save new ratio");
+        void Check()
+        {
+            dialog.IsPrimaryButtonEnabled = false;
+            if (ratio.Chosen is not { } mine || Day(date) is not { } from)
+            {
+                Say(preview, ratio.Chosen is null ? "Type your share as a fraction, such as 3/7, or as a percentage." : "Pick a date.");
+                return;
+            }
+            var before = kind.On(from);
+            if (before.Mine == mine)
+            {
+                Say(preview, $"It is {SharingText.Pair(mine)} on {EventText.LongDate(from)} already.");
+                return;
+            }
+            dialog.IsPrimaryButtonEnabled = true;
+            var steps = Sharing.InOrder([.. kind.Steps.Where(s => s.From != from), new RatioStep("", from, mine)]);
+            var next = steps.FirstOrDefault(s => s.From > from);
+            var month = new YearMonth(from.Year, from.Month);
+            var kept = kind.On(from.AddDays(-1));
+            var hasTwo = from.Day > 1 && kept.Mine != mine;
+            Say(preview, $"Stays as it is: payments before {EventText.LongDate(from)} keep {SharingText.Pair(kept.Mine)}. No earlier total moves.",
+                $"Changes: {Changes(SharingChange.Of(Data, kind, steps))}",
+                hasTwo ? $"{month.Label} will have two ratios. Each payment uses the one of its own date." : "",
+                next is null ? "" : $"From {EventText.LongDate(next.From!.Value)} it is {SharingText.Pair(next.Mine)}, as you set before.");
+        }
+        ratio.Changed += (_, _) => Check();
+        date.DateChanged += (_, _) => Check();
+        Check();
+        dialog.Content = new StackPanel
+        {
+            Spacing = 14,
+            Width = 460,
+            Children =
+            {
+                Ui.Text($"Now: {SharingText.Pair(kind.Now.Mine)} · {char.ToLowerInvariant(SharingText.Since(kind)[0])}{SharingText.Since(kind)[1..]}", "MutedTextStyle"),
+                Side(Ui.Labelled("Your share", ratio), Ui.Labelled("From which date?", date)),
+                Framed(preview),
+                Ui.Text("A wrong change can be removed later in its history. The earlier ratio then applies again.", "MutedCaptionStyle"),
+            },
+        };
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } chosen || Day(date) is not { } day || Data.Sharing.Find(kind.Id) is null)
+            return null;
+        return Changed(kind, day, chosen);
+    }
+
+    internal static EventDone Changed(SharedKind kind, DateOnly from, Ratio mine) =>
+        new($"{SharingText.Name(kind)} is {SharingText.Pair(mine)} from {EventText.LongDate(from)}. Nothing before that date changed.", Data.SetRatio(kind.Id, from, mine));
+
+    private static Grid Side(FrameworkElement left, FrameworkElement right)
+    {
+        Grid.SetColumn(right, 1);
+        return new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() }, Children = { left, right } };
+    }
+
+    /// <summary>Corrects the ratio there was from the start, which has no date to take it back to.</summary>
+    public static async Task<EventDone?> CorrectAsync(SharedKind kind)
+    {
+        var first = kind.Steps[0];
+        var ratio = new RatioPicker(first.Mine, () => SharingText.Partner);
+        var preview = Preview();
+        var dialog = Ui.Dialog("Correct the first ratio?", null!, "Correct it");
+        void Check()
+        {
+            dialog.IsPrimaryButtonEnabled = ratio.Chosen is { } mine && mine != first.Mine;
+            Say(preview, ratio.Chosen is not { } chosen ? "Type your share as a fraction, such as 3/7, or as a percentage."
+                : chosen == first.Mine ? "Nothing changes yet." : Changes(SharingChange.Of(Data, kind, [first with { Mine = chosen }, .. kind.Steps.Skip(1)])));
+        }
+        ratio.Changed += (_, _) => Check();
+        Check();
+        dialog.Content = new StackPanel
+        {
+            Spacing = 14,
+            Width = 420,
+            Children =
+            {
+                Ui.Text(kind.Steps.Count > 1 ? $"This changes every shared payment until {EventText.LongDate(kind.Steps[1].From!.Value.AddDays(-1))}, and the totals of those months."
+                    : "This changes every shared payment so far, and the totals of those months. If your share changed at some point, use Change… instead."),
+                Ui.Labelled("Your share", ratio), Framed(preview),
+            },
+        };
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } now || !Has(kind, first))
+            return null;
+        return new EventDone($"The first ratio is {SharingText.Pair(now)} now.", Data.CorrectRatio(first, now));
+    }
+
+    // A sync can take it away while the question is open.
+    private static bool Has(SharedKind kind, RatioStep step) => Data.Sharing.Find(kind.Id)?.Steps.Contains(step) == true;
+
+    public static async Task<EventDone?> MoveAsync(SharedKind kind, RatioStep step)
+    {
+        var at = kind.Steps.ToList().IndexOf(step);
+        var (before, after) = (kind.Steps[at - 1], at + 1 < kind.Steps.Count ? kind.Steps[at + 1] : null);
+        var from = step.From!.Value;
+        var date = Dates(from, before.From?.AddDays(1), after?.From?.AddDays(-1));
+        var preview = Preview();
+        var dialog = Ui.Dialog($"When did {SharingText.Pair(step.Mine)} start?", null!, "Move change");
+        void Check()
+        {
+            dialog.IsPrimaryButtonEnabled = Day(date) is { } d && d != from;
+            if (Day(date) is not { } to || to == from)
+            {
+                Say(preview, "Pick another date.");
+                return;
+            }
+            var (first, last, mine) = to < from ? (to, from.AddDays(-1), step.Mine) : (from, to.AddDays(-1), before.Mine);
+            Say(preview, $"Payments {(first == last ? $"on {EventText.LongDate(first)}" : $"from {EventText.Span(first, last)}")} move to {SharingText.Pair(mine)}.",
+                Changes(SharingChange.Of(Data, kind, kind.Steps.Select(s => s == step ? s with { From = to } : s))));
+        }
+        date.DateChanged += (_, _) => Check();
+        Check();
+        dialog.Content = new StackPanel
+        {
+            Spacing = 14,
+            Width = 420,
+            Children =
+            {
+                Ui.Labelled("From", date), Framed(preview),
+                Ui.Text("The date can only move to between the changes before and after it.", "MutedCaptionStyle"),
+            },
+        };
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Day(date) is not { } day || day == from || !Has(kind, step))
+            return null;
+        return new EventDone($"{SharingText.Name(kind)} is {SharingText.Pair(step.Mine)} from {EventText.LongDate(day)} now.", Data.MoveRatio(step, day));
+    }
+
+    public static async Task<EventDone?> RemoveAsync(SharedKind kind, RatioStep step)
+    {
+        var at = kind.Steps.ToList().IndexOf(step);
+        var (before, from) = (kind.Steps[at - 1], step.From!.Value);
+        var until = at + 1 < kind.Steps.Count ? $" to {EventText.LongDate(kind.Steps[at + 1].From!.Value.AddDays(-1))}" : "";
+        var what = Data.Sharing.HasKinds ? kind.Name : "your share";
+        var dialog = Ui.Dialog($"Remove the change on {EventText.LongDate(from)}?", new StackPanel
+        {
+            Spacing = 14,
+            Width = 420,
+            Children =
+            {
+                Ui.Text($"From {EventText.LongDate(from)}{until}, {what} goes back to {SharingText.Pair(before.Mine)}."),
+                Framed(Ui.Text($"{Changes(SharingChange.Of(Data, kind, kind.Steps.Where(s => s != step)))}\nNothing before {EventText.LongDate(from)} changes.")),
+            },
+        }, "Remove change");
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || !Has(kind, step))
+            return null;
+        return Removed(kind, step, before);
+    }
+
+    internal static EventDone Removed(SharedKind kind, RatioStep step, RatioStep before) =>
+        new($"Removed. {SharingText.Name(kind)} is {SharingText.Pair(before.Mine)} again from {EventText.LongDate(step.From!.Value)}.", Data.RemoveRatio(step));
+
+    // ------------------------------------------------------------------ kinds
+
+    private static string? NameProblem(string name, string? exceptId = null) => string.IsNullOrWhiteSpace(name) ? "Enter a name."
+        : name.Trim().Equals(Tags.Private, StringComparison.OrdinalIgnoreCase) || name.Trim().Equals(Tags.Shared, StringComparison.OrdinalIgnoreCase) ? "That name is taken by Shared and Private."
+        : Data.Sharing.Kinds.Any(k => k.Id != exceptId && k.Name.Equals(name.Trim(), StringComparison.CurrentCultureIgnoreCase)) ? "There's already a kind with this name." : null;
+
+    public static async Task<EventDone?> AddKindAsync()
+    {
+        var isSecond = !Data.Sharing.HasKinds;
+        var name = new TextBox { PlaceholderText = "Holidays", MaxLength = 30 };
+        var first = new TextBox { Text = Data.Sharing.Usual!.Name, MaxLength = 30, Visibility = Ui.Show(isSecond) };
+        var ratio = new RatioPicker(Ratio.Half, () => SharingText.Partner);
+        var problem = Ui.Text("", "MutedCaptionStyle");
+        var dialog = Ui.Dialog("Add a kind of shared", null!, "Add kind");
+        void Check()
+        {
+            var isSame = isSecond && name.Text.Trim().Equals(first.Text.Trim(), StringComparison.CurrentCultureIgnoreCase);
+            var wrong = NameProblem(name.Text, isSecond ? Data.Sharing.Usual!.Id : null) ?? (isSecond ? NameProblem(first.Text, Data.Sharing.Usual!.Id) : null) ?? (isSame ? "The two need different names." : null);
+            problem.Text = name.Text == "" ? "" : wrong ?? "";
+            problem.Visibility = Ui.Show(problem.Text != "");
+            dialog.IsPrimaryButtonEnabled = wrong is null && ratio.Chosen is not null;
+        }
+        name.TextChanged += (_, _) => Check();
+        first.TextChanged += (_, _) => Check();
+        ratio.Changed += (_, _) => Check();
+        Check();
+        var content = new StackPanel { Spacing = 14, Width = 420, Children = { Ui.Labelled("Name", name), Ui.Labelled("Your share", ratio) } };
+        if (isSecond)
+            content.Children.Add(Ui.Labelled("Name for what you share now", first));
+        content.Children.Add(problem);
+        content.Children.Add(Ui.Text(isSecond ? "Your shared payments stay as they are. Choose the new kind in Review, or make it the usual one of a category or an event."
+            : "Choose it in Review, or make it the usual one of a category or an event.", "MutedCaptionStyle"));
+        dialog.Content = content;
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } mine || !Data.Sharing.HasRatio)
+            return null;
+        return new EventDone($"Added {name.Text.Trim()}, {SharingText.Pair(mine)}.", Data.AddKind(name.Text, mine, isSecond ? first.Text : null).Undo);
+    }
+
+    public static async Task<EventDone?> RenameAsync(SharedKind kind)
+    {
+        var name = new TextBox { Text = kind.Name, MaxLength = 30 };
+        var problem = Ui.Text("", "MutedCaptionStyle");
+        var dialog = Ui.Dialog($"Rename {kind.Name}", new StackPanel { Spacing = 8, Width = 360, Children = { Ui.Labelled("Name", name), problem } }, "Rename");
+        void Check()
+        {
+            problem.Text = NameProblem(name.Text, kind.Id) ?? "";
+            dialog.IsPrimaryButtonEnabled = problem.Text == "" && name.Text.Trim() != kind.Name;
+        }
+        name.TextChanged += (_, _) => Check();
+        Check();
+        return await Ui.ShowAsync(dialog) == ContentDialogResult.Primary ? new EventDone($"{kind.Name} is called {name.Text.Trim()} now.", Data.RenameKind(kind.Id, name.Text)) : null;
+    }
+
+    public static EventDone MakeUsual(SharedKind kind) => new($"New shared payments are {kind.Name} now, unless their category or event says otherwise.", Data.SetUsualKind(kind.Id));
+
+    public static async Task<EventDone?> DeleteAsync(SharedKind kind)
+    {
+        var count = Data.Rows.Count(r => r.Parts.Any(p => p.KindId == kind.Id));
+        var others = Data.Sharing.Kinds.Where(k => k.Id != kind.Id).ToList();
+        var into = new ComboBox { ItemsSource = others.Select(k => k == Data.Sharing.Usual ? $"{k.Name} (usual)" : k.Name).Append(Tags.Private).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var preview = Preview();
+        void Check() => Say(preview, into.SelectedIndex < others.Count ? $"They're then shared at the {others[into.SelectedIndex].Name} ratio of their date." : "They're then all yours, and no part of shared costs.");
+        into.SelectionChanged += (_, _) => Check();
+        Check();
+        var dialog = Ui.Dialog($"Delete {kind.Name}?", count == 0 ? Ui.Text("No payment is of this kind.")
+            : new StackPanel { Spacing = 14, Width = 400, Children = { Ui.Labelled($"Its {EventText.Payments(count)} become{(count == 1 ? "s" : "")}", into), Framed(preview) } }, $"Delete {kind.Name}");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Data.Sharing.Find(kind.Id) is null || Data.Sharing.Usual?.Id == kind.Id)
+            return null;
+        var target = into.SelectedIndex < others.Count ? others[into.SelectedIndex] : null;
+        return new EventDone($"Deleted {kind.Name}." + (count == 0 ? "" : $" Its payments are {target?.Name ?? Tags.Private} now."), Data.DeleteKind(kind.Id, target?.Id ?? Tags.Private));
+    }
+}

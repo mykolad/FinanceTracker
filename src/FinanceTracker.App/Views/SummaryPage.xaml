@@ -11,9 +11,16 @@
                 <Grid>
                     <!-- Money put aside is what the page is for, so its card stands out. -->
                     <Border Height="3" VerticalAlignment="Top" CornerRadius="8,8,0,0" Background="{ThemeResource SystemFillColorSuccessBrush}" Visibility="{x:Bind IsMarked}" />
+                    <Border Height="3" VerticalAlignment="Top" CornerRadius="8,8,0,0" Background="{ThemeResource AccentFillColorDefaultBrush}" Visibility="{x:Bind IsMine}" />
                     <StackPanel Spacing="4" Padding="18,16">
-                        <TextBlock Text="{x:Bind Label}" Style="{StaticResource MutedCaptionStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{x:Bind Label}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                            <Border Style="{x:Bind BadgeStyle}" Visibility="{x:Bind HasBadge}" Padding="6,0">
+                                <TextBlock Text="{x:Bind Badge}" FontSize="11" />
+                            </Border>
+                        </StackPanel>
                         <TextBlock Text="{x:Bind Value}" Style="{x:Bind ValueStyle}" />
+                        <TextBlock Text="{x:Bind Detail}" Style="{StaticResource MutedCaptionStyle}" Visibility="{x:Bind HasDetail}" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -65,8 +72,8 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="5*" />
                         <ColumnDefinition Width="6*" />
-                        <ColumnDefinition Width="{x:Bind TagWidth}" />
-                        <ColumnDefinition Width="{x:Bind TagWidth}" />
+                        <ColumnDefinition Width="{x:Bind SharedColumn}" />
+                        <ColumnDefinition Width="{x:Bind PrivateColumn}" />
                         <ColumnDefinition Width="100" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="{x:Bind Indent}" Grid.ColumnSpan="{x:Bind NameSpan}">
@@ -87,8 +94,9 @@
                         <Rectangle Grid.Column="2" Style="{StaticResource UntaggedBarStyle}" />
                     </Grid>
                     <TextBlock Grid.Column="1" Text="{x:Bind Note}" Style="{x:Bind NoteStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Visibility="{x:Bind HasNote}" />
-                    <TextBlock Grid.Column="2" Text="{x:Bind Shared}" Style="{x:Bind SharedStyle}" Visibility="{x:Bind HasTags}" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind Private}" Style="{x:Bind PrivateStyle}" Visibility="{x:Bind HasTags}" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind Shared}" Style="{x:Bind SharedStyle}" TextWrapping="NoWrap" Visibility="{x:Bind HasShared}" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Private}" Style="{x:Bind PrivateStyle}" Visibility="{x:Bind HasPrivate}" />
+                    <Border Grid.Column="4" Margin="-4,-7,-8,-7" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.08" Visibility="{x:Bind HasGround}" />
                     <TextBlock Grid.Column="4" Text="{x:Bind Total}" Style="{x:Bind TotalStyle}" />
                 </Grid>
             </Button>
@@ -108,24 +116,35 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
                 <StackPanel Spacing="2">
                     <TextBlock Text="Summary" Style="{StaticResource TitleTextBlockStyle}" />
                     <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
                 </StackPanel>
+                <!-- Under the title where the window is too narrow for both. -->
+                <StackPanel x:Name="Controls" Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Bottom">
                 <!-- Around the switch, as one that is turned off has no tooltip of its own. -->
-                <Grid x:Name="LeaveOutHolder" Grid.Column="1" VerticalAlignment="Bottom" Background="Transparent">
+                <Grid x:Name="LeaveOutHolder" VerticalAlignment="Bottom" Background="Transparent">
                     <ToggleSwitch x:Name="LeaveOut" OnContent="Leave out events" OffContent="Leave out events" MinWidth="0" Toggled="OnLeaveOut" AutomationProperties.Name="Leave out events" />
                 </Grid>
-                <Border x:Name="TagChoice" Grid.Column="2" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Bottom">
+                <Border x:Name="TagChoice" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Bottom">
                     <StackPanel Orientation="Horizontal">
                         <RadioButton x:Name="AllTags" Content="All" GroupName="SummaryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" IsChecked="True" />
                         <RadioButton x:Name="SharedTag" Content="Shared" GroupName="SummaryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
                         <RadioButton x:Name="PrivateTag" Content="Private" GroupName="SummaryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
                     </StackPanel>
                 </Border>
+                <controls:CountChoice x:Name="Count" VerticalAlignment="Bottom" Changed="OnCount" />
+                </StackPanel>
             </Grid>
+            <StackPanel x:Name="Showing" Orientation="Horizontal" Spacing="8">
+                <TextBlock x:Name="ShowingText" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                <HyperlinkButton Content="Ratios" Style="{StaticResource LinkStyle}" FontSize="12" Padding="0" Click="OnRatios" AutomationProperties.Name="Ratios in Settings" />
+            </StackPanel>
         </StackPanel>
 
         <ScrollViewer x:Name="Body" Grid.Row="1">
@@ -274,7 +293,7 @@
                                 <TextBlock Text="Category" Style="{StaticResource ColumnHeadStyle}" />
                                 <TextBlock x:Name="SharedHeadText" Grid.Column="1" Text="Shared" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                                 <TextBlock x:Name="PrivateHeadText" Grid.Column="2" Text="Private" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                                <TextBlock Grid.Column="3" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="TotalHeadText" Grid.Column="3" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                             </Grid>
                         </Border>
                         <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource LineTemplate}" Padding="0,0,0,8" />

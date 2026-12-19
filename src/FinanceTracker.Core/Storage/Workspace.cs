@@ -166,13 +166,16 @@ public sealed partial class Workspace : IDisposable
     /// <summary>How shared costs are divided. Nothing while the user budgets alone, whatever was set before.</summary>
     public Sharing Sharing => _sharing ??= SharesCosts ? StoredSharing() : Sharing.None;
 
+    /// <summary>The name that was set, also while Shared and Private is off or no ratio is set.</summary>
+    public string StoredPartner => GetSetting("partner") ?? "";
+
     private Sharing StoredSharing()
     {
         var steps = _store.Ids(Step).Where(id => Read<bool?>(Step, id, Deleted) != true).Select(id => (Kind: Read<string>(Step, id, "kind"), From: Read<string>(Step, id, "from"), Mine: Read<string>(Step, id, "mine"), Id: id))
             .Where(s => s.Kind is not null && Ratio.TryParse(s.Mine, out _) && (s.From is null || IsDay(s.From)))
             .ToLookup(s => s.Kind!, s => new RatioStep(s.Id, s.From is null ? null : DateOnly.ParseExact(s.From, "yyyy-MM-dd", CultureInfo.InvariantCulture), Ratio.TryParse(s.Mine, out var mine) ? mine : default));
         var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? "Household", Sharing.InOrder(steps[id])));
-        return new Sharing(GetSetting("partner") ?? "", kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"));
+        return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"));
     }
 
     private static bool IsDay(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);

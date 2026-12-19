@@ -80,6 +80,12 @@ public sealed class Transaction
     /// <summary>The name of the event it belongs to. Only the Windows app has events.</summary>
     public string Event { get; init; } = "";
 
+    /// <summary>The user's share of a shared cost, such as "1/3". Only the Windows app has ratios.</summary>
+    public string Ratio { get; init; } = "";
+
+    /// <summary>All of a shared cost, where <see cref="Amount"/> is only the user's share.</summary>
+    public decimal? WholeAmount { get; init; }
+
     /// <summary>Text the rules match against.</summary>
     public string MatchText => _matchText ??= $"{Description} {Counterparty} {BankCategory}";
 

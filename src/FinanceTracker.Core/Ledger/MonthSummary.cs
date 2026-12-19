@@ -96,7 +96,7 @@ public sealed class MonthSummary
             OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer).ToList(),
             LostCategory = rows.Where(r => r.LostCategory).ToList(),
             Uncategorized = open.Select(p => p.Row).Distinct().ToList(),
-            UncategorizedAmount = open.Sum(p => Math.Abs(p.Amount)),
+            UncategorizedAmount = open.Sum(p => Math.Abs(p.Whole)),
             UntaggedSpending = parts.Where(p => p.SectionId == CategoryTree.Spending && p.Tag is null).Select(p => p.Row).Distinct().ToList(),
             AcceptedDifferences = differences ?? [],
         };
