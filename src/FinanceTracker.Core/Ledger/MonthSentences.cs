@@ -42,10 +42,10 @@ public sealed record ExpectedPayment(DateOnly Date, RepeatPayment Payment, bool 
         if (YearMonth.Of(end) != month || end == last)
             return [];
         IEnumerable<ExpectedPayment> Of(RepeatPayments found, bool isIncome) => found.Active.Where(p => p.Currency == workspace.BaseCurrency)
-            .Select(p => p.For(isIncome ? null : tag, leaveOutEvents)).OfType<RepeatPayment>()
+            .Where(p => p.For(isIncome ? null : tag, leaveOutEvents) is not null)
             // Longer ago it isn't late: its account's statements are behind. One that is a few days late is expected the day after the statements end, as no day before that can have it.
             .SelectMany(p => p.Expected(new(month.Year, month.Month, 1), last).Where(d => d > end || (p.State != RepeatState.NotSeen && d > end.AddDays(-RepeatPayments.RecentDays)))
-                .Select(d => new ExpectedPayment(d > end ? d : end.AddDays(1), mine ? p.Mine(workspace.Sharing, tag, leaveOutEvents, d) : p, isIncome)));
+                .Select(d => new ExpectedPayment(d > end ? d : end.AddDays(1), (mine ? p.Mine(workspace.Sharing, isIncome ? null : tag, leaveOutEvents, d) : p.For(isIncome ? null : tag, leaveOutEvents))!, isIncome)));
         return Of(workspace.Repeats, false).Concat(tag is null ? Of(workspace.RepeatIncome, true) : []).Where(e => e.Date <= last).OrderBy(e => e.Date).ThenByDescending(e => e.Payment.Amount).ToList();
     }
 }

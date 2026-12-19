@@ -178,6 +178,12 @@ public class SharingTests
             using var book = new ClosedXML.Excel.XLWorkbook(path);
             Assert.Equal("Counted as: your share", book.Worksheet("Summary").Cell(3, 1).GetString());
             Assert.Equal(["Event", "Ratio", "Whole amount"], book.Worksheet("Transactions").Table("TxTable").Fields.TakeLast(3).Select(f => f.Name));
+            string NetOf(ClosedXML.Excel.XLWorkbook report) => report.Worksheet("Summary").RowsUsed().Single(r => r.Cell(1).GetString() == "Net (excl. Transfers)").Cell(3).FormulaA1;
+            Assert.NotEqual("", NetOf(book));
+            // With both partners' spending there is no net to speak of.
+            Excel.MonthExport.Write(path, w.Rows, w.Tree, November, w.Events, w.Sharing);
+            using (var whole = new ClosedXML.Excel.XLWorkbook(path))
+                Assert.Equal(("Counted as: whole cost", ""), (whole.Worksheet("Summary").Cell(3, 1).GetString(), NetOf(whole)));
             Excel.MonthExport.Write(path, w.Rows, w.Tree, November, w.Events);
             using var plain = new ClosedXML.Excel.XLWorkbook(path);
             Assert.Equal("Event", plain.Worksheet("Transactions").Table("TxTable").Fields.Last().Name);
@@ -315,8 +321,42 @@ public class SharingTests
         w.SetCategoryAndTag(w.Rows.Select(r => r.Id).ToList(), CategoryTree.SeedId("Spending", "Home", "Electricity"), Tags.Shared);
         w.StartSharing("Anna", new Ratio(1, 3));
         var bill = Assert.Single(w.Repeats.All);
-        Assert.Equal(Math.Round(bill.Amount / 3, 2, MidpointRounding.AwayFromZero), bill.Mine(w.Sharing, null, false, new(2026, 9, 5)).Amount);
-        Assert.Equal(33.67m, (bill with { Amount = 101 }).Mine(w.Sharing, null, false, new(2026, 9, 5)).Amount);
+        Assert.Equal(Math.Round(bill.Amount / 3, 2, MidpointRounding.AwayFromZero), bill.Mine(w.Sharing, null, false, new(2026, 9, 5))!.Amount);
+        Assert.Equal(33.67m, (bill with { Amount = 101 }).Mine(w.Sharing, null, false, new(2026, 9, 5))!.Amount);
+    }
+
+    [Fact]
+    public void A_kind_that_was_replaced_many_times_comes_to_the_last_one()
+    {
+        var kinds = new[] { new SharedKind("usual one", "Household", [new RatioStep("a", null, Ratio.Half)]), new SharedKind("k30", "Last", [new RatioStep("b", null, new Ratio(1, 3))]) };
+        var sharing = new Sharing("Anna", kinds, "usual one", id => id.StartsWith('k') ? $"k{int.Parse(id[1..]) + 1}" : id == "x" ? "y" : id == "y" ? "x" : null);
+        Assert.Equal(("k30", "usual one", "usual one"), (sharing.Resolve("k1"), sharing.Resolve("x"), sharing.Resolve("gone")));
+    }
+
+    [Fact]
+    public void A_split_that_is_learned_leaves_the_kind_to_each_payment()
+    {
+        using var w = TestWorkspace.With(On(10, 1, -100, "SHOP"), On(11, 1, -100, "SHOP"));
+        w.SharesCosts = true;
+        w.StartSharing("Anna", new Ratio(1, 3));
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        w.Split(w.Row(0), [new SplitLine(Groceries, Tags.Shared, -60) { Kind = holidays }, new SplitLine(Hotels, Tags.Shared, -40)]);
+        Assert.True(w.Row(1).IsSplit);
+        Assert.Equal((holidays, Sharing.FirstKind), (w.Row(0).Parts[0].KindId, w.Row(1).Parts[0].KindId));
+    }
+
+    [Fact]
+    public void Shared_and_private_parts_of_what_is_expected_add_up()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 8).Select(m => On(m, 5, -100, "POWER"))]);
+        w.SharesCosts = true;
+        w.SetCategory(w.Rows.Select(r => r.Id).ToList(), CategoryTree.SeedId("Spending", "Home", "Electricity"));
+        w.StartSharing("Anna", new Ratio(1, 3));
+        w.Split(w.Row(7), [new SplitLine(Groceries, Tags.Shared, -33.33m), new SplitLine(Hotels, Tags.Shared, -33.33m), new SplitLine(TestWorkspace.Restaurant, Tags.Private, -33.34m)]);
+        var bill = Assert.Single(w.Repeats.All) with { Amount = 101.01m };
+        decimal Mine(string? tag) => bill.Mine(w.Sharing, tag, false, new(2026, 9, 5))!.Amount;
+        Assert.Equal((56.11m, 56.11m), (Mine(null), Mine(Tags.Shared) + Mine(Tags.Private)));
+        Assert.Equal(101.01m, bill.For(Tags.Shared)!.Amount + bill.For(Tags.Private)!.Amount);
     }
 
     [Fact]

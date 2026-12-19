@@ -147,7 +147,7 @@ internal static class CategoryDialogs
 internal static class RowDialogs
 {
     /// <param name="Saved">The line as it was saved before, when the split is being changed.</param>
-    private sealed record Line(Grid View, CategoryButton Category, ComboBox Tag, ComboBox Event, TextBox Amount, SplitLine? Saved, int EventWas, string? StoredEvent, int TagWas);
+    private sealed record Line(Grid View, CategoryButton Category, ComboBox Tag, ComboBox Event, TextBox Amount, SplitLine? Saved, int EventWas, string? StoredEvent, Func<(string? Tag, string? Kind)> Filed);
 
     /// <summary>Splits a transaction into lines that add up to it. True when it was changed.</summary>
     public static async Task<bool> SplitAsync(LedgerRow row)
@@ -167,7 +167,6 @@ internal static class RowDialogs
         // Each kind of shared by its name, where there are several.
         var kinds = workspace.Sharing.HasKinds ? workspace.Sharing.Kinds.Cast<SharedKind?>().ToList() : [null];
         string[] tagNames = [.. kinds.Select(k => k?.Name ?? Tags.Shared), Tags.Private];
-        string? KindOf(string? category) => workspace.Sharing.Resolve(category is null ? null : workspace.Tree.DefaultKind(category));
 
         void Check()
         {
@@ -187,8 +186,7 @@ internal static class RowDialogs
         void Add(string? categoryId, string? tag, decimal? amount, LedgerPart part, SplitLine? saved = null)
         {
             var category = new CategoryButton { SelectedId = categoryId, HorizontalAlignment = HorizontalAlignment.Stretch };
-            var tags = new ComboBox { ItemsSource = tagNames, SelectedIndex = tag == Tags.Private ? kinds.Count : Math.Max(0, kinds.FindIndex(k => k?.Id == (part.KindId ?? KindOf(categoryId)))), HorizontalAlignment = HorizontalAlignment.Stretch };
-            var tagWas = tags.SelectedIndex;
+            var tags = new ComboBox { ItemsSource = tagNames, HorizontalAlignment = HorizontalAlignment.Stretch };
             var inEvent = new ComboBox { ItemsSource = eventNames, SelectedIndex = events.ToList().FindIndex(e => e.Id == part.EventId) + 1, HorizontalAlignment = HorizontalAlignment.Stretch, Visibility = Ui.Show(events.Count > 0) };
             AutomationProperties.SetName(inEvent, "Event");
             var box = new TextBox { Text = amount is { } a ? Money.ForBox(a) : "", PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
@@ -204,14 +202,47 @@ internal static class RowDialogs
                 Grid.SetColumn(cells[i], i);
                 view.Children.Add(cells[i]);
             }
-            var line = new Line(view, category, tags, inEvent, box, saved, inEvent.SelectedIndex, part.StoredEventId, tagWas);
+            // The kind the user picked for this line. Without one it goes with its event or category, also when those change.
+            var kind = saved is not null ? saved.Kind : !row.IsSplit && workspace.HasChosenKind(row.Id) ? part.KindId : null;
+            var (isShowing, isChosen) = (false, false);
+            string? UsualKind() => workspace.Sharing.Resolve((inEvent.SelectedIndex > 0 ? events[inEvent.SelectedIndex - 1].Kind : null) ?? (category.SelectedId is { } id ? workspace.Tree.DefaultKind(id) : null));
+            void ShowTag(string? wanted)
+            {
+                isShowing = true;
+                var now = kind is null ? UsualKind() : workspace.Sharing.Resolve(kind);
+                // A kind that was deleted can have become private.
+                tags.SelectedIndex = wanted == Tags.Private || now == Tags.Private ? kinds.Count : Math.Max(0, kinds.FindIndex(k => k?.Id == now));
+                isShowing = false;
+            }
+            ShowTag(tag);
+            var shownFirst = tags.SelectedIndex;
+            tags.SelectionChanged += (_, _) =>
+            {
+                if (isShowing || tags.SelectedIndex < 0)
+                    return;
+                isChosen = true;
+                // With one kind there is none to name, unless the event or category names one that is private now.
+                kind = tags.SelectedIndex == kinds.Count ? null : kinds[tags.SelectedIndex]?.Id ?? (UsualKind() == Tags.Private ? workspace.Sharing.Usual?.Id : null);
+            };
+            inEvent.SelectionChanged += (_, _) =>
+            {
+                if (tags.SelectedIndex < kinds.Count)
+                    ShowTag(Tags.Shared);
+            };
+            // Left as it was, it stays as stored: a kind that was deleted can come back with an undo.
+            var line = new Line(view, category, tags, inEvent, box, saved, inEvent.SelectedIndex, part.StoredEventId,
+                () => (saved is not null && !isChosen && tags.SelectedIndex == shownFirst ? saved.Tag : tags.SelectedIndex == kinds.Count ? Tags.Private : Tags.Shared, kind));
             lines.Add(line);
             list.Children.Add(view);
             box.TextChanged += (_, _) => Check();
             category.Picked += (_, _) =>
             {
-                var usual = workspace.Tree.DefaultTag(category.SelectedId!);
-                tags.SelectedIndex = usual == Tags.Private ? kinds.Count : usual == Tags.Shared ? Math.Max(0, kinds.FindIndex(k => k?.Id == KindOf(category.SelectedId))) : tags.SelectedIndex;
+                // What the user picked for the line stays.
+                if (!isChosen)
+                {
+                    kind = null;
+                    ShowTag(workspace.Tree.DefaultTag(category.SelectedId!) ?? (tags.SelectedIndex == kinds.Count ? Tags.Private : Tags.Shared));
+                }
                 Check();
             };
             remove.Click += (_, _) =>
@@ -263,11 +294,9 @@ internal static class RowDialogs
                 {
                     Money.TryParse(l.Amount.Text, out var amount);
                     // While tags are hidden the user can't see one change, so a line keeps its own, or the one the user gave the row.
-                    var chosen = l.Tag.SelectedIndex == kinds.Count ? Tags.Private : Tags.Shared;
+                    var (chosen, kind) = l.Filed();
                     var tag = workspace.SharesCosts ? chosen
                         : l.Saved is { } before ? before.Tag : row.IsUserTag ? row.Tag : chosen;
-                    // Kept as stored where it wasn't touched: a kind that was deleted can come back with an undo.
-                    var kind = !workspace.Sharing.HasKinds || (l.Saved is not null && l.Tag.SelectedIndex == l.TagWas) ? l.Saved?.Kind : l.Tag.SelectedIndex < kinds.Count ? kinds[l.Tag.SelectedIndex]!.Id : null;
                     return (l.Saved ?? new SplitLine(null, null, 0)) with
                     {
                         CategoryId = l.Category.SelectedId, Tag = tag, Kind = kind, Amount = amount * sign,
