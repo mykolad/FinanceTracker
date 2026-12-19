@@ -383,7 +383,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             case "edit": _ = OwesDialogs.PaidAsync(Data.PartnerPayments[0]); break;
             case "start": _ = OwesDialogs.StartAsync(); break;
             case "settle": _ = OwesDialogs.SettleAsync(); break;
-            case "settled": Tell(OwesDialogs.Settle(Data.Rows[0].Tx.Date, false)); break;
+            case "settled": Tell(OwesDialogs.Settle(Data.Rows[0].Tx.Date, Owed.For(Data, until: Data.Rows[0].Tx.Date)!.Total, false)); break;
             case "delete": Tell(OwesDialogs.Delete(Data.PartnerPayments[0])); break;
             case "bottom": Body.ChangeView(null, 10000, null, true); break;
         }

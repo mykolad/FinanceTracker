@@ -302,7 +302,9 @@ public sealed partial class Workspace
         // What is settled later that day is added to it.
         var id = $"{Day(date)} {currency}";
         var already = SettleMarks.FirstOrDefault(m => m.Id == id);
-        return Commit([Set(Settled, id, "date", Day(date)), Set<decimal?>(Settled, id, "amount", (already?.Amount ?? 0) + owed), Set(Settled, id, "currency", currency), Set<decimal?>(Settled, id, "letGo", (already?.LetGo ?? 0) + (isLetGo ? owed : 0)), Set<bool?>(Settled, id, Deleted, null)]);
+        // All of it and the part let go are one value, or the latest of each could come from two PCs and not fit together.
+        var amounts = FormattableString.Invariant($"{(already?.Amount ?? 0) + owed} {(already?.LetGo ?? 0) + (isLetGo ? owed : 0)}");
+        return Commit([Set(Settled, id, "date", Day(date)), Set(Settled, id, "amounts", amounts), Set(Settled, id, "currency", currency), Set<bool?>(Settled, id, Deleted, null)]);
     }
 
     public UndoStep RemoveSettleMark(string id) => Commit([Delete(Settled, id)]);
@@ -495,7 +497,7 @@ public sealed partial class Workspace
     public int PartnerPaymentsUnder(string nodeId)
     {
         var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
-        return PartnerPayments.Count(p => p.CategoryId is not null && leaves.Contains(p.CategoryId));
+        return StoredPartnerPayments().Count(p => p.CategoryId is not null && leaves.Contains(p.CategoryId));
     }
 
     public IEnumerable<AppRule> RulesUnder(string nodeId)

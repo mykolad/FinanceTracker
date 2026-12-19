@@ -202,13 +202,17 @@ public sealed partial class Workspace : IDisposable
     private static decimal? Amount(string? text) => decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) ? amount : null;
 
     /// <summary>What the partner paid, as the user typed it in, newest first. Nothing while no ratio is set.</summary>
-    public IReadOnlyList<PartnerPayment> PartnerPayments => _partnerPayments ??= !Sharing.HasRatio ? [] : _store.Ids(Paid).Where(id => Read<bool?>(Paid, id, Deleted) != true)
+    public IReadOnlyList<PartnerPayment> PartnerPayments => _partnerPayments ??= !Sharing.HasRatio ? [] : StoredPartnerPayments();
+
+    // Also while sharing is off, as they count again once it is on.
+    private List<PartnerPayment> StoredPartnerPayments() => _store.Ids(Paid).Where(id => Read<bool?>(Paid, id, Deleted) != true)
         .Select(id => (Id: id, Date: Read<string>(Paid, id, "date"), Amount: Read<decimal?>(Paid, id, "amount"))).Where(p => p.Date is not null && IsDay(p.Date) && p.Amount is > 0)
         .Select(p => new PartnerPayment(p.Id, DateOnly.ParseExact(p.Date!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<string>(Paid, p.Id, "what") ?? "", p.Amount!.Value, Read<string>(Paid, p.Id, "kind"), Read<string>(Paid, p.Id, "category"), Read<string>(Paid, p.Id, "currency") ?? BaseCurrency))
         .OrderByDescending(p => p.Date).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
 
     public IReadOnlyList<SettleMark> SettleMarks => _store.Ids(Settled).Where(id => Read<bool?>(Settled, id, Deleted) != true && Read<string>(Settled, id, "date") is { } date && IsDay(date))
-        .Select(id => new SettleMark(id, DateOnly.ParseExact(Read<string>(Settled, id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<decimal?>(Settled, id, "amount") ?? 0, Read<decimal?>(Settled, id, "letGo") ?? 0, Read<string>(Settled, id, "currency") ?? BaseCurrency)).ToList();
+        .Select(id => (Id: id, Amounts: (Read<string>(Settled, id, "amounts") ?? "").Split(' ')))
+        .Select(m => new SettleMark(m.Id, DateOnly.ParseExact(Read<string>(Settled, m.Id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(m.Amounts[0]) ?? 0, Amount(m.Amounts.ElementAtOrDefault(1)) ?? 0, Read<string>(Settled, m.Id, "currency") ?? BaseCurrency)).ToList();
 
     // As rows, for the totals only. One without a category is in the balance alone, and so is one in a month without
     // statements, which would otherwise look like a month with hardly any spending.
