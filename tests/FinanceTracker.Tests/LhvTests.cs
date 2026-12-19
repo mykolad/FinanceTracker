@@ -209,6 +209,14 @@ public sealed class LhvTests : IDisposable
     }
 
     [Fact]
+    public void Revoluts_XML_never_stands_for_a_pocket_row()
+    {
+        var brief = new RevolutAccountCsvParser().Read(RevolutAccountSample).Transactions.Select((t, i) => t.WithId($"b{i}")).ToList();
+        var xml = brief.Select((t, i) => new Transaction { Id = $"x{i}", Date = t.Date, Bank = "Revolut", Account = "Revolut …0003", Description = t.Description, Amount = t.Amount, Currency = t.Currency, BalanceAfter = t.BalanceAfter, RawLine = "<Ntry></Ntry>" });
+        Assert.Empty(RevolutAccounts.Pair([.. brief, .. xml]));
+    }
+
+    [Fact]
     public void Revoluts_XML_after_its_CSV_is_a_repeat()
     {
         var rows = new LhvCsvParser().Read(Csv).Transactions;
@@ -246,6 +254,10 @@ public sealed class LhvTests : IDisposable
         const string twin = "EE117700000099990001";
         Transaction[] same = [Of("LHV …0001", Lhv, "", -5m, 5, "KIOSK"), Of("LHV …0001", twin, "", -5m, 5, "KIOSK")];
         Assert.NotEqual(TransactionId.ForFile([same[0]]), TransactionId.ForFile([same[1]]));
+        // Only LHV is known to number payments across all accounts, so a long reference at another bank isn't enough.
+        var elsewhere = new Camt053Parser().Read(Write("a.xml", File.ReadAllText(Xml02).Replace("LHVBEE22", "HABAEE2X"))).Transactions;
+        var twins = new Camt053Parser().Read(Write("b.xml", File.ReadAllText(Xml02).Replace("LHVBEE22", "HABAEE2X").Replace(Lhv, twin))).Transactions;
+        Assert.Empty(TransactionId.ForFile(elsewhere).Intersect(TransactionId.ForFile(twins)));
         var one = File.ReadAllText(Xml02).Replace(new string('0', 31), "");
         Assert.Empty(TransactionId.ForFile(new Camt053Parser().Read(Write("one.xml", one)).Transactions).Intersect(TransactionId.ForFile(new Camt053Parser().Read(Write("twin.xml", one.Replace(Lhv, twin))).Transactions)));
         TestWorkspace.Add(_workspace, Of("LHV …0001", Lhv, twin, -50m, 5, "QUIBBLE"), Of("LHV …0001", twin, Lhv, 50m, 5, "QUIBBLE"));
@@ -366,6 +378,11 @@ public sealed class LhvTests : IDisposable
         Assert.True(older.Remove("iban") && older.Remove("otherIban"));
         store.Apply([new Change("tx", row.Id, "doc", older.ToJsonString(), $"{DateTimeOffset.UtcNow.AddSeconds(5).ToUnixTimeMilliseconds():D15}-00000-older")]);
         using var again = new Workspace(store);
+        // A file the user described can have the other side's account first.
+        var line = row.RawLine;
+        Assert.Equal((Seb, Revolut), SebCsvParser.Ibans(line, row.Account, row.Reference));
+        Assert.Equal(("", ""), SebCsvParser.Ibans(line.Replace(Seb, "X").Replace(Revolut, Seb).Replace("X", Revolut), row.Account, row.Reference));
+        Assert.Equal(("", ""), SebCsvParser.Ibans(line, row.Account, "other"));
         Assert.Equal((Seb, Revolut), (again.Transaction(row.Id)!.AccountIban, again.Transaction(row.Id)!.CounterpartyIban));
     }
 

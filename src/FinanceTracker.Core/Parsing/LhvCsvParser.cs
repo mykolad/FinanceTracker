@@ -12,7 +12,9 @@ public sealed class LhvCsvParser : IStatementParser
     private const int Columns = 16;
     private const int Account = 0, Date = 2, OtherAccount = 3, OtherName = 4, DebitCredit = 5, Amount = 6, ArchiveId = 8, Details = 9, Currency = 10, ServicerReference = 15;
 
-    public string Bank => "LHV";
+    internal const string Name = "LHV";
+
+    public string Bank => Name;
     public string Statement => "Account statement";
     public string FileToExport => "Account statement from the internet bank";
     public string Covers => "One account in each file";

@@ -55,6 +55,9 @@ public sealed class Transaction
     public int SourceLine { get; init; }
     public string RawLine { get; init; } = "";
 
+    /// <summary>From an XML statement. A bank's XML and CSV can tell the same payment differently.</summary>
+    public bool IsXml => RawLine.StartsWith('<');
+
     // Filled in by the Categorizer.
     public string Category { get; set; } = "";
     public string Subcategory { get; set; } = "";

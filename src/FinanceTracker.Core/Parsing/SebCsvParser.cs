@@ -116,9 +116,12 @@ public sealed class SebCsvParser : IStatementParser
     }
 
     /// <summary>The account numbers in a line of the statement, which has its columns in a fixed order.</summary>
-    internal static (string Account, string Counterparty) Ibans(string raw)
+    /// <param name="account">The row's account and reference as stored. Where the line doesn't have them in their places, it is from
+    /// a file the user described, whose columns can be in any order.</param>
+    public static (string Account, string Counterparty) Ibans(string raw, string account, string reference)
     {
         var fields = DelimitedReader.Parse(raw, ';').FirstOrDefault() ?? [];
-        return (AccountNumber.Iban(fields.At(0)), AccountNumber.Iban(fields.At(3)));
+        return fields.Length == 15 && fields[7].ToUpperInvariant() is "D" or "C" && AccountNumber.Label(Name, fields[0]) == account && fields[10] == reference
+            ? (AccountNumber.Iban(fields[0]), AccountNumber.Iban(fields[3])) : ("", "");
     }
 }

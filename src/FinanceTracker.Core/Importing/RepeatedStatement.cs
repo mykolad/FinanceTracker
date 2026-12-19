@@ -21,8 +21,8 @@ public sealed record RepeatedStatement(string Account, int Rows)
         var (ids, known) = (rows.Select(r => r.Id).ToHashSet(), stored.Select(t => t.Id).ToHashSet());
         // Of rows that are in both of Revolut's CSV layouts only one counts, so there is nothing to warn about.
         var paired = rows.Any(r => r.Bank == RevolutAccounts.Bank) ? RevolutAccounts.Pair([.. stored.Where(t => !ids.Contains(t.Id)), .. rows]).SelectMany(p => new[] { p.Full.Id, p.Brief.Id }).ToHashSet() : [];
-        var others = stored.Where(t => !ids.Contains(t.Id)).GroupBy(t => (t.Account, t.Currency, t.Bank, IsXml: IsXml(t), HasNumber: t.AccountIban != "")).ToList();
-        foreach (var account in rows.Where(r => !known.Contains(r.Id) && !paired.Contains(r.Id)).GroupBy(r => (r.Account, r.Currency, r.Bank, IsXml: IsXml(r), HasNumber: r.AccountIban != "")))
+        var others = stored.Where(t => !ids.Contains(t.Id)).GroupBy(t => (t.Account, t.Currency, t.Bank, t.IsXml, HasNumber: t.AccountIban != "")).ToList();
+        foreach (var account in rows.Where(r => !known.Contains(r.Id) && !paired.Contains(r.Id)).GroupBy(r => (r.Account, r.Currency, r.Bank, r.IsXml, HasNumber: r.AccountIban != "")))
         {
             // In files of one kind the ids tell payments apart, also when three equal ones are on one day. Without the account's
             // number it was a file the user described, so another kind.
@@ -38,8 +38,6 @@ public sealed record RepeatedStatement(string Account, int Rows)
         }
         return null;
     }
-
-    private static bool IsXml(Transaction tx) => tx.RawLine.StartsWith('<');
 
     // Two accounts can get the same amounts on the same days, but not under one number.
     private static bool AreOtherAccounts(IEnumerable<Transaction> a, IEnumerable<Transaction> b)
