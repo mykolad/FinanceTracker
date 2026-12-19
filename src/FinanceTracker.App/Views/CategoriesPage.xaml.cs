@@ -223,7 +223,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         KindBox.Visibility = Ui.Show(Data.Sharing.HasKinds && tag != Tags.Private && _asked is null);
         if (!Data.Sharing.HasKinds)
             return;
-        var now = Data.Tree.LeavesUnder(node.Id).Select(l => Data.Tree.DefaultKind(l.Id)).DefaultIfEmpty(Data.Tree.DefaultKind(node.Id)).Distinct().ToList();
+        var now = Data.Tree.LeavesUnder(node.Id).Select(l => Data.Tree.DefaultKind(l.Id)).DefaultIfEmpty(Data.Tree.DefaultKind(node.Id)).Select(k => k == Sharing.AsUsual ? null : k).Distinct().ToList();
         _isFillingKind = true;
         KindBox.ItemsSource = Data.Sharing.Kinds.Select((k, i) => i == 0 ? $"Shared as usual ({k.Name})" : $"Shared as {k.Name}").ToList();
         KindBox.PlaceholderText = "Subcategories differ";

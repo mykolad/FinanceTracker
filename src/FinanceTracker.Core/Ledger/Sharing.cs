@@ -41,7 +41,11 @@ public readonly record struct Ratio(int Mine, int Of)
 
 /// <summary>A ratio from a date on.</summary>
 /// <param name="From">Null for the first one, which holds for everything before the next.</param>
-public sealed record RatioStep(string Id, DateOnly? From, Ratio Mine);
+public sealed record RatioStep(string Id, DateOnly? From, Ratio Mine)
+{
+    /// <summary>When it was saved, in the store's clock. Of two for one day, each from another PC, the latest holds.</summary>
+    public string SavedAt { get; init; } = "";
+}
 
 /// <summary>A kind of shared cost with a ratio of its own, such as Household or Holidays.</summary>
 /// <param name="Steps">Oldest first, and never empty.</param>
@@ -66,6 +70,9 @@ public sealed class Sharing
 
     /// <summary>The kind there is when nobody asked for kinds.</summary>
     public const string FirstKind = "shared";
+
+    /// <summary>On a subcategory: the usual kind, whichever that is, although its category has another.</summary>
+    public const string AsUsual = "usual";
 
     private readonly Dictionary<string, SharedKind> _kinds;
     private readonly Func<string, string?> _into;
@@ -121,7 +128,7 @@ public sealed class Sharing
     public string? Resolve(string? id)
     {
         // The cap is for two PCs that each changed one into the other.
-        for (var i = 0; id is not null && i < 10; i++)
+        for (var i = 0; id is not null and not AsUsual && i < 10; i++)
         {
             if (id == Tags.Private || _kinds.ContainsKey(id))
                 return id;
@@ -143,7 +150,9 @@ public sealed class Sharing
     private Sharing Like(IEnumerable<SharedKind> kinds, Func<string, string?> into) =>
         new(Partner, kinds, Usual?.Id, into) { Start = Start, Payee = Payee, IsPayeeSure = IsPayeeSure, JointAccounts = JointAccounts };
 
-    public static IReadOnlyList<RatioStep> InOrder(IEnumerable<RatioStep> steps) => steps.OrderBy(s => s.From is null ? DateOnly.MinValue : s.From).ThenBy(s => s.Id, StringComparer.Ordinal).ToList();
+    /// <summary>Oldest first, with one for each day.</summary>
+    public static IReadOnlyList<RatioStep> InOrder(IEnumerable<RatioStep> steps) => steps.GroupBy(s => s.From)
+        .Select(g => g.OrderBy(s => s.SavedAt, StringComparer.Ordinal).ThenBy(s => s.Id, StringComparer.Ordinal).Last()).OrderBy(s => s.From ?? DateOnly.MinValue).ToList();
 }
 
 /// <summary>What other ratios for a kind would do to the payments there are.</summary>

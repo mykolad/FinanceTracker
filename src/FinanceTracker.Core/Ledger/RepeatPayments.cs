@@ -114,8 +114,17 @@ public sealed record RepeatPayment
     {
         var parts = Latest.Rows.SelectMany(PartsOf).Where(p => (tag is null || p.Tag == tag) && (!leaveOutEvents || p.EventId is null)).ToList();
         var whole = parts.Sum(p => p.Amount);
-        return whole == 0 || !parts.Any(p => p.KindId is not null) ? this
-            : this with { Amount = Math.Round(Amount * parts.Sum(p => p.KindId is null ? p.Amount : sharing.Mine(p.Amount, p.KindId, date)) / whole, 2) };
+        if (whole == 0 || !parts.Any(p => p.KindId is not null))
+            return this;
+        // Each part of what is expected first, and then the share of it, as for a payment that was made. What rounding leaves is in the last.
+        var (left, mine) = (Amount, 0m);
+        foreach (var (part, i) in parts.Select((p, i) => (p, i)))
+        {
+            var expected = i == parts.Count - 1 ? left : Math.Round(Amount * part.Amount / whole, 2);
+            left -= expected;
+            mine += part.KindId is null ? expected : sharing.Mine(expected, part.KindId, date);
+        }
+        return this with { Amount = mine };
     }
 
     /// <summary>The day it usually comes on, such as the 14th.</summary>

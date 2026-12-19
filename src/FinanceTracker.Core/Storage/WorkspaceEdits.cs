@@ -25,7 +25,16 @@ public sealed partial class Workspace
         // kept too. It would otherwise fall back to what the rules say.
         var learned = Rows.Where(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, IsSplit: false }).ToDictionary(r => r.Id, r => r.CategoryId);
         return Decide(ids, id => learned.TryGetValue(id, out var category)
-            ? [Set(Assign, id, "category", category), Set(Assign, id, "tag", tag), Set(Assign, id, "kind", kind)] : [Set(Assign, id, "tag", tag), Set(Assign, id, "kind", kind)]);
+            ? [Set(Assign, id, "category", category), .. Tagged(id, tag, kind)] : Tagged(id, tag, kind));
+    }
+
+    // What an event or a category names can be a kind that was deleted and made private. Shared is what the user says now.
+    private IEnumerable<(Entry, string?)> Tagged(string rowId, string? tag, string? kind)
+    {
+        if (tag == Tags.Shared && kind is null && Sharing.HasRatio && Rows.FirstOrDefault(r => r.Id == rowId) is { } row
+            && Sharing.Resolve(Events.Find(row.Events.Of(0, 1))?.Kind ?? (row.CategoryId is { } category ? Tree.DefaultKind(category) : null)) == Tags.Private)
+            kind = Sharing.Usual!.Id;
+        return [Set(Assign, rowId, "tag", tag), Set(Assign, rowId, "kind", kind)];
     }
 
     public UndoStep SetCategoryAndTag(IEnumerable<string> rowIds, string? categoryId, string? tag) =>
@@ -96,7 +105,7 @@ public sealed partial class Workspace
                 else if (row is { IsFromPastChoices: true, IsSplit: false })
                     writes.Add(Set(Assign, row.Id, "category", row.CategoryId));
                 if (tag is not null)
-                    writes.Add(Set(Assign, row.Id, "tag", tag));
+                    writes.AddRange(Tagged(row.Id, tag, null));
                 writes.Add(Set(Assign, row.Id, DecidedAt, now));
             }
         }
@@ -130,9 +139,11 @@ public sealed partial class Workspace
         if (events is not null && events.Count != lines.Count)
             throw new ArgumentException("Each line needs its event, or null.", nameof(events));
         IEnumerable<(Entry, string?)> inEvents = events is not null ? [InEvents(row, events)] : lines.Count == row.Split.Count ? [] : KeptEvent(row);
-        // Another event for a line isn't a new decision about the merchant, and must not outrank a rule made since.
+        // Another event or kind of shared for a line isn't a new decision about the merchant, and must not outrank a rule made since.
         var isSplitSame = !row.IsFromPastChoices && lines.Select(l => (l.CategoryId, l.Tag, l.Amount)).SequenceEqual(row.Split.Select(l => (l.CategoryId, l.Tag, l.Amount)));
-        return isSplitSame ? Commit(inEvents) : Decide([row.Id], _ => [Set(Assign, row.Id, "split", lines), .. inEvents]);
+        if (isSplitSame)
+            return Commit([.. lines.Select(l => l.Kind).SequenceEqual(row.Split.Select(l => l.Kind)) ? [] : new[] { Set(Assign, row.Id, "split", lines) }, .. inEvents]);
+        return Decide([row.Id], _ => [Set(Assign, row.Id, "split", lines), .. inEvents]);
     }
 
     /// <summary>
@@ -142,7 +153,7 @@ public sealed partial class Workspace
     public UndoStep Join(LedgerRow row)
     {
         var line = row.Split.MaxBy(l => Math.Abs(l.Amount)) ?? throw new ArgumentException("The transaction isn't split.", nameof(row));
-        return Decide([row.Id], _ => Writes(row, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)));
+        return Decide([row.Id], _ => [.. Writes(row, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)), Set(Assign, row.Id, "kind", line.Kind)]);
     }
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
@@ -206,15 +217,19 @@ public sealed partial class Workspace
 
     /// <summary>A new ratio from a day on. One that began on that very day makes way for it.</summary>
     public UndoStep SetRatio(string kindId, DateOnly from, Ratio mine) =>
-        Commit([.. Sharing.Find(kindId)!.Steps.Where(s => s.From == from).Select(s => Delete(Step, s.Id)), .. NewStep(kindId, from, mine)]);
+        Commit([.. StepsOn(kindId, from), .. NewStep(kindId, from, mine)]);
+
+    // All there are for a day. Another PC can have saved one for the same day, which would come up again once the later one is gone.
+    private IEnumerable<(Entry, string?)> StepsOn(string kindId, DateOnly? from, string? except = null) => _store.Ids(Step)
+        .Where(id => id != except && Read<bool?>(Step, id, Deleted) != true && Read<string>(Step, id, "kind") == kindId && Read<string>(Step, id, "from") == (from is { } day ? Day(day) : null)).Select(id => Delete(Step, id));
 
     /// <summary>Corrects a ratio without a new step, such as the first one.</summary>
     public UndoStep CorrectRatio(RatioStep step, Ratio mine) => Commit([Set(Step, step.Id, "mine", mine.ToString())]);
 
-    public UndoStep MoveRatio(RatioStep step, DateOnly from) => Commit([Set(Step, step.Id, "from", Day(from))]);
+    public UndoStep MoveRatio(RatioStep step, DateOnly from) => Commit([.. StepsOn(Read<string>(Step, step.Id, "kind")!, step.From, step.Id), Set(Step, step.Id, "from", Day(from))]);
 
     /// <summary>Takes a ratio out of the history. The one before it holds again.</summary>
-    public UndoStep RemoveRatio(RatioStep step) => Commit([Delete(Step, step.Id)]);
+    public UndoStep RemoveRatio(RatioStep step) => Commit([.. StepsOn(Read<string>(Step, step.Id, "kind")!, step.From)]);
 
     /// <param name="nameOfFirst">What the kind there was until now is called, when this is the second one.</param>
     public (UndoStep Undo, string Id) AddKind(string name, Ratio mine, string? nameOfFirst = null)
@@ -231,8 +246,12 @@ public sealed partial class Workspace
     public UndoStep DeleteKind(string id, string into) => Commit([Delete(Kind, id), Set(Kind, id, "into", into)]);
 
     /// <summary>The kind the shared payments of a category, with its subcategories, usually are. Null for the usual one.</summary>
-    public UndoStep SetCategoryKind(string nodeId, string? kind) =>
-        Commit([.. Tree.LeavesUnder(nodeId).Where(l => l.Id != nodeId).Select(l => Set(Node, l.Id, "kind", kind)), Set(Node, nodeId, "kind", kind)]);
+    public UndoStep SetCategoryKind(string nodeId, string? kind)
+    {
+        // Back to usual has to be said where the category above says otherwise.
+        kind ??= Tree.Find(nodeId)?.ParentId is { } parent && Tree.DefaultKind(parent) is not (null or Sharing.AsUsual) ? Sharing.AsUsual : null;
+        return Commit([.. Tree.LeavesUnder(nodeId).Where(l => l.Id != nodeId).Select(l => Set(Node, l.Id, "kind", kind)), Set(Node, nodeId, "kind", kind)]);
+    }
 
     public UndoStep SetEventKind(string eventId, string? kind) => Commit([Set(Event, eventId, "kind", kind)]);
 
