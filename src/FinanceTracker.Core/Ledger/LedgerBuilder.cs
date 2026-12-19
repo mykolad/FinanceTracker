@@ -57,7 +57,7 @@ public static class LedgerBuilder
         {
             var row = rows[i];
             if (row.Tx.Currency == currency && !sharing.IsJoint(row.Tx)
-                && (input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack ?? (sharing.IsPayeeSure && !row.IsUserCategory && !row.IsSplit && sharing.IsWithPayee(row.Tx))))
+                && (input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack ?? (sharing.IsPayeeSure && !row.IsUserCategory && !row.IsLeftOpen && !row.IsSplit && sharing.IsWithPayee(row.Tx))))
                 rows[i] = row.AsPayingBack();
         }
     }
