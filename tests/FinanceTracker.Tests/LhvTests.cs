@@ -113,6 +113,10 @@ public sealed class LhvTests : IDisposable
         Assert.Equal([(true, false), (false, true)], rows.Select(r => (r.RawLine.Contains("First"), r.RawLine.Contains("Second"))));
         Assert.All(rows, r => Assert.Contains("<AcctSvcrRef>B1</AcctSvcrRef>", r.RawLine));
         Assert.All(rows, r => Assert.Equal(("Some Bank", "Some Bank …8901", "SEK", new DateOnly(2026, 1, 2)), (r.Bank, r.Account, r.Currency, r.Date)));
+        // Another account there, whose number ends the same.
+        var twin = new Camt053Parser().Read(Write("twin.xml", start.Replace("12-345678901", "98-765678901") + batch + end)).Transactions;
+        Assert.Equal(rows.Select(r => r.Account), twin.Select(r => r.Account));
+        Assert.Empty(TransactionId.ForFile(rows).Intersect(TransactionId.ForFile(twin)));
         // Without a reference the payments go by what they say.
         Assert.All(new Camt053Parser().Read(Write("noref.xml", start + batch.Replace("<AcctSvcrRef>B1</AcctSvcrRef>", "") + end)).Transactions, r => Assert.Equal("", r.Reference));
         // Parts that don't add up, in another currency say, leave the entry whole.

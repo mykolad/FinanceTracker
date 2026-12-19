@@ -48,7 +48,10 @@ public sealed partial class Camt053Parser : IStatementParser
             var account = statement.One("Acct");
             var iban = AccountNumber.Iban(account.Text("Id", "IBAN"));
             var bank = BankName(account.One("Svcr", "FinInstnId"));
-            var label = AccountNumber.Label(bank, iban != "" ? iban : account.Text("Id", "Othr", "Id"));
+            var local = iban != "" ? "" : account.Text("Id", "Othr", "Id");
+            var label = AccountNumber.Label(bank, iban != "" ? iban : local);
+            // A number of the bank's own is only unique together with the bank.
+            var accountNumber = iban != "" || local == "" ? iban : $"{bank} {local}";
             var (first, firstProblem) = (transactions.Count, problems.Count);
             foreach (var entry in statement.All("Ntry"))
             {
@@ -59,7 +62,7 @@ public sealed partial class Camt053Parser : IStatementParser
                 transactions.AddRange(Rows(entry, number, problems).Select(t => new Transaction
                 {
                     Date = t.Date, Amount = t.Amount, Currency = t.Currency, Description = t.Description, Counterparty = t.Name, CounterpartyIban = t.Iban, Reference = t.Reference,
-                    Bank = bank, Account = label, AccountIban = iban, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = t.Raw,
+                    Bank = bank, Account = label, AccountIban = accountNumber, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = t.Raw,
                 }));
             }
             var (before, after) = (Balance(statement, "OPBD") ?? Balance(statement, "PRCD"), Balance(statement, "CLBD"));

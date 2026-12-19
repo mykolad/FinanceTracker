@@ -16,7 +16,10 @@ public sealed class Transaction
 
     public required string Bank { get; init; }
     public required string Account { get; init; }
-    /// <summary>The account's number, and the one on the other side, where the statement gives them. "" otherwise.</summary>
+    /// <summary>
+    /// The account's number, and the one on the other side, where the statement gives them. "" otherwise. Where the account
+    /// has no IBAN, its own one is the bank's name and the number there, which no other side is ever given as.
+    /// </summary>
     public string AccountIban { get => _accountIban; init => _accountIban = value; }
     private string _accountIban = "";
     public string CounterpartyIban { get => _counterpartyIban; init => _counterpartyIban = value; }
