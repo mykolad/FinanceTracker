@@ -52,6 +52,9 @@ public sealed record Assignment
     /// <summary>The event the user put the row in.</summary>
     public EventNames Events { get; init; } = EventNames.None;
 
+    /// <summary>Whether the user said this is a payment that repeats: an interval, or <see cref="RepeatPayments.No"/>.</summary>
+    public string? Repeats { get; init; }
+
     /// <summary>When the user last said something about the row, in the store's clock.</summary>
     public string DecidedAt { get; init; } = "";
 }
@@ -97,6 +100,9 @@ public sealed class LedgerRow
 
     /// <summary>What the user put it in, as stored: also while the row can't be in an event, or when that one is gone.</summary>
     public EventNames Events { get; init; } = EventNames.None;
+
+    /// <summary>What the user said about it repeating, as in <see cref="Assignment.Repeats"/>.</summary>
+    public string? Repeats { get; init; }
 
     /// <summary>The events its parts belong to: at most one, unless it is split.</summary>
     public IReadOnlyList<string> EventIds => Parts.Select(p => p.EventId).OfType<string>().Distinct().ToList();

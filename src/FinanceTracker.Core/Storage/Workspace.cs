@@ -464,6 +464,7 @@ public sealed partial class Workspace : IDisposable
                 { ValueKind: JsonValueKind.Array } lines => new EventNames(lines.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString() : null).ToList()),
                 _ => EventNames.None,
             },
+            Repeats = Value<string>("repeats"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
         };
     }
