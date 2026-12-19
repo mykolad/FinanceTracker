@@ -144,8 +144,10 @@ internal static class EventDialogs
         return (new EventDone($"Merged {name} into {target.Event.Name}. The payments keep their categories and months.", Data.MergeEvent(summary.Event.Id, target.Event.Id)), target.Event.Id);
     }
 
-    public static async Task<EventDone?> DeleteAsync(EventSummary summary)
+    public static async Task<EventDone?> DeleteAsync(EventSummary shown)
     {
+        // As it is now: the menu can have been open while a sync put payments in an empty event, and those are asked about.
+        var summary = EventSummary.For(Data, shown.Event.Id) is { } now && now.Event.Id == shown.Event.Id ? now : shown;
         var (name, count) = (summary.Event.Name, summary.Payments.Count);
         if (count > 0 && await Ui.ShowAsync(Ui.Dialog($"Delete {name}?",
                 Ui.Text($"Its {EventText.Payments(count)} {(count == 1 ? "stays in its category and month. Only the event goes, so it isn't in one any more." : "stay in their categories and months. Only the event goes, so they stop being grouped.")}"), "Delete event")) != ContentDialogResult.Primary)

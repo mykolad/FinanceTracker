@@ -217,6 +217,18 @@ public class EventTests
     }
 
     [Fact]
+    public void Splitting_without_a_word_about_events_leaves_one_that_arrived_meanwhile()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, 1, -100m, "ROOMS"));
+        var (_, id) = w.AddEvent("Trip");
+        // The row as a dialog has it from before.
+        var before = w.Row(0);
+        w.SetEvent(["r0"], id);
+        w.Split(before, [new(Restaurant, Tags.Shared, -70m), new(Takeaway, Tags.Private, -30m)]);
+        Assert.All(w.Row(0).Parts, p => Assert.Equal(id, p.EventId));
+    }
+
+    [Fact]
     public void Lines_changed_on_another_PC_keep_only_an_event_that_all_of_them_had()
     {
         Assert.Equal(["a", null], Enumerable.Range(0, 2).Select(i => new EventNames(["a", null]).Of(i, 2)));

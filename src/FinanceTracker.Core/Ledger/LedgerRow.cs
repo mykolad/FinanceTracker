@@ -95,7 +95,7 @@ public sealed class LedgerRow
     public IReadOnlyList<SplitLine> Split { get; init; } = [];
 
     /// <summary>What the user put it in, as stored: also while the row can't be in an event, or when that one is gone.</summary>
-    internal EventNames Events { get; init; } = EventNames.None;
+    public EventNames Events { get; init; } = EventNames.None;
 
     /// <summary>The events its parts belong to: at most one, unless it is split.</summary>
     public IReadOnlyList<string> EventIds => Parts.Select(p => p.EventId).OfType<string>().Distinct().ToList();

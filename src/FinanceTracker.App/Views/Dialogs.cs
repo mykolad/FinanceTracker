@@ -263,7 +263,8 @@ internal static class RowDialogs
                         CategoryId = l.Category.SelectedId, Tag = tag, Amount = amount * sign,
                     };
                 // Left as it was, it stays as stored: an event that was deleted or merged can come back with an undo.
-                }).ToList(), lines.Select(l => l.Event.SelectedIndex == l.EventWas ? l.StoredEvent : l.Event.SelectedIndex > 0 ? events[l.Event.SelectedIndex - 1].Id : null).ToList());
+                // And with none of them changed they aren't written at all, as a sync can have brought others meanwhile.
+                }).ToList(), lines.All(l => l.Event.SelectedIndex == l.EventWas) && (!row.Events.IsPerLine || lines.Select(l => l.Saved).SequenceEqual(row.Split)) ? null : lines.Select(l => l.Event.SelectedIndex == l.EventWas ? l.StoredEvent : l.Event.SelectedIndex > 0 ? events[l.Event.SelectedIndex - 1].Id : null).ToList());
                 return true;
             case ContentDialogResult.Secondary:
                 workspace.Join(row);
