@@ -5,8 +5,9 @@ namespace FinanceTracker.Ledger;
 public sealed record OweStart(DateOnly From, decimal Owed);
 
 /// <summary>Something shared that the partner paid, typed in by the user as it is in no statement of theirs.</summary>
-/// <param name="Amount">Above zero, in the base currency.</param>
-public sealed record PartnerPayment(string Id, DateOnly Date, string What, decimal Amount, string? KindId, string? CategoryId);
+/// <param name="Amount">Above zero.</param>
+/// <param name="Currency">The one it was typed in. It counts only while that is the currency of the totals.</param>
+public sealed record PartnerPayment(string Id, DateOnly Date, string What, decimal Amount, string? KindId, string? CategoryId, string Currency = "EUR");
 
 /// <summary>The two agreed that they are even. A marker, not a payment: it changes the balance and no other figure.</summary>
 /// <param name="Amount">What was owed then, signed as the balance is.</param>
@@ -92,7 +93,7 @@ public sealed class Owed
         var own = shared.Where(p => !sharing.IsJoint(p.Part.Row.Tx)).Select(p => (p.Part, Kind: p.Kind!, p.Date, Paid: -p.Part.Whole, Theirs: -(p.Part.Whole - sharing.Mine(p.Part.Whole, p.Kind, p.Date)))).ToList();
 
         var moves = new List<OwedMove>();
-        var typed = (added ?? workspace.PartnerPayments).Where(p => IsCounted(p.Date)).Select(p => (Payment: p, Kind: KindOf(p.KindId))).Where(p => p.Kind is not null).ToList();
+        var typed = (added ?? workspace.PartnerPayments).Where(p => p.Currency == currency && IsCounted(p.Date)).Select(p => (Payment: p, Kind: KindOf(p.KindId))).Where(p => p.Kind is not null).ToList();
         moves.AddRange(typed.Select(p => new OwedMove(OwedMoveKind.Added, p.Payment.Date, -sharing.Mine(p.Payment.Amount, p.Kind, p.Payment.Date), Added: p.Payment)));
         moves.AddRange(rows.Where(r => r.IsPayingBack && r.Tx.Currency == currency && !sharing.IsJoint(r.Tx))
             .Select(r => new OwedMove(r.Tx.Amount > 0 ? OwedMoveKind.PaidBack : OwedMoveKind.PaidPartner, r.Tx.Date, -r.Tx.Amount, Row: r)));

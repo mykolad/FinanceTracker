@@ -146,7 +146,10 @@ public sealed partial class SharingSettings : UserControl
                 choice.Click += (_, _) =>
                 {
                     if (Data.Sharing.JointAccounts.Contains(account) != isJoint)
-                        Say(new EventDone(isJoint ? $"{name} belongs to both of you. Nobody owes anything for what is paid from it.{OwesText.Now()}" : $"{name} is yours.{OwesText.Now()}", Data.SetJoint(account.Bank, account.Account, isJoint)));
+                    {
+                        var undo = Data.SetJoint(account.Bank, account.Account, isJoint);
+                        Say(new EventDone($"{name} {(isJoint ? "belongs to both of you. Nobody owes anything for what is paid from it" : "is yours")}.{OwesText.Now()}", undo));
+                    }
                 };
                 _texts.Add(() => choice.IsChecked = Data.Sharing.JointAccounts.Contains(account) == isJoint);
                 _texts[^1]();

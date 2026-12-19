@@ -178,6 +178,52 @@ public class OwedTests
     }
 
     [Fact]
+    public void Paying_back_on_an_account_that_became_joint_counts_as_usual_again()
+    {
+        using var w = With();
+        w.SetCategory(["r5"], Other);
+        w.SetPayingBack(["r5"], true);
+        w.SetJoint(w.Row(5).Tx.Bank, "Account A", true);
+        Assert.False(w.Row(5).IsPayingBack);
+        Assert.Equal(50m, MonthSummary.For(w, new(2026, 11)).Income);
+    }
+
+    [Fact]
+    public void Paying_back_teaches_nothing_about_other_money_from_that_name()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 4).Select(m => On(m, 3, 600, "FRIEND EXAMPLE"))]);
+        w.SharesCosts = true;
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetCategory(["r0", "r1", "r2"], Other);
+        Assert.Equal(Other, w.Row(3).CategoryId);
+        w.SetPayingBack(["r0", "r1", "r2"], true);
+        Assert.Null(w.Row(3).CategoryId);
+    }
+
+    [Fact]
+    public void A_payment_of_the_partner_keeps_its_currency_and_saving_brings_it_back()
+    {
+        using var w = With();
+        w.SavePartnerPayment(Paid(11, 16, 96) with { Currency = "SEK" });
+        Assert.Equal((150m, 0), (Owed.For(w)!.Total, MonthSummary.For(w, new(2026, 11)).Added.Count));
+        Assert.Equal("SEK", Assert.Single(w.PartnerPayments).Currency);
+        w.DeletePartnerPayment("p1");
+        // As when another PC deleted it while it was open here.
+        w.SavePartnerPayment(Paid(11, 16, 96));
+        Assert.Equal(102m, Owed.For(w)!.Total);
+    }
+
+    [Fact]
+    public void The_report_finds_a_free_name_for_paying_back()
+    {
+        using var w = With();
+        w.AddNode(CategoryTree.Spending, "Paying back");
+        w.AddNode(CategoryTree.Income, "Paying back 2");
+        w.SetPayingBack(["r5"], true);
+        Assert.Equal("Paying back 3", Excel.MonthExport.ToTransactions(w.Rows, w.Tree, w.Events, w.Sharing).Single(t => t.Amount == 50).Category);
+    }
+
+    [Fact]
     public void The_report_keeps_paying_back_out_of_net()
     {
         using var w = With();

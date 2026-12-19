@@ -243,7 +243,7 @@ public sealed class ReportWriter
             ws.Cell(row, ColCounterparty).Value = tx.Counterparty;
             // The user's share of what is shared, from the whole next to it: a row made Private, or moved out of Spending, in the
             // workbook counts in full again.
-            if (tx is { WholeAmount: { } whole, Ratio: { Length: > 0 } ratio } && whole != tx.Amount)
+            if (_countedAs == YourShare && tx is { WholeAmount: not null, Ratio: { Length: > 0 } ratio })
                 ws.Cell(row, ColAmount).FormulaA1 = $"=IF(AND(${L(ColTag)}{row}=\"Shared\",${L(ColSection)}{row}=\"{Categorizer.SpendingSection}\"),ROUND(${L(ColWhole)}{row}*{ratio},2),${L(ColWhole)}{row})";
             else
                 ws.Cell(row, ColAmount).Value = tx.Amount;

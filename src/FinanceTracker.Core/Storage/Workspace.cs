@@ -84,6 +84,7 @@ public sealed partial class Workspace : IDisposable
     private Sharing? _sharing;
     private IReadOnlyList<LedgerRow>? _mine, _whole;
     private IReadOnlyList<PartnerPayment>? _partnerPayments;
+    private Dictionary<string, LedgerRow>? _byId;
     private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
 
@@ -202,7 +203,7 @@ public sealed partial class Workspace : IDisposable
     /// <summary>What the partner paid, as the user typed it in, newest first. Nothing while no ratio is set.</summary>
     public IReadOnlyList<PartnerPayment> PartnerPayments => _partnerPayments ??= !Sharing.HasRatio ? [] : _store.Ids(Paid).Where(id => Read<bool?>(Paid, id, Deleted) != true)
         .Select(id => (Id: id, Date: Read<string>(Paid, id, "date"), Amount: Read<decimal?>(Paid, id, "amount"))).Where(p => p.Date is not null && IsDay(p.Date) && p.Amount is > 0)
-        .Select(p => new PartnerPayment(p.Id, DateOnly.ParseExact(p.Date!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<string>(Paid, p.Id, "what") ?? "", p.Amount!.Value, Read<string>(Paid, p.Id, "kind"), Read<string>(Paid, p.Id, "category")))
+        .Select(p => new PartnerPayment(p.Id, DateOnly.ParseExact(p.Date!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<string>(Paid, p.Id, "what") ?? "", p.Amount!.Value, Read<string>(Paid, p.Id, "kind"), Read<string>(Paid, p.Id, "category"), Read<string>(Paid, p.Id, "currency") ?? BaseCurrency))
         .OrderByDescending(p => p.Date).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
 
     public IReadOnlyList<SettleMark> SettleMarks => _store.Ids(Settled).Where(id => Read<bool?>(Settled, id, Deleted) != true && Read<string>(Settled, id, "date") is { } date && IsDay(date))
@@ -215,11 +216,11 @@ public sealed partial class Workspace : IDisposable
         var months = Months.ToHashSet();
         foreach (var paid in PartnerPayments)
         {
-            if (Tree.Leaf(paid.CategoryId) is not { } leaf || Tree.SectionOf(leaf.Id) != CategoryTree.Spending || !months.Contains(YearMonth.Of(paid.Date)) || Sharing.Resolve(paid.KindId) is not { } kind || kind == Tags.Private)
+            if (paid.Currency != BaseCurrency || Tree.Leaf(paid.CategoryId) is not { } leaf || Tree.SectionOf(leaf.Id) != CategoryTree.Spending || !months.Contains(YearMonth.Of(paid.Date)) || Sharing.Resolve(paid.KindId) is not { } kind || kind == Tags.Private)
                 continue;
             var row = new LedgerRow
             {
-                Tx = new Transaction { Date = paid.Date, Bank = "", Account = "Added by you", Description = paid.What, Amount = -paid.Amount, Currency = BaseCurrency }.WithId("added:" + paid.Id),
+                Tx = new Transaction { Date = paid.Date, Bank = "", Account = "Added by you", Description = paid.What, Amount = -paid.Amount, Currency = paid.Currency }.WithId("added:" + paid.Id),
                 CategoryId = leaf.Id, SectionId = CategoryTree.Spending, Tag = Tags.Shared, Source = RowSource.You, IsUserCategory = true, IsReviewed = true, Added = paid,
             };
             row.Parts = [new LedgerPart(row, leaf.Id, CategoryTree.Spending, Tags.Shared, -paid.Amount) { KindId = kind }];
@@ -562,7 +563,7 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments) = (null, null, null, null, null, null, null, null, null);
+        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId) = (null, null, null, null, null, null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)

@@ -114,6 +114,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RequestChip, $"Only {RequestText.Text}. Close");
         if (isEmpty)
         {
+            AskPayBack(rows);
             _shown.Clear();
             return;
         }

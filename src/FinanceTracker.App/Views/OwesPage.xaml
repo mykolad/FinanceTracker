@@ -76,6 +76,9 @@
                     <Button Content="Open Shared and private in Settings" HorizontalAlignment="Center" Margin="0,4,0,0" Click="OnSettings" />
                 </StackPanel>
             </Border>
+            <Border x:Name="KeptCard" Style="{StaticResource CardStyle}" Padding="0,12,0,0">
+                <StackPanel x:Name="Kept" />
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

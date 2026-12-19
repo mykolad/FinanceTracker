@@ -31,7 +31,7 @@ public sealed partial class Workspace
     // What an event or a category names can be a kind that was deleted and made private. Shared is what the user says now.
     private IEnumerable<(Entry, string?)> Tagged(string rowId, string? tag, string? kind)
     {
-        if (tag == Tags.Shared && kind is null && Sharing.HasRatio && Rows.FirstOrDefault(r => r.Id == rowId) is { } row
+        if (tag == Tags.Shared && kind is null && Sharing.HasRatio && (_byId ??= Rows.ToDictionary(r => r.Id)).GetValueOrDefault(rowId) is { } row
             && Sharing.Resolve(Events.Find(row.Events.Of(0, 1))?.Kind ?? (row.CategoryId is { } category ? Tree.DefaultKind(category) : null)) == Tags.Private)
             kind = Sharing.Usual!.Id;
         return [Set(Assign, rowId, "tag", tag), Set(Assign, rowId, "kind", kind)];
@@ -280,7 +280,9 @@ public sealed partial class Workspace
         if (payment.Amount <= 0)
             throw new ArgumentException("The amount must be above zero.", nameof(payment));
         return Commit([Set(Paid, payment.Id, "date", Day(payment.Date)), Set(Paid, payment.Id, "what", payment.What.Trim()), Set<decimal?>(Paid, payment.Id, "amount", payment.Amount),
-            Set(Paid, payment.Id, "kind", payment.KindId), Set(Paid, payment.Id, "category", payment.CategoryId)]);
+            Set(Paid, payment.Id, "kind", payment.KindId), Set(Paid, payment.Id, "category", payment.CategoryId), Set(Paid, payment.Id, "currency", payment.Currency),
+            // It can have been deleted on another PC while it was open here.
+            Set<bool?>(Paid, payment.Id, Deleted, null)]);
     }
 
     public UndoStep DeletePartnerPayment(string id) => Commit([Delete(Paid, id)]);

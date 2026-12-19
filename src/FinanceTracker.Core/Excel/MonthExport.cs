@@ -15,19 +15,25 @@ public static class MonthExport
             .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing));
 
     // In the workbook every row has a category, and only Transfers are left out of Net.
-    private static string PayingBack(CategoryTree tree) => tree.Sections.SelectMany(s => tree.Children(s.Id)).Any(c => c.Name.Equals("Paying back", StringComparison.OrdinalIgnoreCase)) ? "Paying back (shared costs)" : "Paying back";
+    // The user can have a category of that name already.
+    private static string PayingBack(CategoryTree tree)
+    {
+        var taken = tree.Sections.SelectMany(s => tree.Children(s.Id)).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Enumerable.Range(1, int.MaxValue).Select(i => i == 1 ? "Paying back" : $"Paying back {i}").First(n => !taken.Contains(n));
+    }
 
     private static CategoriesConfig WithPayingBack(CategoryTree tree)
     {
         var config = tree.ToConfig();
-        config.Categories[Categorizer.TransfersSection][PayingBack(tree)] = [PayingBack(tree)];
+        var name = PayingBack(tree);
+        config.Categories[Categorizer.TransfersSection][name] = [name];
         return config;
     }
 
-    private static Transaction PaidBack(LedgerRow row, CategoryTree tree) => new()
+    private static Transaction PaidBack(LedgerRow row, string category) => new()
     {
         Date = row.Tx.Date, Bank = row.Tx.Bank, Account = row.Tx.Account, Description = row.Tx.Description, Counterparty = row.Tx.Counterparty, Amount = row.Tx.Amount, Currency = row.Tx.Currency,
-        Category = PayingBack(tree), Subcategory = PayingBack(tree), Tag = Tags.Private, Transfer = TransferMatcher.Unmatched, MatchedRule = "Paying back",
+        Category = category, Subcategory = category, Tag = Tags.Private, Transfer = TransferMatcher.Unmatched, MatchedRule = "Paying back",
     };
 
     /// <summary>One transaction per row, or per line of a split one, with the classification filled in.</summary>
@@ -35,7 +41,8 @@ public static class MonthExport
     {
         // By id: rows with only the user's share are copies, and their other side is the row itself.
         var exported = rows.Select(r => r.Id).ToHashSet();
-        return rows.SelectMany(row => row.IsPayingBack ? [PaidBack(row, tree)] : row.Parts.Select(part =>
+        var payingBack = PayingBack(tree);
+        return rows.SelectMany(row => row.IsPayingBack ? [PaidBack(row, payingBack)] : row.Parts.Select(part =>
         {
             var leaf = tree.Leaf(part.CategoryId);
             var isTransfer = part.SectionId == CategoryTree.Transfers;

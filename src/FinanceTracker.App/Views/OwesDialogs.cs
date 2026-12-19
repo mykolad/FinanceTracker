@@ -80,6 +80,8 @@ internal static class OwesDialogs
         var amount = new TextBox { Text = payment is null ? "" : Money.ForBox(payment.Amount), PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
         var kind = new ComboBox { ItemsSource = kinds.Select(k => k.Name).ToList(), SelectedIndex = Math.Max(0, kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId))), HorizontalAlignment = HorizontalAlignment.Stretch };
         var category = new CategoryButton { SelectedId = Data.Tree.Leaf(payment?.CategoryId)?.Id, HorizontalAlignment = HorizontalAlignment.Stretch };
+        // One that was typed in another currency stays in it.
+        var currency = payment?.Currency ?? Data.BaseCurrency;
         var preview = SharingDialogs.Preview();
         var dialog = Ui.Dialog(payment is null ? $"Add a payment {Partner} made" : $"Change a payment {Partner} made", null!, payment is null ? "Add payment" : "Save");
         var id = payment?.Id ?? AppRule.NewId();
@@ -87,7 +89,7 @@ internal static class OwesDialogs
         {
             if (what.Text.Trim() == "" || SharingDialogs.Day(date) is not { } day || !Money.TryParse(amount.Text, out var sum) || sum <= 0 || sum != Math.Round(sum, 2))
                 return null;
-            return new PartnerPayment(id, day, what.Text.Trim(), sum, kinds[kind.SelectedIndex].Id, category.SelectedId);
+            return new PartnerPayment(id, day, what.Text.Trim(), sum, kinds[kind.SelectedIndex].Id, category.SelectedId, currency);
         }
         void Check()
         {
@@ -102,6 +104,11 @@ internal static class OwesDialogs
             if (typed is null)
             {
                 SharingDialogs.Say(preview, "Fill in what it was for, the date and the amount.");
+                return;
+            }
+            if (currency != Data.BaseCurrency)
+            {
+                SharingDialogs.Say(preview, $"Only payments in {Data.BaseCurrency} count, so this one is in no total.");
                 return;
             }
             var month = YearMonth.Of(typed.Date);
@@ -131,7 +138,7 @@ internal static class OwesDialogs
             {
                 Ui.Text($"For shared things {Partner} paid with their own money. It is marked as added by you."),
                 Ui.Labelled("What for", what),
-                SharingDialogs.Side(Ui.Labelled("Date", date), Ui.Labelled($"Amount ({Data.BaseCurrency})", amount)),
+                SharingDialogs.Side(Ui.Labelled("Date", date), Ui.Labelled($"Amount ({currency})", amount)),
             },
         };
         if (sharing.HasKinds)
@@ -147,13 +154,13 @@ internal static class OwesDialogs
     internal static EventDone Save(PartnerPayment payment, bool isNew)
     {
         var undo = Data.SavePartnerPayment(payment);
-        return new EventDone($"{(isNew ? "Added" : "Saved")} {payment.What}, {Money.Base(payment.Amount)} that {Partner} paid.{OwesText.Now()}", undo);
+        return new EventDone($"{(isNew ? "Added" : "Saved")} {payment.What}, {Money.Format(payment.Amount, payment.Currency)} that {Partner} paid.{OwesText.Now()}", undo);
     }
 
     public static EventDone Delete(PartnerPayment payment)
     {
         var undo = Data.DeletePartnerPayment(payment.Id);
-        return new EventDone($"Deleted {payment.What}, {Money.Base(payment.Amount)} that {Partner} paid.{OwesText.Now()}", undo);
+        return new EventDone($"Deleted {payment.What}, {Money.Format(payment.Amount, payment.Currency)} that {Partner} paid.{OwesText.Now()}", undo);
     }
 
     /// <summary>Where the count starts, or that there is none.</summary>

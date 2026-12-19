@@ -101,6 +101,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Title.Text = OwesText.Page;
         Subtitle.Text = owed is null ? "Shared costs and paying back"
             : $"Shared costs and paying back, counted from {EventText.LongDate(owed.Start.From)}" + (Data.Rows is [var newest, ..] ? $" · statements up to {EventText.LongDate(newest.Tx.Date)}" : "");
+        ShowKept(owed);
         if (owed is null)
             return;
         Headline.Text = OwesText.Says(owed);
@@ -300,44 +301,68 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     private void ShowMoves(Owed owed)
     {
         foreach (var move in owed.Moves)
+            AddMove(Details, move);
+    }
+
+    /// <param name="why">Why it isn't in the balance.</param>
+    private void AddMove(StackPanel list, OwedMove move, string? why = null)
+    {
+        var (glyph, title, sub) = move switch
         {
-            var (glyph, title, sub) = move switch
-            {
-                { Added: { } p } => ("\uE70F", p.What, $"{Partner} paid · added by you" + (Data.Sharing.HasKinds ? $" · {Data.Sharing.Find(Data.Sharing.Resolve(p.KindId))?.Name}" : "") + (Data.Tree.Leaf(p.CategoryId) is { } leaf ? $" · {Data.Tree.ShortPath(leaf.Id)}" : " · no category, so not in Summary")),
-                { Row: { } r } => ("\uE8AB", OwesText.Direction(r.Tx.Amount), string.Join(" · ", new[] { r.Tx.Description, r.Tx.BankCategory, r.Tx.Account }.Where(t => t != "").Distinct())),
-                { Mark: { } m } => ("\uE73E", m.IsLetGo ? "Settled up, let go" : "Settled up, in cash", m.IsLetGo ? "You agreed it's even" : m.Amount > 0 ? $"{Partner} paid you · marked by you" : $"You paid {Partner} · marked by you"),
-                _ => ("\uE7C1", "The count starts here", move.Effect == 0 ? $"At {Money.Base(0)}. Earlier payments don't count." : $"{OwesText.Says(move.Effect)}. Earlier payments don't count."),
-            };
-            var amount = move.Added?.Amount ?? Math.Abs(move.Effect);
-            var figures = new StackPanel { Children = { Figure(Money.Base(amount), "AmountStyle") } };
-            if (move.Added is not null)
-                figures.Children.Add(new TextBlock { Text = $"your share {Money.Base(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
-            void Button(string text, Func<Task<EventDone?>> run)
-            {
-                var link = new HyperlinkButton { Content = text, Style = Ui.Style("LinkStyle") };
-                AutomationProperties.SetName(link, $"{text.TrimEnd('…')}: {title}, {Ui.ShortDate(move.Date)}");
-                link.Click += async (_, _) => Tell(await run());
-                buttons.Children.Add(link);
-            }
-            if (move.Added is { } payment)
-            {
-                Button("Edit…", () => OwesDialogs.PaidAsync(payment));
-                Button("Delete", () => Task.FromResult<EventDone?>(OwesDialogs.Delete(payment)));
-            }
-            else if (move.Row is { } row)
-                Button("Not paying back", () => Task.FromResult<EventDone?>(OwesText.NotPayBack(row)));
-            else if (move.Mark is { } mark)
-                Button("Undo", () => Task.FromResult<EventDone?>(Unsettle(mark)));
-            else
-                Button("Change…", OwesDialogs.StartAsync);
-            var words = new StackPanel { Children = { Ui.Text(title), Ui.Text(sub, "MutedCaptionStyle") } };
-            var grid = Row([new(84), new(24), new(1, GridUnitType.Star), new(150), new(130)], Ui.Text(move.Date.Year == DateTime.Today.Year ? Ui.ShortDate(move.Date) : EventText.LongDate(move.Date), "CaptionTextBlockStyle"),
-                new FontIcon { Glyph = glyph, FontSize = 14 }, words, figures, buttons);
-            AutomationProperties.SetName(grid, $"{EventText.LongDate(move.Date)}, {title}, {sub}, {Money.Base(amount)}");
-            grid.Padding = new Thickness(16, 8, 16, 8);
-            // Stripes for what isn't in any statement. The words say it too.
-            Details.Children.Add(new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(0), Child = move.Added is null ? grid : new Grid { Children = { new HatchedBar { IsEvent = false, Opacity = 0.18 }, grid } } });
+            { Added: { } p } => ("\uE70F", p.What, $"{Partner} paid · added by you" + (Data.Sharing.HasKinds ? $" · {Data.Sharing.Find(Data.Sharing.Resolve(p.KindId))?.Name}" : "") + (Data.Tree.Leaf(p.CategoryId) is { } leaf ? $" · {Data.Tree.ShortPath(leaf.Id)}" : " · no category, so not in Summary") + (why is null ? "" : $" · {why}")),
+            { Row: { } r } => ("\uE8AB", OwesText.Direction(r.Tx.Amount), string.Join(" · ", new[] { r.Tx.Description, r.Tx.BankCategory, r.Tx.Account }.Where(t => t != "").Distinct())),
+            { Mark: { } m } => ("\uE73E", m.IsLetGo ? "Settled up, let go" : "Settled up, in cash", m.IsLetGo ? "You agreed it's even" : m.Amount > 0 ? $"{Partner} paid you · marked by you" : $"You paid {Partner} · marked by you"),
+            _ => ("\uE7C1", "The count starts here", move.Effect == 0 ? $"At {Money.Base(0)}. Earlier payments don't count." : $"{OwesText.Says(move.Effect)}. Earlier payments don't count."),
+        };
+        var amount = move.Added?.Amount ?? Math.Abs(move.Effect);
+        var figures = new StackPanel { Children = { Figure(move.Added is { } typed ? Money.Format(amount, typed.Currency) : Money.Base(amount), "AmountStyle") } };
+        if (move.Added is not null && why is null)
+            figures.Children.Add(new TextBlock { Text = $"your share {Money.Base(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
+        void Button(string text, Func<Task<EventDone?>> run)
+        {
+            var link = new HyperlinkButton { Content = text, Style = Ui.Style("LinkStyle") };
+            AutomationProperties.SetName(link, $"{text.TrimEnd('…')}: {title}, {Ui.ShortDate(move.Date)}");
+            link.Click += async (_, _) => Tell(await run());
+            buttons.Children.Add(link);
+        }
+        if (move.Added is { } payment)
+        {
+            Button("Edit…", () => OwesDialogs.PaidAsync(payment));
+            Button("Delete", () => Task.FromResult<EventDone?>(OwesDialogs.Delete(payment)));
+        }
+        else if (move.Row is { } row)
+            Button("Not paying back", () => Task.FromResult<EventDone?>(OwesText.NotPayBack(row)));
+        else if (move.Mark is { } mark)
+            Button("Undo", () => Task.FromResult<EventDone?>(Unsettle(mark)));
+        else
+            Button("Change…", OwesDialogs.StartAsync);
+        var words = new StackPanel { Children = { Ui.Text(title), Ui.Text(sub, "MutedCaptionStyle") } };
+        var grid = Row([new(84), new(24), new(1, GridUnitType.Star), new(150), new(130)], Ui.Text(move.Date.Year == DateTime.Today.Year ? Ui.ShortDate(move.Date) : EventText.LongDate(move.Date), "CaptionTextBlockStyle"),
+            new FontIcon { Glyph = glyph, FontSize = 14 }, words, figures, buttons);
+        AutomationProperties.SetName(grid, $"{EventText.LongDate(move.Date)}, {title}, {sub}, {Money.Base(amount)}");
+        grid.Padding = new Thickness(16, 8, 16, 8);
+        // Stripes for what isn't in any statement. The words say it too.
+        list.Children.Add(new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(0), Child = move.Added is null ? grid : new Grid { Children = { new HatchedBar { IsEvent = false, Opacity = 0.18 }, grid } } });
+    }
+
+    // What the user added and isn't in the balance. It can still count in Summary, and is changed or deleted only here.
+    private void ShowKept(Owed? owed)
+    {
+        var counted = owed?.Moves.Select(m => m.Added?.Id).OfType<string>().ToHashSet() ?? [];
+        var kept = Data.PartnerPayments.Where(p => !counted.Contains(p.Id)).ToList();
+        KeptCard.Visibility = Ui.Show(kept.Count > 0);
+        Kept.Children.Clear();
+        if (kept.Count == 0)
+            return;
+        var title = Ui.Text($"Payments {Partner} made that aren't in the balance", "BodyStrongTextBlockStyle");
+        title.Margin = new Thickness(16, 0, 16, 8);
+        Kept.Children.Add(title);
+        foreach (var payment in kept)
+        {
+            var why = owed is null ? "nothing is counted now" : payment.Currency != owed.Currency ? $"only {owed.Currency} counts"
+                : payment.Date < owed.Start.From ? $"before the count starts on {EventText.LongDate(owed.Start.From)}" : "its kind became Private";
+            AddMove(Kept, new OwedMove(OwedMoveKind.Added, payment.Date, 0, Added: payment), why);
         }
     }
 

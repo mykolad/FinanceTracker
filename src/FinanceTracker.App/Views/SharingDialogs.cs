@@ -395,7 +395,7 @@ internal static class SharingDialogs
 
     public static async Task<EventDone?> DeleteAsync(SharedKind kind)
     {
-        var count = Data.Rows.Count(r => r.Parts.Any(p => p.KindId == kind.Id));
+        var count = Data.Rows.Count(r => r.Parts.Any(p => p.KindId == kind.Id)) + Data.PartnerPayments.Count(p => Data.Sharing.Resolve(p.KindId) == kind.Id);
         var others = Data.Sharing.Kinds.Where(k => k.Id != kind.Id).ToList();
         var into = new ComboBox { ItemsSource = others.Select(k => k == Data.Sharing.Usual ? $"{k.Name} (usual)" : k.Name).Append(Tags.Private).ToList(), SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
         var preview = Preview();
