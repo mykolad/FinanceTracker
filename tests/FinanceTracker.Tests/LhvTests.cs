@@ -111,6 +111,8 @@ public sealed class LhvTests : IDisposable
         var rows = new Camt053Parser().Read(Write("batch.xml", start + pending + batch + end)).Transactions;
         Assert.Equal([("First", -10m, "B1/1"), ("Second", -20m, "B1/2")], rows.Select(r => (r.Description, r.Amount, r.Reference)));
         Assert.All(rows, r => Assert.Equal(("Some Bank", "Some Bank …8901", "SEK", new DateOnly(2026, 1, 2)), (r.Bank, r.Account, r.Currency, r.Date)));
+        // Without a reference the payments go by what they say.
+        Assert.All(new Camt053Parser().Read(Write("noref.xml", start + batch.Replace("<AcctSvcrRef>B1</AcctSvcrRef>", "") + end)).Transactions, r => Assert.Equal("", r.Reference));
         // Parts that don't add up, in another currency say, leave the entry whole.
         var whole = new Camt053Parser().Read(Write("whole.xml", start + batch.Replace("20.00", "21.00") + end)).Transactions;
         Assert.Equal([(-30m, "B1", "Batch of 2 payments", "")], whole.Select(r => (r.Amount, r.Reference, r.Description, r.Counterparty)));
@@ -195,6 +197,10 @@ public sealed class LhvTests : IDisposable
         Assert.Contains(stated, text);
         var file = Import(Write("balance.xml", text.Replace(stated, instead)));
         Assert.Equal((ImportStatus.Blocked, true), (file.Status, file.Result.FailedChecks.Single().IsUnclear));
+        // Nor can one without the other. A statement that gives none has nothing to check.
+        var one = new Camt053Parser().Read(Write("one.xml", text.Replace("<Cd>CLBD</Cd>", "<Cd>XXXX</Cd>")));
+        Assert.True(one.FailedChecks.Single().IsUnclear);
+        Assert.Empty(new Camt053Parser().Read(Write("none.xml", text.Replace("<Cd>CLBD</Cd>", "<Cd>XXXX</Cd>").Replace("<Cd>OPBD</Cd>", "<Cd>XXXX</Cd>"))).BalanceChecks);
     }
 
     [Fact]
