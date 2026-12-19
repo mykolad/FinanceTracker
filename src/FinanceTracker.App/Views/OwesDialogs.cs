@@ -261,26 +261,39 @@ internal static class OwesDialogs
         var note = Ui.Text("", "MutedCaptionStyle");
         var dialog = Ui.Dialog($"Settled up with {Partner}?", null!, "Mark as settled");
         decimal Then() => SharingDialogs.Day(date) is { } day ? Owed.For(Data, until: day)?.Total ?? 0 : 0;
+        // What the question says, which is what is written down.
+        var shown = 0m;
         void Check()
         {
-            var total = Then();
+            var total = shown = Then();
             dialog.IsPrimaryButtonEnabled = total != 0;
             cash.Content = new StackPanel { Children = { Ui.Text(total >= 0 ? $"{Partner} paid you {OwesText.Sum(total)} in cash" : $"You paid {Partner} {OwesText.Sum(-total)} in cash"), Ui.Text("Use this when the money didn't go through your accounts.", "MutedCaptionStyle") } };
             var day = SharingDialogs.Day(date) is { } d ? EventText.LongDate(d) : "that day";
             SharingDialogs.Say(lead, total == 0 ? $"You were even on {day}, so there is nothing to settle." : $"{OwesText.Says(total)}{(SharingDialogs.Day(date) == Today ? "" : $" on {day}")}. How was it settled?");
+            if (!Data.Sharing.HasRatio)
+                SharingDialogs.Say(lead, "Shared and Private was turned off on another PC, so there is nothing to settle now.");
             note.Text = $"The balance starts again at {OwesText.Sum(0)} after {day}. Nothing is deleted, and you can undo it from Payments between you. If the money comes by bank, count that transfer as paying back instead.";
         }
         date.DateChanged += (_, _) => Check();
+        // A change from another PC can alter the sum, or who owes whom, while this is open. Then ask again.
+        dialog.PrimaryButtonClick += (_, e) =>
+        {
+            if (Then() == shown)
+                return;
+            e.Cancel = true;
+            Check();
+            note.Text = $"The sum has just changed, as something came in from another PC. Check it and mark it again. {note.Text}";
+        };
         Check();
         dialog.Content = new StackPanel { Spacing = 12, Width = 420, Children = { lead, cash, letGo, Ui.Labelled("On", date), note } };
-        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || SharingDialogs.Day(date) is not { } chosen || Then() == 0)
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || SharingDialogs.Day(date) is not { } chosen || shown == 0)
             return null;
-        return Settle(chosen, letGo.IsChecked == true);
+        return Settle(chosen, shown, letGo.IsChecked == true);
     }
 
-    internal static EventDone Settle(DateOnly date, bool isLetGo)
+    internal static EventDone Settle(DateOnly date, decimal owed, bool isLetGo)
     {
-        var undo = Data.SettleUp(date, Owed.For(Data, until: date)!.Total, isLetGo);
+        var undo = Data.SettleUp(date, owed, isLetGo);
         return new EventDone($"Marked as settled on {EventText.LongDate(date)}.{OwesText.Now()}", undo);
     }
 }

@@ -171,6 +171,16 @@ public class OwedTests
             Sync(b);
             Sync(a);
             Assert.Equal((0m, 0m, 1), (Owed.For(a)!.Total, Owed.For(b)!.Total, a.SettleMarks.Count));
+
+            // Settled again on both while offline: the later one holds as a whole, never the sum of one with the part let go of the other.
+            var letGo = a.SettleMarks[0].LetGo;
+            a.SettleUp(day, 50, isLetGo: true);
+            b.SettleUp(day, 20, isLetGo: false);
+            Sync(a);
+            Sync(b);
+            Sync(a);
+            Assert.Equal(a.SettleMarks, b.SettleMarks);
+            Assert.Contains((a.SettleMarks[0].InCash, a.SettleMarks[0].LetGo), new[] { (0m, letGo + 50), (20m, letGo) });
         }
         finally
         {
@@ -354,6 +364,13 @@ public class OwedTests
         using var w = With();
         w.SavePartnerPayment(Paid(11, 16, 96));
         Assert.Equal(1, w.PartnerPaymentsUnder(Groceries));
+        // Also while sharing is off, or deleting the category would say that nothing uses it.
+        var off = new List<UndoStep>();
+        while (w.Sharing.HasRatio)
+            off.Add(w.RemoveRatio(w.Sharing.Kinds.SelectMany(k => k.Steps).First()));
+        Assert.Equal((0, 1), (w.PartnerPayments.Count, w.PartnerPaymentsUnder(Groceries)));
+        foreach (var step in Enumerable.Reverse(off))
+            w.Undo(step);
         var undo = w.MergeInto(Groceries, TestWorkspace.Restaurant);
         Assert.Equal((TestWorkspace.Restaurant, 1), (w.PartnerPayments[0].CategoryId, MonthSummary.For(w, new(2026, 11)).Added.Count));
         w.Undo(undo);
