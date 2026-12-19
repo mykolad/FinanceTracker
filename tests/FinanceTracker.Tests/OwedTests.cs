@@ -389,6 +389,19 @@ public class OwedTests
     }
 
     [Fact]
+    public void A_name_of_nothing_but_marks_is_no_name()
+    {
+        using var w = With();
+        w.SetPayee(" . ");
+        Assert.Equal("", w.Sharing.Payee);
+        // Nor if an older version stored it.
+        w.SetSetting("payee", ".,");
+        w.SetPayeeSure(true);
+        Assert.False(w.Sharing.IsWithPayee(Tx(-5, "SHOP", counterparty: "")));
+        Assert.DoesNotContain(w.Rows, r => r.IsPayingBack);
+    }
+
+    [Fact]
     public void The_report_finds_a_free_name_for_paying_back()
     {
         using var w = With();

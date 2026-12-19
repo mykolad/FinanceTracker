@@ -110,7 +110,7 @@ public sealed class Sharing
     public bool IsJoint(Transaction tx) => JointAccounts.Contains((tx.Bank, tx.Account));
 
     /// <summary>Whether the bank names the partner on the other side. Not for a joint account, where both put money in.</summary>
-    public bool IsWithPayee(Transaction tx) => Payee != "" && !IsJoint(tx) && (IsPayee(tx.Counterparty) || IsPayee(tx.Description));
+    public bool IsWithPayee(Transaction tx) => Words(Payee) != "" && !IsJoint(tx) && (IsPayee(tx.Counterparty) || IsPayee(tx.Description));
 
     private bool IsPayee(string name) => Words(name).Equals(Words(Payee), StringComparison.OrdinalIgnoreCase);
 

@@ -275,7 +275,7 @@ public sealed partial class Workspace
     public UndoStep SetPayingBack(IEnumerable<string> rowIds, bool isPayingBack, string? payee = null, bool isSure = false) =>
         Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", "yes") } : []]);
 
-    public UndoStep SetPayee(string? name) => Commit([Set(Setting, "payee", "value", string.IsNullOrWhiteSpace(name) ? null : name.Trim())]);
+    public UndoStep SetPayee(string? name) => Commit([Set(Setting, "payee", "value", name?.Any(char.IsLetterOrDigit) == true ? name.Trim() : null)]);
 
     public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? "yes" : null)]);
 
