@@ -173,6 +173,8 @@ public sealed class LhvTests : IDisposable
         // As the column mapper stored them: no account number.
         var rows = new LhvCsvParser().Read(Csv).Transactions.Select(t => t.WithIbans("", "")).ToList();
         var ids = TransactionId.ForFile(rows);
+        // Another PC that only ever had the new version gives them the same ids, so a sync doesn't make two of each.
+        Assert.Equal(ids, TransactionId.ForFile(new LhvCsvParser().Read(Csv).Transactions));
         _workspace.AddImport(new ImportRecord("i", "old", "LHV", "", "2026-01-01", "2026-01-31", 5, 5, 0, []), rows.Select((t, i) => t.WithId(ids[i])));
         Assert.Equal((ImportStatus.Imported, 0), (Import(Csv) is var f ? f.Status : default, f.NewRowIds.Count));
         Assert.Equal(0, Import(Xml02).NewRowIds.Count);
@@ -181,7 +183,7 @@ public sealed class LhvTests : IDisposable
         var both = new[] { Lhv, "EE117700000099990001" }.Select(n => rows[0].WithIbans(n, "")).ToList();
         Assert.Equal(2, TransactionId.ForFile(both, [rows[0].WithId(ids[0])]).Distinct().Count());
         // They belong to that account now, so another one whose number ends the same doesn't find them.
-        Assert.Equal(5, Import(Write("twin.xml", File.ReadAllText(Xml02).Replace(Lhv, "EE117700000099990001"))).NewRowIds.Count);
+        Assert.Equal(5, Import(Write("twin.xml", File.ReadAllText(Xml02).Replace(Lhv, "EE117700000099990001").Replace("<AcctSvcrRef>000", "<AcctSvcrRef>ABC"))).NewRowIds.Count);
     }
 
     [Fact]
@@ -244,8 +246,8 @@ public sealed class LhvTests : IDisposable
         const string twin = "EE117700000099990001";
         Transaction[] same = [Of("LHV …0001", Lhv, "", -5m, 5, "KIOSK"), Of("LHV …0001", twin, "", -5m, 5, "KIOSK")];
         Assert.NotEqual(TransactionId.ForFile([same[0]]), TransactionId.ForFile([same[1]]));
-        var one = File.ReadAllText(Xml02);
-        Assert.Empty(TransactionId.ForFile(new Camt053Parser().Read(Xml02).Transactions).Intersect(TransactionId.ForFile(new Camt053Parser().Read(Write("twin.xml", one.Replace(Lhv, twin))).Transactions)));
+        var one = File.ReadAllText(Xml02).Replace(new string('0', 31), "");
+        Assert.Empty(TransactionId.ForFile(new Camt053Parser().Read(Write("one.xml", one)).Transactions).Intersect(TransactionId.ForFile(new Camt053Parser().Read(Write("twin.xml", one.Replace(Lhv, twin))).Transactions)));
         TestWorkspace.Add(_workspace, Of("LHV …0001", Lhv, twin, -50m, 5, "QUIBBLE"), Of("LHV …0001", twin, Lhv, 50m, 5, "QUIBBLE"));
         Assert.Equal(("T001", "T001"), (_workspace.Row(0).PairId, _workspace.Row(1).PairId));
         // Ids of rows from before numbers were kept don't change.

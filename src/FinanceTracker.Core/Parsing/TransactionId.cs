@@ -84,14 +84,18 @@ public static class TransactionId
         return [.. ids];
     }
 
+    private const int UniqueReference = 16;
+
     private static string Key(Transaction row)
     {
         var key = string.Join('|', row.Bank, row.Account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
             row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
         // The account's name has only the end of its number, which two accounts can share, and a bank can number the payments
-        // of each from one. Rows of SEB and Revolut had ids before the app kept the number.
-        if (row is { AccountIban: not "", Bank: not (SebCsvParser.Name or RevolutAccounts.Bank) })
+        // of each from one. A long reference, such as LHV's, is the bank's only one, and then the number stays out: a row from
+        // a file the user described doesn't have it, and has to get the same id on every PC. Rows of SEB and Revolut had ids
+        // before the app kept the number.
+        if (row is { AccountIban: not "", Reference.Length: < UniqueReference, Bank: not (SebCsvParser.Name or RevolutAccounts.Bank) })
             key += "|" + row.AccountIban;
         // An id of its own, so neither statement's version of a row ever replaces the other.
         // The moment and the balance tell equal payments of one day apart even when they come in separate files.
