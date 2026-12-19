@@ -14,6 +14,15 @@ public static class MonthExport
         new ReportWriter(WithPayingBack(tree), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost)
             .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing));
 
+    // As the app would share it: at the kind of its event, else of its category, else the usual one.
+    private static string RatioIfShared(LedgerPart part, CategoryTree tree, EventBook? events, Sharing? sharing)
+    {
+        if (sharing is not { Usual: { } usual })
+            return "";
+        var kind = part.KindId ?? sharing.Resolve(events?.Find(part.EventId)?.Kind ?? (part.CategoryId is { } category ? tree.DefaultKind(category) : null));
+        return (sharing.Find(kind) ?? usual).On(part.Row.Tx.Date).Mine.ToString();
+    }
+
     // In the workbook every row has a category, and only Transfers are left out of Net.
     // The user can have a category of that name already.
     private static string PayingBack(CategoryTree tree)
@@ -65,6 +74,7 @@ public static class MonthExport
                 MatchedTagRule = row.TagRuleName,
                 Event = events?.Find(part.EventId)?.Name ?? "",
                 Ratio = sharing?.Find(part.KindId)?.On(row.Tx.Date).Mine.ToString() ?? "",
+                RatioIfShared = isTransfer ? "" : RatioIfShared(part, tree, events, sharing),
                 WholeAmount = part.KindId is null ? null : part.Whole,
             };
         })).ToList();

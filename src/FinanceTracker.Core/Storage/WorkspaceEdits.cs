@@ -297,8 +297,12 @@ public sealed partial class Workspace
     /// <summary>Marks that the two are even on a day, with what was owed at the end of it.</summary>
     public UndoStep SettleUp(DateOnly date, decimal owed, bool isLetGo)
     {
-        var id = AppRule.NewId();
-        return Commit([Set(Settled, id, "date", Day(date)), Set<decimal?>(Settled, id, "amount", owed), Set(Settled, id, "currency", Sharing.Start?.Currency ?? BaseCurrency), Set<bool?>(Settled, id, "letGo", isLetGo ? true : null)]);
+        var currency = Sharing.Start?.Currency ?? BaseCurrency;
+        // One mark for a day: two PCs can each say the same of one debt before they sync, and it was settled only once.
+        // What is settled later that day is added to it.
+        var id = $"{Day(date)} {currency}";
+        var already = SettleMarks.FirstOrDefault(m => m.Id == id)?.Amount ?? 0;
+        return Commit([Set(Settled, id, "date", Day(date)), Set<decimal?>(Settled, id, "amount", already + owed), Set(Settled, id, "currency", currency), Set<bool?>(Settled, id, "letGo", isLetGo ? true : null), Set<bool?>(Settled, id, Deleted, null)]);
     }
 
     public UndoStep RemoveSettleMark(string id) => Commit([Delete(Settled, id)]);
