@@ -292,6 +292,40 @@ public class RepeatPaymentTests
     }
 
     [Fact]
+    public void A_split_payment_costs_what_isnt_a_transfer()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE PHONE", 0, 4, 30), .. Life(4)]);
+        foreach (var i in Enumerable.Range(0, 4))
+            w.Split(w.Row(i), [new SplitLine(CategoryTree.SeedId("Spending", "Subscriptions", "Mobile & Internet"), null, -20), new SplitLine(CategoryTree.OwnAccounts, null, -10)]);
+        Assert.Equal(20m, new RepeatPayments(w).All.Single().Amount);
+    }
+
+    [Fact]
+    public void A_bill_that_varies_is_not_called_stopped_while_it_can_still_come()
+    {
+        DateOnly[] dates = [new(2023, 3, 1), new(2024, 3, 20), new(2025, 3, 1)];
+        var rows = dates.Select((d, i) => On(d, 300 + i * 25, "EXAMPLE TAX")).ToArray();
+        RepeatState After(int days) => Assert.Single(Find(rows, Enumerable.Range(0, 365 * 3 / 7 + 10).Select(i => On(new DateOnly(2023, 1, 1).AddDays(i * 7), 11 + i * 7 % 43 + i % 10 / 10m, "LIDL")).Where(t => t.Date < new DateOnly(2026, 3, 1).AddDays(days)), [On(new DateOnly(2026, 3, 1).AddDays(days), 1, "KIOSK")])).State;
+        Assert.Equal((RepeatState.Active, RepeatState.Stopped), (After(28), After(32)));
+    }
+
+    [Fact]
+    public void A_fixed_fee_and_a_varying_one_on_the_same_day_are_two()
+    {
+        decimal[] amounts = [120, 110, 95, 70, 55, 41, 38, 43, 60, 80, 100, 118];
+        var found = Find(Life(12), Monthly("EXAMPLE POWER", 0, 12, 9), amounts.Select((a, m) => On(Start.AddMonths(m).AddDays(m % 3), a, "EXAMPLE POWER")));
+        Assert.Equal([(12, true), (12, false)], found.Select(f => (f.Paid.Count, f.Varies)));
+    }
+
+    [Fact]
+    public void Another_policy_after_a_pause_is_another_one()
+    {
+        using var w = TestWorkspace.With([.. Monthly("EXAMPLE INSURANCE", 0, 4, 10), .. Monthly("EXAMPLE INSURANCE", 7, 5, 80), .. Life(12)]);
+        w.SetCategory([.. Enumerable.Range(0, 9).Select(i => $"r{i}")], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        Assert.Equal([(5, RepeatState.Active), (4, RepeatState.Stopped)], new RepeatPayments(w).All.Select(p => (p.Paid.Count, p.State)));
+    }
+
+    [Fact]
     public void An_empty_workspace_has_none()
     {
         using var w = TestWorkspace.With();
