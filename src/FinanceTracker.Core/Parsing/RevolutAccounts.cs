@@ -37,7 +37,8 @@ public static partial class RevolutAccounts
     /// </summary>
     public static List<StatementPair> Pair(IEnumerable<Transaction> transactions)
     {
-        var revolut = transactions.Where(t => t.Bank == Bank).ToList();
+        // Its XML names accounts by number, which would look like a pocket here. RepeatedStatement is what sees to that.
+        var revolut = transactions.Where(t => t.Bank == Bank && !t.IsXml).ToList();
         if (!revolut.Any(t => t.IsBrief))
             return [];
         var full = revolut.Where(t => !t.IsBrief).ToLookup(Key);

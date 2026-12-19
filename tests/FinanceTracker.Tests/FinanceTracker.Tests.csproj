@@ -26,7 +26,7 @@
 
   <ItemGroup>
     <!-- Sanitised, made-up statements. Never replace these with real exports. -->
-    <None Include="Fixtures\*.csv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures\*.csv;Fixtures\*.xml" CopyToOutputDirectory="PreserveNewest" />
     <!-- The tracked templates, so rule-ordering tests run against what ships. -->
     <None Include="..\..\config\*.example.json" Link="Config\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

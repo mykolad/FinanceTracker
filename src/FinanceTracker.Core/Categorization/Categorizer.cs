@@ -42,6 +42,7 @@ public sealed class Categorizer
             tx.Category = rule?.Category ?? UncategorizedCategory;
             tx.Subcategory = rule?.Subcategory ?? UncategorizedSubcategory;
             tx.MatchedRule = rule?.Name ?? "";
+            tx.HasMatchedRule = rule is not null;
         }
     }
 }

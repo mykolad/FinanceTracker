@@ -60,7 +60,7 @@
                         </Grid>
                         <StackPanel Spacing="2">
                             <TextBlock Text="How you start" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                            <TextBlock Text="Download CSV statements from your internet bank and import them here." Style="{StaticResource BodyTextBlockStyle}" />
+                            <TextBlock Text="Download account statements from your internet bank and import them here." Style="{StaticResource BodyTextBlockStyle}" />
                         </StackPanel>
                         <StackPanel Spacing="8">
                             <Grid>
@@ -74,7 +74,7 @@
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="3*" />
                                                 <ColumnDefinition Width="6*" />
-                                                <ColumnDefinition Width="64" />
+                                                <ColumnDefinition Width="92" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="Bank" Style="{StaticResource ColumnHeadStyle}" />
                                             <TextBlock Grid.Column="1" Text="Statements" Style="{StaticResource ColumnHeadStyle}" />
@@ -90,11 +90,11 @@
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition Width="3*" />
                                                             <ColumnDefinition Width="6*" />
-                                                            <ColumnDefinition Width="64" />
+                                                            <ColumnDefinition Width="92" />
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" />
                                                         <TextBlock Grid.Column="1" Text="{x:Bind Statements}" Style="{StaticResource MutedTextStyle}" />
-                                                        <TextBlock Grid.Column="2" Text="CSV" Style="{StaticResource MutedTextStyle}" />
+                                                        <TextBlock Grid.Column="2" Text="{x:Bind FileFormat}" Style="{StaticResource MutedTextStyle}" />
                                                     </Grid>
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
@@ -110,7 +110,7 @@
                                 </Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE710;" FontSize="14" VerticalAlignment="Top" Margin="0,3,0,0" />
                                 <TextBlock Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}">
-                                    <Run Text="Bank not listed?" FontWeight="SemiBold" /><Run Text=" Add its format yourself: pick a CSV file and show which columns hold the date, amount and description." />
+                                    <Run Text="Bank not listed?" FontWeight="SemiBold" /><Run Text=" XML statements (CAMT.053) work as they are. For a CSV file, show once which columns hold the date, amount and description." />
                                 </TextBlock>
                             </Grid>
                         </StackPanel>

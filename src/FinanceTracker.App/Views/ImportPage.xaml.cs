@@ -34,7 +34,7 @@ public sealed class GapRow
 
 public sealed class ProblemLine(RowProblem problem)
 {
-    public string Title => $"Line {problem.Line} as it appears in the file";
+    public string Title => $"{problem.Place} as it appears in the file";
     public string Raw => problem.RawLine;
     public string Bad => problem.BadValue;
     public string Hint => problem.Hint;
@@ -63,7 +63,7 @@ public sealed partial class ImportCard : ObservableObject
             BlockTitle = $"Balance check failed for {account}";
             var isOnlyGaps = check.Difference == 0;
             BlockText = check.HasUnreadRows && isOnlyGaps ? "Some rows of this account could not be read, so the statement isn't complete. Nothing from this file was imported."
-                : check.IsUnclear ? "Some balances are left out, and the rows could have been booked in more than one order. Without them the app can't tell which of your payments these are. Nothing from this file was imported."
+                : check.IsUnclear ? "Some balances are left out or can't be read. Without them the app can't tell whether these are all of your payments, or which ones they are. Nothing from this file was imported."
                 : isOnlyGaps ? "The running balance jumps, so rows are probably missing. Nothing from this file was imported."
                 : $"Rows add up to {M(check.RowSum)} but the statement says {M(check.StatedChange)} ({M(Math.Abs(check.Difference))} missing). Nothing from this file was imported.";
             ForcedText = check.HasUnreadRows && isOnlyGaps ? "Imported without the rows that could not be read. Summary shows it under Sanity checks."
@@ -71,6 +71,12 @@ public sealed partial class ImportCard : ObservableObject
                 : isOnlyGaps ? "Imported with gaps in the running balance. Summary shows it under Sanity checks."
                 : $"Imported with a {M(Math.Abs(check.Difference))} difference. Summary shows it under Sanity checks.";
             AroundGap = file.RowsAroundGap(check).Select(r => new GapRow(r.Row, r.Missing, check.Currency)).ToList();
+        }
+        if (file.Repeats is { } repeats)
+        {
+            BlockTitle = "You seem to have these payments already";
+            BlockText = $"{(repeats.Rows == file.Rows.Count ? "All" : $"{repeats.Rows:N0} of")} {Ui.Rows(file.Rows.Count)} have the same date and amount as rows of {repeats.Account}, which came from another kind of file. Importing them would count them twice, so nothing from this file was imported.";
+            ForcedText = $"Imported, although most of it seems to be in {repeats.Account} already.";
         }
         var problems = file.Result.Problems;
         WarningText = problems.Count switch
@@ -92,7 +98,7 @@ public sealed partial class ImportCard : ObservableObject
             if (_file.Status == ImportStatus.Unreadable)
                 return "The file can't be opened. Is it open in another program?";
             if (_file.Status == ImportStatus.Unrecognised)
-                return $"Bank not recognised · {_file.LineCount:N0} lines";
+                return IsXml ? "Not a bank statement the app can read. XML has to be a whole CAMT.053 statement." : $"Bank not recognised · {_file.LineCount:N0} lines";
             if (_file.Rows.Count == 0)
                 return _file.Bank;
             var (from, to) = (_file.Rows.Min(r => r.Date), _file.Rows.Max(r => r.Date));
@@ -115,7 +121,7 @@ public sealed partial class ImportCard : ObservableObject
     public Visibility HasPill => Ui.Show(_file.Status != ImportStatus.Imported);
     public string Pill => _file.Status switch
     {
-        ImportStatus.Blocked => "Not imported",
+        ImportStatus.Blocked or ImportStatus.Repeated => "Not imported",
         ImportStatus.ImportedWithWarnings => _file.WasForced ? "Imported with warning" : "Imported with warnings",
         ImportStatus.Unreadable => "Can't be opened",
         ImportStatus.NeedsAccount => "Which account?",
@@ -124,12 +130,14 @@ public sealed partial class ImportCard : ObservableObject
     public Style PillStyle => Ui.Style(_file.Status switch
     {
         ImportStatus.Blocked or ImportStatus.Unreadable => "BadPillStyle",
-        ImportStatus.ImportedWithWarnings or ImportStatus.NeedsAccount => "CautionPillStyle",
+        ImportStatus.ImportedWithWarnings or ImportStatus.NeedsAccount or ImportStatus.Repeated => "CautionPillStyle",
         _ => "PillStyle",
     });
 
     public Visibility HasRows => Ui.Show(_file.Rows.Count > 0);
-    public Visibility IsBlocked => Ui.Show(_file.Status == ImportStatus.Blocked);
+    public Visibility IsBlocked => Ui.Show(_file.Status is ImportStatus.Blocked or ImportStatus.Repeated);
+    public InfoBarSeverity BlockSeverity => _file.Status == ImportStatus.Repeated ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
+    public Visibility HasRowsToShow => Ui.Show(AroundGap.Count > 0);
     public string BlockTitle { get; } = "";
     public string BlockText { get; } = "";
     public IReadOnlyList<GapRow> AroundGap { get; } = [];
@@ -145,11 +153,15 @@ public sealed partial class ImportCard : ObservableObject
     public Visibility HasProblems => Ui.Show(Problems.Count > 0);
     public Visibility ProblemsShown => Ui.Show(_problemsShown && Problems.Count > 0);
     public string ProblemsLabel => Problems.Count == 1
-        ? $"{(_problemsShown ? "Hide" : "Show")} line {_file.Result.Problems[0].Line}"
-        : _problemsShown ? "Hide lines" : "Show lines";
+        ? $"{(_problemsShown ? "Hide" : "Show")} {_file.Result.Problems[0].Place.ToLowerInvariant()}"
+        : _problemsShown ? "Hide them" : "Show them";
 
     public Visibility IsUnrecognised => Ui.Show(_file.Status == ImportStatus.Unrecognised);
     public string FirstLine => _file.FirstLine;
+
+    // Its columns can't be described: it has none.
+    private bool IsXml => _file.FirstLine.TrimStart('\uFEFF', ' ').StartsWith('<');
+    public Visibility CanDescribe => Ui.Show(!IsXml);
 
     public void ToggleRows()
     {
@@ -277,14 +289,14 @@ public sealed partial class ImportPage : Page
             AppServices.Month = YearMonth.Of(newest);
     }
 
-    private async void OnBrowse(object sender, RoutedEventArgs e) => Add(await Pickers.OpenFilesAsync(".csv", ".txt"));
+    private async void OnBrowse(object sender, RoutedEventArgs e) => Add(await Pickers.OpenFilesAsync(".csv", ".xml", ".txt"));
 
     private async Task AddFormatAsync()
     {
-        if ((await Pickers.OpenFilesAsync(".csv", ".txt")).FirstOrDefault() is not { } path)
+        if ((await Pickers.OpenFilesAsync(".csv", ".xml", ".txt")).FirstOrDefault() is not { } path)
             return;
         // A bank the app knows already needs no format.
-        if (new StatementImporter(AppServices.Workspace).Read(path).Status != ImportStatus.Unrecognised)
+        if (Path.GetExtension(path).Equals(".xml", StringComparison.OrdinalIgnoreCase) || new StatementImporter(AppServices.Workspace).Read(path).Status != ImportStatus.Unrecognised)
             Add([path]);
         else if (await FormatDialog.ShowAsync(path) is { } account)
             Add([path], account);
@@ -330,7 +342,7 @@ public sealed partial class ImportPage : Page
             return;
         var sorting = AppServices.Sorting;
         var rows = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id)).ToList();
-        var byRules = rows.Count(r => r.Source is RowSource.Rule or RowSource.Learned);
+        var byRules = rows.Count(r => r.Source is RowSource.Rule or RowSource.Learned or RowSource.OwnAccount);
         // Only this import: the AI can also be busy with rows from before.
         var left = sorting.LeftOf(_ids);
         _merchants = Math.Max(_merchants, left);
@@ -378,7 +390,7 @@ public sealed partial class ImportPage : Page
     public Task DebugStepAsync(string step)
     {
         if (step.StartsWith("add ", StringComparison.Ordinal))
-            Add(Directory.GetFiles(step[4..], "*.csv").Order());
+            Add(Directory.GetFiles(step[4..]).Order());
         else if (step == "rows")
             foreach (var card in (IEnumerable<ImportCard>)Files.ItemsSource)
                 card.ToggleRows();
