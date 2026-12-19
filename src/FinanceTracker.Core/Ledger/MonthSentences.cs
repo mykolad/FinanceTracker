@@ -94,15 +94,17 @@ public sealed class MonthSentences
                     from = Math.Round(change.From * to / at.Amount, 2);
                 var own = tag is null && !leaveOutEvents ? change : new PriceChange(change.Since, from, to);
                 // Otherwise only another part of a split bill went up.
-                if (own.To > 0 && own.From != own.To)
+                if (own.To > 0 && own.From > 0 && own.From != own.To)
                     found.Add(new PriceSentence(p, own));
             }
             if (p.HasBegun && YearMonth.Of(p.Since) == month && p.Own(p.Paid[0], tag, leaveOutEvents) is > 0 and var first)
                 found.Add(new NewSentence(p with { Amount = first, Varies = false }));
             foreach (var (date, last) in workspace.Repeats.MissedIn(p, month))
             {
-                if (p.Own(last, tag, leaveOutEvents) is > 0 and var amount)
-                    found.Add(new MissingSentence(p with { Amount = p.Varies && tag is null && !leaveOutEvents ? p.Amount : amount }, date));
+                // Where each is another amount, the average of the year up to then.
+                var sofar = p.Varies ? p.Paid.Where(d => d.Date <= last.Date && d.Date > last.Date.AddYears(-1)).ToList() : [last];
+                if (p.Own(last, tag, leaveOutEvents) > 0 && sofar.Average(d => p.Own(d, tag, leaveOutEvents)) is > 0 and var amount)
+                    found.Add(new MissingSentence(p with { Amount = Math.Round(amount, 2) }, date));
             }
         }
         if (!isComplete && ExpectedPayment.In(workspace, month, tag, leaveOutEvents) is { Count: > 0 } expected)

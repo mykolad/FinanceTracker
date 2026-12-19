@@ -91,9 +91,9 @@ public sealed record RepeatPayment
     /// <summary>What comes in regularly, such as a salary.</summary>
     public bool IsIncome { get; init; }
 
-    /// <summary>What of a payment is tagged so, or isn't for an event. Positive.</summary>
-    public decimal Own(RepeatDay day, string? tag, bool leaveOutEvents = false) => Math.Abs(day.Rows.SelectMany(PartsOf)
-        .Where(p => (tag is null || p.Tag == tag) && (!leaveOutEvents || p.EventId is null)).Sum(p => p.Amount));
+    /// <summary>What of a payment is tagged so, or isn't for an event. Positive, unless that part is money the other way.</summary>
+    public decimal Own(RepeatDay day, string? tag, bool leaveOutEvents = false) => (IsIncome ? 1 : -1) * day.Rows.SelectMany(PartsOf)
+        .Where(p => (tag is null || p.Tag == tag) && (!leaveOutEvents || p.EventId is null)).Sum(p => p.Amount);
 
     private IEnumerable<LedgerPart> PartsOf(LedgerRow row) => IsIncome ? row.Parts.Where(p => p.SectionId == CategoryTree.Income) : RepeatPayments.Costs(row);
 
@@ -106,7 +106,7 @@ public sealed record RepeatPayment
         if (tag is null && !leaveOutEvents)
             return this;
         var (whole, own) = (Own(Latest, null), Own(Latest, tag, leaveOutEvents));
-        return whole == 0 || own == 0 ? null : own == whole ? this : this with { Amount = Math.Round(Amount * own / whole, 2), PriceChanges = [], MaybeChange = null };
+        return whole <= 0 || own <= 0 ? null : own == whole ? this : this with { Amount = Math.Round(Amount * own / whole, 2), PriceChanges = [], MaybeChange = null };
     }
 
     /// <summary>The day it usually comes on, such as the 14th.</summary>

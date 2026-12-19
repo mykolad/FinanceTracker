@@ -216,6 +216,25 @@ public class MonthViewTests
     }
 
     [Fact]
+    public void A_bill_that_varies_is_missed_at_what_it_was_until_then()
+    {
+        decimal[] amounts = [60, 70, 80, 65, 75, 0, 200, 210, 190, 220];
+        using var w = With([.. Year()[..1], amounts.Select((a, m) => new Paid(new(2026, m + 1, 12), -a, "EXAMPLE POWER", Cat("Home", "Electricity"))).Where(p => p.Amount != 0)]);
+        Assert.Equal(70m, MonthSentences.For(w, new(2026, 6)).Sentences.OfType<MissingSentence>().Single().Payment.Amount);
+    }
+
+    [Fact]
+    public void Money_back_within_a_bill_is_not_a_cost_of_its_own()
+    {
+        var category = Cat("Subscriptions", "Streaming");
+        using var w = With([.. Year()[..1], Monthly("EXAMPLE MEDIA", category, 0, 6, -100, 3)]);
+        foreach (var row in w.Rows.Where(r => r.Tx.Description == "EXAMPLE MEDIA").ToList())
+            w.Split(row, [new SplitLine(category, Tags.Shared, -120), new SplitLine(category, Tags.Private, 20)]);
+        var media = w.Repeats.All.Single(p => p.Merchant == "EXAMPLE MEDIA");
+        Assert.Equal((120m, null), (media.For(Tags.Shared)!.Amount, media.For(Tags.Private)));
+    }
+
+    [Fact]
     public void An_event_that_only_got_money_back_is_still_in_the_month()
     {
         using var w = With(Year());
