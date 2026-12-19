@@ -54,6 +54,7 @@ public sealed class MovedFoldersTests : IDisposable
     public void Of_many_starts_at_once_all_find_the_data()
     {
         Fill(Old, "old");
+        Directory.CreateDirectory(New);
         var found = new string[16];
         Parallel.For(0, found.Length, i => found[i] = MovedFolders.Local(_parent));
         Assert.All(found, f => Assert.Equal(New, f));
@@ -100,6 +101,36 @@ public sealed class MovedFoldersTests : IDisposable
         later.Sync.Connect(New);
         Sync(later);
         Assert.Equal("Anna", later.StoredPartner);
+    }
+
+    [Fact]
+    public void What_was_taken_in_but_not_passed_on_is_passed_on_next_time()
+    {
+        var store = new StateStore(":memory:");
+        using var a = new Workspace(store);
+        a.Sync.Connect(New);
+        a.Sync.Sync();
+        // As if the app ended right after taking something in.
+        store.SetMeta("relayPending", "1");
+        Directory.CreateDirectory(Old);
+        var job = a.Sync.PrepareReading(Old);
+        job.Run();
+        a.FinishReading(job);
+        Assert.Null(store.GetMeta("relayPending"));
+        a.Sync.Sync();
+        Assert.Equal(2, Directory.GetFiles(New, "*.jsonl", SearchOption.AllDirectories).Length);
+    }
+
+    [Fact]
+    public void A_file_in_the_old_folder_that_is_cut_short_is_waited_for()
+    {
+        using var a = new Workspace(new StateStore(":memory:"));
+        a.Sync.Connect(New);
+        Directory.CreateDirectory(Path.Combine(Old, "device-x"));
+        File.WriteAllText(Path.Combine(Old, "device-x", "000001-a.jsonl"), "{");
+        var job = a.Sync.PrepareReading(Old);
+        job.Run();
+        Assert.NotNull(a.FinishReading(job).Waiting);
     }
 
     [Fact]

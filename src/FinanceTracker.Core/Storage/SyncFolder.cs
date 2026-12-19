@@ -23,6 +23,7 @@ public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting)
 public sealed class SyncFolder(StateStore store)
 {
     private const string FolderMeta = "syncFolder";
+    private const string RelayMeta = "relayPending";
     private const string DevicePrefix = "device-";
 
     public string? Path => store.GetMeta(FolderMeta);
@@ -67,10 +68,16 @@ public sealed class SyncFolder(StateStore store)
     public SyncResult FinishReading(SyncJob job)
     {
         var received = new List<Change>();
+        // Written down first: files that were taken in aren't read again, so if the app ends halfway the passing on is still to do.
+        if (job.Files.Count > 0)
+            store.SetMeta(RelayMeta, "1");
         foreach (var (name, changes) in job.Files)
             received.AddRange(store.Apply(changes, name));
-        if (received.Count > 0 && Path is not null)
+        if (store.GetMeta(RelayMeta) is not null)
+        {
             store.QueueEverything();
+            store.SetMeta(RelayMeta, null);
+        }
         return new SyncResult(received, job.Waiting);
     }
 

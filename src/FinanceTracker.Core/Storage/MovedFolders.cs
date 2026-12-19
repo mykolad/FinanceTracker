@@ -16,20 +16,25 @@ public static class MovedFolders
     public static string Local(string parent)
     {
         var (folder, old) = (Path.Combine(parent, Name), Path.Combine(parent, OldName));
-        if (File.Exists(Path.Combine(folder, Database)) || !File.Exists(Path.Combine(old, Database)))
-            return folder;
-        try
+        for (var attempt = 1; ; attempt++)
         {
-            // Only an empty one makes way.
-            if (Directory.Exists(folder))
-                Directory.Delete(folder);
-            Directory.Move(old, folder);
-            return folder;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Another start of the app can have moved it just now.
-            return File.Exists(Path.Combine(folder, Database)) ? folder : old;
+            if (File.Exists(Path.Combine(folder, Database)) || !File.Exists(Path.Combine(old, Database)))
+                return folder;
+            try
+            {
+                // Only an empty one makes way.
+                if (Directory.Exists(folder))
+                    Directory.Delete(folder);
+                Directory.Move(old, folder);
+                return folder;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Another start of the app can be moving it at this very moment, so it is looked at again.
+                if (attempt == 5)
+                    return old;
+                Thread.Sleep(50);
+            }
         }
     }
 
