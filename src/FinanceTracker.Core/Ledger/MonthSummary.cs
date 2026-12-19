@@ -40,6 +40,9 @@ public sealed class MonthSummary
     /// <summary>What events had of the month's spending, also when that is left out.</summary>
     public required EventShare AllEvents { get; init; }
 
+    /// <summary>Every event with something in the month, also one that only has income there. The ones with the most spending first.</summary>
+    public required IReadOnlyList<string> EventIds { get; init; }
+
     /// <summary>Only the spending tagged so is in <see cref="SpendingByCategory"/>. Income and investing have no tag, so the totals stay those of everything.</summary>
     public required string? Tag { get; init; }
     public required bool IsWithoutEvents { get; init; }
@@ -76,6 +79,7 @@ public sealed class MonthSummary
             Tag = tag,
             IsWithoutEvents = leaveOutEvents,
             AllEvents = EventShare.Of(all),
+            EventIds = EventShare.Of(all).Events.Select(e => e.EventId).Concat(all.Select(p => p.EventId).OfType<string>()).Distinct().ToList(),
             Income = Section(CategoryTree.Income),
             Spending = Section(CategoryTree.Spending),
             Investments = Section(CategoryTree.Investments),

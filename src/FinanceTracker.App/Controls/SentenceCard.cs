@@ -80,7 +80,7 @@ public sealed partial class SentenceCard : UserControl
             table.Children.Add(row);
         }
         _rows.Children.Add(table);
-        var quiet = said.IsIncomplete ? $"{_month.Name} so far: statements run to {Ui.ShortDate(AppServices.Workspace.Repeats.End)}. Sentences comparing with your averages come when the month is complete."
+        var quiet = said.IsIncomplete ? $"{_month.Name} so far: {(said.KnownUntil == StatementCoverage.LastDay(_month) ? "some payments are still due" : $"statements run to {Ui.ShortDate(said.KnownUntil)}")}. Sentences comparing with your averages come when the month is complete."
             : said.TooFew.Count > 0 ? $"Sentences about your averages start after 3 months of statements. You have {said.TooFew.Count}: {string.Join(" and ", said.TooFew.Select(m => m.Label))}." : "";
         if (quiet != "")
         {

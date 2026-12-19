@@ -1,6 +1,6 @@
 namespace FinanceTracker.Ledger;
 
-public enum FlowKind { Income, Savings, Spending, Invested, Left, Category, Part }
+public enum FlowKind { Income, Savings, Spending, Invested, Left, Returned, Category, Part }
 
 /// <summary>A block of the flow.</summary>
 /// <param name="Column">0 where it comes from, 1 what it went on, 2 the categories, 3 the parts of one of them.</param>
@@ -72,7 +72,7 @@ public sealed class MoneyFlow
             var to = new[]
             {
                 new FlowNode("spending", FlowKind.Spending, 1, "Spending", spent, OfIncome(spent)), new FlowNode("invested", FlowKind.Invested, 1, "Invested", invested, OfIncome(invested)),
-                new FlowNode("left", FlowKind.Left, 1, "Left over", left, OfIncome(left)),
+                new FlowNode("left", FlowKind.Left, 1, "Left over", left, OfIncome(left)), new FlowNode("returned", FlowKind.Returned, 1, "Income returned", Math.Max(0, -month.Income), null),
             }.Where(n => n.Value > 0).ToList();
             spending = to.FirstOrDefault(n => n.Kind == FlowKind.Spending);
             links.AddRange(from.SelectMany(f => to.Select(t => new FlowLink(f, t, f.Value * t.Value / whole))));
@@ -118,7 +118,19 @@ public sealed class MoneyFlow
         if (IsEmpty)
             return;
         var columns = Nodes.GroupBy(n => n.Column).ToList();
-        var scale = columns.Min(c => Math.Max(20, height - 2 * top - gap * (c.Count() - 1)) / (double)c.Sum(n => n.Value));
+        // Every block is at least 2 high, so the smallest take more than their share. The others make room for that.
+        double Scale(IGrouping<int, FlowNode> column)
+        {
+            var room = Math.Max(2.0 * column.Count(), height - 2 * top - gap * (column.Count() - 1));
+            var (low, high) = (0.0, room / (double)column.Max(n => n.Value));
+            for (var i = 0; i < 50; i++)
+            {
+                var middle = (low + high) / 2;
+                (low, high) = column.Sum(n => Math.Max(2, (double)n.Value * middle)) > room ? (low, middle) : (middle, high);
+            }
+            return low;
+        }
+        var scale = columns.Min(Scale);
         foreach (var column in columns)
         {
             var y = top;

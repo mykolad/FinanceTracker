@@ -111,6 +111,74 @@ public class MonthViewTests
         Assert.All(MonthCalendar.For(w, MonthSummary.For(w, December, Tags.Shared)).Days, d => Assert.Equal((0m, 0), (d.Income, d.Expected.Count(e => e.IsIncome))));
     }
 
+    [Fact]
+    public void A_month_is_complete_when_every_account_in_use_has_it_and_nothing_is_due()
+    {
+        static Transaction On(DateOnly date, string account, string text = "SHOP", decimal amount = -10) => Tx(amount, text, date: date, account: account);
+        static IEnumerable<Transaction> Daily(string account, DateOnly end) => Enumerable.Range(0, 200).Select(i => new DateOnly(2026, 1, 1).AddDays(i * 2)).TakeWhile(d => d <= end).Select(d => On(d, account));
+        bool IsComplete(YearMonth month, params IEnumerable<Transaction>[] rows)
+        {
+            using var w = TestWorkspace.With([.. rows.SelectMany(r => r)]);
+            return MonthSentences.IsComplete(w, month);
+        }
+        Assert.True(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 30))));
+        // The other account stops halfway, also when the first one goes on into the next month.
+        Assert.False(IsComplete(new(2026, 4), Daily("A", new(2026, 5, 9)), Daily("B", new(2026, 4, 15))));
+        Assert.True(IsComplete(new(2026, 4), Daily("A", new(2026, 6, 20)), Daily("B", new(2026, 4, 15))));
+        // An account with a row now and then says nothing about how far its statement goes.
+        Assert.True(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 30)), [On(new(2026, 4, 2), "Savings")]));
+        // The rent always comes on the last day.
+        var rent = Enumerable.Range(1, 4).Select(m => On(new(2026, m, DateTime.DaysInMonth(2026, m)), "A", "RENT", -900)).ToList();
+        Assert.False(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 29)), rent.Take(3)));
+        Assert.True(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 29)), rent));
+    }
+
+    [Fact]
+    public void Regular_payments_of_an_event_are_left_out_with_it()
+    {
+        using var w = With(Year());
+        w.SetEvent(w.Rows.Where(r => r.Tx.Description == "EXAMPLE MUSIC").Select(r => r.Id), w.AddEvent("Course").Id);
+        Assert.Contains(MonthSentences.For(w, November).Sentences, s => s is NewSentence);
+        Assert.DoesNotContain(MonthSentences.For(w, November, leaveOutEvents: true).Sentences, s => s is NewSentence);
+    }
+
+    [Fact]
+    public void A_split_payment_has_its_share_under_each_tag()
+    {
+        using var w = With(Year());
+        var streaming = Cat("Subscriptions", "Streaming");
+        foreach (var row in w.Rows.Where(r => r.Tx.Description == "EXAMPLE MUSIC").ToList())
+            w.Split(row, [new SplitLine(streaming, Tags.Shared, -8), new SplitLine(streaming, Tags.Private, -2.99m)]);
+        decimal New(string? tag) => MonthSentences.For(w, November, tag).Sentences.OfType<NewSentence>().Single().Payment.Amount;
+        Assert.Equal((10.99m, 8m, 2.99m), (New(null), New(Tags.Shared), New(Tags.Private)));
+    }
+
+    [Fact]
+    public void An_event_that_only_got_money_back_is_still_in_the_month()
+    {
+        using var w = With(Year());
+        var id = w.AddEvent("Trip").Id;
+        w.SetEvent([w.Rows.First(r => r.Month == November && r.Tx.Description == "SALARY").Id], id);
+        var month = MonthSummary.For(w, November);
+        Assert.Equal((0, id), (month.AllEvents.Events.Count, month.EventIds.Single()));
+        Assert.Equal(0m, MonthSummary.For(w, November, leaveOutEvents: true).Income);
+    }
+
+    [Fact]
+    public void Income_that_was_returned_flows_out_and_tiny_blocks_fit()
+    {
+        using var w = With([[new(new(2026, 1, 5), -100, "SALARY BACK", Salary, null), new(new(2026, 1, 6), -100, "RENT", Cat("Home", "Rent"))]]);
+        var flow = Flow(w, new(2026, 1));
+        Assert.Equal((200m, 200m), (flow.FromSavings, flow.Nodes.Where(n => n.Column == 1).Sum(n => n.Value)));
+        Assert.Contains(flow.Nodes, n => n.Kind == FlowKind.Returned);
+
+        string[] leaves = ["Salary", "Rent income", "Refunds", "Other income"];
+        using var tiny = With(leaves.Select((l, i) => new Paid(new(2026, 1, 2 + i), i == 0 ? 10000 : 0.5m, "IN " + (char)('A' + i), CategoryTree.SeedId("Income", "Income", l), null)), [new(new(2026, 1, 6), -100, "RENT", Cat("Home", "Rent"))]);
+        var small = Flow(tiny, new(2026, 1));
+        small.Place(100, 10);
+        Assert.All(small.Nodes, n => Assert.True(n.Height >= 2 && n.Top + n.Height <= 90.01));
+    }
+
     private static MoneyFlow Flow(Workspace w, YearMonth month, string? tag = null, string? chosen = null) =>
         MoneyFlow.For(MonthSummary.For(w, month, tag), w.Tree, w.Rows.Where(r => r.Month == month).SelectMany(r => r.Parts).Where(p => p.SectionId == CategoryTree.Income), chosen);
 

@@ -39,7 +39,7 @@ internal static class RegularText
 
     public static string Category(string? id) => Data.Tree.Leaf(id) is { } leaf ? Data.Tree.ShortPath(leaf.Id) : Categorization.Categorizer.UncategorizedCategory;
 
-    public static string Detail(RepeatPayment payment) => Category(payment.CategoryId) + (Data.SharesCosts && payment.Tag is { } tag ? $" · {tag}" : "");
+    public static string Detail(RepeatPayment payment) => EventText.Category(payment.Parts) + (Data.SharesCosts && payment.Tag is { } tag ? $" · {tag}" : "");
 
     /// <summary>What the price change comes to in a year, such as "€12.00 more a year".</summary>
     public static string PerYear(RepeatPayment payment, PriceChange change)
@@ -139,8 +139,10 @@ internal static class RegularDialogs
         {
             list.Children.Clear();
             var words = search.Text.Trim();
-            var shown = names.Where(n => n.Key != payment.Key && (ticked.Contains(n.Key) || (words == "" ? RepeatPayments.IsAlike(n.Key, payment.Key) : n.Text.Contains(words, StringComparison.CurrentCultureIgnoreCase))))
-                .OrderByDescending(n => ticked.Contains(n.Key)).ThenBy(n => n.Text, StringComparer.CurrentCulture).Take(8).ToList();
+            // Every ticked one is there, or it couldn't be unticked. Of the others a search can find hundreds.
+            var found = names.Where(n => n.Key != payment.Key && !ticked.Contains(n.Key) && (words == "" ? RepeatPayments.IsAlike(n.Key, payment.Key) : n.Text.Contains(words, StringComparison.CurrentCultureIgnoreCase)))
+                .OrderBy(n => n.Text, StringComparer.CurrentCulture).Take(30);
+            var shown = names.Where(n => ticked.Contains(n.Key)).OrderBy(n => n.Text, StringComparer.CurrentCulture).Concat(found).ToList();
             foreach (var name in shown)
             {
                 var detail = $"{EventText.Payments(name.Count)}, {EventText.Span(name.First, name.Last)}" + (name.IsLikely || joined.Contains(name.Key) ? "" : " · likely something else");

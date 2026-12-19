@@ -31,16 +31,18 @@ public sealed record ExtremeSentence(string CategoryId, string Name, decimal Spe
 /// <summary>A regular payment or income that should come on a day.</summary>
 public sealed record ExpectedPayment(DateOnly Date, RepeatPayment Payment, bool IsIncome)
 {
-    /// <summary>What should still come up to the end of a month that isn't all imported yet, the first one first.</summary>
-    /// <param name="tag">Only payments tagged so. Income has no tag, so it is left out then.</param>
-    public static IReadOnlyList<ExpectedPayment> In(Workspace workspace, YearMonth month, string? tag = null)
+    /// <summary>What should still come up to the end of the newest month, when that isn't all imported yet. The first one first.</summary>
+    /// <param name="tag">Only what is tagged so, and only that part of it. Income has no tag, so it is left out then.</param>
+    /// <param name="leaveOutEvents">Without payments whose latest one was for an event.</param>
+    public static IReadOnlyList<ExpectedPayment> In(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false)
     {
-        if (MonthSentences.IsComplete(workspace, month) || workspace.Repeats.End.Month != month.Month || workspace.Repeats.End.Year != month.Year)
+        var (end, last) = (workspace.Coverage.End, StatementCoverage.LastDay(month));
+        if (YearMonth.Of(end) != month || end == last)
             return [];
-        var (end, last) = (workspace.Repeats.End, new DateOnly(month.Year, month.Month, 1).AddMonths(1).AddDays(-1));
-        IEnumerable<ExpectedPayment> Of(RepeatPayments found, bool isIncome) => found.Active.Where(p => p.Currency == workspace.BaseCurrency && (tag is null || p.Tag == tag))
+        IEnumerable<ExpectedPayment> Of(RepeatPayments found, bool isIncome) => found.Active.Where(p => p.Currency == workspace.BaseCurrency && (!leaveOutEvents || MonthSentences.IsOrdinary(p.Latest)))
+            .Select(p => isIncome ? p : p.For(tag)).OfType<RepeatPayment>()
             // One that is a few days late is expected the day after the statements end, as no day before that can have it.
-            .SelectMany(p => p.Expected(new(month.Year, month.Month, 1), last).Where(d => d > end || (p.State != RepeatState.NotSeen && d >= p.Next))
+            .SelectMany(p => p.Expected(new(month.Year, month.Month, 1), last).Where(d => d > end || p.State != RepeatState.NotSeen)
                 .Select(d => new ExpectedPayment(d > end ? d : end.AddDays(1), p, isIncome)));
         return Of(workspace.Repeats, false).Concat(tag is null ? Of(workspace.RepeatIncome, true) : []).Where(e => e.Date <= last).OrderBy(e => e.Date).ThenByDescending(e => e.Payment.Amount).ToList();
     }
@@ -62,12 +64,14 @@ public sealed class MonthSentences
 
     public bool IsEmpty => Sentences.Count == 0 && !IsIncomplete && TooFew.Count == 0;
 
-    /// <summary>Whether nothing more can come for a month: there are later statements, or they run to its end but for a quiet day or two.</summary>
-    public static bool IsComplete(Workspace workspace, YearMonth month)
-    {
-        var end = workspace.Repeats.End;
-        return YearMonth.Of(end).CompareTo(month) > 0 || end >= new DateOnly(month.Year, month.Month, 1).AddMonths(1).AddDays(-3);
-    }
+    /// <summary>How far everything is known. The last day of a complete month.</summary>
+    public required DateOnly KnownUntil { get; init; }
+
+    /// <summary>Whether nothing more is to come for a month: every account in use has all of it, and nothing is still due in its last days.</summary>
+    public static bool IsComplete(Workspace workspace, YearMonth month) =>
+        workspace.Coverage.KnownUntil(month) == StatementCoverage.LastDay(month) && ExpectedPayment.In(workspace, month).Count == 0;
+
+    internal static bool IsOrdinary(RepeatDay day) => day.Rows.SelectMany(r => r.Parts).Any(p => p.EventId is null);
 
     /// <param name="tag">Only sentences about spending tagged so.</param>
     /// <param name="leaveOutEvents">Compares months without the payments of events, on both sides.</param>
@@ -75,20 +79,23 @@ public sealed class MonthSentences
     {
         var isComplete = IsComplete(workspace, month);
         var found = new List<Sentence>();
-        var payments = workspace.Repeats.All.Where(p => p.Currency == workspace.BaseCurrency && (tag is null || p.Tag == tag)).ToList();
-        found.AddRange(payments.SelectMany(p => p.PriceChanges.Where(c => YearMonth.Of(c.Since) == month).Select(c => new PriceSentence(p, c))));
-        found.AddRange(payments.Where(p => p.HasBegun && YearMonth.Of(p.Since) == month).Select(p => new NewSentence(p)));
-        found.AddRange(payments.Where(p => !p.IsEndedByUser && p.State is RepeatState.NotSeen or RepeatState.Ended && YearMonth.Of(p.Next) == month).Select(p => new MissingSentence(p)));
-        if (!isComplete && ExpectedPayment.In(workspace, month, tag) is { Count: > 0 } expected)
+        var payments = workspace.Repeats.All.Where(p => p.Currency == workspace.BaseCurrency).Select(p => p.For(tag)).OfType<RepeatPayment>().ToList();
+        // Each goes by the payment it is about: the first at a new price, the first of all, or the last before one that didn't come.
+        bool IsIn(RepeatDay? day) => !leaveOutEvents || day is null || IsOrdinary(day);
+        found.AddRange(payments.SelectMany(p => p.PriceChanges.Where(c => YearMonth.Of(c.Since) == month && IsIn(p.Paid.FirstOrDefault(d => d.Date == c.Since))).Select(c => new PriceSentence(p, c))));
+        found.AddRange(payments.Where(p => p.HasBegun && YearMonth.Of(p.Since) == month && IsIn(p.Paid[0])).Select(p => new NewSentence(p)));
+        found.AddRange(payments.Where(p => !p.IsEndedByUser && p.State is RepeatState.NotSeen or RepeatState.Ended && YearMonth.Of(p.Next) == month && IsIn(p.Latest)).Select(p => new MissingSentence(p)));
+        if (!isComplete && ExpectedPayment.In(workspace, month, tag, leaveOutEvents) is { Count: > 0 } expected)
             found.Add(new ExpectedSentence(expected));
 
-        var months = workspace.Months.Where(m => m.CompareTo(month) < 0).OrderDescending().ToList();
+        var months = workspace.Months.Where(m => m.CompareTo(month) < 0 && IsComplete(workspace, m)).OrderDescending().ToList();
         if (isComplete && months.Count >= FewestMonths)
             found.AddRange(Compared(workspace, month, months, tag, leaveOutEvents));
         return new MonthSentences
         {
             Sentences = found.Where(s => workspace.IsTold(s.Kind)).OrderBy(s => s.Kind).ThenBy(s => s is ExpectedSentence).ThenByDescending(s => s.PerYear).Take(Most).ToList(),
             IsIncomplete = !isComplete,
+            KnownUntil = workspace.Coverage.KnownUntil(month),
             TooFew = isComplete && months.Count < FewestMonths && (workspace.IsTold(SentenceKind.Average) || workspace.IsTold(SentenceKind.Extreme)) ? [.. months.Order(), month] : [],
         };
     }

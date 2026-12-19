@@ -28,11 +28,15 @@ public sealed class MonthCalendar
     {
         var month = summary.Month;
         var first = new DateOnly(month.Year, month.Month, 1);
-        var last = MonthSentences.IsComplete(workspace, month) ? first.AddMonths(1).AddDays(-1) : workspace.Repeats.End;
+        // A day that any account has something of is shown, also when another one's statement is behind. Of the last two, days with
+        // something still due aren't taken for quiet ones.
+        var expectedThen = ExpectedPayment.In(workspace, month, summary.Tag, summary.IsWithoutEvents);
+        var end = workspace.Coverage.End;
+        var last = YearMonth.Of(end) != month || MonthSentences.IsComplete(workspace, month) ? first.AddMonths(1).AddDays(-1) : end;
         var parts = workspace.Rows.Where(r => r.Month == month && r.Tx.Currency == summary.Currency).SelectMany(r => r.Parts)
             .Where(p => (p.SectionId == CategoryTree.Spending && (summary.Tag is null || p.Tag == summary.Tag)) || (summary.Tag is null && p.SectionId is CategoryTree.Income or CategoryTree.Investments))
             .Where(p => !summary.IsWithoutEvents || p.EventId is null).ToLookup(p => p.Row.Tx.Date);
-        var expected = ExpectedPayment.In(workspace, month, summary.Tag).ToLookup(e => e.Date);
+        var expected = expectedThen.ToLookup(e => e.Date);
         var dates = Enumerable.Range(0, DateTime.DaysInMonth(month.Year, month.Month)).Select(first.AddDays).ToList();
         decimal Sum(DateOnly date, string section) => parts[date].Where(p => p.SectionId == section).Sum(p => p.Amount);
         var spent = dates.Select(d => -Sum(d, CategoryTree.Spending)).ToList();

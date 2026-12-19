@@ -333,14 +333,14 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         _isRefreshing = true;
         TagChoice.Visibility = Ui.Show(Data.SharesCosts);
         (AllTags.IsChecked, SharedTag.IsChecked, PrivateTag.IsChecked) = (_tag is null, _tag == Tags.Shared, _tag == Tags.Private);
-        var events = s.AllEvents.Events;
-        (LeaveOut.IsOn, LeaveOut.IsEnabled) = (_leaveOut && events.Count > 0, events.Count > 0);
-        ToolTipService.SetToolTip(LeaveOutHolder, events.Count == 0 ? "No event payments this month."
-            : _leaveOut ? $"Show the payments of {EventNames(s)} again." : $"Leave out {EventNames(s)} ({Money.Spent(s.AllEvents.Total)} this month) to see an ordinary month.");
+        var hasEvents = s.EventIds.Count > 0;
+        (LeaveOut.IsOn, LeaveOut.IsEnabled) = (_leaveOut && hasEvents, hasEvents);
+        ToolTipService.SetToolTip(LeaveOutHolder, !hasEvents ? "No event payments this month."
+            : _leaveOut ? $"Show the payments of {EventNames(s)} again." : $"Leave out {EventNames(s)}{(s.AllEvents.Total == 0 ? "" : $" ({Money.Spent(s.AllEvents.Total)} this month)")} to see an ordinary month.");
         _isRefreshing = false;
     }
 
-    private static string EventNames(MonthSummary s) => s.AllEvents.Events is [var only] ? Data.Events.Find(only.EventId)!.Name : $"{s.AllEvents.Events.Count} events";
+    private static string EventNames(MonthSummary s) => s.EventIds is [var only] ? Data.Events.Find(only)!.Name : $"{s.EventIds.Count} events";
 
     private void OnMonthChanged(object? sender, EventArgs e)
     {
@@ -380,7 +380,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         ShowChoices(s);
         // With a tag the spending is only that part. The rest of the cards have no tag, and stay.
         var spending = _tag is null ? s.Spending : -s.SpendingByCategory.Total;
-        var isWithout = _leaveOut && s.AllEvents.Events.Count > 0;
+        var isWithout = _leaveOut && s.EventIds.Count > 0;
         Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}";
         Kpi[] kpis =
         [

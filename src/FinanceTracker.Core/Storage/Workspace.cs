@@ -80,6 +80,7 @@ public sealed partial class Workspace : IDisposable
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
     private RepeatPayments? _repeats, _repeatIncome;
+    private StatementCoverage? _coverage;
     private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
 
@@ -118,6 +119,8 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>The payments that come again and again.</summary>
     public RepeatPayments Repeats => _repeats ??= new RepeatPayments(this);
+
+    public StatementCoverage Coverage => _coverage ??= new StatementCoverage(Rows);
 
     /// <summary>What comes in again and again, such as a salary.</summary>
     public RepeatPayments RepeatIncome => _repeatIncome ??= new RepeatPayments(this, isIncome: true);
@@ -484,7 +487,7 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_rows, _input, _repeats, _repeatIncome) = (null, null, null, null);
+        (_rows, _input, _repeats, _repeatIncome, _coverage) = (null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
