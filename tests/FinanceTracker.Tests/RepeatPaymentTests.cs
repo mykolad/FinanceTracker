@@ -249,6 +249,49 @@ public class RepeatPaymentTests
     }
 
     [Fact]
+    public void Gas_that_costs_thirty_times_more_in_winter_is_one_bill()
+    {
+        decimal[] amounts = [212, 332, 312, 172, 152, 220, 52, 36, 36, 12, 200, 400];
+        var gas = amounts.Select((a, i) => On(Start.AddMonths(i).AddDays(i % 3), a, "EXAMPLE GAS"));
+        var found = Assert.Single(Find(Life(12), gas));
+        Assert.Equal((12, true, RepeatInterval.Monthly), (found.Paid.Count, found.Varies, found.Every));
+        // Half a year of it is needed where the category doesn't say what it is, and the dates have to keep to it.
+        Assert.Empty(Find(Life(12), gas.Skip(7)));
+        Assert.Empty(Find(Life(12), amounts.Select((a, i) => On(Start.AddMonths(i).AddDays(i % 2 * 11), a, "EXAMPLE GAS"))));
+    }
+
+    [Fact]
+    public void A_bill_that_is_the_same_every_third_month_is_still_monthly()
+    {
+        var found = Assert.Single(Find(Life(12), Enumerable.Range(0, 12).Select(i => On(Start.AddMonths(i), i % 3 == 2 ? 30 : 26 + i * 0.9m, "EXAMPLE INSURANCE"))));
+        Assert.Equal((RepeatInterval.Monthly, 12), (found.Every, found.Paid.Count));
+    }
+
+    [Fact]
+    public void A_summer_break_does_not_make_two_of_it()
+    {
+        var gym = Assert.Single(Find(Life(12), Monthly("EXAMPLE GYM", 0, 6, 30), Monthly("EXAMPLE GYM", 8, 4, 35)));
+        Assert.Equal((10, RepeatState.Active, 35m), (gym.Paid.Count, gym.State, gym.Amount));
+    }
+
+    [Fact]
+    public void A_haircut_every_three_months_is_a_habit()
+    {
+        var rows = Life(10).Concat(Enumerable.Range(0, 3).Select(i => On(Start.AddMonths(3 * i), 45, "EXAMPLE HAIR"))).ToArray();
+        using var w = TestWorkspace.With(rows);
+        Assert.Single(new RepeatPayments(w).All);
+        w.SetCategory([.. Enumerable.Range(rows.Length - 3, 3).Select(i => $"r{i}")], CategoryTree.SeedId("Spending", "Health & Beauty", "Beauty"));
+        Assert.Empty(new RepeatPayments(w).All);
+    }
+
+    [Fact]
+    public void A_steady_bill_that_starts_to_vary_goes_by_its_average()
+    {
+        var found = Assert.Single(Find(Life(12), Monthly("EXAMPLE WASTE", 0, 8, 10), new[] { 12m, 8m, 14m, 9m }.Select((a, i) => On(Start.AddMonths(8 + i), a, "EXAMPLE WASTE"))));
+        Assert.Equal((12, true), (found.Paid.Count, found.Varies));
+    }
+
+    [Fact]
     public void An_empty_workspace_has_none()
     {
         using var w = TestWorkspace.With();

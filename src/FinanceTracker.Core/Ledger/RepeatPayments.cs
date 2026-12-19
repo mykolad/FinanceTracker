@@ -90,7 +90,8 @@ public sealed class RepeatPayments
     ];
 
     // Going to the same shop once a month isn't a bill, unless it takes the same amount each time.
-    private static readonly HashSet<string> Visits = [.. new[] { "Groceries", "Eating out", "Health & Beauty", "Shopping", "Travel", "Leisure", "Gifts", "Cash" }.Select(c => CategoryTree.SeedId("Spending", c)),
+    private static readonly HashSet<string> Visits = [.. new[] { "Groceries", "Eating out", "Shopping", "Travel", "Leisure", "Gifts", "Cash" }.Select(c => CategoryTree.SeedId("Spending", c)),
+        .. new[] { "Pharmacy", "Doctor", "Beauty" }.Select(c => CategoryTree.SeedId("Spending", "Health & Beauty", c)),
         CategoryTree.SeedId("Spending", "Transport", "Fuel"), CategoryTree.SeedId("Spending", "Transport", "Parking"), CategoryTree.SeedId("Spending", "Transport", "Public transport")];
 
     private static readonly HashSet<string> Bills = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Transport", "Car lease"),
@@ -169,10 +170,18 @@ public sealed class RepeatPayments
         }
         runs = runs.Select(r => Grow(r, 0.75m, 1.4m, isAnyAmount: false)).ToList();
 
+        // A bill that changes most of the time can have the same amount now and then, which looks like something rarer. When it
+        // is regular as a whole and prices alone explain little of it, the whole is what it is.
+        var all = Days(rows.GroupBy(r => (r.Tx.Date, 0m))).OrderBy(d => d.Date).ToList();
+        if (runs.Count > 0 && runs.Sum(r => r.Days.Sum(d => d.Rows.Count)) * 4 < rows.Count * 3 && Whole(all) is { } bill && bill.Days.Count * 20 >= all.Count * 17)
+        {
+            left = prices.SelectMany(p => p).ToHashSet();
+            runs = [];
+        }
+
         // Or amounts that are always different, where that is all the merchant gets.
         var whole = Days(left.SelectMany(d => d.Rows).GroupBy(r => (r.Tx.Date, 0m))).OrderBy(d => d.Date).ToList();
-        var isMostlyEqual = prices.Select(p => p.Count(left.Contains)).Where(n => n > 1).Sum() * 2 >= whole.Count;
-        if (((isMostlyEqual ? Best(whole, whole.Count, varying: false) : null) ?? Best(whole, whole.Count, varying: true)) is { } rest)
+        if (Whole(whole) is { } rest)
         {
             runs = Joined(runs.Append(rest));
             left.RemoveWhere(d => rest.Days.Any(r => r.Rows.Intersect(d.Rows).Any()));
@@ -202,6 +211,8 @@ public sealed class RepeatPayments
     private static IEnumerable<RepeatDay> Days(IEnumerable<IGrouping<(DateOnly Date, decimal), LedgerRow>> groups) =>
         groups.Select(g => new RepeatDay(g.Key.Date, -g.Sum(r => r.Tx.Amount), g.ToList()));
 
+    private Run? Whole(List<RepeatDay> days) => Best(days, days.Count, varying: false) ?? Best(days, days.Count, varying: true) ?? Best(days, days.Count, varying: true, anyAmount: true);
+
     private static bool IsSame(decimal a, decimal b) => Math.Abs(a - b) <= 0.005m * Math.Max(a, b);
 
     private IEnumerable<Run> AtOnePrice(List<RepeatDay> days, int merchantRows)
@@ -230,25 +241,31 @@ public sealed class RepeatPayments
         run.Zip(run.Skip(1)).Count(p => Math.Abs(shape.From(p.First.Date, 1).DayNumber - p.Second.Date.DayNumber) <= Math.Max(shape.Off, shape.OffVarying)) * 2 >= run.Count - 1;
 
     /// <summary>The longest regular run among these days, when there is enough of it and little beside it.</summary>
-    private Run? Best(List<RepeatDay> days, int merchantRows, bool varying)
+    /// <param name="anyAmount">However different the amounts are, as with gas in winter and summer, when the dates keep to it instead.</param>
+    private Run? Best(List<RepeatDay> days, int merchantRows, bool varying, bool anyAmount = false)
     {
-        if (days.Count < 2 || (varying && (IsVisit(days[^1]) || days.Max(d => d.Amount) > 4 * days.Min(d => d.Amount))))
+        if (days.Count < 2 || (varying && (IsVisit(days[^1]) || (!anyAmount && !IsBill(days[^1]) && days.Max(d => d.Amount) > 4 * days.Min(d => d.Amount)))))
             return null;
         // Something different every week is going to a shop.
-        foreach (var shape in Shapes.Where(s => !varying || s.Every != RepeatInterval.Weekly))
+        foreach (var usual in Shapes.Where(s => !varying || s.Every != RepeatInterval.Weekly))
         {
+            var shape = anyAmount ? usual with { OffVarying = usual.Off, LeastVarying = usual.LeastAmongOthers } : usual;
             var run = Longest(days, shape, varying);
             var isAlone = run.Count * 4 >= merchantRows * 3;
             var least = IsBill(run[^1]) ? shape.LeastKnown + (varying ? 1 : 0) + (isAlone ? 0 : 1)
-                : !isAlone ? shape.LeastAmongOthers : varying ? shape.LeastVarying : shape.Least;
+                // The same price at the hairdresser's every few months is a habit, not a bill.
+                : !isAlone || (IsVisit(run[^1]) && shape.Every is RepeatInterval.Quarterly or RepeatInterval.Yearly) ? shape.LeastAmongOthers : varying ? shape.LeastVarying : shape.Least;
             var between = days.Count(d => d.Date >= run[0].Date && d.Date <= run[^1].Date);
-            if (run.Count >= least && IsDirect(run, shape) && run.Count * 4 >= between * 3 && (varying || IsFixed(run)))
-                return new Run(shape, run);
+            if (run.Count >= least && IsDirect(run, shape) && run.Count * 4 >= between * 3 && (varying ? isAlone : shape.Every == RepeatInterval.Weekly ? IsSteady(run) : IsFixed(run)))
+                return new Run(usual, run);
         }
         return null;
     }
 
-    private static bool IsFixed(List<RepeatDay> run) => run.Zip(run.Skip(1)).Count(p => IsSame(p.First.Amount, p.Second.Amount)) * 2 >= run.Count - 1;
+    // As often the same as the time before, or one amount most of the time.
+    private static bool IsFixed(List<RepeatDay> run) => IsSteady(run) || run.Any(d => run.Count(o => IsSame(o.Amount, d.Amount)) * 2 > run.Count);
+
+    private static bool IsSteady(List<RepeatDay> run) => run.Zip(run.Skip(1)).Count(p => IsSame(p.First.Amount, p.Second.Amount)) * 2 >= run.Count - 1;
 
     private List<RepeatDay> Longest(List<RepeatDay> days, Shape shape, bool varying)
     {
@@ -333,7 +350,10 @@ public sealed class RepeatPayments
         return run;
     }
 
-    /// <summary>Makes one of two runs where the second begins when the first one's next payment was due: the price jumped.</summary>
+    /// <summary>
+    /// Makes one of two runs where the second begins when the first one's next payment was due, as the price jumped, or within
+    /// half a year, as a gym is off in summer. Listed twice, the first would look like something that was cancelled.
+    /// </summary>
     private List<Run> Joined(IEnumerable<Run> runs)
     {
         var joined = new List<Run>();
@@ -347,8 +367,8 @@ public sealed class RepeatPayments
                         return true;
                 return false;
             }
-            var before = joined.Where(e => e.Shape == shape && e.Days[^1].Date < first.Date && first.Amount <= 3 * e.Days[^1].Amount && e.Days[^1].Amount <= 3 * first.Amount && Follows(e.Days[^1]))
-                .MinBy(e => Math.Abs(e.Days[^1].Amount - first.Amount));
+            var before = joined.Where(e => e.Shape == shape && e.Days[^1].Date < first.Date && (IsBill(first) || (first.Amount <= 3 * e.Days[^1].Amount && e.Days[^1].Amount <= 3 * first.Amount)) && (first.Date <= e.Days[^1].Date.AddMonths(6) || Follows(e.Days[^1])))
+                .OrderBy(e => Follows(e.Days[^1]) ? 0 : 1).ThenBy(e => Math.Abs(e.Days[^1].Amount - first.Amount)).FirstOrDefault();
             if (before is null)
                 joined.Add(run);
             else
@@ -368,7 +388,8 @@ public sealed class RepeatPayments
     private RepeatPayment Describe(Run run)
     {
         var (shape, days) = (run.Shape, run.Days);
-        var varies = !IsFixed(days);
+        // Also when it was one price and the last few were all different.
+        var varies = !IsFixed(days) || (days.Count > 3 && days.TakeLast(4).Zip(days.TakeLast(3)).All(p => !IsSame(p.First.Amount, p.Second.Amount)));
         var lastYear = days.Where(d => d.Date > days[^1].Date.AddYears(-1)).ToList();
         var (changes, maybe) = varies ? ([], null) : PriceChanges(days, shape);
         var (next, isOverdue) = Next(shape, days[^1]);
