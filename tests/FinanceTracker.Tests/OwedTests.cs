@@ -319,6 +319,33 @@ public class OwedTests
     }
 
     [Fact]
+    public void A_choice_whose_category_is_gone_still_asks_for_another()
+    {
+        using var w = With();
+        var (_, gone) = w.AddNode(CategoryTree.SeedId("Spending", "Groceries"), "Gone");
+        w.SetCategory(["r6"], gone);
+        w.SetPayee("FRIEND EXAMPLE");
+        w.SetPayeeSure(true);
+        Assert.False(w.Row(6).IsPayingBack);
+        // As when another PC deleted it.
+        w.DeleteNode(gone, null, keepRules: false);
+        Assert.Equal((true, false), (w.Row(6).IsLeftOpen, w.Row(6).IsPayingBack));
+        w.SetPayingBack(["r6"], true);
+        Assert.True(w.Row(6).IsPayingBack);
+    }
+
+    [Fact]
+    public void In_the_report_a_transfer_can_become_a_shared_cost()
+    {
+        using var w = With();
+        w.SetCategory(["r3"], CategoryTree.OwnAccounts);
+        w.SetPayingBack(["r5"], true);
+        var rows = Excel.MonthExport.ToTransactions(w.RowsAs(true), w.Tree, w.Events, w.Sharing);
+        var transfer = rows.Single(t => t.Date == new DateOnly(2026, 11, 20));
+        Assert.Equal((-100m, "1/2", "", "1/2"), (transfer.Amount, transfer.RatioIfShared, transfer.Ratio, rows.Single(t => t.Amount == 50).RatioIfShared));
+    }
+
+    [Fact]
     public void The_report_finds_a_free_name_for_paying_back()
     {
         using var w = With();

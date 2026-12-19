@@ -39,10 +39,10 @@ public static class MonthExport
         return config;
     }
 
-    private static Transaction PaidBack(LedgerRow row, string category) => new()
+    private static Transaction PaidBack(LedgerRow row, string category, string ratio) => new()
     {
         Date = row.Tx.Date, Bank = row.Tx.Bank, Account = row.Tx.Account, Description = row.Tx.Description, Counterparty = row.Tx.Counterparty, Amount = row.Tx.Amount, Currency = row.Tx.Currency,
-        Category = category, Subcategory = category, Tag = Tags.Private, Transfer = TransferMatcher.Unmatched, MatchedRule = "Paying back",
+        Category = category, Subcategory = category, Tag = Tags.Private, Transfer = TransferMatcher.Unmatched, MatchedRule = "Paying back", RatioIfShared = ratio,
     };
 
     /// <summary>One transaction per row, or per line of a split one, with the classification filled in.</summary>
@@ -51,7 +51,7 @@ public static class MonthExport
         // By id: rows with only the user's share are copies, and their other side is the row itself.
         var exported = rows.Select(r => r.Id).ToHashSet();
         var payingBack = PayingBack(tree);
-        return rows.SelectMany(row => row.IsPayingBack ? [PaidBack(row, payingBack)] : row.Parts.Select(part =>
+        return rows.SelectMany(row => row.IsPayingBack ? [PaidBack(row, payingBack, sharing?.Usual?.On(row.Tx.Date).Mine.ToString() ?? "")] : row.Parts.Select(part =>
         {
             var leaf = tree.Leaf(part.CategoryId);
             var isTransfer = part.SectionId == CategoryTree.Transfers;
@@ -74,7 +74,7 @@ public static class MonthExport
                 MatchedTagRule = row.TagRuleName,
                 Event = events?.Find(part.EventId)?.Name ?? "",
                 Ratio = sharing?.Find(part.KindId)?.On(row.Tx.Date).Mine.ToString() ?? "",
-                RatioIfShared = isTransfer ? "" : RatioIfShared(part, tree, events, sharing),
+                RatioIfShared = RatioIfShared(part, tree, events, sharing),
                 WholeAmount = part.KindId is null ? null : part.Whole,
             };
         })).ToList();
