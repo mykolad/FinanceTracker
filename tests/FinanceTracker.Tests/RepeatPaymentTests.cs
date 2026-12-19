@@ -509,6 +509,12 @@ public class RepeatPaymentTests
         w.SetSameService("ALPHA", ["BRAVO"]);
         w.SetSameService("CHARLIE", ["ALPHA"]);
         Assert.Equal([("ALPHA", "CHARLIE")], w.SameService.Select(s => (s.Key, s.Value)));
+        // Two PCs can leave a chain: BRAVO by ALPHA, and CHARLIE by BRAVO.
+        using var chain = TestWorkspace.With(On(Start, 1, "ALPHA"));
+        chain.SetSetting("sameService:BRAVO", "ALPHA");
+        chain.SetSetting("sameService:CHARLIE", "BRAVO");
+        chain.SetSameService("DELTA", ["BRAVO"]);
+        Assert.Equal([("BRAVO", "DELTA"), ("CHARLIE", "ALPHA")], chain.SameService.Select(s => (s.Key, s.Value)).Order());
     }
 
     [Fact]

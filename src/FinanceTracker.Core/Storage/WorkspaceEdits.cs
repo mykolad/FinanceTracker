@@ -220,7 +220,9 @@ public sealed partial class Workspace
         var now = others.Where(o => o != name).ToHashSet();
         // Those that went by one of the others don't come along by themselves: only what the user ticked is joined.
         var before = SameService.Where(s => s.Value == name || now.Contains(s.Value)).Select(s => s.Key).Append(name);
-        return Commit([.. before.Where(b => !now.Contains(b)).Select(b => Set<string>(Setting, SameAs + b, "value", null)), .. now.Select(o => Set(Setting, SameAs + o, "value", name))]);
+        // One that went by another through a name that moves now is tied to that other one itself.
+        var kept = SameService.Where(s => !now.Contains(s.Key) && s.Key != name && s.Value != name && !now.Contains(s.Value));
+        return Commit([.. before.Where(b => !now.Contains(b)).Select(b => Set<string>(Setting, SameAs + b, "value", null)), .. kept.Select(k => Set(Setting, SameAs + k.Key, "value", k.Value)), .. now.Select(o => Set(Setting, SameAs + o, "value", name))]);
     }
 
     public UndoStep KeepApart(SameServiceHint hint) => Commit([Set(Setting, ApartId(hint.Old.Key, hint.New.Key), "value", "yes")]);
