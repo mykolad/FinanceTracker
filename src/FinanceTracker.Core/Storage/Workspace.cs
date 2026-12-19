@@ -369,6 +369,9 @@ public sealed partial class Workspace : IDisposable
         return result;
     }
 
+    /// <summary>The same for what was read from the folder in use before.</summary>
+    public void FinishReading(SyncJob job) => Refresh([.. Sync.FinishReading(job).Received, .. DateOlderData()]);
+
     // Data saved before the app kept these times gets them from when it was stored. They go in with that
     // same stamp, so every PC works out the same and no newer edit is replaced. A time that equals its own
     // stamp was worked out here (one the user's edit set is always a little older than its stamp), and moves

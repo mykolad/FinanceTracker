@@ -71,6 +71,38 @@ public sealed class MovedFoldersTests : IDisposable
     }
 
     [Fact]
+    public void What_comes_late_to_the_old_folder_still_reaches_every_PC()
+    {
+        static void Sync(Workspace w)
+        {
+            var job = w.Sync.Prepare()!;
+            job.Run();
+            w.FinishSync(job);
+        }
+        using var a = new Workspace(new StateStore(":memory:"));
+        using var old = new Workspace(new StateStore(":memory:"));
+        using var later = new Workspace(new StateStore(":memory:"));
+        a.Sync.Connect(Old);
+        old.Sync.Connect(Old);
+        Sync(a);
+        a.Sync.Connect(New);
+        Sync(a);
+        // From a PC that keeps the old version, and after this one changed over.
+        old.SetPartner("Anna");
+        Sync(old);
+        var files = Directory.GetFiles(Old, "*", SearchOption.AllDirectories).Length;
+        var job = a.Sync.PrepareReading(Old);
+        job.Run();
+        a.FinishReading(job);
+        Assert.Equal(("Anna", files), (a.StoredPartner, Directory.GetFiles(Old, "*", SearchOption.AllDirectories).Length));
+        // A new PC knows the new folder only.
+        Sync(a);
+        later.Sync.Connect(New);
+        Sync(later);
+        Assert.Equal("Anna", later.StoredPartner);
+    }
+
+    [Fact]
     public void A_PC_that_changes_over_later_loses_nothing()
     {
         static void Sync(Workspace w)

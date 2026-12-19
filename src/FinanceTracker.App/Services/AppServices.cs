@@ -159,6 +159,7 @@ internal sealed class SyncService
             Waiting = AppServices.Workspace.FinishSync(job).Waiting;
             if (Waiting is null)
                 LastSynced = DateTimeOffset.Now;
+            await ReadOldFolderAsync();
         }
         finally
         {
@@ -167,6 +168,23 @@ internal sealed class SyncService
         // Another one can have been chosen meanwhile, which nothing was read from yet.
         if (folder != AppServices.Workspace.Sync.Path || !ChangeFolder())
             StatusChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Another PC's last changes can still be on their way to the folder from before the rename, when OneDrive was paused there,
+    // or that PC has the old version and goes on writing to it. So it is read for as long as it is there.
+    private static async Task ReadOldFolderAsync()
+    {
+        var data = AppServices.Workspace;
+        if (data.GetLocal("oldSyncFolder") is not { } old)
+            return;
+        if (!Directory.Exists(old))
+        {
+            data.SetLocal("oldSyncFolder", null);
+            return;
+        }
+        var job = data.Sync.PrepareReading(old);
+        await Task.Run(job.Run);
+        data.FinishReading(job);
     }
 
     // Once everything in the folder with the app's old name is read, or when it is gone as another PC's user deleted it.
@@ -185,6 +203,7 @@ internal sealed class SyncService
             return false;
         }
         data.SetLocal("oldSyncFolder", Directory.Exists(old) ? old : null);
+        data.SetLocal("toldOldSyncFolder", null);
         FolderChanged();
         return true;
     }
