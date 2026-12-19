@@ -1,6 +1,6 @@
 # FinanceTracker
 
-Offline replacement for Spiir. Feed it SEB and Revolut CSV exports, get an Excel
+Offline replacement for Spiir. Feed it SEB, Revolut and LHV statements, get an Excel
 report with two-level categories (e.g. `Transport` → `Fuel`) that you can edit by
 hand afterwards.
 
@@ -14,7 +14,7 @@ network access is the one-time NuGet restore when you first build.
 ## Quick start
 
 ```powershell
-# 1. Drop your SEB / Revolut CSV exports into input/  (any filename, both banks can sit together)
+# 1. Drop your SEB / Revolut / LHV statements into input/  (any filename, all banks can sit together)
 
 # 2. Run
 dotnet run --project src\FinanceTracker
@@ -45,7 +45,7 @@ These are the console app's.
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `--input <dir>` | `input/` | Folder to scan for `*.csv` |
+| `--input <dir>` | `input/` | Folder to scan for `*.csv` and `*.xml` |
 | `--output <file>` | `output/finance-<data month>.xlsx` | Report path. The default follows the data's month (e.g. `finance-2026-06.xlsx`), so re-running a month always overwrites that month's file |
 | `--config-dir <dir>` | – | Folder holding your personal `rules.json` / `categories.json` / `tags.json` (see below) |
 | `--rules <file>` | resolved (see below) | Categorisation rules |

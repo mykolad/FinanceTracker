@@ -43,6 +43,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
         var inTable = false;
         var inBalanceTable = false;
         var summaryAccount = "";
+        var numbers = new Dictionary<string, string>();
         var isCurrentAccounts = true;
         var sourceFile = Path.GetFileName(path);
 
@@ -80,6 +81,8 @@ public sealed partial class RevolutCsvParser : IStatementParser
                 if (!isCurrentAccounts)
                     continue;
                 ReadBalances(row, isHeading ? c0 : null, balances, ref summaryAccount, ref inBalanceTable);
+                if (c0 == "Account Number (IBAN)" && summaryAccount != "")
+                    numbers[summaryAccount] = AccountNumber.Iban(row.At(1));
                 continue;
             }
 
@@ -127,6 +130,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
                 Date = date,
                 Bank = Bank,
                 Account = RevolutAccounts.Name(account, currency),
+                AccountIban = numbers.GetValueOrDefault($"{account} ({currency})", ""),
                 Description = row.At(1),
                 Counterparty = row.At(1),
                 Amount = amount.Value,

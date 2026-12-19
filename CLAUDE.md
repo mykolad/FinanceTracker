@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Offline replacement for the Spiir app. Parses SEB and Revolut CSV statement
-exports, categorises and tags transactions from JSON config, writes an Excel
+Offline replacement for the Spiir app. Parses SEB, Revolut and LHV CSV statement
+exports and the standard XML of other banks, categorises and tags transactions from JSON config, writes an Excel
 report the user edits by hand afterwards.
 
 Runs fully offline. The only network access is the first NuGet restore. Keep it
@@ -270,6 +270,17 @@ total.
 **SEB** — flat semicolon CSV, `dd.MM.yyyy`, comma decimals, sign lives in a
 separate `D/C` column. One file may hold several accounts.
 
+**LHV** — CSV or XML. The customer chooses the CSV's language and both separators, so
+`LhvCsvParser` goes by the 16 documented columns and LHV's own account number, never by a
+header text.
+
+**CAMT.053** — the ISO 20022 XML most European banks export (`Camt053Parser`), for any bank;
+LHV offers versions 02 and 08. Its opening and closing balance are checked. LHV's CSV and
+both XML files carry the same reference per payment, so a payment is one row in whichever
+format it comes: keep `Bank`, `Account` and `Reference` equal across the formats of a bank.
+Where a bank's formats don't agree on that, `RepeatedStatement` stops the second file, since
+it would count everything twice.
+
 **Revolut** — a *report*, not a table: summary blocks, then one transaction table
 per account/pocket, then fund/investment sections. `RevolutCsvParser` is a state
 machine that only imports the `Current Accounts Transaction Statements` section.
@@ -298,6 +309,14 @@ if it drifts from zero, pocket parsing broke.**
 accounts, within 5 days) and gives each pair a shared `T00x` id. Both legs always
 survive — collapsing them would break per-account reconciliation. The matcher only
 labels.
+
+**An account number is proof, unlike an equal amount or the bank's wording.** SEB, LHV and
+CAMT.053 name the account on the other side, and Revolut's consolidated statement gives its
+own number. A row that names an account whose statement was imported too is filed as a
+transfer without a rule (`OwnAccounts`, `RowSource.OwnAccount`), after the user's rules, as
+a move to savings can be an investment. Its other side, in a statement that names nobody, is
+filed along only when a single row can be it. An unknown number proves nothing: some banks
+send money on through an account of their own.
 
 **Only `Transfer` rows are eligible to pair, and that restriction is load-bearing:**
 a single month can hold two unrelated payments of the same round amount (e.g. a

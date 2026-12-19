@@ -65,7 +65,7 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center">
-                <Run Text="Another bank?" FontWeight="SemiBold" /><Run Text=" Any CSV statement works. Pick a file, then show which column is the date, the amount and the description." />
+                <Run Text="Another bank?" FontWeight="SemiBold" /><Run Text=" XML statements (CAMT.053) work as they are, so just add the file. For a CSV, show which column is the date, the amount and the description." />
             </TextBlock>
             <Button Grid.Column="1" Content="Set up a bank…" Click="OnSetUp" VerticalAlignment="Center" />
         </Grid>
