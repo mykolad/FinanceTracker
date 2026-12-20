@@ -529,7 +529,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     internal static IEnumerable<string> DataFiles(string folder) => DeviceFolders(folder).SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl"));
 
     // Not one that leads somewhere else, as files are removed there too. What OneDrive hasn't downloaded yet is no such link.
-    private static IEnumerable<string> DeviceFolders(string folder) => Directory.EnumerateDirectories(folder, DevicePrefix + "*").Where(d => new DirectoryInfo(d).LinkTarget is null);
+    private static IEnumerable<string> DeviceFolders(string folder) => Directory.EnumerateDirectories(folder, DevicePrefix + "*").Where(IsHere);
+
+    private static bool IsHere(string folder) => new DirectoryInfo(folder).LinkTarget is null;
 
     /// <summary>The notes in the folder, and what is known of those that haven't arrived in full.</summary>
     internal static (List<SyncSeal> Seals, List<SyncSeal> Coming) Notes(string folder) => Notes(folder, out _);
@@ -773,6 +775,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         if (outbox.Count == 0)
             return;
         var own = Directory.CreateDirectory(Path.Combine(folder, ownName)).FullName;
+        // No PC would read it there.
+        if (!IsHere(own))
+            throw new IOException("This PC's folder leads somewhere else.");
         var number = Directory.EnumerateFiles(own, "*.jsonl")
             .Select(f => int.TryParse(Path.GetFileNameWithoutExtension(f).Split('-')[0], CultureInfo.InvariantCulture, out var n) ? n : 0)
             .DefaultIfEmpty(0).Max() + 1;

@@ -986,6 +986,33 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.Equal(key.Id, SyncEncryption.HeadOf(newer)?.Key);
     }
 
+    // A symbolic link takes more rights on Windows than a junction.
+    private static void Link(string link, string target)
+    {
+        if (OperatingSystem.IsWindows())
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true })!.WaitForExit();
+        else
+            Directory.CreateSymbolicLink(link, target);
+    }
+
+    [Fact]
+    public void Nothing_is_sent_where_no_other_PC_would_read_it()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var (own, elsewhere) = (Path.GetDirectoryName(Files.Single())!, Directory.CreateTempSubdirectory("ft-elsewhere").FullName);
+        Directory.Delete(own, true);
+        Link(own, elsewhere);
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Assert.Contains("couldn't be saved", Sync(a));
+        Assert.Empty(Directory.GetFiles(elsewhere));
+        Directory.Delete(own);
+        Directory.Delete(elsewhere);
+        // Still waiting to be sent.
+        Assert.Null(Sync(a));
+        Assert.Single(Files);
+    }
+
     [Fact]
     public void A_folder_that_leads_somewhere_else_is_left_alone()
     {
@@ -996,11 +1023,7 @@ public sealed class SyncEncryptionTests : IDisposable
         File.Copy(Files.Single(), file);
         File.Copy(file, file + ".tmp");
         File.SetLastWriteTimeUtc(file + ".tmp", DateTime.UtcNow.AddHours(-1));
-        // A symbolic link takes more rights on Windows than a junction.
-        if (OperatingSystem.IsWindows())
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{elsewhere}\"") { CreateNoWindow = true })!.WaitForExit();
-        else
-            Directory.CreateSymbolicLink(link, elsewhere);
+        Link(link, elsewhere);
         Assert.True(File.Exists(Path.Combine(link, "000001-aaaaaaaa.jsonl")));
         Encrypt(a);
         LetTimePass(a);
