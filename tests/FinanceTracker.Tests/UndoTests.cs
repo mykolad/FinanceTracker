@@ -519,6 +519,56 @@ public class UndoTests
     }
 
     [Fact]
+    public void A_corrected_amount_keeps_the_date_it_was_corrected_for()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 10));
+            // Only the date changes, and then only the amount.
+            a.SetOweStart(new OweStart(new(2026, 3, 1), 10));
+            sync();
+            b.SetOweStart(new OweStart(new(2026, 3, 1), 25));
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal(new OweStart(new(2026, 3, 1), 25), a.Sharing.Start);
+        });
+    }
+
+    [Fact]
+    public void Always_is_not_given_back_for_another_name()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
+            a.SetPayee("FRIEND EXAMPLE");
+            a.SetPayeeSure(true);
+            a.SetPayeeSure(false);
+            sync();
+            b.SetPayee("QUIBBLE");
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.False(a.Sharing.IsPayeeSure);
+            Assert.DoesNotContain(a.Rows, r => r.IsPayingBack);
+        });
+    }
+
+    [Fact]
+    public void A_subcategory_does_not_go_back_next_to_one_of_the_same_name()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var pets = a.AddNode(CategoryTree.Spending, "Pets").Id;
+            var supplies = a.AddNode(pets, "Supplies").Id;
+            a.MoveNode(supplies, EatingOut, 0);
+            sync();
+            b.AddNode(pets, "Supplies");
+            sync();
+            Assert.Equal(UndoResult.Part, a.Undo(a.LastChange!));
+            Assert.Equal("Spending › Eating out › Supplies", a.Tree.Path(supplies));
+        });
+    }
+
+    [Fact]
     public void A_bulk_change_says_when_only_part_of_it_was_taken_back()
     {
         InTwo((a, b, sync) =>
@@ -672,6 +722,7 @@ public class UndoTests
         .. w.Rows.Where(r => r.Split.Any(l => l.CategoryId is not null && w.Tree.Leaf(l.CategoryId) is null)).Select(r => $"a line of {r.Id} is in a category that is gone"),
         .. w.Rules.Where(r => r.CategoryId is not null && w.Tree.Leaf(r.CategoryId) is null).Select(r => $"rule {r.Name} files into a category that is gone"),
         .. w.Tree.NameCollision is { } collision ? new[] { collision } : [],
+        .. w.Tree.Sections.SelectMany(s => w.Tree.Children(s.Id)).SelectMany(c => w.Tree.Children(c.Id).GroupBy(l => l.Name.ToUpperInvariant()).Where(g => g.Count() > 1).Select(g => $"{c.Name} has {g.Key} twice")),
         .. w.PartnerPayments.Where(p => p.CategoryId is not null && w.Tree.Leaf(p.CategoryId) is null).Select(p => $"{p.What} is in a category that is gone"),
         .. w.Sharing.Kinds.Where(k => k.Steps.Count(s => s.From is null) != 1).Select(k => $"{k.Name} has no first ratio"),
     ];

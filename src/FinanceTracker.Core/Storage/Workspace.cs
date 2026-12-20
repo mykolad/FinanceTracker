@@ -27,7 +27,8 @@ public sealed class UndoStep
     /// <summary>The categories there were just before.</summary>
     internal HashSet<string> Nodes { get; } = [];
 
-    /// <summary>For a payment whose split or events were written, what the other of the two said then: which event goes with which line.</summary>
+    /// <summary>Of values that only mean something together, what those that weren't written said then: which event goes with which line
+    /// of a split payment, and settings that belong to each other.</summary>
     internal Dictionary<Entry, string?> Beside { get; } = [];
 
     /// <summary>What was written, except to bank rows and to what kept its place in time.</summary>
@@ -442,6 +443,8 @@ public sealed partial class Workspace : IDisposable
             var other = entry with { Field = entry.Field == "split" ? "event" : "split" };
             undo.Beside[other] = _store.Get(other);
         }
+        foreach (var other in changes.SelectMany(c => Together(c.Entry)).Distinct())
+            undo.Beside[other] = _store.Get(other);
         foreach (var change in written)
             (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
         if (!isQuiet)
@@ -495,9 +498,8 @@ public sealed partial class Workspace : IDisposable
             .Any(e => _store.Get(e) is var now && (step.Values.TryGetValue(e, out var ours) ? now != ours : now is not null && !step.Previous.Any(p => p.Entry == e) && IsNewerThanStep(e)))).ToHashSet();
         // What a rule says goes together with when that was decided: one that another PC changed would lose to a choice it outranks.
         var rules = step.Previous.Where(p => p.Entry is { Kind: RuleEntry, Field: Doc or ChangedAt } && !IsStillThere(p.Entry)).Select(p => p.Entry.Id).ToHashSet();
-        // Where the count of who owes whom starts and what was owed then are one thing to the user.
-        var isStartChanged = step.Previous.Any(p => IsOweStart(p.Entry) && !IsStillThere(p.Entry));
-        static bool IsOweStart(Entry entry) => entry is { Kind: Setting, Id: "oweFrom" or "oweStart" or "oweCurrency" };
+        // Settings that belong together go back together or not at all.
+        bool IsTogether(Entry entry) => Together(entry).All(o => !step.Beside.TryGetValue(o, out var then) || _store.Get(o) == then);
         // An event or a category that was made stays once something is in it, such as payments from another PC.
         var inUse = InUse(step, [.. changedSince.Select(c => c.Id), .. rules]);
         // A kind of shared is nothing without its ratio, nor the ratio without its kind.
@@ -507,7 +509,7 @@ public sealed partial class Workspace : IDisposable
             if (made.Contains(kind) && (changedSince.Contains(its) || changedSince.Contains(kind) || inUse.Contains(kind.Item2)))
                 changedSince.UnionWith([its, kind]);
         }
-        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id)) && !(isStartChanged && IsOweStart(entry));
+        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id)) && IsTogether(entry);
         bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
         // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
@@ -545,6 +547,13 @@ public sealed partial class Workspace : IDisposable
         return result;
     }
 
+    // Where the count of who owes whom starts and what was owed then. And the partner's name at the bank, with whether payments of
+    // that name count as paying back without asking: that was said of this name and no other.
+    private static readonly string[][] SettingsTogether = [["oweFrom", "oweStart", "oweCurrency"], ["payee", "payeeIsSure"]];
+
+    private static IEnumerable<Entry> Together(Entry entry) => entry.Kind != Setting ? []
+        : SettingsTogether.Where(g => g.Contains(entry.Id)).SelectMany(g => g).Select(id => entry with { Id = id });
+
     // Takes out of an undo what can't be as it was any more next to what has changed since, so that it stays as it is now.
     private void KeepWhatWouldNotFit(UndoStep step, List<(Entry Entry, string? Value)> writes)
     {
@@ -567,10 +576,11 @@ public sealed partial class Workspace : IDisposable
             var nodes = _store.Ids(Node).Where(IsThere).Select(id => (Id: id, Name: Text(Node, id, "name")!, Parent: Text(Node, id, "parent") ?? "")).ToList();
             foreach (var node in nodes.Where(n => after.Keys.Any(e => e.Kind == Node && e.Id == n.Id)))
             {
-                bool IsRival((string Id, string Name, string Parent) other) => other.Id != node.Id && other.Name.Equals(node.Name, StringComparison.OrdinalIgnoreCase)
-                    && (CategoryTree.IsSection(node.Parent) ? CategoryTree.IsSection(other.Parent) : other.Parent == node.Parent)
-                    // Two that share a name already are no worse for it.
-                    && !(_nodes.TryGetValue(node.Id, out var now) && _nodes.TryGetValue(other.Id, out var then) && now.Name.Equals(then.Name, StringComparison.OrdinalIgnoreCase));
+                static bool IsSame(string name, string parent, string otherName, string otherParent) => name.Equals(otherName, StringComparison.OrdinalIgnoreCase)
+                    && (CategoryTree.IsSection(parent) ? CategoryTree.IsSection(otherParent) : otherParent == parent);
+                bool IsRival((string Id, string Name, string Parent) other) => other.Id != node.Id && IsSame(node.Name, node.Parent, other.Name, other.Parent)
+                    // Two that can't be told apart already are no worse for it.
+                    && !(_nodes.TryGetValue(node.Id, out var now) && _nodes.TryGetValue(other.Id, out var then) && IsSame(now.Name, now.ParentId ?? "", then.Name, then.ParentId ?? ""));
                 if (IsThere(node.Parent) && !nodes.Any(IsRival))
                     continue;
                 Drop(e => e.Kind == Node && e.Id == node.Id);
