@@ -40,7 +40,11 @@
           to that folder and never connects to any of these services itself. The service that syncs the folder, under
           your own account with it, stores and handles those files under its own terms (for OneDrive, that is
           <a href="https://www.microsoft.com/privacy/privacystatement">Microsoft's privacy statement</a>). You can choose
-          not to use a sync folder; the data then stays on the one PC.</li>
+          not to use a sync folder; the data then stays on the one PC.
+          <br>You can also have the app encrypt the files in the sync folder with a passphrase only you know (Settings ›
+          Sync › Encryption). The cloud service then stores only encrypted files: it can see their names, sizes and
+          times, but not what is in them. A lost passphrase can't be reset by anyone, including us. Files from before you turned encryption on
+          may stay in the cloud service's recycle bin for a while; the app tells you how to empty it.</li>
         <li><strong>In files you export</strong>, such as Excel workbooks, saved where you choose.</li>
       </ul>
       <p>None of this is sent to us or to anyone else by the app.</p>
@@ -78,7 +82,8 @@
       <p>Because your data is only on your own devices and in your own sync folder, you are in full control of it. To remove it from a PC, uninstall
         the app and, if it is still there, delete the folder <code>%LOCALAPPDATA%\Offworld Budget</code>. To remove the
         synced copy, delete the app's files in the sync folder you chose: one subfolder for each of your PCs,
-        holding numbered <code>.jsonl</code> files. If the folder is only for Offworld Budget, as
+        holding numbered <code>.jsonl</code> files, and, with encryption on, a file named
+        <code>encryption-….json</code>. If the folder is only for Offworld Budget, as
         <code>OneDrive\Apps\Offworld Budget</code> is, you can delete the whole folder; otherwise leave your other files
         in it alone. Exported files stay
         where you saved them until you delete them.</p>
