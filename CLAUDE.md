@@ -257,6 +257,11 @@ contract with other people's versions of the app, so add only at the end. Its fo
 Microsoft 365, refer to the lists by whole column and row number, as rows there get deleted and pasted again, and have to be tried in Excel
 with two files.
 
+**Search goes over every transaction of every month** (`RowSearch`), transfers and other currencies too, and Review's box
+uses the same words (`RowSearch.HasWords`). What is asked of a category, a tag and an event has to be true of the same line
+of a split payment, and only the lines that fit are added up. A saved search is a setting (`Workspace.SavedSearches`). One with a
+condition this version doesn't know finds nothing, as without it it would find too much.
+
 **The calendar's shades go by the month's own quartiles and the flow's blocks share one
 scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the
 spending when another one got money back, so the two ends of a link can differ in width.
