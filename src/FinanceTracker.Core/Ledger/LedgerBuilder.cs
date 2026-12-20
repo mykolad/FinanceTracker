@@ -36,11 +36,30 @@ public static class LedgerBuilder
             .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own))
             .ToList();
         FileOtherSides(rows, input, own);
+        // Before past choices: what the two pay each other says nothing about how else money from that name is filed.
+        MarkPayingBack(rows, input);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
         PairTransfers(rows, own);
         FindLikelyTransfers(rows, input, own);
         return rows;
+    }
+
+    // Above every rule and choice of a category: the user said it of this very row, or of everything from this name.
+    private static void MarkPayingBack(List<LedgerRow> rows, LedgerInput input)
+    {
+        var sharing = input.Sharing;
+        if (!sharing.HasRatio)
+            return;
+        // Only the main currency and the user's own accounts are in the balance. Anything else would leave the income without being counted anywhere.
+        var currency = sharing.Start?.Currency ?? rows.GroupBy(r => r.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            if (row.Tx.Currency == currency && !sharing.IsJoint(row.Tx)
+                && (input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack ?? (sharing.IsPayeeSure && !row.IsUserCategory && !row.IsLeftOpen && !row.IsSplit && sharing.IsWithPayee(row.Tx))))
+                rows[i] = row.AsPayingBack();
+        }
     }
 
     private static readonly Dictionary<string, Assignment> NoAssignments = [];
@@ -61,7 +80,7 @@ public static class LedgerBuilder
         {
             var row = rows[i];
             // A rule that leaves rows Uncategorized asks for a decision each time, so there a past choice is only offered.
-            if (Habits.IsDecided(row) || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
+            if (Habits.IsDecided(row) || row.IsPayingBack || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
                 continue;
             if (habits.For(row.Tx, Choice(row), input.SplitLikeBefore) is { } habit)
                 rows[i] = Refile(row, habit, input, tagRule);
@@ -294,7 +313,7 @@ public static class LedgerBuilder
     // offered as a transfer. Filing it would silently take a real payment out of spending.
     private static void FindLikelyTransfers(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
     {
-        var open = rows.Where(r => r is { CategoryId: null, IsSplit: false }
+        var open = rows.Where(r => r is { CategoryId: null, IsSplit: false, IsPayingBack: false }
             && !input.Assignments.GetValueOrDefault(r.Id, Assignment.None).NotTransfer).ToList();
         if (open.Count == 0)
             return;

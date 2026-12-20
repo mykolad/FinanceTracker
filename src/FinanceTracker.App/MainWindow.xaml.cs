@@ -51,6 +51,8 @@ public sealed partial class MainWindow : Window
         Size();
         ApplyTheme();
         AppServices.Sync.StatusChanged += (_, _) => ShowSyncStatus();
+        AppServices.Workspace.Changed += (_, _) => ShowOwes();
+        ShowOwes();
         // Also when the user turns to another app: a shutdown or an update doesn't always let this one close by itself.
         Activated += (_, e) =>
         {
@@ -234,6 +236,7 @@ public sealed partial class MainWindow : Window
             "event.edit" => typeof(EventEditPage),
             "regular" => typeof(RegularPage),
             "regular.one" => typeof(RegularOnePage),
+            "owes" => typeof(OwesPage),
             _ => typeof(SettingsPage),
         };
         var parameter = _pendingParameter;
@@ -282,6 +285,14 @@ public sealed partial class MainWindow : Window
             ElementTheme.Dark => TitleBarTheme.Dark,
             _ => TitleBarTheme.UseDefaultAppMode,
         };
+    }
+
+    // Only while who owes whom is counted. The page itself stays open when that ends, with what to do about it.
+    private void ShowOwes()
+    {
+        var sharing = AppServices.Workspace.Sharing;
+        OwesItem.Visibility = Ui.Show(sharing is { HasRatio: true, Start: not null });
+        OwesItem.Content = OwesText.Page;
     }
 
     private void ShowSyncStatus()

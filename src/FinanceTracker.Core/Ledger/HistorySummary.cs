@@ -127,7 +127,7 @@ public sealed class HistorySummary
     /// <summary>The accounts with transactions in a period, those in the base currency first and then by how much moved.</summary>
     public IReadOnlyList<AccountLine> Accounts(HistoryPeriod? period, string baseCurrency) =>
         // Of a split row only the lines that are in an event are left out.
-        RowsIn(period).Select(r => (r.Tx, Amount: !IsWithoutEvents ? r.Tx.Amount : r.Parts.Where(p => p.EventId is null).Sum(p => p.Whole), IsIn: !IsWithoutEvents || r.Parts.Any(p => p.EventId is null)))
+        RowsIn(period).Where(r => r.Added is null).Select(r => (r.Tx, Amount: !IsWithoutEvents || r.IsPayingBack ? r.Tx.Amount : r.Parts.Where(p => p.EventId is null).Sum(p => p.Whole), IsIn: !IsWithoutEvents || r.IsPayingBack || r.Parts.Any(p => p.EventId is null)))
             .Where(r => r.IsIn).GroupBy(r => (r.Tx.Account, r.Tx.Currency)).Select(g => new AccountLine(g.Key.Account, g.Key.Currency, g.Count(),
                 g.Where(r => r.Amount > 0).Sum(r => r.Amount), g.Where(r => r.Amount < 0).Sum(r => r.Amount)))
             .OrderBy(a => a.Currency != baseCurrency).ThenBy(a => a.Currency, StringComparer.Ordinal).ThenByDescending(a => a.In - a.Out).ThenBy(a => a.Account, StringComparer.Ordinal).ToList();
@@ -177,7 +177,7 @@ public sealed class HistorySummary
             IsWithoutEvents = leaveOutEvents,
             Rows = rows,
             Uncategorized = rows.Where(r => r.Tx.Currency == currency && r.Parts.Any(p => p.CategoryId is null)).ToList(),
-            OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer).ToList(),
+            OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
         };
     }
 

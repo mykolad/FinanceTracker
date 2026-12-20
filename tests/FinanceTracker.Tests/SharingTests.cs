@@ -221,7 +221,10 @@ public class SharingTests
             var sheet = book.Worksheet("Transactions");
             // The first is 100 at 1/3. Only Excel works the formula out.
             Assert.Equal("IF(AND($M2=\"Shared\",$J2=\"Spending\"),ROUND($T2*1/3,2),$T2)", sheet.Cell("G2").FormulaA1);
-            Assert.Equal((-100, -30), (sheet.Cell("T2").GetDouble(), sheet.Cell("G5").GetDouble()));
+            Assert.Equal((-100, -30), (sheet.Cell("T2").GetDouble(), sheet.Cell("T5").GetDouble()));
+            // The private one would be shared at the ratio of its day.
+            Assert.Equal("IF(AND($M5=\"Shared\",$J5=\"Spending\"),ROUND($T5*1/2,2),$T5)", sheet.Cell("G5").FormulaA1);
+            Assert.Equal("", sheet.Cell("S5").GetString());
         }
         finally
         {

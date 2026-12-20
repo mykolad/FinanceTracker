@@ -114,6 +114,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RequestChip, $"Only {RequestText.Text}. Close");
         if (isEmpty)
         {
+            AskPayBack(rows);
             _shown.Clear();
             return;
         }
@@ -148,7 +149,45 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var approvable = Approvable(rows).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         ApproveButton.Visibility = Ui.Show(approvable > 0);
+        AskPayBack(rows);
     }
+
+    // ------------------------------------------------------------------- paying back
+
+    private LedgerRow? _askedPayBack;
+
+    // One at a time, the oldest first, as the answer can settle the others.
+    private void AskPayBack(List<LedgerRow> rows)
+    {
+        var asked = _request is null ? rows.LastOrDefault(OwesText.IsAsked) : null;
+        PayBackBar.IsOpen = asked is not null;
+        PayBackBar.Visibility = Ui.Show(asked is not null);
+        if (asked?.Id != _askedPayBack?.Id)
+            PayBackAlways.IsChecked = false;
+        _askedPayBack = asked;
+        if (asked is null)
+            return;
+        var (partner, name, sum) = (SharingText.Partner, Data.Sharing.Payee, Money.Format(Math.Abs(asked.Tx.Amount), asked.Tx.Currency));
+        var isIn = asked.Tx.Amount > 0;
+        PayBackBar.Title = isIn ? $"{name} sent you {sum} on {Ui.ShortDate(asked.Tx.Date)}." : $"You sent {name} {sum} on {Ui.ShortDate(asked.Tx.Date)}.";
+        PayBackBar.Message = isIn ? $"Count it as {partner} paying you back? Then it isn't income, and {partner} owes you {sum} less." : $"Count it as you paying {partner}? Then it isn't spending, and {partner} owes you {sum} more.";
+        PayBackYes.Content = isIn ? "Count as paying back" : $"Count as paying {partner}";
+        PayBackAlways.Content = $"Always for {name}";
+    }
+
+    private void OnPayBack(object sender, RoutedEventArgs e)
+    {
+        if (_askedPayBack is { } row)
+            TellPayBack(OwesText.PayBack(row, PayBackAlways.IsChecked == true));
+    }
+
+    private void OnNotPayBack(object sender, RoutedEventArgs e)
+    {
+        if (_askedPayBack is { } row)
+            TellAbove($"{Data.Sharing.Payee} on {Ui.ShortDate(row.Tx.Date)} isn't paying back.", Data.SetPayingBack([row.Id], false));
+    }
+
+    private void TellPayBack(EventDone done) => TellAbove(done.Text, done.Undo, Data.Sharing.Start is null ? null : ($"Open {OwesText.Page}", () => App.MainWindow.Go("owes")));
 
     private List<LedgerRow> RowsInView()
     {
@@ -164,7 +203,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private static string Count(int rows) => rows == 1 ? "1 transaction" : $"{rows:N0} transactions";
 
-    private static string SearchText(LedgerRow row) =>
+    private static string SearchText(LedgerRow row) => (row.IsPayingBack ? "paying back " : "") +
         $"{row.Tx.Description} {row.Tx.Counterparty} {row.Tx.Account} {row.Tx.Reference} {row.PairId} "
         + (row.IsSplit ? string.Join(" ", row.Split.Select(l => Data.Tree.Leaf(l.CategoryId) is { } leaf ? Data.Tree.Path(leaf.Id) : ""))
             : row.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)
@@ -357,6 +396,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnCategoryClick(object sender, RoutedEventArgs e)
     {
+        if (RowOf(sender).Row.IsPayingBack)
+        {
+            Menu(RowOf(sender), (FrameworkElement)sender).ShowAt((FrameworkElement)sender);
+            return;
+        }
         var row = RowOf(sender);
         if (row.Row.IsSplit)
         {
@@ -509,7 +553,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var ticked = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).Select(r => r.Row).ToList();
         // Ticks first: with only a split row ticked nothing is changed, rather than everything else.
         // The group can be gone by now: the AI goes on while a category is being picked.
-        return ((ticked.Count > 0 ? ticked : _groups.GetValueOrDefault(key) ?? []).Where(r => !r.IsSplit).ToList(), ticked.Count > 0);
+        return ((ticked.Count > 0 ? ticked : _groups.GetValueOrDefault(key) ?? []).Where(r => !r.IsSplit && !r.IsPayingBack).ToList(), ticked.Count > 0);
     }
 
     private async Task FileGroupAsync(ReviewRow first, string? categoryId, string? tag, UndoStep? added = null)
@@ -822,6 +866,21 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             item.Click += (_, _) => run();
             menu.Items.Add(item);
         }
+        if (row.Row.IsPayingBack)
+        {
+            Add("Not paying back", OwesText.Glyph, () => TellPayBack(OwesText.NotPayBack(row.Row)));
+            Add("Show the bank's own line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
+            return menu;
+        }
+        if (OwesText.CanPayBack(row.Row))
+        {
+            Add(OwesText.Direction(row.Row.Tx.Amount), OwesText.Glyph, () =>
+            {
+                _changed.Add(row.Id);
+                TellPayBack(OwesText.PayBack(row.Row));
+            });
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
         if (!row.Row.CanBeInEvent)
         {
             Add(EventText.NoTransfers, EventText.Glyph, () => { }, isEnabled: false);
@@ -939,6 +998,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "kind":
                 SetKind(_shown.First(r => r.IsShared), Data.Sharing.Kinds[^1].Id);
+                break;
+            case "payback":
+                OnPayBack(this, new RoutedEventArgs());
                 break;
             case "shared":
                 _ = FileGroupAsync(_shown[0], null, Tags.Shared);

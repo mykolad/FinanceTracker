@@ -63,6 +63,9 @@
                 <NavigationViewItem Content="Regular payments" Tag="regular">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE895;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="OwesItem" Tag="owes" Visibility="Collapsed">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8D4;" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
             <NavigationView.PaneFooter>
                 <!-- Only when something is wrong; the normal state is in Settings. -->

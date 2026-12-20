@@ -149,6 +149,19 @@ public sealed partial class ReviewRow : ObservableObject
     public string Description => Row.Tx.Description;
     public string Account => Row.Tx.Account;
     public string Amount => Money.Signed(Row.Tx.Amount, Row.Tx.Currency);
+
+    /// <summary>"Anna 33.05 €": what of it the partner owes. Nothing for a joint account.</summary>
+    public string TheirShare
+    {
+        get
+        {
+            var sharing = AppServices.Workspace.Sharing;
+            if (sharing.Start is not { } start || Row.Tx.Date < start.From || Row.Tx.Currency != start.Currency || sharing.IsJoint(Row.Tx) || !Row.Parts.Any(p => p.KindId is not null))
+                return "";
+            return $"{SharingText.Partner} {Money.Format(-Row.Parts.Where(p => p.KindId is not null).Sum(p => p.Amount - sharing.Mine(p.Amount, p.KindId, Row.Tx.Date)), start.Currency)}";
+        }
+    }
+    public Visibility HasTheirShare => Ui.Show(TheirShare != "");
     public Style AmountStyle => Ui.Style(Row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
     /// <summary>Room for the description, less the pair's label next to it.</summary>
     public double NameWidth(double width) => Row.PairId is null ? width : width - 72;
@@ -159,7 +172,8 @@ public sealed partial class ReviewRow : ObservableObject
     public string SecondLine(bool isNarrow)
     {
         var counterparty = Row.Tx.Counterparty == Row.Tx.Description ? Row.Tx.BankCategory : Row.Tx.Counterparty;
-        return isNarrow ? string.Join(" · ", new[] { counterparty, Account }.Where(t => t != "")) : counterparty;
+        var joint = AppServices.Workspace.Sharing.IsJoint(Row.Tx) ? "joint account" : "";
+        return string.Join(" · ", new[] { counterparty, isNarrow ? Account : "", joint }.Where(t => t != ""));
     }
 
     // -------------------------------------------------------------------- events
@@ -172,22 +186,24 @@ public sealed partial class ReviewRow : ObservableObject
     // ------------------------------------------------------------ classification
 
     public Style RowStyle => Ui.Style(Row.LikelyTransfer is not null && Row.NeedsReview ? "NoticeRowStyle"
-        : Row.CategoryId is null && !Row.IsSplit ? "CautionRowStyle" : "RowStyle");
+        : Row is { CategoryId: null, IsSplit: false, IsPayingBack: false } ? "CautionRowStyle" : "RowStyle");
 
     public Visibility IsDone => Ui.Show((Row.IsReviewed || Row.IsUserCategory || (Row.IsSplit && !Row.IsFromPastChoices)) && !Row.NeedsReview);
 
-    public string CategoryPath => Row.IsSplit
+    private string PaysBack => $"Paying back · {SharingText.Partner}";
+
+    public string CategoryPath => Row.IsPayingBack ? PaysBack : Row.IsSplit
         ? string.Join(Environment.NewLine, Row.Split.Select(l => $"{Money.Format(l.Amount, Row.Tx.Currency)}  {(Tree.Leaf(l.CategoryId) is { } leaf ? Tree.Path(leaf.Id) : Categorizer.UncategorizedCategory)}"))
         : Row.CategoryId is { } id ? Tree.Path(id) : Row.LikelyTransfer is null ? Categorizer.UncategorizedCategory : "Own transfer?";
 
-    public string CategoryStart => Row.IsSplit || Row.CategoryId is null ? "" : CategoryPath[..(CategoryPath.LastIndexOf('›') + 2)];
-    public string CategoryEnd => Row.IsSplit ? $"Split into {Row.Split.Count}" : Row.CategoryId is null ? CategoryPath : CategoryPath[(CategoryPath.LastIndexOf('›') + 2)..];
+    public string CategoryStart => Row.IsPayingBack || Row.IsSplit || Row.CategoryId is null ? "" : CategoryPath[..(CategoryPath.LastIndexOf('›') + 2)];
+    public string CategoryEnd => Row.IsPayingBack ? PaysBack : Row.IsSplit ? $"Split into {Row.Split.Count}" : Row.CategoryId is null ? CategoryPath : CategoryPath[(CategoryPath.LastIndexOf('›') + 2)..];
     public string CategoryName => $"Category: {CategoryPath}. Change";
-    public Visibility IsUncategorized => Ui.Show(Row is { CategoryId: null, IsSplit: false, LikelyTransfer: null });
+    public Visibility IsUncategorized => Ui.Show(Row is { CategoryId: null, IsSplit: false, IsPayingBack: false, LikelyTransfer: null });
 
-    public Visibility HasTag => Ui.Show(Layout.SharesCosts && !Row.IsTransfer && !Row.IsSplit);
-    public Visibility HasNoTag => Ui.Show(Layout.SharesCosts && (Row.IsTransfer || Row.IsSplit));
-    public string NoTagText => Row.IsSplit ? "Per line" : "Not tagged";
+    public Visibility HasTag => Ui.Show(Layout.SharesCosts && !Row.IsTransfer && !Row.IsSplit && !Row.IsPayingBack);
+    public Visibility HasNoTag => Ui.Show(Layout.SharesCosts && (Row.IsTransfer || Row.IsSplit || Row.IsPayingBack));
+    public string NoTagText => Row.IsPayingBack ? "Neither" : Row.IsSplit ? "Per line" : "Not tagged";
     public bool IsShared => Row.Tag == Tags.Shared;
     public bool IsPrivate => Row.Tag == Tags.Private;
 
@@ -201,7 +217,7 @@ public sealed partial class ReviewRow : ObservableObject
     public Visibility HasKindArrow => Ui.Show(Sharing.HasKinds && Row.Parts is [{ SectionId: CategoryTree.Spending or null }]);
     public string KindName => $"Kind of shared for {Description}";
 
-    public Visibility HasSource => Ui.Show(Row.Source != RowSource.None || Row.Reason != "");
+    public Visibility HasSource => Ui.Show(!Row.IsPayingBack && (Row.Source != RowSource.None || Row.Reason != ""));
     public string SourceLabel => Row.Source switch
     {
         RowSource.Rule => "Rule",

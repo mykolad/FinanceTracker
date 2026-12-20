@@ -21,17 +21,21 @@ public sealed partial class Workspace
     public UndoStep SetTag(IEnumerable<string> rowIds, string? tag, string? kind = null)
     {
         var ids = rowIds.ToHashSet();
+        // Another kind for what is shared already says nothing new about the merchant, and must not outrank a rule made since.
+        var isKindOnly = tag != Tags.Shared ? [] : Rows.Where(r => ids.Contains(r.Id) && r is { Tag: Tags.Shared, IsSplit: false } && (kind is not null || HasChosenKind(r.Id))).Select(r => r.Id).ToHashSet();
+        ids.ExceptWith(isKindOnly);
         // The user is tagging the row as it stands, so a category it only has from past choices is
         // kept too. It would otherwise fall back to what the rules say.
         var learned = Rows.Where(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, IsSplit: false }).ToDictionary(r => r.Id, r => r.CategoryId);
-        return Decide(ids, id => learned.TryGetValue(id, out var category)
-            ? [Set(Assign, id, "category", category), .. Tagged(id, tag, kind)] : Tagged(id, tag, kind));
+        var now = _store.NextStamp();
+        return Commit([.. isKindOnly.SelectMany(id => Tagged(id, tag, kind).Skip(1)), .. ids.SelectMany(id => Tagged(id, tag, kind).Append(Set(Assign, id, DecidedAt, now))),
+            .. learned.Select(l => Set(Assign, l.Key, "category", l.Value))]);
     }
 
     // What an event or a category names can be a kind that was deleted and made private. Shared is what the user says now.
     private IEnumerable<(Entry, string?)> Tagged(string rowId, string? tag, string? kind)
     {
-        if (tag == Tags.Shared && kind is null && Sharing.HasRatio && Rows.FirstOrDefault(r => r.Id == rowId) is { } row
+        if (tag == Tags.Shared && kind is null && Sharing.HasRatio && (_byId ??= Rows.ToDictionary(r => r.Id)).GetValueOrDefault(rowId) is { } row
             && Sharing.Resolve(Events.Find(row.Events.Of(0, 1))?.Kind ?? (row.CategoryId is { } category ? Tree.DefaultKind(category) : null)) == Tags.Private)
             kind = Sharing.Usual!.Id;
         return [Set(Assign, rowId, "tag", tag), Set(Assign, rowId, "kind", kind)];
@@ -203,7 +207,8 @@ public sealed partial class Workspace
     private static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>Sets who costs are shared with and the first ratio, and turns Shared and Private on. Two PCs that each do it set the same one.</summary>
-    public UndoStep StartSharing(string partner, Ratio mine) => Commit([Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
+    /// <param name="start">Where to count who owes whom from, or null not to.</param>
+    public UndoStep StartSharing(string partner, Ratio mine, OweStart? start = null) => Commit([.. start is null ? [] : StartWrites(start), Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
         Set(Kind, Sharing.FirstKind, "name", "Household"), .. NewStep(Sharing.FirstKind, null, mine, Sharing.FirstKind)]);
 
     public UndoStep SetPartner(string name) => Commit([Set(Setting, "partner", "value", name.Trim())]);
@@ -253,6 +258,56 @@ public sealed partial class Workspace
     }
 
     public UndoStep SetEventKind(string eventId, string? kind) => Commit([Set(Event, eventId, "kind", kind)]);
+
+    // ---------------------------------------------------------------- who owes whom
+
+    private static string? Money(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture);
+
+    /// <param name="start">Null to count nothing.</param>
+    public UndoStep SetOweStart(OweStart? start) => Commit(StartWrites(start));
+
+    private static (Entry, string?)[] StartWrites(OweStart? start) =>
+        [Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null), Set(Setting, "oweCurrency", "value", start?.Currency)];
+
+    /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
+    /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>
+    /// <param name="isSure">From now on, money from and to that name is paying back without asking.</param>
+    public UndoStep SetPayingBack(IEnumerable<string> rowIds, bool isPayingBack, string? payee = null, bool isSure = false) =>
+        Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", "yes") } : []]);
+
+    public UndoStep SetPayee(string? name) => Commit([Set(Setting, "payee", "value", name?.Any(char.IsLetterOrDigit) == true ? name.Trim() : null)]);
+
+    public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? "yes" : null)]);
+
+    public UndoStep SetJoint(string bank, string account, bool isJoint) => Commit([Set(Setting, $"{Joint}{bank}|{account}", "value", isJoint ? "yes" : null)]);
+
+    /// <summary>Adds something the partner paid, or changes it when there is one with its id.</summary>
+    public UndoStep SavePartnerPayment(PartnerPayment payment)
+    {
+        if (payment.Amount <= 0)
+            throw new ArgumentException("The amount must be above zero.", nameof(payment));
+        return Commit([Set(Paid, payment.Id, "date", Day(payment.Date)), Set(Paid, payment.Id, "what", payment.What.Trim()), Set<decimal?>(Paid, payment.Id, "amount", payment.Amount),
+            Set(Paid, payment.Id, "kind", payment.KindId), Set(Paid, payment.Id, "category", payment.CategoryId), Set(Paid, payment.Id, "currency", payment.Currency),
+            // It can have been deleted on another PC while it was open here.
+            Set<bool?>(Paid, payment.Id, Deleted, null)]);
+    }
+
+    public UndoStep DeletePartnerPayment(string id) => Commit([Delete(Paid, id)]);
+
+    /// <summary>Marks that the two are even on a day, with what was owed at the end of it.</summary>
+    public UndoStep SettleUp(DateOnly date, decimal owed, bool isLetGo)
+    {
+        var currency = Sharing.Start?.Currency ?? BaseCurrency;
+        // One mark for a day: two PCs can each say the same of one debt before they sync, and it was settled only once.
+        // What is settled later that day is added to it.
+        var id = $"{Day(date)} {currency}";
+        var already = SettleMarks.FirstOrDefault(m => m.Id == id);
+        // All of it and the part let go are one value, or the latest of each could come from two PCs and not fit together.
+        var amounts = FormattableString.Invariant($"{(already?.Amount ?? 0) + owed} {(already?.LetGo ?? 0) + (isLetGo ? owed : 0)}");
+        return Commit([Set(Settled, id, "date", Day(date)), Set(Settled, id, "amounts", amounts), Set(Settled, id, "currency", currency), Set<bool?>(Settled, id, Deleted, null)]);
+    }
+
+    public UndoStep RemoveSettleMark(string id) => Commit([Delete(Settled, id)]);
 
     // ---------------------------------------------------------------- payments that repeat
 
@@ -438,6 +493,13 @@ public sealed partial class Workspace
         return Rows.Where(r => r.Parts.Any(p => p.CategoryId is not null && leaves.Contains(p.CategoryId)));
     }
 
+    /// <summary>What the partner paid for something filed here.</summary>
+    public int PartnerPaymentsUnder(string nodeId)
+    {
+        var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
+        return StoredPartnerPayments().Count(p => p.CategoryId is not null && leaves.Contains(p.CategoryId));
+    }
+
     public IEnumerable<AppRule> RulesUnder(string nodeId)
     {
         var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
@@ -459,6 +521,13 @@ public sealed partial class Workspace
                 yield return Set(Assign, id, "suggestion", New(s.CategoryId) is { } target ? s with { CategoryId = target } : null);
             if (a.Split is { } split && split.Any(l => Goes(l.CategoryId)))
                 yield return Set(Assign, id, "split", split.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList());
+        }
+
+        // What the partner paid, also while sharing is off or where it was deleted and can come back.
+        foreach (var id in _store.Ids(Paid))
+        {
+            if (Read<string>(Paid, id, "category") is { } category && Goes(category))
+                yield return Set(Paid, id, "category", New(category));
         }
 
         foreach (var rule in _rules.Values)

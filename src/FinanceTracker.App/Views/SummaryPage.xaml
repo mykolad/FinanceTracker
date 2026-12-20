@@ -159,6 +159,20 @@
                     </Grid.ColumnDefinitions>
                 </Grid>
 
+                <Button x:Name="OwesCard" Click="OnOwes" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="18,10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE8D4;" FontSize="14" />
+                        <TextBlock x:Name="OwesSays" Grid.Column="1" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock x:Name="OwesNote" Grid.Column="2" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="OwesOpen" Grid.Column="3" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+                    </Grid>
+                </Button>
                 <controls:DoneBar x:Name="Done" />
                 <controls:SentenceCard x:Name="Sentences" />
 

@@ -212,6 +212,22 @@ screen mentions kinds at all.
 **Months at different ratios are compared at whole cost** in the sentences on Summary, or a new
 ratio would read as if the user spent more.
 
+**Who owes whom is worked out, never stored** (`Owed`): from the shared payments of the user's own
+accounts, what the user typed in that the partner paid (`PartnerPayment`), paying back and the
+marks that they settled up, from a starting day on. Only the user's statements are ever imported,
+and no text may suggest importing the partner's. A joint account's payments stay Shared and count
+in Summary, but nobody owes anything for them. Other currencies and payments without a tag are left
+out, and the page says so.
+
+**Paying back is not a category.** The row gets no parts (`LedgerRow.IsPayingBack`), so every total
+leaves it out by itself; code that reads `Parts[0]` has to allow for that. It beats every rule and
+category. The partner's name at the bank is enough only once the user said "Always", as that takes
+money out of income unseen. In the report it is in Transfers, as every row there needs a category.
+
+**What the partner paid is in no statement**, so it is not in `Workspace.Rows` but only in
+`RowsAs`, which the totals use (`LedgerRow.Added`). It is left out of accounts, Review and the
+count of transactions.
+
 **The calendar's shades go by the month's own quartiles and the flow's blocks share one
 scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the
 spending when another one got money back, so the two ends of a link can differ in width.

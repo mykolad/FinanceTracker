@@ -60,7 +60,7 @@ public sealed partial class Workspace : IDisposable
     // Rows of a single-account statement have a kind of their own. A version of the app that doesn't know
     // they can stand for another row would count both.
     private const string BriefTx = "briefTx";
-    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event", Kind = "sharedKind", Step = "ratio";
+    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event", Kind = "sharedKind", Step = "ratio", Paid = "partnerPaid", Settled = "settled";
     private const string Doc = "doc", Deleted = "deleted";
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
@@ -82,7 +82,10 @@ public sealed partial class Workspace : IDisposable
     private RepeatPayments? _repeats, _repeatIncome;
     private StatementCoverage? _coverage;
     private Sharing? _sharing;
-    private IReadOnlyList<LedgerRow>? _mine;
+    private IReadOnlyList<LedgerRow>? _mine, _whole;
+    private IReadOnlyList<PartnerPayment>? _partnerPayments;
+    private Dictionary<string, LedgerRow>? _byId;
+    private string? _baseCurrency;
     private List<StatementPair>? _pairs;
     private Dictionary<string, string>? _covered;
 
@@ -178,16 +181,64 @@ public sealed partial class Workspace : IDisposable
                 SavedAt = new[] { "from", "mine" }.Select(f => _store.StampOf(new Entry(Step, s.Id, f)) ?? "").Max(StringComparer.Ordinal)!,
             });
         var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? "Household", Sharing.InOrder(steps[id])));
-        return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"));
+        return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"))
+        {
+            Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") ?? BaseCurrency) : null,
+            Payee = GetSetting("payee") ?? "",
+            IsPayeeSure = GetSetting("payeeIsSure") is not null,
+            JointAccounts = _store.Ids(Setting).Where(id => id.StartsWith(Joint, StringComparison.Ordinal) && GetSetting(id) is not null).Select(id => id[Joint.Length..].Split('|', 2))
+                .Where(a => a.Length == 2).Select(a => (a[0], a[1])).ToHashSet(),
+        };
     }
 
     /// <summary>Whether the user picked the kind of a payment, so that it isn't just the usual one.</summary>
     public bool HasChosenKind(string rowId) => Parse<string>(Current(new Entry(Assign, rowId, "kind"))) is not null;
 
+    /// <summary>Whether the user said that a row is paying back, or that it isn't.</summary>
+    public bool HasSaidPayingBack(string rowId) => Parse<bool?>(Current(new Entry(Assign, rowId, "paysBack"))) is not null;
+
+    private const string Joint = "joint:";
+
+    private static decimal? Amount(string? text) => decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) ? amount : null;
+
+    /// <summary>What the partner paid, as the user typed it in, newest first. Nothing while no ratio is set.</summary>
+    public IReadOnlyList<PartnerPayment> PartnerPayments => _partnerPayments ??= !Sharing.HasRatio ? [] : StoredPartnerPayments();
+
+    // Also while sharing is off, as they count again once it is on.
+    private List<PartnerPayment> StoredPartnerPayments() => _store.Ids(Paid).Where(id => Read<bool?>(Paid, id, Deleted) != true)
+        .Select(id => (Id: id, Date: Read<string>(Paid, id, "date"), Amount: Read<decimal?>(Paid, id, "amount"))).Where(p => p.Date is not null && IsDay(p.Date) && p.Amount is > 0)
+        .Select(p => new PartnerPayment(p.Id, DateOnly.ParseExact(p.Date!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<string>(Paid, p.Id, "what") ?? "", p.Amount!.Value, Read<string>(Paid, p.Id, "kind"), Read<string>(Paid, p.Id, "category"), Read<string>(Paid, p.Id, "currency") ?? BaseCurrency))
+        .OrderByDescending(p => p.Date).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
+
+    public IReadOnlyList<SettleMark> SettleMarks => _store.Ids(Settled).Where(id => Read<bool?>(Settled, id, Deleted) != true && Read<string>(Settled, id, "date") is { } date && IsDay(date))
+        .Select(id => (Id: id, Amounts: (Read<string>(Settled, id, "amounts") ?? "").Split(' ')))
+        .Select(m => new SettleMark(m.Id, DateOnly.ParseExact(Read<string>(Settled, m.Id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(m.Amounts[0]) ?? 0, Amount(m.Amounts.ElementAtOrDefault(1)) ?? 0, Read<string>(Settled, m.Id, "currency") ?? BaseCurrency)).ToList();
+
+    // As rows, for the totals only. One without a category is in the balance alone, and so is one in a month without
+    // statements, which would otherwise look like a month with hardly any spending.
+    private IEnumerable<LedgerRow> AddedRows()
+    {
+        var months = Months.ToHashSet();
+        foreach (var paid in PartnerPayments)
+        {
+            if (paid.Currency != BaseCurrency || Tree.Leaf(paid.CategoryId) is not { } leaf || Tree.SectionOf(leaf.Id) != CategoryTree.Spending || !months.Contains(YearMonth.Of(paid.Date)) || Sharing.Resolve(paid.KindId) is not { } kind || kind == Tags.Private)
+                continue;
+            var row = new LedgerRow
+            {
+                Tx = new Transaction { Date = paid.Date, Bank = "", Account = "Added by you", Description = paid.What, Amount = -paid.Amount, Currency = paid.Currency }.WithId("added:" + paid.Id),
+                CategoryId = leaf.Id, SectionId = CategoryTree.Spending, Tag = Tags.Shared, Source = RowSource.You, IsUserCategory = true, IsReviewed = true, Added = paid,
+            };
+            row.Parts = [new LedgerPart(row, leaf.Id, CategoryTree.Spending, Tags.Shared, -paid.Amount) { KindId = kind }];
+            yield return row;
+        }
+    }
+
     private static bool IsDay(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
-    /// <summary>Every transaction, with the whole of shared costs or only the user's share of them.</summary>
-    public IReadOnlyList<LedgerRow> RowsAs(bool mine) => !mine || !Sharing.HasRatio ? Rows : _mine ??= Rows.Select(r => r.AsMine(Sharing)).ToList();
+    /// <summary>What the totals are of: every transaction and what the partner paid, with the whole of shared costs or only the user's share.</summary>
+    public IReadOnlyList<LedgerRow> RowsAs(bool mine) => !Sharing.HasRatio ? Rows
+        : mine ? _mine ??= RowsAs(false).Select(r => r.AsMine(Sharing)).ToList()
+        : _whole ??= PartnerPayments.Count == 0 ? Rows : [.. Rows, .. AddedRows()];
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
@@ -258,7 +309,7 @@ public sealed partial class Workspace : IDisposable
     public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
 
     /// <summary>The currency totals are in: the one most rows have.</summary>
-    public string BaseCurrency =>
+    public string BaseCurrency => _baseCurrency ??=
         Shown().GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
@@ -380,7 +431,7 @@ public sealed partial class Workspace : IDisposable
             undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
         }
         var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
-        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is Assign or Event or Setting or Kind or Step && !keepsPlace(c.Entry)))
+        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is Assign or Event or Setting or Kind or Step or Paid or Settled && !keepsPlace(c.Entry)))
             undo.Values[entry] = value;
         foreach (var change in written)
             (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
@@ -425,6 +476,14 @@ public sealed partial class Workspace : IDisposable
         // Or a field of a row or an event that says something else by now, such as a tag from another PC. By value, as undoing a
         // later edit brings this one's back under a new stamp.
         bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
+        // Something made by the step, such as a ratio or a mark that the two settled up, stays as a whole once another PC has changed
+        // anything in it. Without its date or its kind the rest of it would be there and count nowhere.
+        var made = step.Previous.Where(p => p.Entry.Kind is Kind or Step or Paid or Settled && (p.Entry.Field == Deleted ? p.Value is not null : p.Value is null && p.Entry.Field is "date" or "mine" or "name"))
+            .Select(p => (p.Entry.Kind, p.Entry.Id)).ToHashSet();
+        var changedSince = made.Where(m => _store.Fields(m.Kind, m.Id).Select(f => new Entry(m.Kind, m.Id, f))
+            .Any(e => _store.Get(e) is var now && (step.Values.TryGetValue(e, out var ours) ? now != ours : now is not null && !step.Previous.Any(p => p.Entry == e) && IsNewerThanStep(e)))).ToHashSet();
+        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id));
+        bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
         // A rule that a newer version of the app has added something to since stays as it is, too. Without what this
         // version doesn't know, the rule would be a broader one, and would run.
         bool IsReadable(Entry entry) => entry is not { Kind: RuleEntry, Field: Doc } || _store.Get(entry) is not { } stored
@@ -433,7 +492,7 @@ public sealed partial class Workspace : IDisposable
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
         bool IsBehind(Entry entry) => entry.Kind == Assign && step.Written.TryGetValue(entry, out var at) && shown.TryGetValue(entry.Id, out var full)
             && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
-        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsReadable(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
+        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && IsReadable(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
@@ -462,6 +521,8 @@ public sealed partial class Workspace : IDisposable
         var added = step.Previous.Where(p => p.Entry.Kind is Node or Event && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
         bool Is(string? id) => id is not null && added.Contains(id);
         return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId)) == true || a.Events.All.Any(Is))
+            // What the partner paid, also while sharing is off, or where a deleted one can come back.
+            || _store.Ids(Paid).Any(id => Is(Read<string>(Paid, id, "category")))
             || _events.Values.Any(e => Is(e.Into) && !added.Contains(e.Id))
             || _rules.Values.Any(r => Is(r.CategoryId) || r.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(Is)))
             || _nodes.Values.Any(n => Is(n.ParentId) && !added.Contains(n.Id));
@@ -512,12 +573,12 @@ public sealed partial class Workspace : IDisposable
             case Format:
                 Update(_formats, id, isDeleted ? null : Read<CsvFormat>(Format, id, Doc));
                 break;
-            case Setting or Kind or Step:
+            case Setting or Kind or Step or Paid or Settled:
                 break;
             default:
                 return;
         }
-        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine) = (null, null, null, null, null, null, null);
+        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
@@ -528,6 +589,7 @@ public sealed partial class Workspace : IDisposable
             Category = Value<string>("category"),
             Tag = Value<string>("tag"),
             Kind = Value<string>("kind"),
+            PaysBack = Value<bool?>("paysBack"),
             Reviewed = Value<bool?>("reviewed") == true,
             NotTransfer = Value<bool?>("notTransfer") == true,
             Suggestion = Value<Suggestion>("suggestion"),

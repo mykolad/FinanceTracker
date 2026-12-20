@@ -245,15 +245,21 @@ public sealed partial class MonthGrid : UserControl
         foreach (var part in day.Parts)
         {
             var regular = AppServices.Workspace.Repeats.Of(part.Row) is { } found && day.Regular.Contains(found) ? found : null;
-            Add(part.Row.Tx.Description, EventText.Category([part]) + (part.SectionId == CategoryTree.Investments ? " · invested" : "") + (part.Whole == part.Amount ? "" : $" · your share of {Money.Spent(-part.Whole)}"), EventText.Amount(part.Amount, part.Row.Tx.Currency), part.Amount > 0, regular, false,
-                () => App.MainWindow.Go("review", new ReviewRequest([part.Row.Id], part.Row.Tx.Description)));
+            Add(part.Row.Tx.Description, EventText.Category([part]) + (part.SectionId == CategoryTree.Investments ? " · invested" : "") + (part.Whole == part.Amount ? "" : $" · your share of {Money.Spent(-part.Whole)}") + (part.Row.Added is null ? "" : $" · {SharingText.Partner} paid, added by you"), EventText.Amount(part.Amount, part.Row.Tx.Currency), part.Amount > 0, regular, false,
+                () =>
+                {
+                    if (part.Row.Added is null)
+                        App.MainWindow.Go("review", new ReviewRequest([part.Row.Id], part.Row.Tx.Description));
+                    else
+                        App.MainWindow.Go("owes");
+                });
         }
         foreach (var expected in day.Expected)
             Add(expected.Payment.Merchant, $"Expected, not paid yet · {RegularText.When(expected.Payment).ToLowerInvariant()}", (expected.IsIncome ? "+" : "") + RegularText.Amount(expected.Payment), expected.IsIncome, expected.IsIncome ? null : expected.Payment, true, null);
-        if (day.IsKnown && day.Parts.Count > 0)
+        if (day.IsKnown && day.Parts.Any(p => p.Row.Added is null))
         {
             var link = new HyperlinkButton { Content = "Show this day in Review", Style = Ui.Style("LinkStyle"), Margin = new Thickness(-4, 8, 0, 0) };
-            link.Click += (_, _) => App.MainWindow.Go("review", new ReviewRequest(day.Parts.Select(p => p.Row.Id).Distinct().ToList(), Title(day)));
+            link.Click += (_, _) => App.MainWindow.Go("review", new ReviewRequest(day.Parts.Where(p => p.Row.Added is null).Select(p => p.Row.Id).Distinct().ToList(), Title(day)));
             _panel.Children.Add(link);
         }
         else if (!day.IsKnown)

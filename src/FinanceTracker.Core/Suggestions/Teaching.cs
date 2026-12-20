@@ -30,7 +30,7 @@ public static class Teaching
     /// </summary>
     /// <param name="categoryId">Null when the category isn't part of the choice, and the same for the tag.</param>
     public static IReadOnlyList<LedgerRow> Others(IReadOnlyList<LedgerRow> rows, Transaction of, string? categoryId, string? tag, IReadOnlySet<string> chosen, CategoryTree tree) =>
-        rows.Where(r => !chosen.Contains(r.Id) && (!r.IsSplit || r.IsFromPastChoices) && IsChanged(r, of, categoryId, tag, tree)).ToList();
+        rows.Where(r => !chosen.Contains(r.Id) && !r.IsPayingBack && (!r.IsSplit || r.IsFromPastChoices) && IsChanged(r, of, categoryId, tag, tree)).ToList();
 
     // The category and the tag each get a rule, and money back goes by either of them.
     private static bool IsChanged(LedgerRow row, Transaction of, string? categoryId, string? tag, CategoryTree tree)
@@ -48,7 +48,7 @@ public static class Teaching
     /// <param name="isMixed">The merchant goes different ways, so only amounts like this one are alike.</param>
     /// <param name="isTagOnly">Only the tag was chosen, so rows of any category are alike that have another one.</param>
     public static IReadOnlyList<LedgerRow> Similar(IReadOnlyList<LedgerRow> rows, LedgerRow filed, bool isMixed, bool isTagOnly = false) =>
-        !Merchant.IsNamed(filed.Tx) ? [] : rows.Where(r => r.Id != filed.Id
+        !Merchant.IsNamed(filed.Tx) ? [] : rows.Where(r => r.Id != filed.Id && !r.IsPayingBack
             && (IsSameMerchant(r.Tx, filed.Tx) || (!isMixed && (isTagOnly ? r.SectionId == CategoryTree.Spending && IsRefund(r.Tx, filed.Tx)
                 : filed.SectionId == CategoryTree.Spending && IsOpenRefund(r, filed.Tx))))
             && r is { IsUserTag: false, IsTransfer: false } && (isTagOnly || !r.IsUserCategory) && (!r.IsLeftOpen || r.LostCategory) && (!r.IsSplit || r.IsFromPastChoices)

@@ -11,15 +11,47 @@ public static class MonthExport
     public static string FileName(YearMonth month) => $"FinanceTracker {month.Label}.xlsx";
 
     public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month, EventBook? events = null, Sharing? sharing = null, bool mine = false) =>
-        new ReportWriter(tree.ToConfig(), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost)
+        new ReportWriter(WithPayingBack(tree), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost)
             .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing));
+
+    // As the app would share it: at the kind of its event, else of its category, else the usual one.
+    private static string RatioIfShared(LedgerPart part, CategoryTree tree, EventBook? events, Sharing? sharing)
+    {
+        if (sharing is not { Usual: { } usual })
+            return "";
+        var kind = part.KindId ?? sharing.Resolve(events?.Find(part.EventId)?.Kind ?? (part.CategoryId is { } category ? tree.DefaultKind(category) : null));
+        return (sharing.Find(kind) ?? usual).On(part.Row.Tx.Date).Mine.ToString();
+    }
+
+    // In the workbook every row has a category, and only Transfers are left out of Net.
+    // The user can have a category of that name already.
+    private static string PayingBack(CategoryTree tree)
+    {
+        var taken = tree.Sections.SelectMany(s => tree.Children(s.Id)).Select(c => c.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Enumerable.Range(1, int.MaxValue).Select(i => i == 1 ? "Paying back" : $"Paying back {i}").First(n => !taken.Contains(n));
+    }
+
+    private static CategoriesConfig WithPayingBack(CategoryTree tree)
+    {
+        var config = tree.ToConfig();
+        var name = PayingBack(tree);
+        config.Categories[Categorizer.TransfersSection][name] = [name];
+        return config;
+    }
+
+    private static Transaction PaidBack(LedgerRow row, string category, string ratio) => new()
+    {
+        Date = row.Tx.Date, Bank = row.Tx.Bank, Account = row.Tx.Account, Description = row.Tx.Description, Counterparty = row.Tx.Counterparty, Amount = row.Tx.Amount, Currency = row.Tx.Currency,
+        Category = category, Subcategory = category, Tag = Tags.Private, Transfer = TransferMatcher.Unmatched, MatchedRule = "Paying back", RatioIfShared = ratio,
+    };
 
     /// <summary>One transaction per row, or per line of a split one, with the classification filled in.</summary>
     public static List<Transaction> ToTransactions(IReadOnlyList<LedgerRow> rows, CategoryTree tree, EventBook? events = null, Sharing? sharing = null)
     {
         // By id: rows with only the user's share are copies, and their other side is the row itself.
         var exported = rows.Select(r => r.Id).ToHashSet();
-        return rows.SelectMany(row => row.Parts.Select(part =>
+        var payingBack = PayingBack(tree);
+        return rows.SelectMany(row => row.IsPayingBack ? [PaidBack(row, payingBack, sharing?.Usual?.On(row.Tx.Date).Mine.ToString() ?? "")] : row.Parts.Select(part =>
         {
             var leaf = tree.Leaf(part.CategoryId);
             var isTransfer = part.SectionId == CategoryTree.Transfers;
@@ -42,6 +74,7 @@ public static class MonthExport
                 MatchedTagRule = row.TagRuleName,
                 Event = events?.Find(part.EventId)?.Name ?? "",
                 Ratio = sharing?.Find(part.KindId)?.On(row.Tx.Date).Mine.ToString() ?? "",
+                RatioIfShared = RatioIfShared(part, tree, events, sharing),
                 WholeAmount = part.KindId is null ? null : part.Whole,
             };
         })).ToList();

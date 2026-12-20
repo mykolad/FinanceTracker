@@ -131,7 +131,7 @@ public sealed class SummaryLine
         NameStyle = Ui.Style(level == 0 ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle");
         TotalStyle = Ui.Style(line.Total < 0 ? level == 0 ? "IncomingAmountStyle" : "RefundFigureStyle" : level == 0 ? "AmountStyle" : "FigureStyle");
         BarHeight = level == 0 ? 14 : 8;
-        Shared = line is { Shared: 0, WholeShared: 0 } ? "–" : SharedAs(line.WholeShared, line.Shared);
+        Shared = ShowsAdded ? Or(-line.Parts.Where(p => p.Row.Added is not null).Sum(p => p.Whole)) : line is { Shared: 0, WholeShared: 0 } ? "–" : SharedAs(line.WholeShared, line.Shared);
         Private = line.Private == 0 ? "–" : Money.Spent(line.Private);
         SharedStyle = Ui.Style(line.Shared < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
         PrivateStyle = Ui.Style(line.Private < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
@@ -160,11 +160,13 @@ public sealed class SummaryLine
         _click = click;
         Name = part.Row.Tx.Description;
         Date = Ui.ShortDate(part.Row.Tx.Date);
+        if (part.Row.Added is not null)
+            NameNote = $"{SharingText.Partner} paid · added by you";
         HasDate = Visibility.Visible;
         var amount = Money.Spent(-part.Amount);
         if (part.Amount > 0)
             SharedStyle = PrivateStyle = Ui.Style("RefundFigureStyle");
-        Shared = part.Tag == Tags.Shared ? SharedAs(-part.Whole, -part.Amount) : "";
+        Shared = ShowsAdded ? part.Row.Added is null ? "" : amount : part.Tag == Tags.Shared ? SharedAs(-part.Whole, -part.Amount) : "";
         Private = part.Tag == Tags.Private ? amount : "";
         Total = amount;
         NameSpan = 2;
@@ -187,9 +189,14 @@ public sealed class SummaryLine
     /// <summary>Shared costs count for the user's share. The whole cost is in a column of its own.</summary>
     internal static bool ShowsMine { get; set; }
 
+    /// <summary>With the whole of shared costs alone: how much of them the partner paid.</summary>
+    internal static bool ShowsAdded { get; set; }
+
+    private static string Or(decimal amount) => amount == 0 ? "–" : Money.Spent(amount);
+
     private static string SharedAs(decimal whole, decimal mine) => !ShowsMine ? Money.Spent(mine) : SharesCosts ? $"{Money.Spent(whole)} → {Money.Spent(mine)}" : Money.Spent(whole);
 
-    internal static double SharedWide => ShowsMine && SharesCosts ? 170 : ShowsMine || SharesCosts ? 100 : 0;
+    internal static double SharedWide => ShowsMine && SharesCosts ? 170 : ShowsMine || SharesCosts || ShowsAdded ? 100 : 0;
     internal static double PrivateWide => SharesCosts ? 100 : 0;
     public GridLength SharedColumn { get; } = new(SharedWide);
     public GridLength PrivateColumn { get; } = new(PrivateWide);
@@ -322,6 +329,20 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Refresh();
     }
 
+    private void OnOwes(object sender, RoutedEventArgs e) => App.MainWindow.Go("owes");
+
+    private void ShowOwes()
+    {
+        var owed = Owed.For(Data);
+        OwesCard.Visibility = Ui.Show(owed is not null);
+        if (owed is null)
+            return;
+        OwesSays.Text = OwesText.Says(owed);
+        OwesNote.Text = $"today, from {EventText.LongDate(owed.Start.From)} · not part of this month's figures";
+        OwesOpen.Text = $"Open {OwesText.Page} ›";
+        AutomationProperties.SetName(OwesCard, $"{OwesSays.Text}, {OwesNote.Text}. Open {OwesText.Page}");
+    }
+
     private void OnRatios(object sender, RoutedEventArgs e) => App.MainWindow.Go("settings", new SharingRequest());
 
     private void PlaceControls()
@@ -384,7 +405,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Count.Show(_tag);
         Showing.Visibility = Ui.Show(Data.Sharing.HasRatio);
         ShowingText.Text = SharingText.Showing(_tag, s.IsMine, s.SpendingByCategory.Parts.Select(p => p.KindId).OfType<string>().ToHashSet(),
-            new DateOnly(s.Month.Year, s.Month.Month, 1), new DateOnly(s.Month.Year, s.Month.Month, DateTime.DaysInMonth(s.Month.Year, s.Month.Month)));
+            new DateOnly(s.Month.Year, s.Month.Month, 1), new DateOnly(s.Month.Year, s.Month.Month, DateTime.DaysInMonth(s.Month.Year, s.Month.Month)), s.Added.Count);
         PlaceControls();
         ToolTipService.SetToolTip(LeaveOutHolder, !hasEvents ? "No event payments this month."
             : _leaveOut ? $"Show the payments of {EventNames(s)} again." : $"Leave out {EventNames(s)}{(s.AllEvents.Total == 0 ? "" : $" ({Money.Spent(s.AllEvents.Total)} this month)")} to see an ordinary month.");
@@ -431,11 +452,12 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var s = _summary = MonthSummary.For(Data, month, _tag, _leaveOut, mine);
         var previousMonth = month.Add(-1);
         var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth, _tag, _leaveOut, mine) : null;
+        SummaryLine.ShowsAdded = Data.Sharing.HasRatio && !mine && _tag == Tags.Shared && s.Added.Count > 0;
         ShowChoices(s);
         // With a tag the spending is only that part. The rest of the cards have no tag, and stay.
         var spending = _tag is null ? s.Spending : -s.SpendingByCategory.Total;
         var isWithout = _leaveOut && s.EventIds.Count > 0;
-        Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}";
+        Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}" + (s.Added.Count == 0 ? "" : $" and {(s.Added.Count == 1 ? "1 payment" : $"{s.Added.Count:N0} payments")} {SharingText.Partner} made");
         var (badge, detail) = Counted(s, spending);
         // What is left over is only the user's where every amount is.
         var isOwn = !Data.Sharing.HasRatio || (mine && _tag is null);
@@ -463,6 +485,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         }
         // Where the income went is about what is the user's, also while the page shows whole costs.
         var own = s.IsMine || !Data.Sharing.HasRatio ? s : MonthSummary.For(Data, month, _tag, _leaveOut, mine: true);
+        ShowOwes();
         ShowFlow(own);
         ShowInvesting(own);
         ShowSplit(s.SpendingByCategory);
@@ -585,7 +608,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         SharedHeadText.Visibility = Ui.Show(SummaryLine.SharedWide > 0);
         (SharedHead.Width, PrivateHead.Width) = (new GridLength(SummaryLine.SharedWide), new GridLength(SummaryLine.PrivateWide));
         var hasRatio = Data.Sharing.HasRatio && _tag != Tags.Private;
-        SharedHeadText.Text = !hasRatio || !SummaryLine.ShowsMine ? "Shared" : SummaryLine.SharesCosts ? "Shared, whole cost" : "Whole cost";
+        SharedHeadText.Text = SummaryLine.ShowsAdded ? $"{SharingText.Partner} paid" : !hasRatio || !SummaryLine.ShowsMine ? "Shared" : SummaryLine.SharesCosts ? "Shared, whole cost" : "Whole cost";
         TotalHeadText.Text = !hasRatio ? "Spent" : !SummaryLine.ShowsMine ? "Whole cost" : SummaryLine.SharesCosts ? "Yours" : "Your share";
         var (shared, own, untagged) = (Math.Max(0, spending.Shared), Math.Max(0, spending.Private), Math.Max(0, spending.Untagged));
         var total = shared + own + untagged;
@@ -644,7 +667,14 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
                 _open.Add(line.Id);
             ShowLines();
         });
-        static void Open(IEnumerable<LedgerRow> rows, string label) => App.MainWindow.Go("review", new ReviewRequest(rows.Select(r => r.Id).Distinct().ToList(), label));
+        // What the partner paid isn't in Review, as it is in no statement.
+        static void Open(IEnumerable<LedgerRow> rows, string label)
+        {
+            if (rows.Where(r => r.Added is null).Select(r => r.Id).Distinct().ToList() is { Count: > 0 } ids)
+                App.MainWindow.Go("review", new ReviewRequest(ids, label));
+            else
+                App.MainWindow.Go("owes");
+        }
     }
 
     private void OnReviewUncategorized(object sender, RoutedEventArgs e) =>

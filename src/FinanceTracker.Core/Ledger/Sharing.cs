@@ -1,4 +1,5 @@
 using System.Globalization;
+using FinanceTracker.Models;
 
 namespace FinanceTracker.Ledger;
 
@@ -94,6 +95,27 @@ public sealed class Sharing
 
     public SharedKind? Usual { get; }
 
+    /// <summary>Where the count of who owes whom begins. Null while the user doesn't want one.</summary>
+    public OweStart? Start { get; init; }
+
+    /// <summary>The partner's name as the bank writes it, or "".</summary>
+    public string Payee { get; init; } = "";
+
+    /// <summary>Money from and to that name is paying back without asking.</summary>
+    public bool IsPayeeSure { get; init; }
+
+    /// <summary>The accounts that belong to both: nobody owes anything for what is paid from them.</summary>
+    public IReadOnlySet<(string Bank, string Account)> JointAccounts { get; init; } = new HashSet<(string, string)>();
+
+    public bool IsJoint(Transaction tx) => JointAccounts.Contains((tx.Bank, tx.Account));
+
+    /// <summary>Whether the bank names the partner on the other side. Not for a joint account, where both put money in.</summary>
+    public bool IsWithPayee(Transaction tx) => Words(Payee) != "" && !IsJoint(tx) && (IsPayee(tx.Counterparty) || IsPayee(tx.Description));
+
+    private bool IsPayee(string name) => Words(name).Equals(Words(Payee), StringComparison.OrdinalIgnoreCase);
+
+    private static string Words(string text) => string.Join(' ', text.Split([' ', ',', '.'], StringSplitOptions.RemoveEmptyEntries));
+
     /// <summary>Whether a ratio is set. Without one a shared cost is shown as a whole, as before there were ratios.</summary>
     public bool HasRatio => Usual is not null;
 
@@ -121,7 +143,13 @@ public sealed class Sharing
 
     /// <summary>The same with other steps for one kind, to see what a change comes to before it is made.</summary>
     public Sharing With(string kindId, IEnumerable<RatioStep> steps) =>
-        new(Partner, Kinds.Select(k => k.Id == kindId ? k with { Steps = InOrder(steps) } : k), Usual?.Id, _into);
+        Like(Kinds.Select(k => k.Id == kindId ? k with { Steps = InOrder(steps) } : k), _into);
+
+    /// <summary>The same without a kind, whose payments become another one or private.</summary>
+    public Sharing Without(string kindId, string into) => Like(Kinds.Where(k => k.Id != kindId), id => id == kindId ? into : _into(id));
+
+    private Sharing Like(IEnumerable<SharedKind> kinds, Func<string, string?> into) =>
+        new(Partner, kinds, Usual?.Id, into) { Start = Start, Payee = Payee, IsPayeeSure = IsPayeeSure, JointAccounts = JointAccounts };
 
     /// <summary>Oldest first, with one for each day.</summary>
     public static IReadOnlyList<RatioStep> InOrder(IEnumerable<RatioStep> steps) => steps.GroupBy(s => s.From)
@@ -129,15 +157,18 @@ public sealed class Sharing
 }
 
 /// <summary>What other ratios for a kind would do to the payments there are.</summary>
+/// <param name="Payments">From the user's own accounts.</param>
 /// <param name="Before">The partner's share of the payments that change, as it is now.</param>
-public sealed record SharingChange(int Payments, decimal Before, decimal After)
+/// <param name="JointPayments">From joint accounts. They change what is the user's, and not who owes whom.</param>
+public sealed record SharingChange(int Payments, decimal Before, decimal After, int JointPayments = 0)
 {
     public static SharingChange Of(Storage.Workspace workspace, SharedKind kind, IEnumerable<RatioStep> steps)
     {
         var after = kind with { Steps = Sharing.InOrder(steps) };
-        var changed = workspace.Rows.Where(r => r.Tx.Currency == workspace.BaseCurrency).SelectMany(r => r.Parts)
+        var all = workspace.Rows.Where(r => r.Tx.Currency == workspace.BaseCurrency).SelectMany(r => r.Parts)
             .Where(p => p.KindId == kind.Id && kind.On(p.Row.Tx.Date).Mine != after.On(p.Row.Tx.Date).Mine).ToList();
+        var changed = all.Where(p => !workspace.Sharing.IsJoint(p.Row.Tx)).ToList();
         decimal Other(SharedKind at) => -changed.Sum(p => p.Amount - at.On(p.Row.Tx.Date).Mine.ShareOf(p.Amount));
-        return new SharingChange(changed.Select(p => p.Row).Distinct().Count(), Other(kind), Other(after));
+        return new SharingChange(changed.Select(p => p.Row).Distinct().Count(), Other(kind), Other(after), all.Select(p => p.Row).Distinct().Count(r => workspace.Sharing.IsJoint(r.Tx)));
     }
 }

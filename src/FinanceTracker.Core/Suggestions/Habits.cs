@@ -62,7 +62,7 @@ internal sealed class Habits
     /// <param name="tagRule">The tag rule that applies to a transaction once it has a category, or null.</param>
     public Habits(IEnumerable<LedgerRow> rows, Func<LedgerRow, RuleChoice?> ruleChoice, Func<Transaction, string?, AppRule?> tagRule)
     {
-        var all = rows.Where(r => Merchant.IsNamed(r.Tx)).ToList();
+        var all = rows.Where(r => !r.IsPayingBack && Merchant.IsNamed(r.Tx)).ToList();
         _dates = all.GroupBy(r => Key(r.Tx)).ToDictionary(g => g.Key, g => g.Select(r => r.Tx.Date).Order().ToList());
         _tagRule = tagRule;
         // A month in which the user decided nothing may never have been looked at, so what the rules
@@ -108,7 +108,7 @@ internal sealed class Habits
 
     /// <summary>The user said what this row is, rather than leaving it to the rules.</summary>
     public static bool IsDecided(LedgerRow row) =>
-        row.IsSplit || row.IsUserCategory || (row.CategoryId is not null && (row.IsReviewed || (row.IsUserTag && row.Source != RowSource.Suggested)));
+        !row.IsPayingBack && (row.IsSplit || row.IsUserCategory || (row.CategoryId is not null && (row.IsReviewed || (row.IsUserTag && row.Source != RowSource.Suggested))));
 
     private static (string, bool, string) Key(Transaction tx) => (Merchant.Key(tx), tx.Amount < 0, tx.Currency);
 
