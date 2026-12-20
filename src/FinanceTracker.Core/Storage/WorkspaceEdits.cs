@@ -278,7 +278,7 @@ public sealed partial class Workspace
     public UndoStep SaveSearch(string name, RowSearch search)
     {
         var id = SavedSearches.FirstOrDefault(s => s.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id ?? Search + AppRule.NewId();
-        return Commit([Set(Setting, id, "value", new StoredSearch(name.Trim(), search with { Text = search.Text.Trim() }))]);
+        return Commit([Set(Setting, id, "value", new StoredSearch(name.Trim(), search with { Text = search.Text.Trim() }) { Unknown = Read<StoredSearch>(Setting, id, "value")?.Unknown })]);
     }
 
     public UndoStep DeleteSearch(string id) => Commit([Set<string>(Setting, id, "value", null)]);

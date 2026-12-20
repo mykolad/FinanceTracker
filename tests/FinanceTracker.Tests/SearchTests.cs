@@ -26,6 +26,7 @@ public class SearchTests
     [InlineData("quibble", "0")]
     [InlineData("roomu kohv", "1")]
     [InlineData("KOHVIK rõõ", "1")]
+    [InlineData("ro\u0303o\u0303mu", "1")]
     [InlineData("supermarket", "0 3")]
     [InlineData("eating restaurant", "1 3")]
     [InlineData("uncategorized", "2 4")]
@@ -120,6 +121,25 @@ public class SearchTests
         var search = System.Text.Json.JsonSerializer.Deserialize<RowSearch>("""{ "Text": "quibble", "weekday": "Monday" }""")!;
         Assert.True(search.NeedsNewerApp);
         Assert.Empty(search.Find(w).Hits);
+    }
+
+    [Fact]
+    public void A_bank_can_write_a_letter_and_its_mark_apart()
+    {
+        using var w = With(Tx(-1, "Ro\u0303o\u0303mu Kohvik"));
+        Assert.Equal("0", Found(w, new RowSearch { Text = "roomu" }));
+        Assert.Equal("0", Found(w, new RowSearch { Text = "Rõõmu" }));
+    }
+
+    [Fact]
+    public void What_a_newer_version_keeps_with_a_saved_search_stays_when_it_is_replaced()
+    {
+        using var store = new StateStore(":memory:");
+        using var w = new Workspace(store);
+        store.Write([(new Entry("setting", "search:x", "value"), """{"name":"Food","search":{"text":"a"},"color":"red"}""")]);
+        w.SaveSearch("Food", new RowSearch { Text = "b" });
+        Assert.Contains("\"color\":\"red\"", store.Get(new Entry("setting", "search:x", "value")));
+        Assert.Equal("b", w.SavedSearches.Single().Search.Text);
     }
 
     [Fact]

@@ -119,11 +119,9 @@ public sealed record RowSearch
     internal static string Fold(string text)
     {
         text = text.ToLowerInvariant();
-        return System.Text.Ascii.IsValid(text) ? text : string.Create(text.Length, text, (folded, from) =>
-        {
-            for (var i = 0; i < folded.Length; i++)
-                folded[i] = Plain.GetValueOrDefault(from[i], from[i]);
-        });
+        // A mark can also be a character of its own behind the letter.
+        return System.Text.Ascii.IsValid(text) ? text
+            : string.Concat(text.Where(c => CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark).Select(c => Plain.GetValueOrDefault(c, c)));
     }
 }
 

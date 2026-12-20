@@ -57,6 +57,9 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     // What the boxes stand for, in their order.
     private List<string?> _accounts = [], _tags = [], _events = [];
     private string? _categoryId;
+
+    // What a newer version of the app asks for in a search that was opened here. It goes when the user starts over.
+    private Dictionary<string, System.Text.Json.JsonElement>? _unknown;
     private bool _isFilling;
     private IReadOnlyList<SearchHit> _hits = [];
 
@@ -196,7 +199,7 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         Box.Text = search.Text;
         (_amountFrom.Text, _amountTo.Text) = (Shown(search.AmountFrom), Shown(search.AmountTo));
         (_from.Date, _to.Date) = (search.From is { } from ? SharingDialogs.Moment(from) : null, search.To is { } to ? SharingDialogs.Moment(to) : null);
-        _categoryId = search.CategoryId;
+        (_categoryId, _unknown) = (search.CategoryId, search.Unknown);
         FillChoices(search.Account, search.Tag, Data.Events.Resolve(search.EventId) ?? search.EventId);
         ShowCategory();
         _isFilling = false;
@@ -256,10 +259,13 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         CategoryId = _categoryId,
         Tag = _tags.ElementAtOrDefault(_tag.SelectedIndex),
         EventId = _events.ElementAtOrDefault(_event.SelectedIndex),
+        Unknown = _unknown,
     };
 
     private string? Problem(RowSearch search)
     {
+        if (search.NeedsNewerApp)
+            return "A newer version of the app made this search. Update the app on this PC to use it.";
         foreach (var box in new[] { _amountFrom, _amountTo })
         {
             if (box.Text.Trim() != "" && !Money.TryParse(box.Text, out _))
