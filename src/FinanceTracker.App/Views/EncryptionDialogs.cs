@@ -164,8 +164,8 @@ internal static class EncryptionDialogs
 
     private static async Task<bool> AskToEncryptAsync()
     {
-        var dialog = Sync.IsHeldEmpty
-            ? Ui.Dialog("Encrypt this folder?", Ui.Text("The folder is empty so far. If another PC of yours uses it already, cancel and wait until OneDrive has brought its files. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…")
+        var dialog = Sync.IsHeldUnknown
+            ? Ui.Dialog("Encrypt this folder?", Ui.Text("It isn't encrypted as far as this PC can see. If you encrypted it on another PC, cancel and wait until OneDrive has brought all its files. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…")
             : Ui.Dialog("Encrypt this folder too?", Ui.Text("The folder you used before is encrypted, and this one isn't. Nothing has been sent here yet. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…");
         dialog.SecondaryButtonText = "Go on without";
         switch (await Ui.ShowAsync(dialog))

@@ -48,9 +48,6 @@ public sealed class SyncFolder(StateStore store)
     /// <summary>Files from before the folder was encrypted, or from before it no longer was, are still there.</summary>
     public bool HasOldFiles => store.GetMeta(CleanupMeta) is not null;
 
-    /// <summary>Whether changes of another PC were ever taken in from this folder.</summary>
-    public bool HasReceived => store.AppliedFiles().Any(f => !f.StartsWith(DevicePrefix + store.DeviceId + "/", StringComparison.Ordinal));
-
     /// <summary>Encrypted, or readable again, but the files written anew for it aren't there yet.</summary>
     public bool IsSwitching => store.GetMeta(CleanupMeta) == "";
 
@@ -87,12 +84,12 @@ public sealed class SyncFolder(StateStore store)
     private SyncSeal? Saved(string name) => store.GetMeta(name) is { } saved ? JsonSerializer.Deserialize<SyncSeal>(saved, Json) : null;
 
     /// <summary>Starts syncing with a folder: everything here goes there, and the other way round.</summary>
-    /// <param name="asksWhenEmpty">There is data here already, so an empty folder isn't taken for a new one unasked: OneDrive can be about to show
-    /// that another PC encrypted it.</param>
-    public void Connect(string folder, bool asksWhenEmpty = false)
+    /// <param name="asks">Data that is here already doesn't go to a folder unasked that says nothing about encryption. Empty or with readable files, OneDrive
+    /// can be about to show that another PC encrypted it.</param>
+    public void Connect(string folder, bool asks = false)
     {
         Directory.CreateDirectory(folder);
-        var isEmpty = asksWhenEmpty && !Directory.EnumerateFiles(folder, SyncSeal.Pattern).Any() && !SyncJob.DataFiles(folder).Any();
+        var isUnknown = asks && store.HasOwnData;
         store.AtOnce(() =>
         {
             store.QueueEverything();
@@ -108,7 +105,7 @@ public sealed class SyncFolder(StateStore store)
                 Save(NextMeta, known.Next);
             }
             // The user chose another place and not to go without encryption, so that is asked first.
-            store.SetMeta(HoldMeta, IsEncrypted ? null : store.GetMeta(WasEncryptedMeta) is not null ? "1" : isEmpty && KnownFolders().GetValueOrDefault(NameOf(folder)) is null ? HoldEmpty : null);
+            store.SetMeta(HoldMeta, IsEncrypted ? null : store.GetMeta(WasEncryptedMeta) is not null ? "1" : isUnknown && Seal is null ? HoldUnknown : null);
         });
     }
 
@@ -123,12 +120,12 @@ public sealed class SyncFolder(StateStore store)
         });
     }
 
-    private const string HoldEmpty = "empty";
+    private const string HoldUnknown = "unknown";
 
-    /// <summary>It is held for being empty, and not for the folder before it.</summary>
-    public bool IsHeldEmpty => IsHeld && store.GetMeta(HoldMeta) == HoldEmpty;
+    /// <summary>It is held as it says nothing about encryption so far, and not for the folder before it.</summary>
+    public bool IsHeldUnknown => IsHeld && store.GetMeta(HoldMeta) == HoldUnknown;
 
-    /// <summary>The folder before this one was encrypted and this one isn't, or this one is empty as far as can be seen. Nothing is sent until the
+    /// <summary>The folder before this one was encrypted and this one isn't, or it isn't known yet whether this one is. Nothing is sent until the
     /// user encrypts it, or says that it may be readable.</summary>
     public bool IsHeld => store.GetMeta(HoldMeta) is not null && !IsEncrypted;
 
@@ -147,7 +144,7 @@ public sealed class SyncFolder(StateStore store)
         if (Path is not null)
             {
             // Also where this PC never had the key, or saw no more than a first sign of it.
-            var isEncrypted = IsEncrypted || (IsHeld && !IsHeldEmpty) || Unclear.Count > 0 || Next?.Key is not null || (LastKey is { } seen && seen.IsAfter(Seal));
+            var isEncrypted = IsEncrypted || (IsHeld && !IsHeldUnknown) || Unclear.Count > 0 || Next?.Key is not null || (LastKey is { } seen && seen.IsAfter(Seal));
             store.SetMeta(WasEncryptedMeta, isEncrypted ? "1" : null);
         }
         store.SetMeta(SealMeta, null);
@@ -339,7 +336,7 @@ public sealed class SyncFolder(StateStore store)
             return null;
         var (last, changes) = store.ReadOutbox();
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
-        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldEmpty = IsHeldEmpty };
+        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown };
     }
 
     /// <summary>Takes in what the job read, once it has run.</summary>
@@ -392,7 +389,8 @@ public sealed class SyncFolder(StateStore store)
                 Switch(seal);
             }
         }
-        if (job.IsKnownReadable && IsHeldEmpty)
+        // A note settles it, also one that says "readable".
+        if (IsHeldUnknown && Seal is not null)
             SendReadable();
         if (Next is { } next && (!next.IsAfter(Seal) || (job.IsNextOver && next == job.Next)))
             Save(NextMeta, null);
@@ -511,10 +509,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     /// <summary>As <see cref="SyncFolder.IsHeld"/>.</summary>
     internal bool IsHeld { get; init; }
-    internal bool IsHeldEmpty { get; init; }
-
-    /// <summary>It looked empty at first, and now there are readable files of another PC.</summary>
-    internal bool IsKnownReadable { get; private set; }
+    internal bool IsHeldUnknown { get; init; }
 
     /// <summary>For tests: what happens in the folder while this one is at work.</summary>
     internal Action? Received { get; set; }
@@ -557,8 +552,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             // Without knowing whether it is encrypted, nothing may go there.
             return;
         }
-        IsKnownReadable = IsHeldEmpty && !IsLocked && Files.Any(f => f.KeyId is null);
-        var isHeld = IsHeld && Seal?.Key is null && !IsKnownReadable;
+        var isHeld = IsHeld && Seal?.Key is null && !(IsHeldUnknown && Seal is not null);
         if (!IsLocked && isHeld)
             Waiting ??= "Nothing is sent to the sync folder until you say whether to encrypt it. Settings asks you about it.";
         if (IsLocked || IsReadOnly || isHeld)
@@ -880,9 +874,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         // Not while one of those that replace them is out of sight or in pieces.
         foreach (var file in newFiles.Select(n => Path.Combine(folder, n)))
         {
-            if (File.Exists(file) && TryRead(file, out _) is not null)
+            // Nobody looks for it behind a link.
+            var isThere = File.Exists(file) && IsHere(Path.GetDirectoryName(file)!);
+            if (isThere && TryRead(file, out _) is not null)
                 continue;
-            IsNewFileGone = !File.Exists(file);
+            IsNewFileGone = !isThere;
             return;
         }
         var isAnyLeft = false;

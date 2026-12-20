@@ -926,7 +926,6 @@ public sealed class SyncEncryptionTests : IDisposable
     public void An_old_file_that_is_only_partly_back_is_left_until_all_of_it_is_there()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));
-        Assert.False(a.Sync.HasReceived);
         Sync(a);
         var old = Files.Single();
         var text = File.ReadAllText(old);
@@ -937,13 +936,10 @@ public sealed class SyncEncryptionTests : IDisposable
         File.WriteAllText(old, text);
         LetTimePass(a);
         Assert.False(File.Exists(old) || a.Sync.HasOldFiles);
-        Assert.False(a.Sync.HasReceived);
         using var b = Pc();
         Sync(b);
-        Assert.False(b.Sync.HasReceived);
         Unlock(b);
         Sync(b);
-        Assert.True(b.Sync.HasReceived);
     }
 
     [Fact]
@@ -978,26 +974,39 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
-    public void A_folder_that_looks_empty_is_not_taken_for_a_readable_one_unasked()
+    public void A_folder_that_says_nothing_about_encryption_is_not_taken_for_a_readable_one_unasked()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));
         using var b = Pc(Tx(-20, "ZORBLE", account: "Other"));
         var shared = Path.Combine(_folder, "shared");
-        a.Sync.Connect(shared, asksWhenEmpty: true);
+        a.Sync.Connect(shared, asks: true);
         Assert.Contains("Settings asks", Sync(a));
-        Assert.True(a.Sync.IsHeldEmpty);
+        Assert.True(a.Sync.IsHeldUnknown);
         Assert.DoesNotContain("QUIBBLE", AllText);
-        // It was another PC's, and readable.
+        // Readable files can be from before another PC encrypted it.
         b.Sync.Connect(shared);
         Sync(b);
+        Assert.Contains("Settings asks", Sync(a));
+        Assert.DoesNotContain("QUIBBLE", AllText);
+        a.Sync.SendReadable();
         Assert.Null(Sync(a));
-        Assert.False(a.Sync.IsHeld);
         Assert.Contains("QUIBBLE", AllText);
+
+        // A note settles it, also one that says "readable".
+        using var d = Pc(Tx(-40, "GRUMBLE", account: "Fourth"));
+        Encrypt(b);
+        Assert.True(b.Sync.StopEncrypting());
+        LetTimePass(b);
+        d.Sync.Connect(shared, asks: true);
+        var before = Files.Length;
+        Assert.Null(Sync(d));
+        Assert.False(d.Sync.IsHeld);
+        Assert.True(Files.Length > before);
 
         // And one that was encrypted.
         var other = Path.Combine(_folder, "other");
         using var c = Pc(Tx(-30, "WIMBLE", account: "Third"));
-        c.Sync.Connect(other, asksWhenEmpty: true);
+        c.Sync.Connect(other, asks: true);
         Sync(c);
         a.Sync.Connect(other);
         Encrypt(a);
@@ -1061,6 +1070,29 @@ public sealed class SyncEncryptionTests : IDisposable
         b.Sync.Connect(Path.Combine(_folder, "other"));
         Assert.Contains("Settings asks", Sync(b));
         Assert.DoesNotContain("ZORBLE", AllText);
+    }
+
+    [Fact]
+    public void New_files_behind_a_link_do_not_count_as_there()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        b.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Sync(b, a);
+        var others = Files.Single(f => !File.ReadAllText(f).Contains("QUIBBLE", StringComparison.Ordinal));
+        Encrypt(a);
+        Sync(a);
+        var own = Path.GetDirectoryName(Files.First(f => SyncEncryption.HeadOf(File.ReadLines(f).First()) is not null))!;
+        var moved = Directory.CreateTempSubdirectory("ft-elsewhere").FullName;
+        Directory.Delete(moved);
+        Directory.Move(own, moved);
+        Link(own, moved);
+        LetTimePass(a);
+        Assert.True(File.Exists(others));
+        Directory.Delete(own);
+        Directory.Delete(moved, true);
+        LetTimePass(a);
+        Assert.False(File.Exists(others));
     }
 
     [Fact]

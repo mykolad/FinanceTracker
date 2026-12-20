@@ -152,7 +152,8 @@ file has two writers.
 the folder, `encryption-*.json`, says with which key, and the one with the highest number counts. Rules that keep it safe: a PC that can't open the
 folder, or finds encrypted files without the note, writes nothing there. Files that are readable again need proof from somebody
 who has the key. Without that the user is asked. What was seen in the folder still counts when OneDrive shows it no longer
-(`syncAhead`), and a file that isn't there in full is never taken for an old one. Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
+(`syncAhead`), and a file that isn't there in full is never taken for an old one. Data that is here already goes
+to a folder with no note about encryption only after the user was asked (`SyncFolder.IsHeld`). Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
 for the account. The database itself isn't encrypted. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
 
