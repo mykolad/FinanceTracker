@@ -1010,6 +1010,60 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void A_change_in_a_damaged_file_is_written_again_before_that_file_goes()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var (old, text) = (Files.Single(), File.ReadAllText(Files.Single()));
+        Encrypt(a);
+        LetTimePass(a);
+        var snapshot = Files.Single();
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Sync(a);
+        var edit = Files.Single(f => f != snapshot);
+        File.WriteAllText(edit, File.ReadAllText(edit)[..^20]);
+        File.SetLastWriteTimeUtc(edit, DateTime.UtcNow.AddHours(-2));
+        // Starts the cleanup again.
+        File.WriteAllText(old, text);
+        for (var i = 0; i < 4; i++)
+            LetTimePass(a);
+        Assert.False(File.Exists(edit) || File.Exists(old));
+        using var b = Pc();
+        Sync(b);
+        Unlock(b);
+        Assert.Null(Sync(b));
+        Assert.Equal(TestWorkspace.Takeaway, b.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void A_half_written_note_goes_too()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        LetTimePass(a);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        var half = note + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.Copy(note, half);
+        File.SetLastWriteTimeUtc(half, DateTime.UtcNow.AddHours(-1));
+        LetTimePass(a);
+        Assert.False(File.Exists(half) || a.Sync.HasOldFiles);
+        Assert.True(File.Exists(note));
+    }
+
+    [Fact]
+    public void A_PC_that_never_had_the_key_asks_too_before_it_goes_to_another_folder()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc(Tx(-20, "ZORBLE", account: "Other"));
+        Encrypt(a);
+        Sync(a);
+        Assert.Contains("passphrase", Sync(b));
+        b.Sync.Connect(Path.Combine(_folder, "other"));
+        Assert.Contains("Settings asks", Sync(b));
+        Assert.DoesNotContain("ZORBLE", AllText);
+    }
+
+    [Fact]
     public void What_waits_goes_out_under_the_new_key_only()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));

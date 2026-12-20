@@ -22,7 +22,7 @@ public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting)
 /// </summary>
 public sealed class SyncFolder(StateStore store)
 {
-    private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CleanupMeta = "syncCleanup";
+    private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CoveredMeta = "syncCovered", CleanupMeta = "syncCleanup";
     private const string DevicePrefix = "device-";
 
     /// <summary>How long the new files are there before the old ones go, so that OneDrive has had time to send them.</summary>
@@ -69,6 +69,9 @@ public sealed class SyncFolder(StateStore store)
 
     // What this PC wrote since the last change of the encryption. The old files may only go while these are there.
     private List<string> NewFiles => store.GetMeta(NewFilesMeta) is { } saved ? JsonSerializer.Deserialize<List<string>>(saved, Json)! : [];
+
+    // Damaged files of this PC whose changes are in what it wrote later.
+    private List<string> Covered => store.GetMeta(CoveredMeta) is { } saved ? JsonSerializer.Deserialize<List<string>>(saved, Json)! : [];
 
     // The last key that was seen there, whether this PC has it or not. Stored apart from the rest, as a note that says "readable again" has to be
     // proven with it, also when OneDrive doesn't show the other note any more.
@@ -142,13 +145,18 @@ public sealed class SyncFolder(StateStore store)
             store.SetMeta(FoldersMeta, JsonSerializer.Serialize(known, Json));
         }
         if (Path is not null)
-            store.SetMeta(WasEncryptedMeta, IsEncrypted || IsHeld ? "1" : null);
+            {
+            // Also where this PC never had the key, or saw no more than a first sign of it.
+            var isEncrypted = IsEncrypted || (IsHeld && !IsHeldEmpty) || Unclear.Count > 0 || Next?.Key is not null || (LastKey is { } seen && seen.IsAfter(Seal));
+            store.SetMeta(WasEncryptedMeta, isEncrypted ? "1" : null);
+        }
         store.SetMeta(SealMeta, null);
         store.SetMeta(AheadMeta, null);
         store.SetMeta(LastKeyMeta, null);
         SaveUnclear(null);
         Save(NextMeta, null);
         store.SetMeta(NewFilesMeta, null);
+        store.SetMeta(CoveredMeta, null);
         store.SetMeta(CleanupMeta, null);
         Locked = null;
         _headOfFile = [];
@@ -331,7 +339,7 @@ public sealed class SyncFolder(StateStore store)
             return null;
         var (last, changes) = store.ReadOutbox();
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
-        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldEmpty = IsHeldEmpty };
+        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldEmpty = IsHeldEmpty };
     }
 
     /// <summary>Takes in what the job read, once it has run.</summary>
@@ -392,6 +400,7 @@ public sealed class SyncFolder(StateStore store)
         {
             store.AtOnce(() =>
             {
+                store.SetMeta(CoveredMeta, JsonSerializer.Serialize(job.Damaged, Json));
                 store.QueueEverything(isSameFolder: true);
                 store.SetMeta(NewFilesMeta, null);
                 store.SetMeta(CleanupMeta, "");
@@ -453,7 +462,7 @@ public sealed class SealJob(string folder, SyncSeal? seal, SyncSeal? ahead, IRea
 /// can run in the background: reading a file OneDrive hasn't downloaded yet can take a while.
 /// </summary>
 public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> applied, IReadOnlyList<Change> outbox, long lastNumber,
-    SyncSeal? lastSeal, SyncSeal? ahead, SyncSeal? lastKey, HashSet<string> unclear, SyncSeal? next, IReadOnlyList<string> newFiles, IReadOnlyDictionary<string, SyncKey> keys, bool isTimeToClean, Dictionary<string, SyncEncryption.Head?> headOfFile)
+    SyncSeal? lastSeal, SyncSeal? ahead, SyncSeal? lastKey, HashSet<string> unclear, SyncSeal? next, IReadOnlyList<string> newFiles, IReadOnlyList<string> covered, IReadOnlyDictionary<string, SyncKey> keys, bool isTimeToClean, Dictionary<string, SyncEncryption.Head?> headOfFile)
 {
     private const string DevicePrefix = "device-";
 
@@ -517,8 +526,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     internal bool IsClean { get; private set; }
     internal bool HasCleaned { get; private set; }
 
-    /// <summary>One of the files that replace the old ones isn't there any more, so all of it has to be written again.</summary>
+    /// <summary>One of this PC's files isn't there any more, or is damaged, so all of it has to be written again.</summary>
     internal bool IsNewFileGone { get; private set; }
+
+    /// <summary>Those of this PC that stay damaged.</summary>
+    internal List<string> Damaged { get; } = [];
     internal string? Waiting { get; private set; }
 
     public void Run()
@@ -603,8 +615,23 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     {
         var path = Path.Combine(folder, seal.FileName);
         var written = $"{path}.{Guid.NewGuid():N}.tmp";
-        File.WriteAllText(written, JsonSerializer.Serialize(seal, Json));
-        File.Move(written, path, overwrite: true);
+        try
+        {
+            File.WriteAllText(written, JsonSerializer.Serialize(seal, Json));
+            File.Move(written, path, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(written);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The cleanup finds it.
+            }
+            throw;
+        }
     }
 
     private void FindSeal()
@@ -724,7 +751,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         }
     }
 
-    private IEnumerable<string> HalfWritten() => DeviceFolders(folder).SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl.tmp"));
+    private IEnumerable<string> HalfWritten() => DeviceFolders(folder).SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl.tmp")).Concat(Directory.EnumerateFiles(folder, SyncSeal.Pattern + ".*.tmp"));
 
     private static bool IsAbandoned(string file) => DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > SyncFolder.CleanupDelay;
 
@@ -842,13 +869,20 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private void Clean()
     {
         HasCleaned = true;
+        // One of this PC's own that stays in pieces would have the others wait for the rest for good. What is in it can be newer than all that
+        // was written again, so that is done once more before it goes.
+        Damaged.AddRange(applied.Where(n => n.StartsWith(ownName + "/", StringComparison.Ordinal)).Where(n => IsDamaged(Path.Combine(folder, n))));
+        if (Damaged.Except(covered).Any())
+        {
+            IsNewFileGone = true;
+            return;
+        }
         // Not while one of those that replace them is out of sight or in pieces.
         foreach (var file in newFiles.Select(n => Path.Combine(folder, n)))
         {
             if (File.Exists(file) && TryRead(file, out _) is not null)
                 continue;
-            // One in pieces gets an hour to be whole again.
-            IsNewFileGone = !File.Exists(file) || IsDamaged(file);
+            IsNewFileGone = !File.Exists(file);
             return;
         }
         var isAnyLeft = false;
@@ -856,12 +890,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         {
             var name = NameOf(file);
             var isKnown = TryHeadOf(name, file, out var head);
-            // Of this PC's own, all is in the new files. The others would wait for the rest of a damaged one for good.
-            var isOwnDamaged = applied.Contains(name) && name.StartsWith(ownName + "/", StringComparison.Ordinal) && TryRead(file, out _) is null && IsDamaged(file) && (head is null || keys.ContainsKey(head.Key));
-            if (isKnown && head?.Key == Seal?.Key && !isOwnDamaged)
+            var isCovered = Damaged.Contains(name);
+            if (isKnown && head?.Key == Seal?.Key && !isCovered)
                 continue;
             // Read in full once more: OneDrive can be in the middle of bringing it back, and then it may hold more than it does now.
-            if (isOwnDamaged || (isKnown && applied.Contains(name) && TryRead(file, out _) is not null))
+            if (isCovered || (isKnown && applied.Contains(name) && TryRead(file, out _) is not null))
                 File.Delete(file);
             else
                 isAnyLeft = true;
@@ -885,7 +918,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         IsClean = true;
     }
 
-    private static bool IsDamaged(string file) => DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromHours(1);
+    // Not one whose key is gone, as nobody can tell then. And it gets an hour to be whole again.
+    private bool IsDamaged(string file) => File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromHours(1)
+        && TryRead(file, out var head) is null && (head is null || keys.ContainsKey(head.Key));
 
     private sealed record EndMark(int? End);
 }
