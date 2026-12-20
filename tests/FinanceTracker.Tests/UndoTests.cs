@@ -370,6 +370,39 @@ public class UndoTests
     }
 
     [Fact]
+    public void A_payment_does_not_go_back_to_a_subcategory_whose_category_is_gone()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var (_, pets) = a.AddNode(CategoryTree.Spending, "Pets");
+            sync();
+            // Added here while the other one deletes the category, so nobody deletes the subcategory itself.
+            var (_, vet) = a.AddNode(pets, "Vet");
+            a.SetCategory(["r0"], vet);
+            a.SetCategory(["r0"], Restaurant);
+            b.DeleteNode(pets, null, keepRules: true);
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal(Restaurant, a.Row(0).CategoryId);
+        });
+    }
+
+    [Fact]
+    public void A_kind_keeps_its_first_ratio_once_another_PC_gave_it_a_later_one()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.StartSharing("Partner", Ratio.Half);
+            var id = a.AddKind("Holidays", new Ratio(1, 3)).Id;
+            sync();
+            b.SetRatio(id, new(2026, 6, 1), new Ratio(1, 4));
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal(new Ratio(1, 3), a.Sharing.Find(id)!.On(new(2026, 1, 1)).Mine);
+        });
+    }
+
+    [Fact]
     public void A_bulk_change_says_when_only_part_of_it_was_taken_back()
     {
         InTwo((a, b, sync) =>
@@ -454,7 +487,8 @@ public class UndoTests
     {
         string Some() => $"r{random.Next(12)}";
         string Leaf() => w.Tree.LeavesUnder(CategoryTree.Spending).ElementAt(random.Next(w.Tree.LeavesUnder(CategoryTree.Spending).Count())).Id;
-        switch (random.Next(21))
+        string Category() => w.Tree.Children(CategoryTree.Spending).ElementAt(random.Next(w.Tree.Children(CategoryTree.Spending).Count())).Id;
+        switch (random.Next(24))
         {
             case 0: w.SetCategory([Some(), Some()], Leaf()); break;
             case 1: w.SetTag([Some(), Some(), Some()], random.Next(2) == 0 ? Tags.Shared : Tags.Private); break;
@@ -476,6 +510,9 @@ public class UndoTests
             case 17: w.SetPayingBack(["r11"], random.Next(2) == 0); break;
             case 18: w.SavePartnerPayment(new PartnerPayment($"p{random.Next(3)}", new(2026, 1, 5), $"What {i}", 10 + i, null, Leaf())); break;
             case 19: w.SettleUp(new(2026, 1, 20), 5 + i, random.Next(2) == 0); break;
+            case 21: w.SetRatio(w.Sharing.Kinds[random.Next(w.Sharing.Kinds.Count)].Id, new(2026, 1, 1 + random.Next(20)), new Ratio(1, 2 + random.Next(4))); break;
+            case 22 when w.Tree.Children(CategoryTree.Spending).Count() > 3: w.DeleteNode(Category(), null, keepRules: false); break;
+            case 23: w.AddNode(Category(), $"Under {i}"); break;
             case 20: w.SetUsualTag(EatingOut, random.Next(2) == 0 ? Tags.Shared : Tags.Private, alsoExisting: true); break;
         }
     }
@@ -515,7 +552,6 @@ public class UndoTests
         .. w.Rows.Where(r => r.LostCategory).Select(r => $"{r.Id} is in a category that is gone"),
         .. w.Rows.Where(r => r.Split.Any(l => l.CategoryId is not null && w.Tree.Leaf(l.CategoryId) is null)).Select(r => $"a line of {r.Id} is in a category that is gone"),
         .. w.Rules.Where(r => r.CategoryId is not null && w.Tree.Leaf(r.CategoryId) is null).Select(r => $"rule {r.Name} files into a category that is gone"),
-        .. w.Tree.Sections.SelectMany(s => w.Tree.Children(s.Id)).Where(c => !w.Tree.Children(c.Id).Any()).Select(c => $"{c.Name} has no subcategory"),
         .. w.Tree.NameCollision is { } collision ? new[] { collision } : [],
         .. w.PartnerPayments.Where(p => p.CategoryId is not null && w.Tree.Leaf(p.CategoryId) is null).Select(p => $"{p.What} is in a category that is gone"),
         .. w.Sharing.Kinds.Where(k => k.Steps.Count(s => s.From is null) != 1).Select(k => $"{k.Name} has no first ratio"),

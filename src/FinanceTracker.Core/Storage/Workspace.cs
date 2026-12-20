@@ -416,7 +416,7 @@ public sealed partial class Workspace : IDisposable
     private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false)
     {
         var undo = new UndoStep();
-        undo.Nodes.UnionWith(_nodes.Keys);
+        undo.Nodes.UnionWith(_nodes.Keys.Where(id => Tree.SelfAndAncestors(id).Any(n => CategoryTree.IsSection(n.Id))));
         var changes = new List<(Entry Entry, string? Value)>();
         // The last write to an entry is the one that counts.
         foreach (var (entry, value) in writes.GroupBy(w => w.Entry).Select(g => g.Last()))
@@ -565,7 +565,9 @@ public sealed partial class Workspace : IDisposable
             }
         }
         // What was filed under one that won't be there goes on being where it is now. One that was missing before the change already is another matter.
-        var gone = step.Nodes.Where(id => !IsThere(id)).ToHashSet();
+        // Nor is one there whose category above it is gone.
+        bool IsInTree(string id, int depth = 0) => CategoryTree.IsSection(id) || (depth < 5 && IsThere(id) && Text(Node, id, "parent") is { } above && IsInTree(above, depth + 1));
+        var gone = step.Nodes.Where(id => !IsInTree(id)).ToHashSet();
         if (gone.Count > 0)
         {
             bool IsGone(string? id) => id is not null && gone.Contains(id);
@@ -619,6 +621,8 @@ public sealed partial class Workspace : IDisposable
         [
             .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.Kind).Append(a.Kind)), .. _store.Ids(Paid).Select(id => Read<string>(Paid, id, "kind")),
             .. _events.Values.Where(e => !events.Contains(e.Id)).Select(e => e.Kind), .. _nodes.Values.Where(n => !nodes.Contains(n.Id)).Select(n => n.Kind), GetSetting("usualKind"),
+            // Without its first one, a later ratio would count from the beginning.
+            .. _store.Ids(Step).Where(id => !Made(Step, "mine").Contains(id) && Read<bool?>(Step, id, Deleted) != true).Select(id => Read<string>(Step, id, "kind")),
         ];
         var used = referred.OfType<string>().Where(id => nodes.Contains(id) || events.Contains(id)).Concat(shared.OfType<string>().Where(kinds.Contains)).ToHashSet();
         // A category stays with what it was made with: a subcategory needs the one above it, and that one needs something in it.
