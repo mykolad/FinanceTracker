@@ -166,6 +166,7 @@ internal static class CategoryPicker
         save.Click += (_, _) =>
         {
             var (undo, id) = AppServices.Workspace.AddNode(parents[under.SelectedIndex].Id, name.Text);
+            AppServices.Workspace.Describe(undo, $"Added the category {name.Text.Trim()}");
             added(id, undo);
         };
         Check();

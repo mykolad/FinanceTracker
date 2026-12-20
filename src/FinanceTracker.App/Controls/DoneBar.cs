@@ -27,14 +27,27 @@ public sealed partial class DoneBar : UserControl
         _undo.Click += (_, _) => Undo();
         _undoInLine.Click += (_, _) => Undo();
         _next.Click += (_, _) => _then?.Invoke();
+        Loaded += (_, _) =>
+        {
+            AppServices.Workspace.Undone -= OnUndone;
+            AppServices.Workspace.Undone += OnUndone;
+        };
+        Unloaded += (_, _) => AppServices.Workspace.Undone -= OnUndone;
     }
 
     private void Undo()
     {
-        var (step, after) = (_step, _afterUndo);
-        Close();
-        if (step is not null)
+        if (_step is { } step)
             AppServices.Workspace.Undo(step);
+    }
+
+    // By the button here or the one at the top of the window.
+    private void OnUndone(UndoStep step)
+    {
+        if (step != _step)
+            return;
+        var after = _afterUndo;
+        Close();
         after?.Invoke();
     }
 
@@ -44,6 +57,7 @@ public sealed partial class DoneBar : UserControl
     {
         (_step, _then, _afterUndo) = (undo, next?.Run, afterUndo);
         _bar.Message = text;
+        AppServices.Workspace.Describe(undo, text);
         _next.Content = next?.Label;
         _bar.ActionButton = next is null ? _undoInLine : null;
         _bar.Content = next is null ? null : _buttons;

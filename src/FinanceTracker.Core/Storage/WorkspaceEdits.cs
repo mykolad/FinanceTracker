@@ -366,7 +366,7 @@ public sealed partial class Workspace
     public UndoStep KeepApart(SameServiceHint hint) => Commit([Set(Setting, ApartId(hint.Old.Key, hint.New.Key), "value", "yes")]);
 
     public UndoStep SetSuggestions(IEnumerable<(string RowId, Suggestion Suggestion)> suggestions) =>
-        Commit(suggestions.Select(s => Set(Assign, s.RowId, "suggestion", s.Suggestion)));
+        CommitQuietly(suggestions.Select(s => Set(Assign, s.RowId, "suggestion", s.Suggestion)));
 
     // ----------------------------------------------------------------- rules
 
@@ -556,12 +556,12 @@ public sealed partial class Workspace
     // --------------------------------------------------------------- imports
 
     public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions) =>
-        Commit(transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
+        CommitQuietly(transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
             .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList());
 
     private static string KindOf(Transaction t) => t.IsBrief ? BriefTx : Tx;
 
-    public UndoStep SaveFormat(string id, CsvFormat format) => Commit([Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)]);
+    public UndoStep SaveFormat(string id, CsvFormat format) => CommitQuietly([Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)]);
 
     public UndoStep DeleteFormat(string id) => Commit([Delete(Format, id)]);
 

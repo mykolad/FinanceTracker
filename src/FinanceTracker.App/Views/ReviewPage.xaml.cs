@@ -45,8 +45,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         InitializeComponent();
         List.ItemsSource = _shown;
-        AppServices.Workspace.Changed += OnDataChanged;
-        Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
+        Data.Changed += OnDataChanged;
+        Data.Undone += OnUndone;
+        Unloaded += (_, _) =>
+        {
+            Data.Changed -= OnDataChanged;
+            Data.Undone -= OnUndone;
+        };
     }
 
     public ReviewLayout Layout { get; } = new();
@@ -743,12 +748,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (isMixed)
         {
             row.Ask($"Do the same with {(similar.Count == 1 ? "1 row" : $"{similar.Count:N0} rows")} of {name} with a similar amount?",
-                $"{done} {name} goes different ways, so only similar amounts are offered: {others}.", $"Apply to {(similar.Count == 1 ? "that row" : $"those {similar.Count:N0} rows")}", similar, false, isTagOnly, change);
+                $"{done} {name} goes different ways, so only similar amounts are offered: {others}.", $"Apply to {(similar.Count == 1 ? "that row" : $"those {similar.Count:N0} rows")}", similar, false, isTagOnly, change, done);
             return;
         }
         row.Ask(isTagOnly ? $"Mark every {name} payment as {filed.Tag}?" : $"Use this category for every {name} payment?",
             $"{done} {(similar.Count == 0 ? $"New {name} payments will get {(isTagOnly ? "the same tag" : "this category")} too." : $"That changes {others}. New {name} payments will get it too.")}",
-            $"Apply to all {name} payments", similar, true, isTagOnly, change);
+            $"Apply to all {name} payments", similar, true, isTagOnly, change, done);
     }
 
     private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
@@ -815,11 +820,15 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnUndo(object sender, RoutedEventArgs e)
     {
-        var row = RowOf(sender);
-        if (row.LastChange is not { } change)
-            return;
-        row.ClearInfo();
-        Data.Undo(change);
+        if (RowOf(sender).LastChange is { } change)
+            Data.Undo(change);
+    }
+
+    // By the button under the row or the one at the top of the window.
+    private void OnUndone(UndoStep step)
+    {
+        foreach (var row in _shown.Where(r => r.LastChange == step))
+            row.ClearInfo();
     }
 
     private void OnOpenInRules(object sender, RoutedEventArgs e) =>
@@ -923,8 +932,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private async Task SplitAsync(ReviewRow row)
     {
         _changed.Add(row.Id);
-        if (await RowDialogs.SplitAsync(row.Row))
-            row.ClearInfo();
+        if (await RowDialogs.SplitAsync(row.Row) is not { } done)
+            return;
+        if (_shown.Contains(row))
+            row.Say(done.Text, done.Undo);
+        else
+            TellAbove($"'{row.Description}': {done.Text}", done.Undo);
     }
 
     // -------------------------------------------------------------------- the foot

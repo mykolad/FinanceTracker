@@ -49,7 +49,12 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     {
         InitializeComponent();
         AppServices.Workspace.Changed += OnDataChanged;
-        Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
+        Data.Undone += OnUndone;
+        Unloaded += (_, _) =>
+        {
+            Data.Changed -= OnDataChanged;
+            Data.Undone -= OnUndone;
+        };
         foreach (var bar in new[] { AskBar, TaggedBar })
             bar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => bar.Visibility = Ui.Show(bar.IsOpen));
         AskBar.Visibility = TaggedBar.Visibility = Visibility.Collapsed;
@@ -238,6 +243,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         var kind = Data.Sharing.Kinds[KindBox.SelectedIndex];
         _undoTag = Data.SetCategoryKind(_selectedId, KindBox.SelectedIndex == 0 ? null : kind.Id);
         TaggedBar.Message = $"Shared payments of {Selected.Name} are {kind.Name} now, except where you picked another kind.";
+        Data.Describe(_undoTag, TaggedBar.Message);
         TaggedBar.IsOpen = true;
         ShowDetails();
     }
@@ -295,16 +301,24 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         _undoTag = change();
         var changed = Data.RowsUnder(_selectedId).Count(r => before.GetValueOrDefault(r.Id) != r.Tag);
         TaggedBar.Message = message + (changed == 0 ? "" : $" That changed {Ui.Transactions(changed)}.");
+        Data.Describe(_undoTag, message);
         TaggedBar.IsOpen = true;
         ShowDetails();
     }
 
     private void OnUndoTag(object sender, RoutedEventArgs e)
     {
-        TaggedBar.IsOpen = false;
         if (_undoTag is { } undo)
             Data.Undo(undo);
-        _undoTag = null;
+    }
+
+    // By the buttons here or the one at the top of the window.
+    private void OnUndone(UndoStep step)
+    {
+        if (step == _undoTag)
+            (_undoTag, TaggedBar.IsOpen) = (null, false);
+        if (step == _undo)
+            (_undo, DoneBar.IsOpen) = (null, false);
     }
 
     // ---------------------------------------------------------------------- edits
@@ -313,21 +327,21 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     {
         _undo = undo;
         DoneBar.Message = message;
+        Data.Describe(undo, message);
         DoneBar.IsOpen = true;
     }
 
     private void OnUndo(object sender, RoutedEventArgs e)
     {
-        DoneBar.IsOpen = false;
         if (_undo is { } undo)
             Data.Undo(undo);
-        _undo = null;
     }
 
     private async void OnAdd(object sender, RoutedEventArgs e)
     {
-        if (await CategoryDialogs.AddAsync(underId: _selectedId) is not { } id)
+        if (await CategoryDialogs.AddAsync(underId: _selectedId) is not var (id, undo))
             return;
+        Done($"Added {Data.Tree.ShortPath(id)}.", undo);
         _collapsed.ExceptWith(Data.Tree.SelfAndAncestors(id).Select(n => n.Id));
         _selectedId = id;
         _asked = null;
@@ -337,7 +351,11 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         Refresh();
     }
 
-    private async void OnRename(object sender, RoutedEventArgs e) => await CategoryDialogs.RenameAsync(Selected);
+    private async void OnRename(object sender, RoutedEventArgs e)
+    {
+        if (await CategoryDialogs.RenameAsync(Selected) is var (message, undo))
+            Done(message, undo);
+    }
 
     private async void OnMerge(object sender, RoutedEventArgs e) => await RunAsync(CategoryDialogs.MergeAsync);
 
@@ -368,8 +386,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         {
             var index = ((CategoryItem)args.NewParentItem!).Children.ToList().FindIndex(c => c.Node.Id == item.Node.Id);
             var undo = Data.MoveNode(item.Node.Id, parent.Id, Math.Max(0, index));
-            if (parent.Id != item.Node.ParentId)
-                Done($"Moved '{item.Name}' to {tree.Path(parent.Id)}.", undo);
+            if (!undo.IsEmpty)
+                Done(parent.Id != item.Node.ParentId ? $"Moved '{item.Name}' to {tree.Path(parent.Id)}." : $"Moved '{item.Name}' within {tree.Path(parent.Id)}.", undo);
         }
         // Once the drag is over: the tree can't be refilled from inside its own event.
         DispatcherQueue.TryEnqueue(Refresh);

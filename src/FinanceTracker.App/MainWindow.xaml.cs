@@ -1,6 +1,7 @@
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.App.Views;
+using FinanceTracker.Storage;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -53,6 +54,8 @@ public sealed partial class MainWindow : Window
         AppServices.Sync.StatusChanged += (_, _) => ShowSyncStatus();
         AppServices.Workspace.Changed += (_, _) => ShowOwes();
         ShowOwes();
+        AppServices.Workspace.LastChangeChanged += (_, _) => ShowUndo();
+        UndoneBar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => UndoneBar.Visibility = Ui.Show(UndoneBar.IsOpen));
         // Also when the user turns to another app: a shutdown or an update doesn't always let this one close by itself.
         Activated += (_, e) =>
         {
@@ -79,6 +82,8 @@ public sealed partial class MainWindow : Window
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerPressed), handledEventsToo: true);
         AddKey(Windows.System.VirtualKey.Left, GoBack);
         AddKey(Windows.System.VirtualKey.Right, GoForward);
+        AddUndoKey();
+        ShowUndo();
 #if DEBUG
         DebugCapture.Start(this, RootGrid);
 #endif
@@ -96,6 +101,7 @@ public sealed partial class MainWindow : Window
         FirstRunFrame.Visibility = Visibility.Collapsed;
         FirstRunFrame.Content = null;
         Nav.Visibility = Visibility.Visible;
+        ShowUndo();
         Go("import");
     }
 
@@ -138,6 +144,78 @@ public sealed partial class MainWindow : Window
         };
         RootGrid.KeyboardAccelerators.Add(accelerator);
     }
+
+    // ------------------------------------------------------------------------ undo
+
+    private IReadOnlyList<string> _undoneRows = [];
+
+    private void AddUndoKey()
+    {
+        var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = Windows.System.VirtualKey.Z, Modifiers = Windows.System.VirtualKeyModifiers.Control };
+        accelerator.Invoked += (_, args) =>
+        {
+            // Where something is being typed, the keys take back the typing.
+            if (Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(RootGrid.XamlRoot) is TextBox or PasswordBox or RichEditBox)
+                return;
+            args.Handled = true;
+            Undo();
+        };
+        RootGrid.KeyboardAccelerators.Add(accelerator);
+    }
+
+    private void ShowUndo()
+    {
+        var last = AppServices.Workspace.LastChange;
+        UndoButton.Visibility = Nav.Visibility;
+        UndoButton.IsEnabled = last is not null;
+        var what = last is null ? "" : last.Text == "" ? "the last change" : last.Text;
+        ToolTipService.SetToolTip(UndoButton, last is null ? null : new ToolTip { Content = new TextBlock { Text = $"Undo: {what}\nCtrl+Z", TextWrapping = TextWrapping.Wrap, MaxWidth = 320 } });
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(UndoButton, last is null ? "Undo" : $"Undo: {what}");
+        // Something else was done since, so the message is about the past.
+        if (!_isUndoing)
+            UndoneBar.IsOpen = false;
+    }
+
+    private bool _isUndoing;
+
+    private void OnUndo(object sender, RoutedEventArgs e) => Undo();
+
+    /// <summary>Takes back the last change, on whichever page it was made, and says what that was.</summary>
+    public void Undo()
+    {
+        var data = AppServices.Workspace;
+        if (Nav.Visibility != Visibility.Visible || Ui.IsDialogOpen || data.LastChange is not { } step)
+            return;
+        var before = data.Rows.ToDictionary(r => r.Id);
+        _isUndoing = true;
+        UndoResult result;
+        try
+        {
+            result = data.Undo(step);
+        }
+        finally
+        {
+            _isUndoing = false;
+        }
+        var said = data.RowsOf(step);
+        // Also the rows that go another way because of a rule or a category.
+        _undoneRows = result == UndoResult.Nothing ? [] : data.Rows.Where(r => said.Contains(r.Id) || (before.TryGetValue(r.Id, out var was) && !was.IsFiledLike(r))).Select(r => r.Id).ToList();
+        // In quotes, as the words are those of when it was done: "Eating out is now Private" would read as if it still were.
+        var what = step.Text == "" ? "The last change" : $"“{step.Text}”";
+        UndoneBar.Severity = result == UndoResult.All ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
+        UndoneBar.Title = result == UndoResult.Nothing ? "Not undone:" : "Undone:";
+        UndoneBar.Message = what + result switch
+        {
+            UndoResult.All => "",
+            UndoResult.Part => " Part of it was changed again since, so that part stays.",
+            _ => " It was changed again since, or is in use by now, so it stays.",
+        };
+        UndoneRows.Content = $"Show {Ui.Rows(_undoneRows.Count)}";
+        UndoneRows.Visibility = Ui.Show(_undoneRows.Count > 0);
+        UndoneBar.IsOpen = true;
+    }
+
+    private void OnUndoneRows(object sender, RoutedEventArgs e) => Go("review", new ReviewRequest(_undoneRows, "Undone", IsAnyMonth: true));
 
     private void OnPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {
@@ -239,6 +317,9 @@ public sealed partial class MainWindow : Window
             "owes" => typeof(OwesPage),
             _ => typeof(SettingsPage),
         };
+        // It stays when the page only went because of what was undone.
+        if (!_isForgotten)
+            UndoneBar.IsOpen = false;
         var parameter = _pendingParameter;
         (_pendingParameter, _pendingPage) = (null, null);
         if (_returningTo is null)
