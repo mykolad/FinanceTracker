@@ -913,6 +913,10 @@ public sealed class SyncEncryptionTests : IDisposable
         _now = _now.AddMinutes(11);
         Sync(a);
         Assert.Equal([old], Files);
+        // However long it takes until then, the old one isn't removed along with the writing.
+        _now = _now.AddHours(5);
+        Sync(a);
+        Assert.Equal(2, Files.Length);
         LetTimePass(a);
         Assert.False(File.Exists(old));
         using var b = Pc();
@@ -1002,6 +1006,11 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.Null(Sync(d));
         Assert.False(d.Sync.IsHeld);
         Assert.True(Files.Length > before);
+
+        // A new PC without anything asks too, as the first import would follow.
+        using var fresh = Pc();
+        fresh.Sync.Connect(Path.Combine(_folder, "fresh"), asks: true);
+        Assert.Contains("Settings asks", Sync(fresh));
 
         // And one that was encrypted.
         var other = Path.Combine(_folder, "other");

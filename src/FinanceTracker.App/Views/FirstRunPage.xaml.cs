@@ -169,7 +169,8 @@ public sealed partial class FirstRunPage : Page
         ShowStep();
     }
 
-    private bool _isBusy, _skipsSharing;
+    // Encrypted in this setup, so there is no other PC whose answer could still come.
+    private bool _isBusy, _skipsSharing, _encryptedHere;
 
     private async void OnNext(object sender, RoutedEventArgs e)
     {
@@ -191,9 +192,9 @@ public sealed partial class FirstRunPage : Page
                     (NextButton.IsEnabled, BackButton.IsEnabled) = (true, true);
                 }
                 // What another PC said about sharing isn't here yet, and an answer given now would replace it. Settings has the question too.
-                // An encrypted folder has data of another PC for certain, and its files can arrive in any order.
+                // A folder that another PC encrypted has its data for certain, and its files can arrive in any order.
                 var data = AppServices.Workspace;
-                _skipsSharing = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !data.HasSaidSharesCosts && data.Rows.Count == 0));
+                _skipsSharing = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !_encryptedHere && !data.HasSaidSharesCosts));
                 if (_skipsSharing)
                     _step++;
                 else
@@ -229,7 +230,10 @@ public sealed partial class FirstRunPage : Page
         try
         {
             if (sync.Path != _folder)
+            {
                 sync.Connect(_folder, asks: true);
+                _encryptedHere = false;
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -238,7 +242,9 @@ public sealed partial class FirstRunPage : Page
         }
         await AppServices.Sync.SyncNowAsync();
         // Later is fine as well: Settings asks for it too.
+        var isAsked = sync is { IsHeld: true, Locked: null };
         await EncryptionDialogs.UnlockAsync();
+        _encryptedHere = (isAsked || _encryptedHere) && sync.IsEncrypted;
         AppServices.Sync.FolderChanged();
         await AppServices.Sync.SyncNowAsync();
         return true;

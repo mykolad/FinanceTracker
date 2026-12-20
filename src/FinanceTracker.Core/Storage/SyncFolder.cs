@@ -84,12 +84,11 @@ public sealed class SyncFolder(StateStore store)
     private SyncSeal? Saved(string name) => store.GetMeta(name) is { } saved ? JsonSerializer.Deserialize<SyncSeal>(saved, Json) : null;
 
     /// <summary>Starts syncing with a folder: everything here goes there, and the other way round.</summary>
-    /// <param name="asks">Data that is here already doesn't go to a folder unasked that says nothing about encryption. Empty or with readable files, OneDrive
-    /// can be about to show that another PC encrypted it.</param>
+    /// <param name="asks">Nothing goes unasked to a folder that says nothing about encryption. Empty or with readable files, OneDrive can be about to show
+    /// that another PC encrypted it. Also on a new PC, where the first import would follow.</param>
     public void Connect(string folder, bool asks = false)
     {
         Directory.CreateDirectory(folder);
-        var isUnknown = asks && store.HasOwnData;
         store.AtOnce(() =>
         {
             store.QueueEverything();
@@ -105,7 +104,7 @@ public sealed class SyncFolder(StateStore store)
                 Save(NextMeta, known.Next);
             }
             // The user chose another place and not to go without encryption, so that is asked first.
-            store.SetMeta(HoldMeta, IsEncrypted ? null : store.GetMeta(WasEncryptedMeta) is not null ? "1" : isUnknown && Seal is null ? HoldUnknown : null);
+            store.SetMeta(HoldMeta, IsEncrypted ? null : store.GetMeta(WasEncryptedMeta) is not null ? "1" : asks && Seal is null ? HoldUnknown : null);
         });
     }
 
@@ -409,7 +408,8 @@ public sealed class SyncFolder(StateStore store)
             store.SetMeta(CleanupMeta, "");
         else if (isStillSo && job.IsClean)
             store.SetMeta(CleanupMeta, null);
-        else if (isStillSo && job.HasCleaned)
+        // With a new file gone the time starts once all of it was sent again.
+        else if (isStillSo && job.HasCleaned && !job.IsNewFileGone)
             // Something is left that can't be read here. Another look in a while.
             store.SetMeta(CleanupMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         else if (store.GetMeta(CleanupMeta) == "" && job.IsSent && store.ReadOutbox().Changes.Count == 0)

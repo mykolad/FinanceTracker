@@ -104,9 +104,6 @@ public sealed class StateStore : IDisposable
 
     public string? Get(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Value : null;
 
-    /// <summary>Anything beyond what every copy of the app starts with.</summary>
-    public bool HasOwnData => _state.Values.Any(c => c.Stamp != SeedStamp);
-
     public string? StampOf(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
 
     public IEnumerable<string> Ids(string kind) => _fields.Keys.Where(k => k.Kind == kind).Select(k => k.Id).ToList();
