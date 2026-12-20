@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
 using FinanceTracker.Storage;
@@ -19,7 +20,14 @@ internal static class AppServices
 
     // Opened on first use, not with this class: a second launch reads DataFolder to find the running
     // app, and must not touch its database.
-    private static readonly Lazy<Workspace> OpenWorkspace = new(() => new Workspace(new StateStore(Path.Combine(DataFolder, "data.db"))));
+    private static readonly Lazy<Workspace> OpenWorkspace = new(() =>
+    {
+        var workspace = new Workspace(new StateStore(Path.Combine(DataFolder, "data.db")));
+        // Windows encrypts the key to the sync folder for this account on this PC. A copy of the database elsewhere can't open the folder.
+        workspace.Sync.Protect = key => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
+        workspace.Sync.Unprotect = key => ProtectedData.Unprotect(key, null, DataProtectionScope.CurrentUser);
+        return workspace;
+    });
 
     public static Workspace Workspace => OpenWorkspace.Value;
 
@@ -133,7 +141,7 @@ internal sealed class SyncService
         if (AppServices.Workspace.Sync.Path is { } folder && Directory.Exists(folder))
         {
             var queue = DispatcherQueue.GetForCurrentThread();
-            _watcher = new FileSystemWatcher(folder, "*.jsonl") { IncludeSubdirectories = true };
+            _watcher = new FileSystemWatcher(folder) { Filters = { "*.jsonl", "*.json" }, IncludeSubdirectories = true };
             _watcher.Created += (_, _) => queue.TryEnqueue(Soon);
             _watcher.Changed += (_, _) => queue.TryEnqueue(Soon);
             _watcher.Renamed += (_, _) => queue.TryEnqueue(Soon);

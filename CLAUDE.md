@@ -148,6 +148,13 @@ changes back one by one; add new kinds of change there.
 files into its own subfolder and never touches them again (`SyncFolder`), so no
 file has two writers.
 
+**The sync folder can be encrypted** (`SyncEncryption`, AES-256-GCM, the key wrapped with one made from a passphrase). A note in
+the folder, `encryption-*.json`, says with which key, and the one with the highest number counts. Rules that keep it safe: a PC that can't open the
+folder, or finds encrypted files without the note, writes nothing there. Files that are readable again need proof from somebody
+who has the key. Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
+What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
+for the account. The database itself isn't encrypted. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
+
 **Another PC may run a newer version.** What this version doesn't know stays in the
 store untouched. A rule with a field, operator or condition it can't check is
 switched off rather than run without it (`AppRule.NeedsNewerApp`), since it would

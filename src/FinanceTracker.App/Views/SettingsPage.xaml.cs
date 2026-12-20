@@ -101,8 +101,30 @@ public sealed partial class SettingsPage : Page
         SyncFolderText.Text = folder ?? "Off. Data is kept on this PC only.";
         SyncFolderButton.Content = folder is null ? "Turn on…" : "Change…";
         SyncOffButton.Visibility = Ui.Show(folder is not null);
-        SyncStatusText.Text = folder is null ? "" : AppServices.Sync.Waiting ?? (AppServices.Sync.LastSynced is not { } last ? "Syncing…"
+        SyncStatusText.Text = folder is null ? "" : Data.Sync.Locked is not null ? "Waiting for the passphrase" : AppServices.Sync.Waiting ?? (AppServices.Sync.LastSynced is not { } last ? "Syncing…"
             : (DateTimeOffset.Now - last).TotalMinutes < 1 ? "Synced just now" : $"Synced {(int)(DateTimeOffset.Now - last).TotalMinutes} min ago");
+
+        var sync = Data.Sync;
+        EncryptionCard.Visibility = Ui.Show(folder is not null);
+        EncryptionOffButton.Visibility = Ui.Show(sync.IsEncrypted && sync.Locked is null);
+        EncryptionButton.Visibility = Ui.Show(sync.Locked is null or { Key: not null });
+        EncryptionButton.Content = sync.Locked is not null ? "Enter passphrase…" : sync.IsEncrypted ? "Change passphrase…" : "Turn on…";
+        EncryptionButton.Style = Ui.Style(sync.Locked is not null ? "AccentButtonStyle" : "DefaultButtonStyle");
+        EncryptionText.Text = sync.Locked is not null ? "Another PC encrypted the folder. Until you enter its passphrase, nothing goes there or comes from there."
+            : (sync.IsEncrypted ? "On. The files in the folder can only be read with your passphrase." : "Off. Whoever can open the folder can read your transactions.")
+                + (sync.HasOldFiles ? " The files from before are removed in a few minutes." : "");
+    }
+
+    private async void OnEncryption(object sender, RoutedEventArgs e)
+    {
+        await (Data.Sync.Locked is not null ? EncryptionDialogs.UnlockAsync() : EncryptionDialogs.TurnOnAsync());
+        ShowSync();
+    }
+
+    private async void OnEncryptionOff(object sender, RoutedEventArgs e)
+    {
+        await EncryptionDialogs.TurnOffAsync();
+        ShowSync();
     }
 
     private async void OnSyncFolder(object sender, RoutedEventArgs e)
@@ -120,6 +142,9 @@ public sealed partial class SettingsPage : Page
             return;
         }
         AppServices.Sync.FolderChanged();
+        ShowSync();
+        await AppServices.Sync.SyncAsync();
+        await EncryptionDialogs.UnlockAsync();
         ShowSync();
     }
 
@@ -418,7 +443,27 @@ public sealed partial class SettingsPage : Page
 #if DEBUG
     public async Task DebugStepAsync(string step)
     {
-        if (step.StartsWith("model ", StringComparison.Ordinal))
+        // Test passphrases only.
+        if (step.StartsWith("connect ", StringComparison.Ordinal))
+        {
+            Data.Sync.Connect(step[8..]);
+            AppServices.Sync.FolderChanged();
+            await Task.Delay(800);
+            ShowSync();
+        }
+        else if (step == "askencrypt")
+            _ = EncryptionDialogs.TurnOnAsync();
+        else if (step.StartsWith("encrypt ", StringComparison.Ordinal))
+            _ = EncryptionDialogs.EncryptAsync(step[8..]);
+        else if (step == "askunlock")
+            _ = EncryptionDialogs.UnlockAsync();
+        else if (step.StartsWith("unlock ", StringComparison.Ordinal))
+        {
+            await EncryptionDialogs.TryAsync(Data.Sync.Locked!, step[7..]);
+            await AppServices.Sync.SyncAsync();
+            ShowSync();
+        }
+        else if (step.StartsWith("model ", StringComparison.Ordinal))
             ModelBox.SelectedIndex = int.Parse(step[6..]);
         else if (step == "load")
             await AppServices.Model.LoadAsync(default);

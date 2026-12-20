@@ -385,8 +385,13 @@ public sealed partial class MainWindow : Window
     private void ShowSyncStatus()
     {
         var waiting = AppServices.Sync.Waiting;
+        var isLocked = AppServices.Workspace.Sync.Locked is not null;
         SyncNotice.Visibility = waiting is null ? Visibility.Collapsed : Visibility.Visible;
+        (SyncNoticeTitle.Text, SyncNoticeText.Text) = isLocked ? ("Sync folder is encrypted", "It needs the passphrase from your other PC") : ("Waiting for OneDrive", "Changes stay on this PC until it reconnects");
+        SyncNoticeLink.Visibility = Ui.Show(isLocked);
     }
+
+    private void OnSyncNotice(object sender, RoutedEventArgs e) => Go("settings");
 
     public void BringToFront()
     {

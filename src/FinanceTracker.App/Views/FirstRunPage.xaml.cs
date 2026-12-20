@@ -214,6 +214,8 @@ public sealed partial class FirstRunPage : Page
         }
         NextButton.IsEnabled = false;
         await AppServices.Sync.SyncAsync();
+        // Later is fine as well: Settings asks for it too.
+        await EncryptionDialogs.UnlockAsync();
         AppServices.Sync.FolderChanged();
         NextButton.IsEnabled = true;
         return true;
