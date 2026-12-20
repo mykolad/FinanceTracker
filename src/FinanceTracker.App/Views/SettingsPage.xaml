@@ -70,6 +70,25 @@
                 </Grid>
             </Border>
 
+            <Border x:Name="EncryptionCard" Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE72E;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Encryption" />
+                        <TextBlock x:Name="EncryptionText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <Button x:Name="EncryptionOffButton" Content="Turn off…" Click="OnEncryptionOff" />
+                        <Button x:Name="EncryptionButton" Click="OnEncryption" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
             <TextBlock Text="AI model" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">

@@ -1,0 +1,256 @@
+using System.Security.Cryptography;
+using FinanceTracker.App.Controls;
+using FinanceTracker.App.Services;
+using FinanceTracker.Storage;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+
+namespace FinanceTracker.App.Views;
+
+/// <summary>The questions about encrypting the files in the sync folder.</summary>
+internal static class EncryptionDialogs
+{
+    private static SyncFolder Sync => AppServices.Workspace.Sync;
+
+    /// <summary>Turns it on with a new passphrase, or gives an encrypted folder another one.</summary>
+    public static async Task TurnOnAsync()
+    {
+        var isChange = Sync.IsEncrypted;
+        var (first, second) = (Passphrase("Passphrase"), Passphrase("Passphrase again"));
+        var problem = Ui.Text("", "BadTextStyle");
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
+        var dialog = Ui.Dialog(isChange ? "Change the passphrase" : "Encrypt the sync folder", new StackPanel
+        {
+            Spacing = 12,
+            Width = 420,
+            Children =
+            {
+                Ui.Text(isChange ? "All files in the folder are written again with a new key. Your other PCs ask for the new passphrase once."
+                    : "The files in your OneDrive can then only be read with a passphrase. Each of your other PCs asks for it once."),
+                Ui.Text("Update the app on all your PCs first. An older version doesn't know about this and goes on writing files that anybody can read."),
+                Ui.Labelled("Passphrase", first), Ui.Labelled("Passphrase again", second), problem,
+                Ui.Text("Write it down. Nobody can reset it. Without it a new PC can't read the folder, though a PC that has your data keeps it.", "MutedCaptionStyle"),
+                Ui.Text("It is for the files in OneDrive. The data on this PC is protected by your Windows account, as before.", "MutedCaptionStyle"),
+            },
+        }, isChange ? "Change" : "Encrypt");
+        void Check()
+        {
+            var isShort = first.Password.Length < SyncEncryption.ShortestPassphrase;
+            dialog.IsPrimaryButtonEnabled = !isShort && first.Password == second.Password;
+            problem.Text = first.Password == "" ? "" : isShort ? $"Use at least {SyncEncryption.ShortestPassphrase} characters. A few words are easy to remember."
+                : second.Password != "" && first.Password != second.Password ? "The two aren't the same." : "";
+        }
+        first.PasswordChanged += (_, _) => Check();
+        second.PasswordChanged += (_, _) => Check();
+        Check();
+        if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
+            await EncryptAsync(first.Password);
+    }
+
+    internal static async Task EncryptAsync(string passphrase)
+    {
+        var folder = Sync.Path;
+        try
+        {
+            // What the folder holds now first, so that nothing another PC has just done is missed. What waits here goes out under the new key.
+            AppServices.Sync.IsReadOnly = true;
+            await AppServices.Sync.SyncNowAsync();
+            if (folder is null || Sync.Path != folder)
+                return;
+            var number = Sync.NextNumber();
+            var (seal, key) = await Task.Run(() => SyncEncryption.Create(passphrase, number));
+            // Another folder was chosen meanwhile: the question wasn't about that one.
+            if (Sync.Path != folder)
+                return;
+            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareEncrypting(seal, key) : null)
+                && !(Sync.IsWaitingForFiles && await EncryptAnywayAsync() && await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareEncrypting(seal, key, isAnyway: true) : null)))
+            {
+                await AnotherPcAsync();
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await Ui.MessageAsync("Not encrypted", "Offworld Budget can't write to the sync folder right now. Nothing has changed. Try again later.");
+            return;
+        }
+        catch (CryptographicException)
+        {
+            await Ui.MessageAsync("Not encrypted", "Windows couldn't keep the key on this PC. Nothing has changed.");
+            return;
+        }
+        finally
+        {
+            AppServices.Sync.IsReadOnly = false;
+            AppServices.Sync.Soon();
+        }
+        await AppServices.Sync.SyncNowAsync();
+        // Something of the old kind came in with it, which goes out in a new file.
+        if (Sync.IsSwitching && AppServices.Sync.Waiting is null)
+            await AppServices.Sync.SyncNowAsync();
+        // Another PC's note can have come in with it, and that one counts now.
+        if (Sync.Path != folder || !Sync.IsEncrypted || Sync.Locked is not null)
+        {
+            await Ui.MessageAsync("The folder has changed", "Something else was decided about the sync folder meanwhile, here or on another of your PCs. Settings › Sync shows how it is now.");
+            return;
+        }
+        if (Sync.IsSwitching)
+        {
+            await Ui.MessageAsync("Not finished yet", $"From now on this PC encrypts what it writes, but the new files aren't in the folder yet, and the old ones can still be read. The app goes on by itself. {AppServices.Sync.Waiting}");
+            return;
+        }
+        await Ui.MessageAsync("The sync folder is encrypted",
+            "The old files are removed about ten minutes after the new ones are there, or when the app runs next. OneDrive can keep removed files in its recycle bin for some time. Empty it on onedrive.com if you don't want to wait.");
+    }
+
+    /// <summary>Asks for the passphrase another PC chose. True once the folder can be read.</summary>
+    public static async Task<bool> UnlockAsync()
+    {
+        if (Sync.Locked is null && Sync.IsHeld)
+            return await AskToEncryptAsync();
+        if (Sync.Locked is not { NeedsNewerApp: false } seal)
+            return false;
+        if (seal.Key is null)
+            return await AskReadableAsync(seal);
+        var box = Passphrase("Passphrase");
+        var problem = Ui.Text("", "BadTextStyle");
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
+        var dialog = Ui.Dialog("The sync folder is encrypted", new StackPanel
+        {
+            Spacing = 12,
+            Width = 420,
+            Children =
+            {
+                Ui.Text("Enter the passphrase you chose on your other PC. This PC keeps it safe from then on, and doesn't ask again."),
+                Ui.Labelled("Passphrase", box), problem,
+                Ui.Text("Don't know it any more? On a PC that still syncs, choose a new one under Settings › Sync.", "MutedCaptionStyle"),
+            },
+        }, "Open");
+        dialog.IsPrimaryButtonEnabled = false;
+        box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
+        bool? isOpen = false;
+        dialog.PrimaryButtonClick += async (_, e) =>
+        {
+            // The dialog stays while the passphrase is tried, and when it is wrong.
+            var deferral = e.GetDeferral();
+            dialog.IsPrimaryButtonEnabled = false;
+            var wrong = "That isn't the passphrase.";
+            try
+            {
+                isOpen = await TryAsync(seal, box.Password);
+            }
+            catch (CryptographicException)
+            {
+                wrong = "It is right, but Windows couldn't keep the key on this PC.";
+            }
+            e.Cancel = isOpen == false;
+            if (isOpen == false)
+            {
+                problem.Text = wrong;
+                dialog.IsPrimaryButtonEnabled = box.Password != "";
+                box.SelectAll();
+            }
+            deferral.Complete();
+        };
+        await Ui.ShowAsync(dialog);
+        if (isOpen is null)
+            await Ui.MessageAsync("The folder has changed", "The folder was encrypted anew while you typed, or another one was chosen. If it still needs a passphrase, enter it again.");
+        if (isOpen == true)
+            await AppServices.Sync.SyncNowAsync();
+        return isOpen == true;
+    }
+
+    private static async Task<bool> AskToEncryptAsync()
+    {
+        var dialog = Sync.IsHeldUnknown
+            ? Ui.Dialog("Encrypt this folder?", Ui.Text("It isn't encrypted as far as this PC can see. If you encrypted it on another PC, cancel and wait until OneDrive has brought all its files. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…")
+            : Ui.Dialog("Encrypt this folder too?", Ui.Text("The folder you used before is encrypted, and this one isn't. Nothing has been sent here yet. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…");
+        dialog.SecondaryButtonText = "Go on without";
+        switch (await Ui.ShowAsync(dialog))
+        {
+            case ContentDialogResult.Primary:
+                await TurnOnAsync();
+                return true;
+            case ContentDialogResult.Secondary:
+                Sync.SendReadable();
+                await AppServices.Sync.SyncNowAsync();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    // The other PC had a key that this one never got, or somebody else put it there.
+    private static async Task<bool> AskReadableAsync(SyncSeal seal)
+    {
+        var dialog = Ui.Dialog("Did you stop encrypting the sync folder?",
+            Ui.Text("The folder says that its files aren't encrypted any more. This PC can't tell whether that comes from you, so it has stopped syncing. If you did that on another PC, go on without encryption. If not, encrypt the folder again."),
+            "Encrypt again…");
+        dialog.SecondaryButtonText = "Go on without";
+        switch (await Ui.ShowAsync(dialog))
+        {
+            case ContentDialogResult.Primary:
+                await TurnOnAsync();
+                return true;
+            case ContentDialogResult.Secondary when Sync.Locked == seal:
+                Sync.AcceptReadable(seal);
+                await AppServices.Sync.SyncNowAsync();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <returns>Null when it is no longer the one that was asked about.</returns>
+    internal static async Task<bool?> TryAsync(SyncSeal seal, string passphrase)
+    {
+        if (await Task.Run(() => SyncEncryption.Open(seal, passphrase)) is not { } key)
+            return false;
+        if (Sync.Locked != seal)
+            return null;
+        Sync.Unlock(seal, key);
+        return true;
+    }
+
+    public static async Task TurnOffAsync()
+    {
+        var dialog = Ui.Dialog("Stop encrypting the sync folder?", Ui.Text("The files are written again so that anybody who can open your OneDrive can read them. Your other PCs go along without being asked."), "Stop encrypting");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return;
+        var folder = Sync.Path;
+        try
+        {
+            await AppServices.Sync.SyncNowAsync();
+            if (Sync.Path != folder)
+                return;
+            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareStopping() : null))
+            {
+                await AnotherPcAsync();
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await Ui.MessageAsync("Still encrypted", "Offworld Budget can't write to the sync folder right now. Nothing has changed. Try again later.");
+            return;
+        }
+        await AppServices.Sync.SyncNowAsync();
+    }
+
+    private static async Task<bool> EncryptAnywayAsync() =>
+        await Ui.ShowAsync(Ui.Dialog("Another PC may have encrypted the folder", Ui.Text("A file from another PC is there only in part. It is best to wait until OneDrive has caught up. If it never comes, encrypt the folder here. The other PC then asks for this passphrase."),
+            "Encrypt anyway", "Wait")) == ContentDialogResult.Primary;
+
+    private static Task AnotherPcAsync() =>
+        Ui.MessageAsync("Nothing has changed", "Another of your PCs has just encrypted the folder or changed the passphrase, or something from it is still on its way. Try again in a few minutes, and enter that passphrase if you are asked.");
+
+    private static PasswordBox Passphrase(string name)
+    {
+        var box = new PasswordBox { PasswordRevealMode = PasswordRevealMode.Peek, HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(box, name);
+        return box;
+    }
+}

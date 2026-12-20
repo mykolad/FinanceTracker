@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
 using FinanceTracker.Storage;
@@ -19,7 +20,14 @@ internal static class AppServices
 
     // Opened on first use, not with this class: a second launch reads DataFolder to find the running
     // app, and must not touch its database.
-    private static readonly Lazy<Workspace> OpenWorkspace = new(() => new Workspace(new StateStore(Path.Combine(DataFolder, "data.db"))));
+    private static readonly Lazy<Workspace> OpenWorkspace = new(() =>
+    {
+        var workspace = new Workspace(new StateStore(Path.Combine(DataFolder, "data.db")));
+        // Windows encrypts the key to the sync folder for this account on this PC. A copy of the database elsewhere can't open the folder.
+        workspace.Sync.Protect = key => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
+        workspace.Sync.Unprotect = key => ProtectedData.Unprotect(key, null, DataProtectionScope.CurrentUser);
+        return workspace;
+    });
 
     public static Workspace Workspace => OpenWorkspace.Value;
 
@@ -95,6 +103,7 @@ internal sealed class SyncService
     private DispatcherQueueTimer? _regular;
     private FileSystemWatcher? _watcher;
     private bool _isRunning;
+    private Task _running = Task.CompletedTask;
 
     /// <summary>Why changes aren't getting across, or null when all is well.</summary>
     public string? Waiting { get; private set; }
@@ -133,7 +142,7 @@ internal sealed class SyncService
         if (AppServices.Workspace.Sync.Path is { } folder && Directory.Exists(folder))
         {
             var queue = DispatcherQueue.GetForCurrentThread();
-            _watcher = new FileSystemWatcher(folder, "*.jsonl") { IncludeSubdirectories = true };
+            _watcher = new FileSystemWatcher(folder) { Filters = { "*.jsonl", "*.json" }, IncludeSubdirectories = true };
             _watcher.Created += (_, _) => queue.TryEnqueue(Soon);
             _watcher.Changed += (_, _) => queue.TryEnqueue(Soon);
             _watcher.Renamed += (_, _) => queue.TryEnqueue(Soon);
@@ -142,13 +151,61 @@ internal sealed class SyncService
         _ = SyncAsync();
     }
 
-    public async Task SyncAsync()
+    /// <summary>While the folder is about to be encrypted, nothing goes there the old way.</summary>
+    public bool IsReadOnly { get; set; }
+
+    /// <summary>One that begins now, and not the end of one that began before something changed.</summary>
+    public async Task SyncNowAsync()
     {
-        if (_isRunning)
+        while (_isRunning)
+            await _running;
+        await SyncAsync();
+    }
+
+    /// <summary>Until nothing is being done to the folder. Wait for it before choosing another one, or a note about the encryption ends up in a folder that is no longer used.</summary>
+    public async Task IdleAsync()
+    {
+        while (_isRunning)
+            await _running;
+    }
+
+    /// <summary>Puts a note about the encryption in the folder, in the background and never at the same time as a sync.</summary>
+    /// <param name="prepare">On this thread once it is its turn. Null when there is nothing to do any more.</param>
+    public async Task<bool> AloneAsync(Func<SealJob?> prepare)
+    {
+        await IdleAsync();
+        if (prepare() is not { } job)
+            return false;
+        _isRunning = true;
+        var done = new TaskCompletionSource();
+        _running = done.Task;
+        try
         {
-            _soon?.Start();
-            return;
+            await Task.Run(job.Run);
+            return AppServices.Workspace.Sync.Finish(job);
         }
+        catch
+        {
+            AppServices.Workspace.Sync.Finish(job);
+            throw;
+        }
+        finally
+        {
+            _isRunning = false;
+            done.SetResult();
+        }
+    }
+
+    public Task SyncAsync()
+    {
+        if (!_isRunning)
+            return _running = RunAsync();
+        _soon?.Start();
+        return Task.CompletedTask;
+    }
+
+    private async Task RunAsync()
+    {
         if (AppServices.Workspace.Sync.Prepare() is not { } job)
         {
             StatusChanged?.Invoke(this, EventArgs.Empty);
@@ -157,6 +214,7 @@ internal sealed class SyncService
         _isRunning = true;
         try
         {
+            job.IsReadOnly = IsReadOnly;
             await Task.Run(job.Run);
             Waiting = AppServices.Workspace.FinishSync(job).Waiting;
             if (Waiting is null)
@@ -174,6 +232,7 @@ internal sealed class SyncService
     {
         if (_isRunning || AppServices.Workspace.Sync.Prepare() is not { } job)
             return;
+        job.IsReadOnly = IsReadOnly;
         // Not for long: whatever doesn't make it goes out at the next start.
         if (Task.Run(job.Run).Wait(TimeSpan.FromSeconds(3)))
             AppServices.Workspace.FinishSync(job);
