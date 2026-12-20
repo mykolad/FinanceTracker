@@ -101,7 +101,7 @@ public class SharedExportTests
                 Assert.Equal(yours.Cell(1, column).GetString(), theirs.Cell(1, column).GetString());
             Assert.Equal(export.Payments.Count + 1, yours.LastRowUsed()!.RowNumber());
             Assert.Equal(1, theirs.LastRowUsed()!.RowNumber());
-            Assert.Equal(lastColumn, book.Worksheet(SharedExport.Together).Row(16).LastCellUsed()!.Address.ColumnNumber);
+            Assert.Equal(lastColumn, book.Worksheet(SharedExport.Together).Row(17).LastCellUsed()!.Address.ColumnNumber);
             // Excel refuses a longer text inside a formula.
             foreach (var cell in book.Worksheet(SharedExport.Together).CellsUsed(c => c.HasFormula))
                 Assert.DoesNotMatch("\"[^\"]{256,}\"", cell.FormulaA1);

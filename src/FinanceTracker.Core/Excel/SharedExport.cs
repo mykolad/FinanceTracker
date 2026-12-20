@@ -31,8 +31,12 @@ public sealed class SharedExport
 
     private const string Joint = "Joint", Own = "Own";
 
-    // Rows typed in by hand under the user's own, room for the other person's, and how many categories are listed.
-    private const int Spare = 500, RoomForTheirs = 5000, Listed = 300;
+    // Rows typed in by hand under the user's own, and how many categories are listed.
+    private const int Spare = 500, Listed = 300;
+
+    /// <summary>For how many rows of the other person there are formulas. They can't grow by themselves, so there are enough for a long
+    /// period and for someone who pays for most things. Were it ever too few, the sheet says how many it left out.</summary>
+    public int RoomForTheirs => Math.Max(Math.Max(5000, 2500 * (Last.Year - First.Year + 1)), 3 * Payments.Count);
 
     /// <summary>More months than this get a column for each year.</summary>
     public const int MostMonths = 24;
@@ -253,7 +257,7 @@ public sealed class SharedExport
 
     private void WriteTogether(IXLWorksheet sheet)
     {
-        const int head = 16, firstBucket = 8;
+        const int head = 17, firstBucket = 8;
         // As it stands in a formula's text.
         var partner = Partner.Replace("\"", "\"\"");
         string Long(DateOnly date) => date.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
@@ -262,7 +266,6 @@ public sealed class SharedExport
         sheet.Cell(1, 1).Style.Font.FontSize = 16;
         sheet.Cell(2, 1).Value = $"{Long(First)} to {Long(Last)}, in {BaseCurrency}. Shared costs in full, whoever paid.";
 
-        var theirRows = $"(COUNTA({Whole(Theirs, Date)})-1)";
         var hasTheirs = $"COUNTA({Whole(Theirs, Date)})>1";
         var columnsAreRight = string.Join("&", Enumerable.Range(1, Columns.Length).Select(c => $"{Of(Theirs, c, 1)}&\"|\"")) + $"=\"{string.Concat(Columns.Select(c => c + "|"))}\"";
         var theirFrom = Of(Theirs, From, 2);
@@ -272,15 +275,14 @@ public sealed class SharedExport
         string Count(string sheetName) => $"COUNTIFS({Whole(sheetName, Date)},\">0\")";
         string InPeriod(string sheetName) => $"COUNTIFS({Whole(sheetName, Date)},\">=\"&{FirstDay},{Whole(sheetName, Date)},\"<\"&{LastDay}+1)";
         string InCurrency(string sheetName) => $"COUNTIFS({Whole(sheetName, Date)},\">=\"&{FirstDay},{Whole(sheetName, Date)},\"<\"&{LastDay}+1,{Whole(sheetName, Currency)},{CountedCurrency})";
-        var blockOfTheirs = $"${L(IsCounted)}${RowsOfYours + 2}:${L(IsCounted)}${LastRow}";
-        var countedTheirs = $"COUNTIFS({Calc}!{blockOfTheirs},TRUE)";
         var alike = $"COUNTIFS({All(Alike, Calc + "!")},TRUE)";
 
         (string Label, string Value, string Remark)[] checks =
         [
             ("Your payments", Count(Yours), "\"\""),
-            ($"{Partner}'s payments", Count(Theirs), $"IF(NOT({hasTheirs}),\"None yet. The sheet “{Theirs.Replace("\"", "\"\"")}” says how to add them.\",IF(NOT({columnsAreRight}),\"These aren't the columns of “{Yours}”. Copy that whole sheet, with its first row, and paste it into cell A1.\",IF({theirRows}>{RoomForTheirs},\"Only the first {RoomForTheirs.ToString("N0", CultureInfo.InvariantCulture)} rows count.\",\"\")))"),
-            ("Joint payments in both files", $"{InCurrency(Theirs)}-{countedTheirs}", "IF({0}>0,\"Counted once.\",\"\")"),
+            ($"{Partner}'s payments", Count(Theirs), $"IF(NOT({hasTheirs}),\"None yet. The sheet “{Theirs.Replace("\"", "\"\"")}” says how to add them.\",IF(NOT({columnsAreRight}),\"These aren't the columns of “{Yours}”. Copy that whole sheet, with its first row, and paste it into cell A1.\",\"\"))"),
+            ("Too many to count", $"MAX(0,COUNTA({Whole(Theirs, Date)})-1-{RoomForTheirs})", $"IF({{0}}>0,\"The totals are too low: there is only room for {RoomForTheirs.ToString("N0", CultureInfo.InvariantCulture)} rows of {partner}'s. Both of you can export a shorter period.\",\"\")"),
+            ("Joint payments in both files", $"COUNTIFS({Calc}!${L(Twin)}${RowsOfYours + 2}:${L(Twin)}${LastRow},\"?*\")", "IF({0}>0,\"Counted once.\",\"\")"),
             ("Joint payments shared differently", $"COUNTIFS({All(Differs, Calc + "!")},TRUE)", $"IF({{0}}>0,\"You and {partner} share different parts of the same payment, so the total depends on whose file this is. Here yours counts. Agree on one and export again.\",\"\")"),
             ("Payments that look the same", alike, $"IF({{0}}>0,\"Same day, shop and amount in both files, and counted twice. If it's a joint account, mark it as joint in the app and export again.\",\"\")"),
             ("Outside these dates", $"{Count(Yours)}-{InPeriod(Yours)}+{Count(Theirs)}-{InPeriod(Theirs)}", "IF({0}>0,\"Left out.\",\"\")"),
@@ -298,7 +300,7 @@ public sealed class SharedExport
             sheet.Cell(row, 4).FormulaA1 = checks[i].Remark.Replace("{0}", $"$C{row}");
             sheet.Cell(row, 4).Style.Font.Italic = true;
             // The first two are counts. Anything in the others is worth a look.
-            if (i >= 3)
+            if (i is 2 or > 3)
                 sheet.Range(row, 1, row, 4).AddConditionalFormat().WhenIsTrue($"$C{row}<>0").Font.SetFontColor(XLColor.FromHtml("#9C5700"));
         }
         sheet.Cell(4 + checks.Length, 1).Value = "Payments counted";
