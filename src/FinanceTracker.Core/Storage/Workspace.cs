@@ -186,7 +186,8 @@ public sealed partial class Workspace : IDisposable
         {
             Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") ?? BaseCurrency) : null,
             Payee = GetSetting("payee") ?? "",
-            IsPayeeSure = GetSetting("payeeIsSure") is not null,
+            // Said of one name: another one has to be asked about again.
+            IsPayeeSure = GetSetting("payeeIsSure") is { } sure && sure == GetSetting("payee"),
             JointAccounts = _store.Ids(Setting).Where(id => id.StartsWith(Joint, StringComparison.Ordinal) && GetSetting(id) is not null).Select(id => id[Joint.Length..].Split('|', 2))
                 .Where(a => a.Length == 2).Select(a => (a[0], a[1])).ToHashSet(),
         };
@@ -414,7 +415,7 @@ public sealed partial class Workspace : IDisposable
     internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null)
     {
         var fresh = (chosen ?? []).Select(w => w.Entry).ToHashSet();
-        return Commit(writes.Concat(chosen ?? []), e => e.Kind == Assign && !fresh.Contains(e));
+        return Commit(writes.Concat(chosen ?? []), e => e.Kind == Assign && !fresh.Contains(e), alsoUnchanged: IsDecisionTime);
     }
 
     private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null)
@@ -607,6 +608,14 @@ public sealed partial class Workspace : IDisposable
             Drop(e => left.Contains((e.Kind, e.Id)));
             var suggested = writes.Where(w => w.Entry is { Kind: Assign, Field: "suggestion" } && Parse<Suggestion>(Plain(w.Value)) is { } s && s.Alternatives.Append(s.CategoryId).Any(IsGone)).Select(w => w.Entry).ToHashSet();
             Drop(suggested.Contains);
+        }
+
+        // A bank format whose files another one reads by now: an import takes the first that fits, which could be the old one.
+        foreach (var id in writes.Where(w => w.Entry.Kind == Format).Select(w => w.Entry.Id).Distinct().ToList())
+        {
+            if (!_formats.ContainsKey(id) && Parse<bool?>(Value(new Entry(Format, id, Deleted))) != true && Parse<CsvFormat>(Value(new Entry(Format, id, Doc))) is { } format
+                && _formats.Values.Any(f => CsvFormatParser.HaveSameHeader(f, format)))
+                Drop(e => e.Kind == Format && e.Id == id);
         }
 
         // Which line is in which event is in two values. One of them doesn't go back when the other says something else since: the events

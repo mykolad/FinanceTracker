@@ -569,6 +569,55 @@ public class UndoTests
     }
 
     [Fact]
+    public void A_rule_sent_elsewhere_by_a_late_merge_keeps_its_place_in_time()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var rule = Rule("QUIBBLE", Supermarket);
+            a.SaveRules([rule]);
+            a.SaveRules([rule with { CategoryId = Takeaway, ChangedAt = AppRule.JustNow }]);
+            var at = a.Rules.Single(r => r.Id == rule.Id).ChangedAt;
+            sync();
+            b.MergeInto(Takeaway, Restaurant);
+            a.Undo(a.LastChange!);
+            sync();
+            foreach (var w in new[] { a, b })
+                Assert.Equal((Restaurant, at), (w.Rules.Single(r => r.Id == rule.Id).CategoryId, w.Rules.Single(r => r.Id == rule.Id).ChangedAt));
+        });
+    }
+
+    [Fact]
+    public void Always_holds_for_the_name_it_was_said_of_also_when_another_arrives_late()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
+            a.SetPayee("FRIEND EXAMPLE");
+            a.SetPayeeSure(true);
+            a.SetPayeeSure(false);
+            sync();
+            b.SetPayee("QUIBBLE");
+            a.Undo(a.LastChange!);
+            Assert.True(a.Sharing.IsPayeeSure);
+            sync();
+            foreach (var w in new[] { a, b })
+                Assert.Equal(("QUIBBLE", false), (w.Sharing.Payee, w.Sharing.IsPayeeSure));
+        });
+    }
+
+    [Fact]
+    public void A_removed_bank_format_does_not_come_back_next_to_the_one_that_took_its_place()
+    {
+        using var w = With();
+        var format = new Parsing.CsvFormat { Bank = "Bank", Account = "A", Header = "a;b;c", DateColumn = 0, DescriptionColumn = 1, AmountColumn = 2 };
+        w.SaveFormat("old", format);
+        w.DeleteFormat("old");
+        w.SaveFormat("new", format with { AmountColumn = 1 });
+        Assert.Equal(UndoResult.Nothing, w.Undo(w.LastChange!));
+        Assert.Equal("new", Assert.Single(w.Formats).Key);
+    }
+
+    [Fact]
     public void A_bulk_change_says_when_only_part_of_it_was_taken_back()
     {
         InTwo((a, b, sync) =>

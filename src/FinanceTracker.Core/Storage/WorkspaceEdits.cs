@@ -273,11 +273,11 @@ public sealed partial class Workspace
     /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>
     /// <param name="isSure">From now on, money from and to that name is paying back without asking.</param>
     public UndoStep SetPayingBack(IEnumerable<string> rowIds, bool isPayingBack, string? payee = null, bool isSure = false) =>
-        Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", "yes") } : []]);
+        Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", payee?.Trim() ?? Sharing.Payee) } : []]);
 
     public UndoStep SetPayee(string? name) => Commit([Set(Setting, "payee", "value", name?.Any(char.IsLetterOrDigit) == true ? name.Trim() : null)]);
 
-    public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? "yes" : null)]);
+    public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? Sharing.Payee : null)]);
 
     public UndoStep SetJoint(string bank, string account, bool isJoint) => Commit([Set(Setting, $"{Joint}{bank}|{account}", "value", isJoint ? "yes" : null)]);
 
@@ -381,7 +381,9 @@ public sealed partial class Workspace
         Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).SelectMany(r => new[] { Set(RuleEntry, r.Id, Doc, r) }.Concat(SameTime(r.Id)))
             .Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList(),
             // Just after the version it replaces, as the time of an older rule is worked out from that (DateOlderData).
-            e => e is { Kind: RuleEntry, Field: Doc or ChangedAt }, alsoUnchanged: e => e is { Kind: RuleEntry, Field: ChangedAt });
+            e => e is { Kind: RuleEntry, Field: Doc or ChangedAt }, alsoUnchanged: IsDecisionTime);
+
+    private static bool IsDecisionTime(Entry entry) => entry is { Kind: RuleEntry, Field: ChangedAt };
 
     // When it was decided is written along with what is left of a rule, so an undo on another PC takes both or neither.
     private IEnumerable<(Entry, string?)> SameTime(string ruleId) => new Entry(RuleEntry, ruleId, ChangedAt) is var entry && _store.Get(entry) is { } at
@@ -541,7 +543,11 @@ public sealed partial class Workspace
             if (rule.Kind == RuleKind.Category && Goes(rule.CategoryId))
             {
                 if (keepRules)
+                {
                     yield return Set(RuleEntry, rule.Id, Doc, rule with { CategoryId = New(rule.CategoryId) });
+                    foreach (var time in SameTime(rule.Id))
+                        yield return time;
+                }
                 else
                     yield return Delete(RuleEntry, rule.Id);
             }
@@ -549,9 +555,14 @@ public sealed partial class Workspace
             {
                 var conditions = rule.Conditions.Select(c => c.Field != RuleFields.Category ? c
                     : c with { Values = c.Values.Select(New).OfType<string>().Distinct().ToList() }).ToList();
-                yield return conditions.Any(c => c.Values.Count == 0)
-                    ? Delete(RuleEntry, rule.Id)
-                    : Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
+                if (conditions.Any(c => c.Values.Count == 0))
+                {
+                    yield return Delete(RuleEntry, rule.Id);
+                    continue;
+                }
+                yield return Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
+                foreach (var time in SameTime(rule.Id))
+                    yield return time;
             }
         }
     }
