@@ -37,7 +37,7 @@ dotnet run --project src\FinanceTracker.App
 
 Your `rules.json`, `tags.json` and `categories.json` come in through Settings › Import / export
 rules. The app keeps its data on your PC, or in step between your PCs through a folder in your own
-OneDrive. See [docs/STORE.md](docs/STORE.md) for the Microsoft Store build.
+OneDrive or any other cloud folder you pick, such as Google Drive or iCloud Drive. See [docs/STORE.md](docs/STORE.md) for the Microsoft Store build.
 
 ### Options
 

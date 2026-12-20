@@ -118,13 +118,13 @@
 
                     <StackPanel x:Name="Step1" Padding="32,22,32,26" MinHeight="400" Spacing="14">
                         <TextBlock Text="Where should your data live?" Style="{StaticResource SubtitleTextBlockStyle}" />
-                        <TextBlock Text="To use Offworld Budget on more than one PC, keep its data in your OneDrive." Style="{StaticResource MutedTextStyle}" />
+                        <TextBlock Text="To use Offworld Budget on more than one PC, keep its data in a folder that your cloud service syncs, such as OneDrive." Style="{StaticResource MutedTextStyle}" />
                         <Border Style="{StaticResource CardStyle}" Padding="12,8">
                             <StackPanel>
                                 <RadioButton x:Name="UseOneDrive" GroupName="where" HorizontalAlignment="Stretch">
                                     <StackPanel>
-                                        <TextBlock Text="Sync with my OneDrive" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock Text="The same data on all your PCs." Style="{StaticResource MutedCaptionStyle}" />
+                                        <TextBlock Text="Sync between my PCs" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                        <TextBlock Text="The same data on all your PCs, through OneDrive or another cloud folder." Style="{StaticResource MutedCaptionStyle}" />
                                     </StackPanel>
                                 </RadioButton>
                                 <Grid ColumnSpacing="8" Margin="28,4,0,4">
@@ -135,7 +135,7 @@
                                     <Border Style="{StaticResource MonoBoxStyle}" Padding="8,4" VerticalAlignment="Center">
                                         <TextBlock x:Name="FolderText" Style="{StaticResource MonoStyle}" TextTrimming="CharacterEllipsis" />
                                     </Border>
-                                    <Button Grid.Column="1" Content="Pick folder…" Click="OnPickFolder" ToolTipService.ToolTip="Keep the data in another folder that OneDrive syncs" />
+                                    <Button Grid.Column="1" Content="Pick folder…" Click="OnPickFolder" ToolTipService.ToolTip="Keep the data in another folder that OneDrive, Google Drive, iCloud Drive or Dropbox syncs" />
                                 </Grid>
                                 <TextBlock x:Name="FolderProblem" Style="{StaticResource BadTextStyle}" Margin="28,0,0,0" />
                             </StackPanel>

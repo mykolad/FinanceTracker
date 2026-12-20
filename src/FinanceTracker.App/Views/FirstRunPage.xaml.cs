@@ -224,7 +224,7 @@ public sealed partial class FirstRunPage : Page
         }
         if (_folder is null)
         {
-            FolderProblem.Text = "Pick a folder in your OneDrive first.";
+            FolderProblem.Text = "Pick a folder that your cloud service syncs first.";
             return false;
         }
         try
