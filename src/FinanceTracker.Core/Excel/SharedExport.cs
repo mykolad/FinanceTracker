@@ -188,8 +188,8 @@ public sealed class SharedExport
 
     // By whole column and row number, so that clearing the sheet, deleting rows or pasting again breaks no reference.
     private static string Of(string sheet, int column, int row) => $"INDEX({Sheet(sheet)}${L(column)}:${L(column)},{row})";
-    // An error in one cell would otherwise end up in every total.
-    private static string TextOf(string sheet, int column, int row) => $"IFERROR({Of(sheet, column, row)},\"\")";
+    // As text, or an empty cell would come out as 0. And an error in one cell would end up in every total.
+    private static string TextOf(string sheet, int column, int row) => $"IFERROR({Of(sheet, column, row)}&\"\",\"\")";
     private static string Sheet(string name) => $"'{name.Replace("'", "''")}'!";
     private static string Whole(string sheet, int column) => $"{Sheet(sheet)}${L(column)}:${L(column)}";
 
