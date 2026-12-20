@@ -978,6 +978,38 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void A_folder_that_looks_empty_is_not_taken_for_a_readable_one_unasked()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc(Tx(-20, "ZORBLE", account: "Other"));
+        var shared = Path.Combine(_folder, "shared");
+        a.Sync.Connect(shared, asksWhenEmpty: true);
+        Assert.Contains("Settings asks", Sync(a));
+        Assert.True(a.Sync.IsHeldEmpty);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+        // It was another PC's, and readable.
+        b.Sync.Connect(shared);
+        Sync(b);
+        Assert.Null(Sync(a));
+        Assert.False(a.Sync.IsHeld);
+        Assert.Contains("QUIBBLE", AllText);
+
+        // And one that was encrypted.
+        var other = Path.Combine(_folder, "other");
+        using var c = Pc(Tx(-30, "WIMBLE", account: "Third"));
+        c.Sync.Connect(other, asksWhenEmpty: true);
+        Sync(c);
+        a.Sync.Connect(other);
+        Encrypt(a);
+        Sync(a);
+        Assert.Contains("passphrase", Sync(c));
+        Assert.True(Unlock(c));
+        Assert.Null(Sync(c));
+        Assert.False(c.Sync.IsHeld);
+        Assert.DoesNotContain("WIMBLE", AllText);
+    }
+
+    [Fact]
     public void What_waits_goes_out_under_the_new_key_only()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));

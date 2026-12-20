@@ -84,9 +84,12 @@ public sealed class SyncFolder(StateStore store)
     private SyncSeal? Saved(string name) => store.GetMeta(name) is { } saved ? JsonSerializer.Deserialize<SyncSeal>(saved, Json) : null;
 
     /// <summary>Starts syncing with a folder: everything here goes there, and the other way round.</summary>
-    public void Connect(string folder)
+    /// <param name="asksWhenEmpty">There is data here already, so an empty folder isn't taken for a new one unasked: OneDrive can be about to show
+    /// that another PC encrypted it.</param>
+    public void Connect(string folder, bool asksWhenEmpty = false)
     {
         Directory.CreateDirectory(folder);
+        var isEmpty = asksWhenEmpty && !Directory.EnumerateFiles(folder, SyncSeal.Pattern).Any() && !SyncJob.DataFiles(folder).Any();
         store.AtOnce(() =>
         {
             store.QueueEverything();
@@ -102,7 +105,7 @@ public sealed class SyncFolder(StateStore store)
                 Save(NextMeta, known.Next);
             }
             // The user chose another place and not to go without encryption, so that is asked first.
-            store.SetMeta(HoldMeta, store.GetMeta(WasEncryptedMeta) is not null && !IsEncrypted ? "1" : null);
+            store.SetMeta(HoldMeta, IsEncrypted ? null : store.GetMeta(WasEncryptedMeta) is not null ? "1" : isEmpty && KnownFolders().GetValueOrDefault(NameOf(folder)) is null ? HoldEmpty : null);
         });
     }
 
@@ -117,7 +120,13 @@ public sealed class SyncFolder(StateStore store)
         });
     }
 
-    /// <summary>The folder before this one was encrypted and this one isn't. Nothing is sent until the user encrypts it too, or says that it may be readable.</summary>
+    private const string HoldEmpty = "empty";
+
+    /// <summary>It is held for being empty, and not for the folder before it.</summary>
+    public bool IsHeldEmpty => IsHeld && store.GetMeta(HoldMeta) == HoldEmpty;
+
+    /// <summary>The folder before this one was encrypted and this one isn't, or this one is empty as far as can be seen. Nothing is sent until the
+    /// user encrypts it, or says that it may be readable.</summary>
     public bool IsHeld => store.GetMeta(HoldMeta) is not null && !IsEncrypted;
 
     /// <summary>The user's answer to <see cref="IsHeld"/>.</summary>
@@ -322,7 +331,7 @@ public sealed class SyncFolder(StateStore store)
             return null;
         var (last, changes) = store.ReadOutbox();
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
-        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld };
+        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldEmpty = IsHeldEmpty };
     }
 
     /// <summary>Takes in what the job read, once it has run.</summary>
@@ -375,6 +384,8 @@ public sealed class SyncFolder(StateStore store)
                 Switch(seal);
             }
         }
+        if (job.IsKnownReadable && IsHeldEmpty)
+            SendReadable();
         if (Next is { } next && (!next.IsAfter(Seal) || (job.IsNextOver && next == job.Next)))
             Save(NextMeta, null);
         if (isStillSo && job.IsNewFileGone)
@@ -491,6 +502,10 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     /// <summary>As <see cref="SyncFolder.IsHeld"/>.</summary>
     internal bool IsHeld { get; init; }
+    internal bool IsHeldEmpty { get; init; }
+
+    /// <summary>It looked empty at first, and now there are readable files of another PC.</summary>
+    internal bool IsKnownReadable { get; private set; }
 
     /// <summary>For tests: what happens in the folder while this one is at work.</summary>
     internal Action? Received { get; set; }
@@ -530,9 +545,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             // Without knowing whether it is encrypted, nothing may go there.
             return;
         }
-        if (!IsLocked && IsHeld && Seal?.Key is null)
-            Waiting ??= "The sync folder isn't encrypted, and the one before was. Settings asks you about it.";
-        if (IsLocked || IsReadOnly || (IsHeld && Seal?.Key is null))
+        IsKnownReadable = IsHeldEmpty && !IsLocked && Files.Any(f => f.KeyId is null);
+        var isHeld = IsHeld && Seal?.Key is null && !IsKnownReadable;
+        if (!IsLocked && isHeld)
+            Waiting ??= "Nothing is sent to the sync folder until you say whether to encrypt it. Settings asks you about it.";
+        if (IsLocked || IsReadOnly || isHeld)
             return;
         try
         {

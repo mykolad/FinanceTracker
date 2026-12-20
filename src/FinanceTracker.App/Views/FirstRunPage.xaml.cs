@@ -229,7 +229,7 @@ public sealed partial class FirstRunPage : Page
         try
         {
             if (sync.Path != _folder)
-                sync.Connect(_folder);
+                sync.Connect(_folder, asksWhenEmpty: AppServices.Workspace.Rows.Count > 0);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
