@@ -81,6 +81,8 @@ public sealed partial class OwesPage : Page, IKeepsViewState
 
     private async void OnSettle(object sender, RoutedEventArgs e) => Tell(await OwesDialogs.SettleAsync());
 
+    private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunSharedAsync(AppServices.Month);
+
     private async void OnStart(object sender, RoutedEventArgs e) => Tell(await OwesDialogs.StartAsync());
 
     private void Tell(EventDone? done)

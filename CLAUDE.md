@@ -233,6 +233,14 @@ money out of income unseen. In the report it is in Transfers, as every row there
 `RowsAs`, which the totals use (`LedgerRow.Added`). It is left out of accounts, Review and the
 count of transactions.
 
+**The export of shared spending is for two people to put together in Excel** (`SharedExport`): both export the same
+workbook, and one pastes the other's payments into its empty sheet. The app never reads the partner's file. What the user
+typed in that the partner paid is left out, as it is in the partner's own export. A payment in both counts once only when
+one of them says it is from a joint account: two people can each buy the same ticket on the same day. The columns of the payments are a
+contract with other people's versions of the app, so add only at the end. Its formulas may not use functions that need
+Microsoft 365, refer to the lists by whole column and row number, as rows there get deleted and pasted again, and have to be tried in Excel
+with two files.
+
 **The calendar's shades go by the month's own quartiles and the flow's blocks share one
 scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the
 spending when another one got money back, so the two ends of a link can differ in width.
