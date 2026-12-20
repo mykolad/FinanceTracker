@@ -26,8 +26,8 @@ public sealed class SharedExport
     private const string Calc = "Calculation";
 
     /// <summary>The columns of both lists. The other person's file can come from another version of the app, so only add at the end.</summary>
-    private static readonly string[] Columns = ["Date", "Paid for", "Category", "Subcategory", "Amount", "Currency", "Account", "Payment", "From", "To", "Missing statements"];
-    private const int Date = 1, What = 2, Category = 3, Subcategory = 4, Amount = 5, Currency = 6, Account = 7, Key = 8, From = 9, To = 10, Missing = 11;
+    private static readonly string[] Columns = ["Date", "Paid for", "Category", "Subcategory", "Amount", "Currency", "Account", "Payment", "From", "To", "Missing statements", "Export"];
+    private const int Date = 1, What = 2, Category = 3, Subcategory = 4, Amount = 5, Currency = 6, Account = 7, Key = 8, From = 9, To = 10, Missing = 11, Export = 12;
 
     private const string Joint = "Joint", Own = "Own";
 
@@ -53,6 +53,9 @@ public sealed class SharedExport
 
     /// <summary>Which part of the period the user's statements don't cover, or empty.</summary>
     public required string MissingStatements { get; init; }
+
+    // Says of each row which export it is from, to tell when some of an earlier one are still there.
+    private readonly string _export = "x" + Guid.NewGuid().ToString("N")[..10];
 
     public decimal Total => Payments.Where(p => p.Currency == BaseCurrency).Sum(p => p.Amount);
 
@@ -119,7 +122,7 @@ public sealed class SharedExport
         var calc = book.AddWorksheet(Calc);
         WriteList(yours, Payments);
         WriteList(theirs, []);
-        theirs.Cell(1, Columns.Length + 2).Value = $"Open the file that {Partner} exported, go to its sheet “{Yours}”, select everything there (Ctrl+A) and copy it. Then click cell A1 here and paste. The sheet “{Together}” does the rest.";
+        theirs.Cell(1, Columns.Length + 2).Value = $"Open the file that {Partner} exported, go to its sheet “{Yours}”, select everything there (Ctrl+A) and copy it. Then click cell A1 here and paste. If you have pasted an earlier export here, empty columns A to {L(Columns.Length)} first. The sheet “{Together}” does the rest.";
         theirs.Cell(1, Columns.Length + 2).Style.Font.Italic = true;
         WriteCalculation(calc);
         WriteTogether(together);
@@ -152,12 +155,13 @@ public sealed class SharedExport
             sheet.Cell(row, From).Value = First.ToDateTime(TimeOnly.MinValue);
             sheet.Cell(row, To).Value = Last.ToDateTime(TimeOnly.MinValue);
             sheet.Cell(row, Missing).Value = MissingStatements;
+            sheet.Cell(row, Export).Value = _export;
             row++;
         }
         foreach (var column in new[] { Date, From, To })
             sheet.Column(column).Style.DateFormat.Format = "yyyy-mm-dd";
         sheet.Column(Amount).Style.NumberFormat.Format = "#,##0.00;[Red]-#,##0.00";
-        int[] widths = [12, 34, 20, 22, 12, 10, 10, 30, 12, 12, 24];
+        int[] widths = [12, 34, 20, 22, 12, 10, 10, 30, 12, 12, 24, 14];
         for (var i = 0; i < widths.Length; i++)
             sheet.Column(i + 1).Width = widths[i];
         sheet.SheetView.FreezeRows(1);
@@ -279,7 +283,7 @@ string Same(int column) => isYours ? Upper(column) : $"${L(column)}${RowsOfYours
 
     private void WriteTogether(IXLWorksheet sheet)
     {
-        const int head = 18, firstBucket = 8;
+        const int head = 19, firstBucket = 8;
         // As it stands in a formula's text.
         var partner = Partner.Replace("\"", "\"\"");
         string Long(DateOnly date) => date.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
@@ -315,6 +319,8 @@ string Same(int column) => isYours ? Upper(column) : $"${L(column)}${RowsOfYours
             ("Dates of the two files", $"IF(NOT({hasTheirs}),0,IF(AND(ISNUMBER({theirFrom}),ISNUMBER({theirTo})),IF(AND({theirFrom}<={FirstDay},{theirTo}>={LastDay}),0,1),1))",
                 $"IF({{0}}=0,\"\",IF(AND(ISNUMBER({theirFrom}),ISNUMBER({theirTo})),\"{partner}'s file only has \"&DAY({theirFrom})&\".\"&MONTH({theirFrom})&\".\"&YEAR({theirFrom})&\" to \"&DAY({theirTo})&\".\"&MONTH({theirTo})&\".\"&YEAR({theirTo})&\", so the rest of the period is missing on that side.\",\"{partner}'s file doesn't say which dates it covers.\"))"),
             ("Missing statements", $"IF({Of(Yours, Missing, 2)}=\"\",0,1)+IF({theirMissing}=\"\",0,1)", $"IF({Of(Yours, Missing, 2)}=\"\",\"\",\"You: \"&{Of(Yours, Missing, 2)}&\". \")&IF({theirMissing}=\"\",\"\",\"{partner}: \"&{theirMissing}&\".\")"),
+            ("From an earlier export", $"IF({Of(Theirs, Export, 2)}=\"\",0,COUNTIFS({Whole(Theirs, Export)},\"?*\")-1-COUNTIFS({Whole(Theirs, Export)},{Of(Theirs, Export, 2)}))",
+                $"IF({{0}}>0,\"These rows of {partner}'s are still there under the new ones and count too. Empty the sheet and paste again.\",\"\")"),
             ("Not in the list below", $"MAX(0,COUNT({Calc}!${L(CatPlace)}$2:${L(PathPlace)}${LastRow})-{Listed})", $"IF({{0}}>0,\"Categories and subcategories. Only the {Listed} largest are listed, and the total has all of them.\",\"\")"),
         ];
         for (var i = 0; i < checks.Length; i++)
