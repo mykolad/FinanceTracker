@@ -80,6 +80,7 @@ public sealed class SharedExport
 
     // The app's own id, which is the same on every PC. But it differs between Revolut's two layouts, and each of the two people can
     // import another one. Their running balance is the same, and tells equal payments apart.
+    // Without the account's name: the layout for a single account doesn't say whether it is the personal or the joint one.
     private static string KeyOf(Transaction tx) => "p" + (tx is not { Bank: RevolutAccounts.Bank, BalanceAfter: { } balance } || RevolutAccounts.IsPocket(tx) ? tx.Id
         : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{tx.Bank}|{tx.Date:yyyy-MM-dd}|{tx.Amount:0.00####}|{tx.Currency}|{tx.Description}|{balance:0.00####}"))))[..24].ToLowerInvariant());
 
@@ -184,7 +185,7 @@ public sealed class SharedExport
 
     private void WriteCalculation(IXLWorksheet sheet)
     {
-        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Looks the same", "Place", "Is category", "No."];
+        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No."];
         for (var i = 0; i < names.Length; i++)
             sheet.Cell(1, i + 1).Value = names[i];
         (sheet.Cell(1, 18).Value, sheet.Cell(1, 19).Value) = ("From", First.ToDateTime(TimeOnly.MinValue));
@@ -214,9 +215,8 @@ public sealed class SharedExport
             // The largest first, each category followed by its subcategories.
             Put(CatPlace, $"IF({C(CatTotal)}=\"\",\"\",(RANK({C(CatTotal)},{All(CatTotal)})+COUNTIF(${L(CatTotal)}$2:{C(CatTotal)},{C(CatTotal)})-1)*{PerCategory})");
             Put(PathPlace, $"IF({C(PathTotal)}=\"\",\"\",INDEX({All(CatPlace)},{C(CatId)})+RANK({C(PathTotal)},{All(PathTotal)})+COUNTIF(${L(PathTotal)}$2:{C(PathTotal)},{C(PathTotal)})-1)");
-            // The same key in both files, and neither says that it's a joint account.
-            if (!isYours)
-                Put(Alike, $"IF({C(IsCounted)},IF({Of(Theirs, Key, at)}=\"\",FALSE,ISNUMBER(MATCH({Of(Theirs, Key, at)},{Whole(Yours, Key)},0))),FALSE)");
+            // The key of one that counts. Under those, whether the same key is in both files and neither says that it's a joint account.
+            Put(Alike, isYours ? $"IF({C(IsCounted)},{Of(Yours, Key, at)}&\"\",\"\")" : $"IF({C(IsCounted)},IF({Of(Theirs, Key, at)}=\"\",FALSE,ISNUMBER(MATCH({Of(Theirs, Key, at)},${L(Alike)}$2:${L(Alike)}${RowsOfYours + 1},0))),FALSE)");
         }
         var places = $"${L(CatPlace)}$2:${L(PathPlace)}${LastRow}";
         for (var n = 1; n <= Listed; n++)
@@ -230,7 +230,13 @@ public sealed class SharedExport
     }
 
     // Not by the key alone: two people can each buy the same ticket on the same day, at banks that give a payment no number of its own.
-    private static string IsInBoth(int row) => $"IF({Of(Theirs, Key, row)}=\"\",FALSE,IF(ISNUMBER(MATCH({Of(Theirs, Key, row)},{Whole(Yours, Key)},0)),OR({Of(Theirs, Account, row)}=\"{Joint}\",INDEX({Whole(Yours, Account)},MATCH({Of(Theirs, Key, row)},{Whole(Yours, Key)},0))=\"{Joint}\"),FALSE))";
+    // Only next to one of the user's own that counts, or the payment would be in neither.
+    private string IsInBoth(int row)
+    {
+        string Own(int column) => $"${L(column)}$2:${L(column)}${RowsOfYours + 1}";
+        var match = $"MATCH({Of(Theirs, Key, row)},{Own(Alike)},0)";
+        return $"IF({Of(Theirs, Key, row)}=\"\",FALSE,IF(ISNUMBER({match}),OR({Of(Theirs, Account, row)}=\"{Joint}\",INDEX({Own(Payer)},{match})={Both}),FALSE))";
+    }
 
     // ------------------------------------------------------------- what comes of it
 
