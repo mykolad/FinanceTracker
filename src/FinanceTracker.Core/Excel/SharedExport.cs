@@ -170,7 +170,7 @@ public sealed class SharedExport
 
     // Of both lists, one under the other. Only functions that every Excel has: no UNIQUE, VSTACK or SORT.
     private const int IsCounted = 1, CatName = 2, PathName = 3, CatId = 4, PathId = 5, Day = 6, Sum = 7, Payer = 8, CatTotal = 9, PathTotal = 10, CatPlace = 11, PathPlace = 12, Alike = 13;
-    private const int ListPlace = 14, ListIsCategory = 15, ListId = 16, Differs = 17, Twin = 20, TwinSum = 21;
+    private const int ListPlace = 14, ListIsCategory = 15, ListId = 16, Differs = 17, Twin = 20, TwinSum = 21, Unread = 22;
     private const int You = 1, Them = 2, Both = 3;
     private const int PerCategory = 1_000_000;
 
@@ -189,7 +189,7 @@ public sealed class SharedExport
 
     private void WriteCalculation(IXLWorksheet sheet)
     {
-        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently", "", "", "Left out as in both", "Amount"];
+        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently", "", "", "Left out as in both", "Amount", "Can't be read"];
         for (var i = 0; i < names.Length; i++)
             sheet.Cell(1, i + 1).Value = names[i];
         (sheet.Cell(1, 18).Value, sheet.Cell(1, 19).Value) = ("From", First.ToDateTime(TimeOnly.MinValue));
@@ -203,6 +203,8 @@ public sealed class SharedExport
             string C(int column) => $"{L(column)}{r}";
             void Put(int column, string formula) => sheet.Cell(r, column).FormulaA1 = formula;
             var isValid = $"AND(ISNUMBER({Of(from, Date, at)}),ISNUMBER({Of(from, Amount, at)}),TRIM({Of(from, Currency, at)})={CountedCurrency},{Of(from, Date, at)}>={FirstDay},INT(N({Of(from, Date, at)}))<={LastDay})";
+            // Anything on a row without a date and an amount that are numbers.
+            Put(Unread, $"IF(AND(ISNUMBER({Of(from, Date, at)}),ISNUMBER({Of(from, Amount, at)})),FALSE,COUNTA(INDEX({Sheet(from)}${L(Date)}:${L(Key)},{at},0))>0)");
             // A payment from a joint account is in both exports, and counts in the first.
             if (!isYours)
             {
@@ -279,8 +281,6 @@ public sealed class SharedExport
         string InCurrency(string sheetName) => $"COUNTIFS({Whole(sheetName, Date)},\">=\"&{FirstDay},{Whole(sheetName, Date)},\"<\"&{LastDay}+1,{Whole(sheetName, Currency)},{CountedCurrency})";
         var alike = $"COUNTIFS({All(Alike, Calc + "!")},TRUE)";
 
-        string Unread(string sheetName) => $"MAX(COUNTA({Whole(sheetName, Date)}),COUNTA({Whole(sheetName, Amount)}))-1-COUNTIFS({Whole(sheetName, Date)},\">0\",{Whole(sheetName, Amount)},\">=0\")-COUNTIFS({Whole(sheetName, Date)},\">0\",{Whole(sheetName, Amount)},\"<0\")";
-
         (string Label, string Value, string Remark)[] checks =
         [
             ("Your payments", Count(Yours), "\"\""),
@@ -289,7 +289,7 @@ public sealed class SharedExport
             ("Joint payments in both files", $"COUNTIFS({Calc}!${L(Twin)}${RowsOfYours + 2}:${L(Twin)}${LastRow},\"?*\")", "IF({0}>0,\"Counted once.\",\"\")"),
             ("Joint payments shared differently", $"COUNTIFS({All(Differs, Calc + "!")},TRUE)", $"IF({{0}}>0,\"You and {partner} share different parts of the same payment, so the total depends on whose file this is. Here yours counts. Agree on one and export again.\",\"\")"),
             ("Payments that look the same", alike, $"IF({{0}}>0,\"Same day and amount in both files, and counted twice. If it's one payment, mark the account as joint in the app, and both import the same kind of statement.\",\"\")"),
-            ("Can't be read", $"{Unread(Yours)}+{Unread(Theirs)}", "IF({0}>0,\"Left out, as the date or the amount isn't a number. Paste the rows as they are, without going through another program.\",\"\")"),
+            ("Can't be read", $"COUNTIFS({All(Unread, Calc + "!")},TRUE)", "IF({0}>0,\"Left out, as the date or the amount isn't a number. Paste the rows as they are, without going through another program.\",\"\")"),
             ("Outside these dates", $"{Count(Yours)}-{InPeriod(Yours)}+{Count(Theirs)}-{InPeriod(Theirs)}", "IF({0}>0,\"Left out.\",\"\")"),
             ("In another currency", $"{InPeriod(Yours)}-{InCurrency(Yours)}+{InPeriod(Theirs)}-{InCurrency(Theirs)}", "IF({0}>0,\"Left out, as amounts in different currencies can't be added up.\",\"\")"),
             ("Dates of the two files", $"IF(NOT({hasTheirs}),0,IF(AND(ISNUMBER({theirFrom}),ISNUMBER({theirTo})),IF(AND({theirFrom}<={FirstDay},{theirTo}>={LastDay}),0,1),1))",
