@@ -22,7 +22,7 @@ jobs:
     timeout-minutes: 10
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+      url: ${{ (steps.deployment.outcome == 'success' && steps.deployment.outputs.page_url) || (steps.deployment_retry.outcome == 'success' && steps.deployment_retry.outputs.page_url) || '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v5
