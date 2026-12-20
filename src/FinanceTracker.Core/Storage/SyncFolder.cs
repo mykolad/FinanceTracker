@@ -496,6 +496,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     {
         var files = DataFiles(folder).Order(StringComparer.Ordinal).ToList();
         _seen.UnionWith(files);
+        // OneDrive can bring one long after the rest was cleaned up.
+        HasOldFiles = Seal is not null && HalfWritten().Any(IsAbandoned);
         foreach (var file in files)
         {
             var name = Path.GetRelativePath(folder, file).Replace('\\', '/');
@@ -533,6 +535,10 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             }
         }
     }
+
+    private IEnumerable<string> HalfWritten() => Directory.EnumerateDirectories(folder, DevicePrefix + "*").SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl.tmp"));
+
+    private static bool IsAbandoned(string file) => DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > SyncFolder.CleanupDelay;
 
     private static bool IsUnclear(string file)
     {
@@ -633,9 +639,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
                 isAnyLeft = true;
         }
         // Half-written ones, from when a PC was stopped or the disk was full. What is in them was never taken off that PC's list, so it is sent again.
-        foreach (var file in Directory.EnumerateDirectories(folder, DevicePrefix + "*").SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl.tmp")).ToList())
+        foreach (var file in HalfWritten().ToList())
         {
-            if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > SyncFolder.CleanupDelay)
+            if (IsAbandoned(file))
                 File.Delete(file);
             else
                 isAnyLeft = true;

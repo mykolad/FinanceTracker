@@ -714,6 +714,12 @@ public sealed class SyncEncryptionTests : IDisposable
         LetTimePass(a);
         Assert.DoesNotContain("QUIBBLE", AllText);
         Assert.False(a.Sync.HasOldFiles);
+
+        // OneDrive brings another one when all of that is over.
+        File.WriteAllText(half, "QUIBBLE");
+        File.SetLastWriteTimeUtc(half, DateTime.UtcNow.AddHours(-1));
+        LetTimePass(a);
+        Assert.False(File.Exists(half) || a.Sync.HasOldFiles);
     }
 
     [Fact]

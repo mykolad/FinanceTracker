@@ -77,7 +77,7 @@ public sealed partial class FirstRunPage : Page
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)
         {
-            var number = Ui.Text(i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
+            var number = Ui.Text(i == 2 && _step == 3 && _skipsSharing ? "–" : i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
             (number.HorizontalAlignment, number.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
             var name = Ui.Text(StepNames[i - 1], i == _step ? "BodyStrongTextBlockStyle" : "MutedTextStyle");
             name.VerticalAlignment = VerticalAlignment.Center;
@@ -163,18 +163,39 @@ public sealed partial class FirstRunPage : Page
 
     private void OnBack(object sender, RoutedEventArgs e)
     {
-        _step--;
+        if (_isBusy)
+            return;
+        _step -= _step == 3 && _skipsSharing ? 2 : 1;
         ShowStep();
     }
 
+    private bool _isBusy, _skipsSharing;
+
     private async void OnNext(object sender, RoutedEventArgs e)
     {
+        if (_isBusy)
+            return;
         switch (_step)
         {
-            case 1 when !await SaveFolderAsync():
-                return;
             case 1:
-                FillSharing();
+                _isBusy = true;
+                (NextButton.IsEnabled, BackButton.IsEnabled) = (false, false);
+                try
+                {
+                    if (!await SaveFolderAsync())
+                        return;
+                }
+                finally
+                {
+                    _isBusy = false;
+                    (NextButton.IsEnabled, BackButton.IsEnabled) = (true, true);
+                }
+                // What another PC said about sharing isn't here yet, and an answer given now would replace it. Settings has the question too.
+                _skipsSharing = AppServices.Workspace.Sync.Path is not null && AppServices.Sync.Waiting is not null;
+                if (_skipsSharing)
+                    _step++;
+                else
+                    FillSharing();
                 break;
             case 2:
                 SaveSharing();
@@ -213,12 +234,11 @@ public sealed partial class FirstRunPage : Page
             FolderProblem.Text = "Offworld Budget can't write to that folder. Pick another one.";
             return false;
         }
-        NextButton.IsEnabled = false;
         await AppServices.Sync.SyncNowAsync();
         // Later is fine as well: Settings asks for it too.
         await EncryptionDialogs.UnlockAsync();
         AppServices.Sync.FolderChanged();
-        NextButton.IsEnabled = true;
+        await AppServices.Sync.SyncNowAsync();
         return true;
     }
 
@@ -235,6 +255,8 @@ public sealed partial class FirstRunPage : Page
     {
         if (step == "local")
             UseThisPc.IsChecked = true;
+        else if (step.StartsWith("folder ", StringComparison.Ordinal))
+            _folder = step[7..];
         else if (step == "next")
             OnNext(this, new RoutedEventArgs());
         else if (step == "back")
