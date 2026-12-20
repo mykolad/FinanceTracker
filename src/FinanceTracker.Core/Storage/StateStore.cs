@@ -86,6 +86,22 @@ public sealed class StateStore : IDisposable
 
     internal DateTimeOffset Now => _now();
 
+    /// <summary>All of it or nothing, also when the app is stopped halfway. For settings of the store and <see cref="QueueEverything"/> only.</summary>
+    internal void AtOnce(Action change)
+    {
+        Execute("BEGIN");
+        try
+        {
+            change();
+            Execute("COMMIT");
+        }
+        catch
+        {
+            Execute("ROLLBACK");
+            throw;
+        }
+    }
+
     public string? Get(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Value : null;
 
     public string? StampOf(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;

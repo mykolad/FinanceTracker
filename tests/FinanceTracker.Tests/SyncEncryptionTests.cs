@@ -499,11 +499,16 @@ public sealed class SyncEncryptionTests : IDisposable
         Sync(a);
         var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
         File.Move(note, note + ".later");
-        a.Sync.Connect(_folder);
+        // In another place, so that nothing is known of it.
+        var moved = Path.Combine(_folder, "moved");
+        Directory.CreateDirectory(moved);
+        foreach (var d in Directory.GetDirectories(_folder, "device-*"))
+            Directory.Move(d, Path.Combine(moved, Path.GetFileName(d)));
+        a.Sync.Connect(moved);
         for (var i = 0; i < 3; i++)
             Assert.Contains("hasn't arrived", Sync(a));
         Assert.Single(Files);
-        File.Move(note + ".later", note);
+        File.Move(note + ".later", Path.Combine(moved, Path.GetFileName(note)));
         Assert.Null(Sync(a));
         Assert.DoesNotContain("QUIBBLE", AllText);
     }
@@ -545,6 +550,188 @@ public sealed class SyncEncryptionTests : IDisposable
         File.WriteAllText(file, text);
         LetTimePass(a);
         Assert.Equal(file, Files.Single());
+    }
+
+    [Fact]
+    public void Connected_to_the_same_folder_again_it_is_still_encrypted_although_OneDrive_shows_nothing()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Sync(a);
+        Encrypt(a);
+        Sync(a, b);
+        foreach (var f in Directory.GetFiles(_folder, "*", SearchOption.AllDirectories))
+            File.Delete(f);
+        a.Sync.Disconnect();
+        a.Sync.Connect(_folder + Path.DirectorySeparatorChar);
+        Sync(a);
+        Assert.True(a.Sync.IsEncrypted);
+        // This one never had the key.
+        b.Sync.Connect(_folder);
+        Assert.Contains("passphrase", Sync(b));
+        Assert.DoesNotContain("QUIBBLE", AllText);
+        Sync(a);
+        Assert.Equal(1, SealCount);
+    }
+
+    [Fact]
+    public void The_question_stays_until_it_is_answered()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc(Tx(-20, "ZORBLE", account: "Other"));
+        Encrypt(a);
+        Sync(a);
+        Assert.Contains("passphrase", Sync(b));
+        File.Delete(Directory.GetFiles(_folder, "encryption-*.json").Single());
+        SyncJob.Write(_folder, new SyncSeal(1, 5, null));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Contains("asks you", Sync(b));
+            Assert.NotNull(b.Sync.Locked);
+        }
+        b.Sync.Connect(_folder);
+        Assert.Contains("asks you", Sync(b));
+        Assert.DoesNotContain("ZORBLE", AllText);
+        b.Sync.AcceptReadable(b.Sync.Locked!);
+        Sync(b);
+        Assert.Contains("ZORBLE", AllText);
+    }
+
+    [Fact]
+    public void Stopped_right_after_the_note_was_written_everything_is_still_written_anew()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var (seal, key) = SyncEncryption.Create(Passphrase, 1);
+        a.Sync.PrepareEncrypting(seal, key).Run();
+        LetTimePass(a);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+        using var b = Pc();
+        Sync(b);
+        Unlock(b);
+        Sync(b);
+        Assert.Single(b.Rows);
+    }
+
+    [Fact]
+    public void A_note_that_arrives_while_the_files_are_read_stops_the_sending()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        var job = a.Sync.Prepare()!;
+        job.Received = () => SyncJob.Write(_folder, SyncEncryption.Create(Passphrase, 1).Seal);
+        job.Run();
+        a.FinishSync(job);
+        Assert.Empty(Files);
+        Assert.Contains("passphrase", Sync(a));
+        Assert.True(Unlock(a));
+        Sync(a);
+        Assert.Single(Files);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+    }
+
+    [Theory]
+    [InlineData("{\"number\":9}")]
+    [InlineData("{\"version\":0,\"number\":9}")]
+    [InlineData("{\"version\":-1,\"number\":9}")]
+    public void A_note_in_a_form_that_never_was_changes_nothing(string text)
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        File.WriteAllText(Path.Combine(_folder, "encryption-0009-off.json"), text);
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Assert.Contains("hasn't arrived", Sync(a));
+        Assert.True(a.Sync.IsEncrypted);
+        Assert.Single(Files);
+    }
+
+    [Fact]
+    public void An_old_key_is_no_proof_that_the_files_are_readable_again()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        var (seal, key) = SyncEncryption.Create(Passphrase, 1);
+        a.Sync.Encrypt(seal, key);
+        Encrypt(a, "a brand new passphrase");
+        Sync(a);
+        SyncJob.Write(_folder, SyncEncryption.Off([key], 7));
+        Assert.Contains("asks you", Sync(a));
+        Assert.True(a.Sync.IsEncrypted);
+    }
+
+    [Fact]
+    public void A_PC_that_is_behind_does_not_put_an_old_note_back()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Encrypt(a);
+        Sync(a, b);
+        Unlock(b);
+        Sync(b);
+        Encrypt(a, "a brand new passphrase");
+        LetTimePass(a);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        File.WriteAllText(note, "");
+        Sync(b);
+        Assert.Equal(1, SealCount);
+        // Not here at all, but a file that was written under it is.
+        File.Delete(note);
+        Sync(b);
+        Assert.Equal(0, SealCount);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\0\0\0")]
+    [InlineData("{\"encry")]
+    [InlineData("{\"encrypted\":1,\"key\":\"98")]
+    public void The_beginning_of_a_file_that_may_be_encrypted_is_enough_to_wait(string beginning)
+    {
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "device-other")).FullName;
+        File.WriteAllText(Path.Combine(other, "000001-aaaaaaaa.jsonl"), beginning);
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Assert.Contains("haven't arrived", Sync(a));
+        Assert.False(TryEncrypt(a));
+        Assert.Single(Files);
+    }
+
+    [Fact]
+    public void A_half_written_readable_file_goes_too()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var half = Files.Single() + ".tmp";
+        File.Copy(Files.Single(), half);
+        File.SetLastWriteTimeUtc(half, DateTime.UtcNow);
+        Encrypt(a);
+        LetTimePass(a);
+        // Somebody may be writing it right now.
+        Assert.True(File.Exists(half));
+        File.SetLastWriteTimeUtc(half, DateTime.UtcNow.AddHours(-1));
+        LetTimePass(a);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+        Assert.False(a.Sync.HasOldFiles);
+    }
+
+    [Fact]
+    public void Something_newer_seen_before_the_passphrase_was_entered_is_still_waited_for()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Encrypt(a);
+        Sync(a);
+        Encrypt(a, "a brand new passphrase");
+        Sync(a);
+        var (newer, file) = (Directory.GetFiles(_folder, "encryption-0002-*.json").Single(), Files.Max()!);
+        File.Move(newer, newer + ".later");
+        Assert.Contains("passphrase", Sync(b));
+        File.Move(file, file + ".later");
+        Assert.True(Unlock(b));
+        b.SetTag(["r0"], Tags.Private);
+        Assert.Contains("hasn't arrived", Sync(b));
+        Assert.Single(Files);
+        File.Move(newer + ".later", newer);
+        Assert.Contains("passphrase", Sync(b));
+        Assert.True(Unlock(b, "a brand new passphrase"));
     }
 
     // Three PCs work, sync, encrypt, change the passphrase and stop encrypting in any order, some of it at the same time.

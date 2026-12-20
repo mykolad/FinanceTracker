@@ -41,6 +41,10 @@ public sealed record SyncSeal(int Version, int Number, string? Key, int Iteratio
     internal static SyncSeal? Expected(string file) =>
         Path.GetFileNameWithoutExtension(file).Split('-') is [_, var number, var key, ..] && int.TryParse(number, out var n) ? Expected(n, key == "off" ? null : key) : null;
 
+    /// <summary>A form this version knows, with all that belongs to it. Otherwise it is as good as not here yet.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool IsComplete => NeedsNewerApp || (Version == Known && (Key is null || Wrapped is not null));
+
     /// <summary>Whether it says no more than <see cref="Expected(int, string?)"/>.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool IsExpected => Version == Known && Wrapped is null && Signatures is null;
@@ -129,6 +133,13 @@ public static class SyncEncryption
         {
             return null;
         }
+    }
+
+    /// <summary>Whether this can be the first line of an encrypted file of which too little is here to tell.</summary>
+    internal static bool IsUnclear(string? firstLine)
+    {
+        const string start = "{\"encrypted\"";
+        return HeadOf(firstLine) is null && (string.IsNullOrEmpty(firstLine) || firstLine[0] == '\0' || start.StartsWith(firstLine, StringComparison.Ordinal) || firstLine.StartsWith(start, StringComparison.Ordinal));
     }
 
     /// <summary>Whether this is the first line of a file that isn't encrypted, and not the beginning of one that hasn't arrived in full.</summary>
