@@ -63,7 +63,8 @@ internal static class EncryptionDialogs
             // Another folder was chosen meanwhile: the question wasn't about that one.
             if (Sync.Path != folder)
                 return;
-            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareEncrypting(seal, key) : null))
+            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareEncrypting(seal, key) : null)
+                && !(Sync.IsWaitingForFiles && await EncryptAnywayAsync() && await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareEncrypting(seal, key, isAnyway: true) : null)))
             {
                 await AnotherPcAsync();
                 return;
@@ -209,6 +210,10 @@ internal static class EncryptionDialogs
         }
         await AppServices.Sync.SyncNowAsync();
     }
+
+    private static async Task<bool> EncryptAnywayAsync() =>
+        await Ui.ShowAsync(Ui.Dialog("Another PC may have encrypted the folder", Ui.Text("An encrypted file began to arrive and can't be seen any more. It is best to wait until OneDrive has caught up. If it never comes, encrypt the folder here. The other PC then asks for this passphrase."),
+            "Encrypt anyway", "Wait")) == ContentDialogResult.Primary;
 
     private static Task AnotherPcAsync() =>
         Ui.MessageAsync("Nothing has changed", "Another of your PCs has just encrypted the folder or changed the passphrase, or something from it is still on its way. Try again in a few minutes, and enter that passphrase if you are asked.");

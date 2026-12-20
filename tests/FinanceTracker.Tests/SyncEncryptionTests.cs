@@ -796,11 +796,98 @@ public sealed class SyncEncryptionTests : IDisposable
         b.Sync.Connect(_folder);
         Assert.Contains("arrived", Sync(b));
         Assert.Empty(Files);
+        Assert.False(TryEncrypt(b));
+        Assert.Contains("arrived", Sync(b));
+        Assert.Equal(0, SealCount);
         File.WriteAllText(note, noteText);
         Assert.Contains("passphrase", Sync(b));
         Assert.True(Unlock(b));
         Assert.Null(Sync(b));
         Assert.DoesNotContain("ZORBLE", AllText);
+    }
+
+    [Fact]
+    public void A_file_that_never_comes_does_not_keep_the_user_from_encrypting()
+    {
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "device-other")).FullName;
+        File.WriteAllText(Path.Combine(other, "000001-aaaaaaaa.jsonl"), "{\"encrypted\":1");
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        Directory.Delete(other, true);
+        Assert.Contains("arrived", Sync(a));
+        Assert.True(a.Sync.IsWaitingForFiles);
+        var (seal, key) = SyncEncryption.Create(Passphrase, a.Sync.NextNumber());
+        var job = a.Sync.PrepareEncrypting(seal, key, isAnyway: true);
+        job.Run();
+        Assert.True(a.Sync.Finish(job));
+        Assert.Null(Sync(a));
+        Assert.Single(Files);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+    }
+
+    [Fact]
+    public void What_was_decided_before_a_stop_gives_way_to_what_another_PC_did_meanwhile()
+    {
+        // The names of the keys are random, and either may come last.
+        for (var i = 0; i < 6; i++)
+        {
+            foreach (var f in Directory.GetFiles(_folder, "*", SearchOption.AllDirectories))
+                File.Delete(f);
+            using var a = Pc(Tx(-10, "QUIBBLE"));
+            using var b = Pc();
+            Encrypt(a);
+            Sync(a, b);
+            Unlock(b);
+            Sync(b, a);
+            var (mine, key) = SyncEncryption.Create("mine", 2);
+            a.Sync.PrepareEncrypting(mine, key);
+            Encrypt(b, "a brand new passphrase");
+            Assert.Contains("passphrase", Sync(a));
+            Assert.False(File.Exists(Path.Combine(_folder, mine.FileName)));
+            Assert.True(Unlock(a, "a brand new passphrase"));
+            Assert.Null(Sync(a));
+            Assert.False(File.Exists(Path.Combine(_folder, mine.FileName)));
+        }
+    }
+
+    [Fact]
+    public void Turning_it_off_is_signed_with_the_keys_of_this_folder_only()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        var (seal, key) = SyncEncryption.Create(Passphrase, 1);
+        a.Sync.Encrypt(seal, key);
+        Sync(a);
+        a.Sync.Connect(Path.Combine(_folder, "other"));
+        var ids = new List<string>();
+        foreach (var passphrase in new[] { "another folder", "another folder again" })
+        {
+            var (there, its) = SyncEncryption.Create(passphrase, a.Sync.NextNumber());
+            Assert.True(a.Sync.Encrypt(there, its));
+            ids.Add(its.Id);
+        }
+        Assert.True(a.Sync.StopEncrypting());
+        var off = File.ReadAllText(Directory.GetFiles(Path.Combine(_folder, "other"), "encryption-*-off-*.json").Single());
+        Assert.All(ids, id => Assert.Contains(id, off));
+        Assert.DoesNotContain(key.Id, off);
+    }
+
+    [Fact]
+    public void Nothing_comes_in_while_the_passphrase_is_missing()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        using var late = Pc();
+        Sync(a, b, late);
+        late.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Sync(late);
+        Encrypt(a);
+        var job = b.Sync.Prepare()!;
+        job.Run();
+        b.FinishSync(job);
+        Assert.NotEqual(TestWorkspace.Takeaway, b.Row(0).CategoryId);
+        Unlock(b);
+        Sync(b);
+        Assert.Equal(TestWorkspace.Takeaway, b.Row(0).CategoryId);
     }
 
     [Fact]
