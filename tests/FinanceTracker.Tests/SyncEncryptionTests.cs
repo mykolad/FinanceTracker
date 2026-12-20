@@ -703,6 +703,43 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void A_key_seen_once_is_remembered_for_the_proof_when_its_note_is_gone()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        var (seal, key) = SyncEncryption.Create(Passphrase, 1);
+        a.Sync.Encrypt(seal, key);
+        Sync(a);
+        var changed = SyncEncryption.Create("a brand new passphrase", 2).Seal;
+        SyncJob.Write(_folder, changed);
+        // By somebody who was shut out.
+        SyncJob.Write(_folder, SyncEncryption.Off([key], 3));
+        Assert.Contains("asks you", Sync(a));
+        File.Delete(Path.Combine(_folder, changed.FileName));
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        for (var i = 0; i < 2; i++)
+            Assert.Contains("asks you", Sync(a));
+        a.Sync.Connect(_folder);
+        Assert.Contains("asks you", Sync(a));
+        Assert.Single(Files);
+        // Once answered it isn't asked again.
+        a.Sync.AcceptReadable(a.Sync.Locked!);
+        Assert.Null(Sync(a));
+        a.Sync.Connect(_folder);
+        Assert.Null(Sync(a));
+        Assert.False(a.Sync.IsEncrypted);
+    }
+
+    [Fact]
+    public void A_new_PC_asks_too_when_it_sees_that_the_folder_was_encrypted_just_before()
+    {
+        SyncJob.Write(_folder, SyncEncryption.Create(Passphrase, 1).Seal);
+        SyncJob.Write(_folder, new SyncSeal(1, 2, null));
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Assert.Contains("asks you", Sync(a));
+        Assert.Empty(Files);
+    }
+
+    [Fact]
     public void A_PC_that_is_behind_does_not_put_an_old_note_back()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));

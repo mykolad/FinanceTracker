@@ -83,6 +83,12 @@ internal static class EncryptionDialogs
         // Something of the old kind came in with it, which goes out in a new file.
         if (Sync.IsSwitching && AppServices.Sync.Waiting is null)
             await AppServices.Sync.SyncNowAsync();
+        // Another PC's note can have come in with it, and that one counts now.
+        if (Sync.Path != folder || !Sync.IsEncrypted || Sync.Locked is not null)
+        {
+            await Ui.MessageAsync("The folder has changed", "Something else was decided about the sync folder meanwhile, here or on another of your PCs. Settings › Sync shows how it is now.");
+            return;
+        }
         if (Sync.IsSwitching)
         {
             await Ui.MessageAsync("Not finished yet", $"From now on this PC encrypts what it writes, but the new files aren't in the folder yet, and the old ones can still be read. The app goes on by itself. {AppServices.Sync.Waiting}");
