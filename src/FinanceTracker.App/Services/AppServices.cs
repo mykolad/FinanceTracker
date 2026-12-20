@@ -9,10 +9,13 @@ namespace FinanceTracker.App.Services;
 /// <summary>What every page shares: the data, the month being looked at, and this session's imports.</summary>
 internal static class AppServices
 {
-    /// <summary>FINANCETRACKER_DATA_FOLDER puts the data elsewhere, to try things out without touching the real thing.</summary>
+    /// <summary>What people know the app as, and what its folders are called.</summary>
+    public const string Name = "Offworld Budget";
+
+    /// <summary>The data is this PC's, in the folder for the data of apps. FINANCETRACKER_DATA_FOLDER puts the data elsewhere, to try things out without touching the real thing.</summary>
     public static string DataFolder { get; } = Directory.CreateDirectory(Path.GetFullPath(
         Environment.GetEnvironmentVariable("FINANCETRACKER_DATA_FOLDER") is { Length: > 0 } folder ? folder
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FinanceTracker"))).FullName;
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name))).FullName;
 
     // Opened on first use, not with this class: a second launch reads DataFolder to find the running
     // app, and must not touch its database.
@@ -38,8 +41,8 @@ internal static class AppServices
         set => _month = value;
     }
 
-    /// <summary>Documents\FinanceTracker, where exports go.</summary>
-    public static string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "FinanceTracker");
+    /// <summary>Documents\Offworld Budget, where exports go.</summary>
+    public static string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Name);
 }
 
 /// <summary>Amounts the way Windows is set to write them.</summary>
@@ -176,9 +179,9 @@ internal sealed class SyncService
             AppServices.Workspace.FinishSync(job);
     }
 
-    /// <summary>OneDrive\FinanceTracker, or null when OneDrive isn't set up on this PC.</summary>
+    /// <summary>OneDrive\Apps\Offworld Budget, or null when OneDrive isn't set up on this PC.</summary>
     public static string? SuggestedFolder() =>
         new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable)
             .FirstOrDefault(f => !string.IsNullOrEmpty(f) && Directory.Exists(f)) is { } oneDrive
-            ? Path.Combine(oneDrive, "FinanceTracker") : null;
+            ? Path.Combine(oneDrive, "Apps", AppServices.Name) : null;
 }

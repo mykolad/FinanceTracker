@@ -96,6 +96,11 @@ without disturbing its category.
 
 ## Windows app
 
+People know it as **Offworld Budget** (`AppServices.Name`); the repository, projects, namespaces
+and environment variables keep the name FinanceTracker, as does the console app. Its data is in
+`%LOCALAPPDATA%\Offworld Budget`, what PCs share in `OneDrive\Apps\Offworld Budget` unless the
+user chose another folder, and exports in `Documents\Offworld Budget`.
+
 WinUI 3, unpackaged for development; `-p:FinanceTrackerPackage=true` builds the
 Store package (`docs/STORE.md`). CI builds it on Windows in its own job, and the
 Linux job uses `FinanceTracker.CrossPlatform.slnf`.

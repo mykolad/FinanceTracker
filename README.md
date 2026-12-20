@@ -28,7 +28,7 @@ in any particular way.
 
 ### The Windows app
 
-The same import, rules and report behind a Windows 11 app, where you review a month, edit rules
+**Offworld Budget**: the same import, rules and report behind a Windows 11 app, where you review a month, edit rules
 with a live preview and export to Excel without touching JSON:
 
 ```powershell

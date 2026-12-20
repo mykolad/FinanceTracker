@@ -62,7 +62,7 @@ internal sealed class StoreLicenseSource : ILicenseSource
         {
             var productResult = await Context.GetStoreProductForCurrentAppAsync();
             // No product without a network error: the Store doesn't sell this copy, such as a
-            // package installed before FinanceTracker is published, so "check your connection" is wrong.
+            // package installed before Offworld Budget is published, so "check your connection" is wrong.
             if (productResult.Product is not { } product)
                 return (PurchaseOutcome.Failed, IsNetworkError(productResult.ExtendedError) ? StoreUnreachable : PurchaseFailed);
             var result = await product.RequestPurchaseAsync();

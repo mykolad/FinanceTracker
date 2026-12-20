@@ -441,7 +441,7 @@ internal sealed class ModelService : ITransactionClassifier
             var folder = Path.Combine(AppServices.DataFolder, "model");
             await FoundryLocalManager.CreateAsync(new Configuration
             {
-                AppName = "FinanceTracker",
+                AppName = "OffworldBudget",
                 AppDataDir = folder,
                 ModelCacheDir = CacheFolder,
                 LogsDir = Path.Combine(folder, "logs"),

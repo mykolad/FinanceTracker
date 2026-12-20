@@ -1,14 +1,18 @@
 # Publishing to the Microsoft Store
 
+The app is called **Offworld Budget**. The repository, projects and environment variables keep the
+name FinanceTracker.
+
 The Windows app ships as an MSIX package. Normal builds stay unpackaged, so `dotnet run`
 keeps working; a Store build adds `-p:FinanceTrackerPackage=true`.
 
 ## Before the first upload
 
-1. **Reserve the name** in Partner Center: Apps and games › New product › MSIX or PWA app.
-2. **Copy the product identity** from Product management › Product identity into
-   `src/FinanceTracker.App/Package.appxmanifest`. `Identity/Name` there is a guess until the
-   name is reserved; the publisher values are the account's own.
+1. **The name is reserved:** Offworld Budget, Store ID `9MTKJF62TT7P`. A reservation lapses after
+   three months without a submission.
+2. **The product identity** from Product management › Product identity is in
+   `src/FinanceTracker.App/Package.appxmanifest`. The package family name is
+   `53119mykolad.OffworldBudget_brc5zbkqaxtwe`.
 3. **Price and trial:** a paid app (about €9.99) with an unlimited free trial.
 4. **Privacy policy page.** The Store listing needs one.
 5. **Test the AI model in the installed package.** Foundry Local has only been run unpackaged.

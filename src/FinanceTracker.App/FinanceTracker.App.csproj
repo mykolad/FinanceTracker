@@ -7,6 +7,9 @@
     <RootNamespace>FinanceTracker.App</RootNamespace>
     <AssemblyName>FinanceTracker.App</AssemblyName>
     <Version>1.0.0</Version>
+    <!-- The name people see. The projects and the repository keep their own. -->
+    <Product>Offworld Budget</Product>
+    <AssemblyTitle>Offworld Budget</AssemblyTitle>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>

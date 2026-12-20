@@ -36,5 +36,5 @@ public static class Program
 
     // One instance per data folder, so a throwaway folder can be used next to the real one.
     private static string InstanceKey() =>
-        "FinanceTracker-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppServices.DataFolder.ToUpperInvariant())))[..16];
+        "OffworldBudget-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppServices.DataFolder.ToUpperInvariant())))[..16];
 }
