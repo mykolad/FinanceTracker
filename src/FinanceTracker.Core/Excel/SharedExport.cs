@@ -166,7 +166,7 @@ public sealed class SharedExport
 
     // Of both lists, one under the other. Only functions that every Excel has: no UNIQUE, VSTACK or SORT.
     private const int IsCounted = 1, CatName = 2, PathName = 3, CatId = 4, PathId = 5, Day = 6, Sum = 7, Payer = 8, CatTotal = 9, PathTotal = 10, CatPlace = 11, PathPlace = 12, Alike = 13;
-    private const int ListPlace = 14, ListIsCategory = 15, ListId = 16;
+    private const int ListPlace = 14, ListIsCategory = 15, ListId = 16, Differs = 17;
     private const int You = 1, Them = 2, Both = 3;
     private const int PerCategory = 1_000_000;
 
@@ -185,7 +185,7 @@ public sealed class SharedExport
 
     private void WriteCalculation(IXLWorksheet sheet)
     {
-        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No."];
+        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently"];
         for (var i = 0; i < names.Length; i++)
             sheet.Cell(1, i + 1).Value = names[i];
         (sheet.Cell(1, 18).Value, sheet.Cell(1, 19).Value) = ("From", First.ToDateTime(TimeOnly.MinValue));
@@ -217,6 +217,9 @@ public sealed class SharedExport
             Put(PathPlace, $"IF({C(PathTotal)}=\"\",\"\",INDEX({All(CatPlace)},{C(CatId)})+RANK({C(PathTotal)},{All(PathTotal)})+COUNTIF(${L(PathTotal)}$2:{C(PathTotal)},{C(PathTotal)})-1)");
             // The key of one that counts. Under those, whether the same key is in both files and neither says that it's a joint account.
             Put(Alike, isYours ? $"IF({C(IsCounted)},{Of(Yours, Key, at)}&\"\",\"\")" : $"IF({C(IsCounted)},IF({Of(Theirs, Key, at)}=\"\",FALSE,ISNUMBER(MATCH({Of(Theirs, Key, at)},${L(Alike)}$2:${L(Alike)}${RowsOfYours + 1},0))),FALSE)");
+            // Once for each payment that both have, when they don't share the same part of it.
+            if (!isYours)
+                Put(Differs, $"IF({isValid},IF({IsInBoth(at)},IF(MATCH({Of(Theirs, Key, at)},{Whole(Theirs, Key)},0)={at},ROUND(SUMIFS({Whole(Theirs, Amount)},{Whole(Theirs, Key)},{Of(Theirs, Key, at)})-SUMIFS(${L(Sum)}$2:${L(Sum)}${RowsOfYours + 1},${L(Alike)}$2:${L(Alike)}${RowsOfYours + 1},{Of(Theirs, Key, at)}),2)<>0,FALSE),FALSE),FALSE)");
         }
         var places = $"${L(CatPlace)}$2:${L(PathPlace)}${LastRow}";
         for (var n = 1; n <= Listed; n++)
@@ -270,6 +273,7 @@ public sealed class SharedExport
             ("Your payments", Count(Yours), "\"\""),
             ($"{Partner}'s payments", Count(Theirs), $"IF(NOT({hasTheirs}),\"None yet. The sheet “{Theirs.Replace("\"", "\"\"")}” says how to add them.\",IF(NOT({columnsAreRight}),\"These aren't the columns of “{Yours}”. Copy that whole sheet, with its first row, and paste it into cell A1.\",IF({theirRows}>{RoomForTheirs},\"Only the first {RoomForTheirs.ToString("N0", CultureInfo.InvariantCulture)} rows count.\",\"\")))"),
             ("Joint payments in both files", $"{InCurrency(Theirs)}-{countedTheirs}", "IF({0}>0,\"Counted once.\",\"\")"),
+            ("Joint payments shared differently", $"COUNTIFS({All(Differs, Calc + "!")},TRUE)", $"IF({{0}}>0,\"You and {partner} share different parts of the same payment, so the total depends on whose file this is. Here yours counts. Agree on one and export again.\",\"\")"),
             ("Payments that look the same", alike, $"IF({{0}}>0,\"Same day, shop and amount in both files, and counted twice. If it's a joint account, mark it as joint in the app and export again.\",\"\")"),
             ("Outside these dates", $"{Count(Yours)}-{InPeriod(Yours)}+{Count(Theirs)}-{InPeriod(Theirs)}", "IF({0}>0,\"Left out.\",\"\")"),
             ("In another currency", $"{InPeriod(Yours)}-{InCurrency(Yours)}+{InPeriod(Theirs)}-{InCurrency(Theirs)}", "IF({0}>0,\"Left out, as amounts in different currencies can't be added up.\",\"\")"),
