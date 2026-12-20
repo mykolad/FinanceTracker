@@ -14,7 +14,7 @@ namespace FinanceTracker.App.Views;
 internal static class CategoryDialogs
 {
     /// <summary>Asks for a name and a place, adds it, and returns the subcategory to use; null when cancelled.</summary>
-    public static async Task<string?> AddAsync(string name = "", string? underId = null)
+    public static async Task<(string Id, UndoStep Undo)?> AddAsync(string name = "", string? underId = null)
     {
         var workspace = AppServices.Workspace;
         var tree = workspace.Tree;
@@ -50,11 +50,11 @@ internal static class CategoryDialogs
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
-        var id = workspace.AddNode(Parent(), nameBox.Text).Id;
-        return workspace.Tree.LeavesUnder(id).First().Id;
+        var (undo, id) = workspace.AddNode(Parent(), nameBox.Text);
+        return (workspace.Tree.LeavesUnder(id).First().Id, undo);
     }
 
-    public static async Task<bool> RenameAsync(CategoryNode node)
+    public static async Task<(string Message, UndoStep Undo)?> RenameAsync(CategoryNode node)
     {
         var workspace = AppServices.Workspace;
         var box = new TextBox { Text = node.Name };
@@ -67,9 +67,9 @@ internal static class CategoryDialogs
             dialog.IsPrimaryButtonEnabled = problem.Text == "";
         };
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
-            return false;
-        workspace.RenameNode(node.Id, box.Text);
-        return true;
+            return null;
+        var undo = workspace.RenameNode(node.Id, box.Text);
+        return undo.IsEmpty ? null : ($"Renamed '{node.Name}' to '{box.Text.Trim()}'.", undo);
     }
 
     /// <summary>Returns what to say afterwards and how to undo it; null when cancelled.</summary>
@@ -150,7 +150,7 @@ internal static class RowDialogs
     private sealed record Line(Grid View, CategoryButton Category, ComboBox Tag, ComboBox Event, TextBox Amount, SplitLine? Saved, int EventWas, string? StoredEvent, Func<(string? Tag, string? Kind)> Filed);
 
     /// <summary>Splits a transaction into lines that add up to it. True when it was changed.</summary>
-    public static async Task<bool> SplitAsync(LedgerRow row)
+    public static async Task<EventDone?> SplitAsync(LedgerRow row)
     {
         var workspace = AppServices.Workspace;
         var total = row.Tx.Amount;
@@ -285,7 +285,7 @@ internal static class RowDialogs
         switch (await Ui.ShowAsync(dialog))
         {
             case ContentDialogResult.Primary:
-                workspace.Split(row, lines.Select(l =>
+                var split = workspace.Split(row, lines.Select(l =>
                 {
                     Money.TryParse(l.Amount.Text, out var amount);
                     // While tags are hidden the user can't see one change, so a line keeps its own, or the one the user gave the row.
@@ -299,12 +299,11 @@ internal static class RowDialogs
                 // Left as it was, it stays as stored: an event that was deleted or merged can come back with an undo.
                 // And with none of them changed they aren't written at all, as a sync can have brought others meanwhile.
                 }).ToList(), lines.All(l => l.Event.SelectedIndex == l.EventWas) && (!row.Events.IsPerLine || lines.Select(l => l.Saved).SequenceEqual(row.Split)) ? null : lines.Select(l => l.Event.SelectedIndex == l.EventWas ? l.StoredEvent : l.Event.SelectedIndex > 0 ? events[l.Event.SelectedIndex - 1].Id : null).ToList());
-                return true;
+                return split.IsEmpty ? null : new EventDone(row.IsSplit ? "Changed how it is split." : $"Split into {lines.Count} parts.", split);
             case ContentDialogResult.Secondary:
-                workspace.Join(row);
-                return true;
+                return new EventDone("It is one payment again.", workspace.Join(row));
             default:
-                return false;
+                return null;
         }
 
         Grid Columns() => new()
@@ -488,7 +487,7 @@ internal static class FormatDialog
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Format() is not { } chosen)
             return null;
-        AppServices.Workspace.SaveFormat(change?.Key ?? AppRule.NewId(), chosen);
+        AppServices.Workspace.Describe(AppServices.Workspace.SaveFormat(change?.Key ?? AppRule.NewId(), chosen), $"Changed the format of {chosen.Bank}");
         return chosen.Account;
     }
 }

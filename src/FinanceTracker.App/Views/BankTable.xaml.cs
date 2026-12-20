@@ -24,7 +24,19 @@ public sealed class BankLine(SupportedBank bank, Action edit)
 /// <summary>The banks whose files can be imported, and a way to set up another.</summary>
 public sealed partial class BankTable : UserControl
 {
-    public BankTable() => InitializeComponent();
+    public BankTable()
+    {
+        InitializeComponent();
+        Loaded += (_, _) =>
+        {
+            AppServices.Workspace.Undone -= OnUndone;
+            AppServices.Workspace.Undone += OnUndone;
+        };
+        Unloaded += (_, _) => AppServices.Workspace.Undone -= OnUndone;
+    }
+
+    // It can have been a change to a format.
+    private void OnUndone(Storage.UndoStep step) => Refresh();
 
     /// <summary>The user wants to describe another bank's files.</summary>
     public event EventHandler? SetUp;

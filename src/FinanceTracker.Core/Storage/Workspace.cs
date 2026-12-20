@@ -13,6 +13,9 @@ namespace FinanceTracker.Storage;
 /// <summary>What an edit replaced, so it can be taken back.</summary>
 public sealed class UndoStep
 {
+    /// <summary>What was done, such as "24 rows filed as Groceries", for the button that takes it back.</summary>
+    public string Text { get; internal set; } = "";
+
     internal List<(Entry Entry, string? Value)> Previous { get; } = [];
 
     /// <summary>Entries whose change kept their place in time, with the stamp it got. Taking it back keeps the place too.</summary>
@@ -21,7 +24,14 @@ public sealed class UndoStep
     /// <summary>The stamps of the other entries that were written.</summary>
     internal Dictionary<Entry, string> Written { get; } = [];
 
-    /// <summary>What was written to the fields of rows and events, and to settings.</summary>
+    /// <summary>The categories there were just before.</summary>
+    internal HashSet<string> Nodes { get; } = [];
+
+    /// <summary>Of values that only mean something together, what those that weren't written said then: which event goes with which line
+    /// of a split payment, and settings that belong to each other.</summary>
+    internal Dictionary<Entry, string?> Beside { get; } = [];
+
+    /// <summary>What was written, except to bank rows and to what kept its place in time.</summary>
     internal Dictionary<Entry, string?> Values { get; } = [];
 
     /// <summary>The bank rows it wrote, new ones and ones it put right.</summary>
@@ -30,17 +40,8 @@ public sealed class UndoStep
     /// <summary>The stamps those entries had before, where they had one.</summary>
     internal Dictionary<Entry, string> Replaced { get; } = [];
 
-    /// <summary>What was written to rules, to tell whether another version of the app has changed them since.</summary>
-    internal Dictionary<Entry, string?> RuleDocs { get; } = [];
-
     /// <summary>A step that came just before and is taken back with this one, such as adding the category a row was then filed under.</summary>
-    internal UndoStep? Earlier { get; private set; }
-
-    public UndoStep With(UndoStep? earlier)
-    {
-        Earlier = earlier;
-        return this;
-    }
+    internal UndoStep? Earlier { get; set; }
 
     public bool IsEmpty => Previous.Count == 0;
 }
@@ -185,7 +186,8 @@ public sealed partial class Workspace : IDisposable
         {
             Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") ?? BaseCurrency) : null,
             Payee = GetSetting("payee") ?? "",
-            IsPayeeSure = GetSetting("payeeIsSure") is not null,
+            // Said of one name: another one has to be asked about again.
+            IsPayeeSure = GetSetting("payeeIsSure") is { } sure && sure == GetSetting("payee"),
             JointAccounts = _store.Ids(Setting).Where(id => id.StartsWith(Joint, StringComparison.Ordinal) && GetSetting(id) is not null).Select(id => id[Joint.Length..].Split('|', 2))
                 .Where(a => a.Length == 2).Select(a => (a[0], a[1])).ToHashSet(),
         };
@@ -294,7 +296,9 @@ public sealed partial class Workspace : IDisposable
     private static string Marked(string? own) => InheritedStart + (own ?? "null") + InheritedEnd;
 
     /// <summary>What is stored for an entry itself, whatever the row's other version says.</summary>
-    private string? Own(Entry entry) => _store.Get(entry) is not { } stored ? null : !IsMarked(stored) ? stored
+    private string? Own(Entry entry) => Plain(_store.Get(entry));
+
+    private static string? Plain(string? stored) => stored is null || !IsMarked(stored) ? stored
         : stored[InheritedStart.Length..^InheritedEnd.Length] is var own && own != "null" ? own : null;
 
     // Whether what counts for the user is stored with the version of the row that isn't shown: it is the later one.
@@ -314,7 +318,7 @@ public sealed partial class Workspace : IDisposable
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
 
-    public void SetSetting(string name, string? value) => Commit([Set(Setting, name, "value", value)]);
+    public void SetSetting(string name, string? value) => CommitQuietly([Set(Setting, name, "value", value)]);
 
     /// <summary>The user's name as the bank writes it, which is what tells their own transfers from payments.</summary>
     public string? OwnName
@@ -352,7 +356,7 @@ public sealed partial class Workspace : IDisposable
 
     public void StopAsking(string question) => SetSetting("ask:" + question, "off");
 
-    public void AskAgain(IEnumerable<string> questions) => Commit(questions.Select(q => Set<string>(Setting, "ask:" + q, "value", null)).ToList());
+    public void AskAgain(IEnumerable<string> questions) => CommitQuietly(questions.Select(q => Set<string>(Setting, "ask:" + q, "value", null)).ToList());
 
     /// <summary>The month each PC exported first in the trial, by when it did.</summary>
     public IEnumerable<(YearMonth Month, string Stamp)> FirstExports =>
@@ -362,7 +366,7 @@ public sealed partial class Workspace : IDisposable
     public void RecordFirstExport(YearMonth month)
     {
         if (Read<string>(Export, _store.DeviceId, "month") is null)
-            Commit([Set(Export, _store.DeviceId, "month", month.ToString())]);
+            CommitQuietly([Set(Export, _store.DeviceId, "month", month.ToString())]);
     }
 
     /// <summary>Takes in what a finished sync brought from other PCs.</summary>
@@ -399,6 +403,9 @@ public sealed partial class Workspace : IDisposable
 
     internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes) => Commit(writes, _ => false);
 
+    /// <summary>For what isn't among the <see cref="Changes"/>: what the app does by itself, imports, and settings that are as easily set back.</summary>
+    private UndoStep CommitQuietly(IEnumerable<(Entry Entry, string? Value)> writes) => Commit(writes, _ => false, isQuiet: true);
+
     /// <summary>
     /// For changes to what is stored rather than to what the user chose, such as a category that was merged into
     /// another. What was said about a row keeps its place in time, so it doesn't outrank the row's other version,
@@ -408,21 +415,20 @@ public sealed partial class Workspace : IDisposable
     internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null)
     {
         var fresh = (chosen ?? []).Select(w => w.Entry).ToHashSet();
-        return Commit(writes.Concat(chosen ?? []), e => e.Kind == Assign && !fresh.Contains(e));
+        return Commit(writes.Concat(chosen ?? []), e => e.Kind == Assign && !fresh.Contains(e), alsoUnchanged: IsDecisionTime);
     }
 
-    private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace)
+    private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null)
     {
         var undo = new UndoStep();
+        undo.Nodes.UnionWith(_nodes.Keys.Where(id => Tree.SelfAndAncestors(id).Any(n => CategoryTree.IsSection(n.Id))));
         var changes = new List<(Entry Entry, string? Value)>();
         // The last write to an entry is the one that counts.
         foreach (var (entry, value) in writes.GroupBy(w => w.Entry).Select(g => g.Last()))
         {
             var stored = _store.Get(entry);
-            if (entry is { Kind: RuleEntry, Field: Doc })
-                undo.RuleDocs[entry] = value;
             // A choice that says the same as the row's other version is still written: the two can come apart again.
-            if (keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
+            if (alsoUnchanged?.Invoke(entry) == true ? false : keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
                 continue;
             if (_store.StampOf(entry) is { } before)
                 undo.Replaced[entry] = before;
@@ -431,10 +437,19 @@ public sealed partial class Workspace : IDisposable
             undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
         }
         var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
-        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is Assign or Event or Setting or Kind or Step or Paid or Settled && !keepsPlace(c.Entry)))
+        foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is not (Tx or BriefTx or Import) && !keepsPlace(c.Entry)))
             undo.Values[entry] = value;
+        foreach (var (entry, _) in changes.Where(c => c.Entry is { Kind: Assign, Field: "split" or "event" }))
+        {
+            var other = entry with { Field = entry.Field == "split" ? "event" : "split" };
+            undo.Beside[other] = _store.Get(other);
+        }
+        foreach (var other in changes.SelectMany(c => Together(c.Entry)).Distinct())
+            undo.Beside[other] = _store.Get(other);
         foreach (var change in written)
             (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
+        if (!isQuiet)
+            Remember(undo);
         Refresh(written);
         return undo;
     }
@@ -464,37 +479,50 @@ public sealed partial class Workspace : IDisposable
 
     /// <param name="keepRows">Bank rows to leave, as another import has them too.</param>
     /// <param name="earlier">Steps that can still be undone. One whose bank row comes back knows it by its new stamp.</param>
-    public void Undo(UndoStep step, IReadOnlySet<string>? keepRows = null, IReadOnlyList<UndoStep>? earlier = null)
+    public UndoResult Undo(UndoStep step, IReadOnlySet<string>? keepRows = null, IReadOnlyList<UndoStep>? earlier = null)
     {
-        // An event that was made stays once something is in it, such as payments from another PC.
-        if (step.Previous.Any(p => p.Entry is { Kind: Event, Field: "name" } && p.Value is null) && IsInUse(step))
-            return;
+        Forget(step);
         // Something said about the row since then stays.
         // So does a bank row that another import has brought in again, with a balance that was put right.
         bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx or Import && step.Written.TryGetValue(entry, out stamp)))
             || _store.StampOf(entry) == stamp;
-        // Or a field of a row or an event that says something else by now, such as a tag from another PC. By value, as undoing a
-        // later edit brings this one's back under a new stamp.
+        // Or a field that says something else by now, such as a tag from another PC. By value, as undoing a later edit brings
+        // this one's back under a new stamp. For a rule that matters twice: without what a newer version of the app has added to
+        // it, it would be a broader one, and would run.
         bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
         // Something made by the step, such as a ratio or a mark that the two settled up, stays as a whole once another PC has changed
         // anything in it. Without its date or its kind the rest of it would be there and count nowhere.
-        var made = step.Previous.Where(p => p.Entry.Kind is Kind or Step or Paid or Settled && (p.Entry.Field == Deleted ? p.Value is not null : p.Value is null && p.Entry.Field is "date" or "mine" or "name"))
+        var made = step.Previous.Where(p => p.Entry.Kind is Kind or Step or Paid or Settled or Node or Event or RuleEntry or Format
+                && (p.Entry.Field == Deleted ? p.Value is not null : p.Value is null && p.Entry.Field is "date" or "mine" or "name" or Doc))
             .Select(p => (p.Entry.Kind, p.Entry.Id)).ToHashSet();
         var changedSince = made.Where(m => _store.Fields(m.Kind, m.Id).Select(f => new Entry(m.Kind, m.Id, f))
             .Any(e => _store.Get(e) is var now && (step.Values.TryGetValue(e, out var ours) ? now != ours : now is not null && !step.Previous.Any(p => p.Entry == e) && IsNewerThanStep(e)))).ToHashSet();
-        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id));
+        // What a rule says goes together with when that was decided: one that another PC changed would lose to a choice it outranks.
+        var rules = step.Previous.Where(p => p.Entry is { Kind: RuleEntry, Field: Doc or ChangedAt } && !IsStillThere(p.Entry)).Select(p => p.Entry.Id).ToHashSet();
+        // Settings that belong together go back together or not at all.
+        bool IsTogether(Entry entry) => Together(entry).All(o => !step.Beside.TryGetValue(o, out var then) || _store.Get(o) == then);
+        // An event or a category that was made stays once something is in it, such as payments from another PC.
+        var inUse = InUse(step, [.. changedSince.Select(c => c.Id), .. rules]);
+        // A kind of shared is nothing without its ratio, nor the ratio without its kind.
+        foreach (var ratio in made.Where(m => m.Kind == Step).ToList())
+        {
+            var (its, kind) = ((Step, ratio.Id), (Kind, Read<string>(Step, ratio.Id, "kind") ?? ""));
+            if (made.Contains(kind) && (changedSince.Contains(its) || changedSince.Contains(kind) || inUse.Contains(kind.Item2)))
+                changedSince.UnionWith([its, kind]);
+        }
+        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id)) && IsTogether(entry);
         bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
-        // A rule that a newer version of the app has added something to since stays as it is, too. Without what this
-        // version doesn't know, the rule would be a broader one, and would run.
-        bool IsReadable(Entry entry) => entry is not { Kind: RuleEntry, Field: Doc } || _store.Get(entry) is not { } stored
-            || stored == step.RuleDocs.GetValueOrDefault(entry) || Parse<AppRule>(stored) is { NeedsNewerApp: false };
         // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
         bool IsBehind(Entry entry) => entry.Kind == Assign && step.Written.TryGetValue(entry, out var at) && shown.TryGetValue(entry.Id, out var full)
             && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
-        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && IsReadable(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
+        var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
-        var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
+        KeepWhatWouldNotFit(step, writes);
+        // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
+        // it only arrives later. Not where the change made something new, as half of that could come back.
+        bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id));
+        var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(e => IsBehind(e) || IsFromThen(e))).ToHashSet(), isUndo: true);
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
         {
             foreach (var other in earlier ?? [])
@@ -503,29 +531,148 @@ public sealed partial class Workspace : IDisposable
                     other.Written[change.Entry] = change.Stamp;
             }
         }
+        // The same for what kept its place in time: a step before this one still knows it as its own.
+        foreach (var other in _changes.SelectMany(AndEarlier))
+        {
+            foreach (var change in written)
+            {
+                if (step.Replaced.TryGetValue(change.Entry, out var before) && other.Amended.TryGetValue(change.Entry, out var theirs) && theirs == before)
+                    other.Amended[change.Entry] = change.Stamp;
+            }
+        }
         Refresh(written);
-        if (step.Earlier is { } first)
-            UndoUnlessUsed(first);
+        var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
+        if (step.Earlier is { } first && UndoUnlessUsed(first) != result)
+            result = UndoResult.Part;
+        Undone?.Invoke(step);
+        return result;
+    }
+
+    // Where the count of who owes whom starts and what was owed then. And the partner's name at the bank, with whether payments of
+    // that name count as paying back without asking: that was said of this name and no other.
+    private static readonly string[][] SettingsTogether = [["oweFrom", "oweStart", "oweCurrency"], ["payee", "payeeIsSure"]];
+
+    private static IEnumerable<Entry> Together(Entry entry) => entry.Kind != Setting ? []
+        : SettingsTogether.Where(g => g.Contains(entry.Id)).SelectMany(g => g).Select(id => entry with { Id = id });
+
+    // Takes out of an undo what can't be as it was any more next to what has changed since, so that it stays as it is now.
+    private void KeepWhatWouldNotFit(UndoStep step, List<(Entry Entry, string? Value)> writes)
+    {
+        var after = writes.ToDictionary(w => w.Entry, w => w.Value);
+        string? Value(Entry entry) => after.TryGetValue(entry, out var value) ? value : _store.Get(entry);
+        string? Text(string kind, string id, string field) => Parse<string>(Value(new Entry(kind, id, field)));
+        bool IsThere(string id) => CategoryTree.IsSection(id) || (Text(Node, id, "name") is not null
+            && Parse<bool?>(Value(new Entry(Node, id, Deleted))) != true);
+        void Drop(Func<Entry, bool> which)
+        {
+            foreach (var (entry, _) in writes.Where(w => which(w.Entry)))
+                after.Remove(entry);
+            writes.RemoveAll(w => which(w.Entry));
+        }
+
+        // A category whose name was taken meanwhile, or that would go back under one that is gone.
+        for (var again = after.Keys.Any(e => e.Kind == Node); again;)
+        {
+            again = false;
+            var nodes = _store.Ids(Node).Where(IsThere).Select(id => (Id: id, Name: Text(Node, id, "name")!, Parent: Text(Node, id, "parent") ?? "")).ToList();
+            foreach (var node in nodes.Where(n => after.Keys.Any(e => e.Kind == Node && e.Id == n.Id)))
+            {
+                static bool IsSame(string name, string parent, string otherName, string otherParent) => name.Equals(otherName, StringComparison.OrdinalIgnoreCase)
+                    && (CategoryTree.IsSection(parent) ? CategoryTree.IsSection(otherParent) : otherParent == parent);
+                bool IsRival((string Id, string Name, string Parent) other) => other.Id != node.Id && IsSame(node.Name, node.Parent, other.Name, other.Parent)
+                    // Two that can't be told apart already are no worse for it.
+                    && !(_nodes.TryGetValue(node.Id, out var now) && _nodes.TryGetValue(other.Id, out var then) && IsSame(now.Name, now.ParentId ?? "", then.Name, then.ParentId ?? ""));
+                if (IsThere(node.Parent) && !nodes.Any(IsRival))
+                    continue;
+                Drop(e => e.Kind == Node && e.Id == node.Id);
+                again = true;
+                break;
+            }
+        }
+        // What was filed under one that won't be there goes on being where it is now. One that was missing before the change already is another matter.
+        // Nor is one there whose category above it is gone.
+        bool IsInTree(string id, int depth = 0) => CategoryTree.IsSection(id) || (depth < 5 && IsThere(id) && Text(Node, id, "parent") is { } above && IsInTree(above, depth + 1));
+        var gone = step.Nodes.Where(id => !IsInTree(id)).ToHashSet();
+        if (gone.Count > 0)
+        {
+            bool IsGone(string? id) => id is not null && gone.Contains(id);
+            var left = writes.Where(w => w.Entry.Kind switch
+            {
+                Assign when w.Entry.Field == "category" => IsGone(Parse<string>(Plain(w.Value))),
+                Assign when w.Entry.Field == "split" => Parse<List<SplitLine>>(Plain(w.Value))?.Any(l => IsGone(l.CategoryId)) == true,
+                // By what it would say then, as the write can be the one that brings back what was deleted.
+                Paid => IsGone(Text(Paid, w.Entry.Id, "category")),
+                RuleEntry => Parse<AppRule>(Value(new Entry(RuleEntry, w.Entry.Id, Doc))) is { } rule && (IsGone(rule.CategoryId) || rule.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(IsGone))),
+                _ => false,
+            }).Select(w => (w.Entry.Kind, w.Entry.Id)).ToHashSet();
+            Drop(e => left.Contains((e.Kind, e.Id)));
+            var suggested = writes.Where(w => w.Entry is { Kind: Assign, Field: "suggestion" } && Parse<Suggestion>(Plain(w.Value)) is { } s && s.Alternatives.Append(s.CategoryId).Any(IsGone)).Select(w => w.Entry).ToHashSet();
+            Drop(suggested.Contains);
+        }
+
+        // A bank format whose files another one reads by now: an import takes the first that fits, which could be the old one.
+        foreach (var id in writes.Where(w => w.Entry.Kind == Format).Select(w => w.Entry.Id).Distinct().ToList())
+        {
+            if (!_formats.ContainsKey(id) && Parse<bool?>(Value(new Entry(Format, id, Deleted))) != true && Parse<CsvFormat>(Value(new Entry(Format, id, Doc))) is { } format
+                && _formats.Values.Any(f => CsvFormatParser.HaveSameHeader(f, format)))
+                Drop(e => e.Kind == Format && e.Id == id);
+        }
+
+        // Which line is in which event is in two values. One of them doesn't go back when the other says something else since: the events
+        // would end up on other lines, or on none.
+        foreach (var (entry, value) in writes.Where(w => w.Entry is { Kind: Assign, Field: "split" or "event" }).ToList())
+        {
+            var other = entry with { Field = entry.Field == "split" ? "event" : "split" };
+            if (after.ContainsKey(other) || !step.Beside.TryGetValue(other, out var then) || _store.Get(other) == then)
+                continue;
+            bool IsPerLine(string? events) => Plain(events) is { } text && text.StartsWith('[');
+            if (entry.Field == "split" ? IsPerLine(_store.Get(other)) : IsPerLine(value))
+                Drop(e => e.Kind == Assign && e.Id == entry.Id);
+        }
     }
 
     /// <summary>Takes an added category or event out again, unless something needs it by now.</summary>
-    public void UndoUnlessUsed(UndoStep added)
-    {
-        if (!IsInUse(added))
-            Undo(added);
-    }
+    public UndoResult UndoUnlessUsed(UndoStep added) => InUse(added, []).Count > 0 ? UndoResult.Nothing : Undo(added);
 
-    // Whether something has been filed under a category, or put in an event, that a step added. Then it stays when the step is undone.
-    private bool IsInUse(UndoStep step)
+    // The categories and events a step made that have to stay when it is undone, as something that stays is in them.
+    private HashSet<string> InUse(UndoStep step, HashSet<string> staying)
     {
-        var added = step.Previous.Where(p => p.Entry.Kind is Node or Event && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
-        bool Is(string? id) => id is not null && added.Contains(id);
-        return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId)) == true || a.Events.All.Any(Is))
+        HashSet<string> Made(string kind, string field) => step.Previous.Where(p => p.Entry.Kind == kind && p.Entry.Field == field && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
+        var (nodes, events, kinds, rules) = (Made(Node, "name"), Made(Event, "name"), Made(Kind, "name"), Made(RuleEntry, Doc));
+        if (nodes.Count == 0 && events.Count == 0 && kinds.Count == 0)
+            return [];
+        // Rules that came in with it, from the same file, go when it goes.
+        rules.ExceptWith(staying);
+        IEnumerable<string?> referred =
+        [
+            .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.CategoryId).Append(a.Category).Concat(a.Events.All)),
             // What the partner paid, also while sharing is off, or where a deleted one can come back.
-            || _store.Ids(Paid).Any(id => Is(Read<string>(Paid, id, "category")))
-            || _events.Values.Any(e => Is(e.Into) && !added.Contains(e.Id))
-            || _rules.Values.Any(r => Is(r.CategoryId) || r.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(Is)))
-            || _nodes.Values.Any(n => Is(n.ParentId) && !added.Contains(n.Id));
+            .. _store.Ids(Paid).Select(id => Read<string>(Paid, id, "category")),
+            .. _events.Values.Where(e => !events.Contains(e.Id) || staying.Contains(e.Id)).Select(e => e.Into),
+            .. _rules.Values.Where(r => !rules.Contains(r.Id)).SelectMany(r => r.Conditions.Where(c => c.Field == Categorization.RuleFields.Category).SelectMany(c => c.Values).Append(r.CategoryId)),
+            .. _nodes.Values.Where(n => !nodes.Contains(n.Id) || staying.Contains(n.Id)).Select(n => n.ParentId),
+        ];
+        IEnumerable<string?> shared =
+        [
+            .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.Kind).Append(a.Kind)), .. _store.Ids(Paid).Select(id => Read<string>(Paid, id, "kind")),
+            .. _events.Values.Where(e => !events.Contains(e.Id)).Select(e => e.Kind), .. _nodes.Values.Where(n => !nodes.Contains(n.Id)).Select(n => n.Kind), GetSetting("usualKind"),
+            // Payments of a deleted kind can have become this one.
+            .. _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) == true).Select(id => Read<string>(Kind, id, "into")),
+            // Without its first one, a later ratio would count from the beginning.
+            .. _store.Ids(Step).Where(id => !Made(Step, "mine").Contains(id) && Read<bool?>(Step, id, Deleted) != true).Select(id => Read<string>(Step, id, "kind")),
+        ];
+        var used = referred.OfType<string>().Where(id => nodes.Contains(id) || events.Contains(id)).Concat(shared.OfType<string>().Where(kinds.Contains)).ToHashSet();
+        // A category stays with what it was made with: a subcategory needs the one above it, and that one needs something in it.
+        for (var before = -1; before != used.Count;)
+        {
+            before = used.Count;
+            foreach (var node in _nodes.Values.Where(n => nodes.Contains(n.Id) && n.ParentId is not null && nodes.Contains(n.ParentId)))
+            {
+                if (used.Contains(node.Id) || used.Contains(node.ParentId!))
+                    used.UnionWith([node.Id, node.ParentId!]);
+            }
+        }
+        return used;
     }
 
     private void Refresh(IReadOnlyList<Change> changes)

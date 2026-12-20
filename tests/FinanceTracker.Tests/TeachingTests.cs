@@ -130,7 +130,7 @@ public class TeachingTests
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
         var (added, id) = w.AddNode(CategoryTree.SeedId("Spending", "Leisure"), "Motorcycling");
-        w.Undo(w.SetCategory(["r0"], id).With(added));
+        w.Undo(w.After(added, () => w.SetCategory(["r0"], id)));
         Assert.Null(w.Row(0).CategoryId);
         Assert.Null(w.Tree.Find(id));
     }
@@ -140,7 +140,7 @@ public class TeachingTests
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -6m, "VOLTA"));
         var (added, id) = w.AddNode(CategoryTree.SeedId("Spending", "Leisure"), "Motorcycling");
-        var undo = w.SetCategory(["r0"], id).With(added);
+        var undo = w.After(added, () => w.SetCategory(["r0"], id));
         w.SetCategory(["r1"], id);
         w.Undo(undo);
         Assert.Equal((null, id), (w.Row(0).CategoryId, w.Row(1).CategoryId));

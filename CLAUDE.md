@@ -136,6 +136,14 @@ list, or it keeps asking about what the user has just filed.
 synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
 from another PC can be applied in any order, any number of times.
 
+**One Undo for the last 20 changes, on every page** (`Workspace.LastChange`, `WorkspaceChanges.cs`). Whatever goes
+through `Commit` is among them by itself; `CommitQuietly` is for what isn't the user's own change: suggestions,
+imports, questions turned off and simple settings. Give every change its words with `Workspace.Describe` (a `DoneBar` and a
+row's message do it), and tidy up in `Workspace.Undone`, as any button can take a change back. Undo goes by value: what says
+something else by now, such as from another PC, stays, and the message says so. What is put back keeps the change's place in time, so something another PC said after it
+wins even when it arrives after the undo. `UndoTests` takes random series of
+changes back one by one; add new kinds of change there.
+
 **The SQLite file never goes into OneDrive.** Each PC writes numbered change
 files into its own subfolder and never touches them again (`SyncFolder`), so no
 file has two writers.

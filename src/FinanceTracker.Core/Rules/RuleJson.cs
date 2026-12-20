@@ -48,6 +48,23 @@ public static class RuleJson
     /// </summary>
     public static JsonImport Import(Workspace workspace, IEnumerable<string> paths)
     {
+        JsonImport result;
+        workspace.IsRemembering = false;
+        try
+        {
+            result = ImportFiles(workspace, paths);
+        }
+        finally
+        {
+            workspace.IsRemembering = true;
+        }
+        if (result.Undo is { } undo)
+            workspace.Remember(undo);
+        return result;
+    }
+
+    private static JsonImport ImportFiles(Workspace workspace, IEnumerable<string> paths)
+    {
         var problems = new List<string>();
         CategoriesConfig? categories = null;
         RulesConfig? rules = null;
@@ -187,12 +204,20 @@ public static class RuleJson
     // Undoing several steps at once puts back each entry's value from before the first of them.
     private static void Add(UndoStep undo, UndoStep step)
     {
+        if (undo.IsEmpty)
+            undo.Nodes.UnionWith(step.Nodes);
         foreach (var (entry, _) in step.Previous)
         {
             if (step.Amended.TryGetValue(entry, out var stamp))
                 undo.Amended[entry] = stamp;
             else
                 undo.Amended.Remove(entry);
+            if (step.Written.TryGetValue(entry, out var at))
+                undo.Written[entry] = at;
+            if (step.Values.TryGetValue(entry, out var value))
+                undo.Values[entry] = value;
+            if (step.Replaced.TryGetValue(entry, out var before))
+                undo.Replaced.TryAdd(entry, before);
         }
         undo.Previous.AddRange(step.Previous.Where(p => undo.Previous.All(u => u.Entry != p.Entry)).ToList());
     }

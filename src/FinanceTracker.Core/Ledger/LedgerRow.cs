@@ -28,6 +28,8 @@ public sealed class EventNames(IReadOnlyList<string?> names)
 
     public IEnumerable<string> All => names.OfType<string>();
 
+    public int Count => names.Count;
+
     /// <summary>Whether lines are told apart.</summary>
     public bool IsPerLine => names.Count > 1;
 
@@ -141,6 +143,10 @@ public sealed class LedgerRow
     public bool IsFromPastChoices { get; init; }
     /// <summary>Whether it counts the same in every total: category, tag and split.</summary>
     public bool IsFiledLike(LedgerRow other) => CategoryId == other.CategoryId && Tag == other.Tag && Split.SequenceEqual(other.Split);
+
+    /// <summary>Whether nothing that the user can see of it is different, such as its category, its event or that it needs review.</summary>
+    public bool LooksLike(LedgerRow other) => IsFiledLike(other) && Parts.Select(p => (p.EventId, p.KindId, p.SectionId)).SequenceEqual(other.Parts.Select(p => (p.EventId, p.KindId, p.SectionId)))
+        && (IsPayingBack, IsReviewed, NeedsReview, Repeats, RepeatEnds, RepeatKind) == (other.IsPayingBack, other.IsReviewed, other.NeedsReview, other.Repeats, other.RepeatEnds, other.RepeatKind);
 
     public bool IsSplit => Split.Count > 0;
 
