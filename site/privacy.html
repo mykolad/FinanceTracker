@@ -26,20 +26,27 @@
 
       <p>Offworld Budget is made by an independent developer, who publishes it in the Microsoft Store under the
         publisher name mykolad. In short: <strong>we never receive your data</strong>. The app has no server, no
-        account and no tracking. Everything you import or type in is kept on your own PC and, if you choose, in your
-        own OneDrive.</p>
+        account and no tracking. Everything you import or type in is kept on your own PC and, if you choose, in a
+        cloud folder of your own, such as OneDrive.</p>
 
       <h2>What the app keeps, and where</h2>
       <p>The app works with the bank statements you import yourself, and with what you add to them: categories, rules,
         notes, events, the name of the person you share costs with and your share of shared costs. This is kept:</p>
       <ul>
         <li><strong>On your PC</strong>, in the app's own folder in your Windows user profile.</li>
-        <li><strong>In your OneDrive</strong>, in the folder <code>OneDrive\Apps\Offworld Budget</code> or another
-          folder you pick, if OneDrive is set up on your PC. The app writes files to that folder so that your other PCs
-          can read them. The app does not connect to OneDrive itself: Microsoft's OneDrive app on your PC syncs the
-          folder, under your OneDrive account and
-          <a href="https://www.microsoft.com/privacy/privacystatement">Microsoft's privacy statement</a>.
-          You can choose not to use OneDrive; the data then stays on the one PC.</li>
+        <li><strong>In a sync folder, if you choose one</strong>, so that your other PCs can read it. The app suggests
+          <code>OneDrive\Apps\Offworld Budget</code> when OneDrive is set up on your PC, and you can pick any other
+          folder instead, such as one that Google Drive, iCloud Drive or Dropbox keeps in sync. The app only writes files
+          to that folder and never connects to any of these services itself. The service that syncs the folder, under
+          your own account with it, stores and handles those files under its own terms (for OneDrive, that is
+          <a href="https://www.microsoft.com/privacy/privacystatement">Microsoft's privacy statement</a>). You can choose
+          not to use a sync folder; the data then stays on the one PC.
+          <br>You can also have the app encrypt the files in the sync folder with a passphrase only you know (Settings ›
+          Sync › Encryption). Everything the app writes there from then on is encrypted: the cloud service can see
+          the files' names, sizes and times, but not what is in them. A lost passphrase can't be reset by anyone,
+          including us. The readable files from before stay in the folder for about ten minutes after the encrypted
+          ones are written, or until the app next runs, and may then stay in the cloud service's recycle bin for a
+          while; the app tells you how to empty it.</li>
         <li><strong>In files you export</strong>, such as Excel workbooks, saved where you choose.</li>
       </ul>
       <p>None of this is sent to us or to anyone else by the app.</p>
@@ -74,9 +81,13 @@
         Privacy Statement</a>.</p>
 
       <h2>Deleting your data</h2>
-      <p>Because your data is only on your devices, you are in full control of it. To remove it from a PC, uninstall
+      <p>Because your data is only on your own devices and in your own sync folder, you are in full control of it. To remove it from a PC, uninstall
         the app and, if it is still there, delete the folder <code>%LOCALAPPDATA%\Offworld Budget</code>. To remove the
-        synced copy, delete the app's folder in your OneDrive. Exported files stay
+        synced copy, delete the app's files in the sync folder you chose: one subfolder for each of your PCs,
+        holding numbered <code>.jsonl</code> files, and, with encryption on, a file named
+        <code>encryption-….json</code>. If the folder is only for Offworld Budget, as
+        <code>OneDrive\Apps\Offworld Budget</code> is, you can delete the whole folder; otherwise leave your other files
+        in it alone. Exported files stay
         where you saved them until you delete them.</p>
 
       <h2>Children</h2>
