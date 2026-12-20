@@ -141,6 +141,7 @@ internal static class EncryptionDialogs
             if (isOpen == false)
             {
                 problem.Text = wrong;
+                dialog.IsPrimaryButtonEnabled = box.Password != "";
                 box.SelectAll();
             }
             deferral.Complete();

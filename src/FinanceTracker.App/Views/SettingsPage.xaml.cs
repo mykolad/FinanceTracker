@@ -113,8 +113,8 @@ public sealed partial class SettingsPage : Page
         EncryptionText.Text = sync.Locked is { NeedsNewerApp: true } ? "A newer version of the app encrypted the folder. Update the app on this PC."
             : sync.Locked is { Key: null } ? "The folder says that it isn't encrypted any more, and this PC can't tell whether that comes from you. Until you answer, nothing goes there."
             : sync.Locked is not null ? "Another PC encrypted the folder. Until you enter its passphrase, nothing goes there or comes from there."
-            : (sync.IsEncrypted ? "On. The files in the folder can only be read with your passphrase." : "Off. Whoever can open the folder can read your transactions.")
-                + (sync.IsSwitching ? " The files haven't been written anew yet." : sync.HasOldFiles ? " The files from before are removed in a few minutes." : "");
+            : (sync.IsEncrypted ? sync.HasOldFiles ? "On. New files can only be read with your passphrase." : "On. The files in the folder can only be read with your passphrase." : "Off. Whoever can open the folder can read your transactions.")
+                + (sync.IsSwitching ? " The files haven't been written anew yet." : sync.HasOldFiles ? " The files from before are still there. The app removes them once it has read them all." : "");
     }
 
     private async void OnEncryption(object sender, RoutedEventArgs e)

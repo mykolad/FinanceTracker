@@ -22,7 +22,7 @@ public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting)
 /// </summary>
 public sealed class SyncFolder(StateStore store)
 {
-    private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", CleanupMeta = "syncCleanup";
+    private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", CleanupMeta = "syncCleanup";
     private const string DevicePrefix = "device-";
 
     /// <summary>How long the new files are there before the old ones go, so that OneDrive has had time to send them.</summary>
@@ -63,6 +63,9 @@ public sealed class SyncFolder(StateStore store)
 
     // What the user decided here, from just before it is written to the folder until it counts.
     private SyncSeal? Next => Saved(NextMeta);
+
+    // What this PC wrote since the last change of the encryption. The old files may only go while these are there.
+    private List<string> NewFiles => store.GetMeta(NewFilesMeta) is { } saved ? JsonSerializer.Deserialize<List<string>>(saved, Json)! : [];
 
     // The last key that was seen there, whether this PC has it or not. Stored apart from the rest, as a note that says "readable again" has to be
     // proven with it, also when OneDrive doesn't show the other note any more.
@@ -123,6 +126,7 @@ public sealed class SyncFolder(StateStore store)
         store.SetMeta(LastKeyMeta, null);
         SaveUnclear(null);
         Save(NextMeta, null);
+        store.SetMeta(NewFilesMeta, null);
         store.SetMeta(CleanupMeta, null);
         Locked = null;
         _headOfFile = [];
@@ -237,6 +241,7 @@ public sealed class SyncFolder(StateStore store)
                 Save(LastKeyMeta, seal);
             SaveUnclear(null);
             Save(NextMeta, null);
+            store.SetMeta(NewFilesMeta, null);
             if (seal.Key is not null)
             {
                 var (keys, name) = (FolderKeys(), NameOf(Path!));
@@ -293,7 +298,7 @@ public sealed class SyncFolder(StateStore store)
             return null;
         var (last, changes) = store.ReadOutbox();
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
-        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, Keys(), isTimeToClean, _headOfFile);
+        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Keys(), isTimeToClean, _headOfFile);
     }
 
     /// <summary>Takes in what the job read, once it has run.</summary>
@@ -318,7 +323,12 @@ public sealed class SyncFolder(StateStore store)
         if (job.IsSent)
             store.RemoveFromOutbox(job.LastNumber);
         if (job.SentFile is { } sent)
+        {
             store.Apply([], sent);
+            var written = NewFiles;
+            if (written.Count == 0 || HasOldFiles)
+                store.SetMeta(NewFilesMeta, JsonSerializer.Serialize(written.Append(sent), Json));
+        }
 
         // Before what it waits for, so that a stop in between leaves more to prove and not less.
         if (job.LastKey is { } lastKey && lastKey.IsAfter(LastKey))
@@ -342,6 +352,15 @@ public sealed class SyncFolder(StateStore store)
         }
         if (Next is { } next && (!next.IsAfter(Seal) || (job.IsNextOver && next == job.Next)))
             Save(NextMeta, null);
+        if (isStillSo && job.IsNewFileGone)
+        {
+            store.AtOnce(() =>
+            {
+                store.QueueEverything(isSameFolder: true);
+                store.SetMeta(NewFilesMeta, null);
+                store.SetMeta(CleanupMeta, "");
+            });
+        }
         // Timed from when all of it was sent.
         if (hasOld || (isStillSo && job.HasOldFiles && !HasOldFiles))
             store.SetMeta(CleanupMeta, "");
@@ -397,7 +416,7 @@ public sealed class SealJob(string folder, SyncSeal? seal, SyncSeal? ahead, IRea
 /// can run in the background: reading a file OneDrive hasn't downloaded yet can take a while.
 /// </summary>
 public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> applied, IReadOnlyList<Change> outbox, long lastNumber,
-    SyncSeal? lastSeal, SyncSeal? ahead, SyncSeal? lastKey, HashSet<string> unclear, SyncSeal? next, IReadOnlyDictionary<string, SyncKey> keys, bool isTimeToClean, Dictionary<string, SyncEncryption.Head?> headOfFile)
+    SyncSeal? lastSeal, SyncSeal? ahead, SyncSeal? lastKey, HashSet<string> unclear, SyncSeal? next, IReadOnlyList<string> newFiles, IReadOnlyDictionary<string, SyncKey> keys, bool isTimeToClean, Dictionary<string, SyncEncryption.Head?> headOfFile)
 {
     private const string DevicePrefix = "device-";
 
@@ -450,6 +469,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     /// <summary>No file is left of the kind from before.</summary>
     internal bool IsClean { get; private set; }
     internal bool HasCleaned { get; private set; }
+
+    /// <summary>One of the files that replace the old ones isn't there any more, so all of it has to be written again.</summary>
+    internal bool IsNewFileGone { get; private set; }
     internal string? Waiting { get; private set; }
 
     public void Run()
@@ -492,7 +514,10 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         }
     }
 
-    internal static IEnumerable<string> DataFiles(string folder) => Directory.EnumerateDirectories(folder, DevicePrefix + "*").SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl"));
+    internal static IEnumerable<string> DataFiles(string folder) => DeviceFolders(folder).SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl"));
+
+    // Not one that leads somewhere else, as files are removed there too. What OneDrive hasn't downloaded yet is no such link.
+    private static IEnumerable<string> DeviceFolders(string folder) => Directory.EnumerateDirectories(folder, DevicePrefix + "*").Where(d => new DirectoryInfo(d).LinkTarget is null);
 
     /// <summary>The notes in the folder, and what is known of those that haven't arrived in full.</summary>
     internal static (List<SyncSeal> Seals, List<SyncSeal> Coming) Notes(string folder) => Notes(folder, out _);
@@ -580,7 +605,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private void LookAgain()
     {
         // A file can be there before its note. The notes come last, as OneDrive may have to fetch the files first.
-        var lines = DataFiles(folder).Where(f => !_seen.Contains(f)).ToList().ConvertAll(f => (Name: NameOf(f), Line: File.ReadLines(f).FirstOrDefault()));
+        var lines = DataFiles(folder).Where(f => !_seen.Contains(f)).ToList().ConvertAll(f => (Name: NameOf(f), Line: FirstLine(f)));
         var (seals, coming) = Notes(folder);
         foreach (var note in seals.Concat(coming))
             WaitFor(note);
@@ -592,6 +617,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         // One seen earlier, of which nothing more has come since. A note that is new here settles it.
         if (!IsLocked && Seal?.Key is null && Seal == _lastSeal && Unclear.Count > 0)
             (IsLocked, Waiting) = (true, Waiting ?? "Some changes from another PC haven't arrived yet.");
+        // OneDrive can bring an old note back too.
+        HasOldFiles |= Seal is not null && seals.Any(s => Seal.IsAfter(s));
         // Removed by somebody. Without it no other PC could open the files.
         if (!IsLocked && Seal is not null && Seal == _lastSeal && !seals.Contains(Seal))
             Write(folder, Seal);
@@ -644,7 +671,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         }
     }
 
-    private IEnumerable<string> HalfWritten() => Directory.EnumerateDirectories(folder, DevicePrefix + "*").SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl.tmp"));
+    private IEnumerable<string> HalfWritten() => DeviceFolders(folder).SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl.tmp"));
 
     private static bool IsAbandoned(string file) => DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > SyncFolder.CleanupDelay;
 
@@ -685,7 +712,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     {
         if (headOfFile.TryGetValue(name, out head))
             return true;
-        var line = File.ReadLines(file).FirstOrDefault();
+        var line = FirstLine(file);
         head = SyncEncryption.HeadOf(line);
         if (head is null && !SyncEncryption.IsReadable(line))
             return false;
@@ -756,6 +783,13 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private void Clean()
     {
         HasCleaned = true;
+        // Not while one of those that replace them is out of sight or in pieces.
+        foreach (var file in newFiles.Select(n => Path.Combine(folder, n)))
+        {
+            IsNewFileGone |= !File.Exists(file);
+            if (IsNewFileGone || TryRead(file, out _) is null)
+                return;
+        }
         var isAnyLeft = false;
         foreach (var file in DataFiles(folder).ToList())
         {

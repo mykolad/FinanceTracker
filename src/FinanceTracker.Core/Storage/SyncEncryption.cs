@@ -171,7 +171,7 @@ public static class SyncEncryption
     {
         try
         {
-            if (lines.Length < 2 || HeadOf(lines[0]) is not { } head)
+            if (lines.Length != 2 || HeadOf(lines[0]) is not { Encrypted: 1 } head)
                 return null;
             using var packed = new MemoryStream(Unseal(key.Secret, Convert.FromBase64String(head.Nonce), Convert.FromBase64String(lines[1]), Content(key.Id, head.Number)));
             using var text = new StreamReader(new GZipStream(packed, CompressionMode.Decompress), Encoding.UTF8);

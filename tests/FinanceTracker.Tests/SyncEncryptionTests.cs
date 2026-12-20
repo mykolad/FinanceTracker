@@ -891,6 +891,97 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void The_old_files_stay_until_the_new_ones_are_there_in_full()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var old = Files.Single();
+        Encrypt(a);
+        Sync(a);
+        var file = Files.Single(f => f != old);
+        var text = File.ReadAllText(file);
+        File.WriteAllText(file, text[..^20]);
+        LetTimePass(a);
+        Assert.True(File.Exists(old));
+        // Gone altogether: all of it is written again before the old ones go.
+        File.Delete(file);
+        _now = _now.AddMinutes(11);
+        Sync(a);
+        Assert.Equal([old], Files);
+        LetTimePass(a);
+        Assert.False(File.Exists(old));
+        using var b = Pc();
+        Sync(b);
+        Unlock(b);
+        Sync(b);
+        Assert.Single(b.Rows);
+    }
+
+    [Fact]
+    public void An_old_note_that_comes_back_goes_again()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        var text = File.ReadAllText(note);
+        Sync(a);
+        Encrypt(a, "a brand new passphrase");
+        LetTimePass(a);
+        Assert.False(File.Exists(note));
+        File.WriteAllText(note, text);
+        LetTimePass(a);
+        Assert.False(File.Exists(note) || a.Sync.HasOldFiles);
+    }
+
+    [Fact]
+    public void One_old_file_that_can_not_be_opened_holds_nothing_up()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        using (new FileStream(Files.Single(), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Null(Sync(a));
+        Assert.Equal(2, Files.Length);
+    }
+
+    [Fact]
+    public void Encrypted_files_have_exactly_two_lines_and_a_form_this_app_knows()
+    {
+        var (_, key) = SyncEncryption.Create(Passphrase, 1);
+        var lines = SyncEncryption.Encrypt("made up", key, 1).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal("made up", SyncEncryption.Decrypt(lines, key));
+        Assert.Null(SyncEncryption.Decrypt([.. lines, "more"], key));
+        var newer = lines[0].Replace("\"encrypted\":1", "\"encrypted\":2");
+        Assert.Null(SyncEncryption.Decrypt([newer, lines[1]], key));
+        Assert.Equal(key.Id, SyncEncryption.HeadOf(newer)?.Key);
+    }
+
+    [Fact]
+    public void A_folder_that_leads_somewhere_else_is_left_alone()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var (elsewhere, link) = (Directory.CreateTempSubdirectory("ft-elsewhere").FullName, Path.Combine(_folder, "device-link"));
+        var file = Path.Combine(elsewhere, "000001-aaaaaaaa.jsonl");
+        File.Copy(Files.Single(), file);
+        File.Copy(file, file + ".tmp");
+        File.SetLastWriteTimeUtc(file + ".tmp", DateTime.UtcNow.AddHours(-1));
+        // A symbolic link takes more rights on Windows than a junction.
+        if (OperatingSystem.IsWindows())
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{elsewhere}\"") { CreateNoWindow = true })!.WaitForExit();
+        else
+            Directory.CreateSymbolicLink(link, elsewhere);
+        Assert.True(File.Exists(Path.Combine(link, "000001-aaaaaaaa.jsonl")));
+        Encrypt(a);
+        LetTimePass(a);
+        Assert.False(a.Sync.HasOldFiles);
+        Assert.Equal(2, Directory.GetFiles(elsewhere).Length);
+        Directory.Delete(link);
+        Directory.Delete(elsewhere, true);
+    }
+
+    [Fact]
     public void A_PC_that_is_behind_does_not_put_an_old_note_back()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));
