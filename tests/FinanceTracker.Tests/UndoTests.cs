@@ -425,41 +425,16 @@ public class UndoTests
         for (var seed = 0; seed < 60; seed++)
         {
             var random = new Random(seed);
-            using var w = With([.. Enumerable.Range(0, 12).Select(i => Tx(i == 11 ? 40 : -10 - i, new[] { "QUIBBLE", "ZORBLE", "WIMBLE" }[i % 3], counterparty: i == 11 ? "FRIEND EXAMPLE" : "", date: new(2026, 1, 1 + i)))]);
+            using var w = With(Rows());
             w.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
             foreach (var old in w.Changes.ToList())
                 w.Describe(old, "start");
-            string Some() => $"r{random.Next(12)}";
-            string Leaf() => w.Tree.LeavesUnder(CategoryTree.Spending).ElementAt(random.Next(w.Tree.LeavesUnder(CategoryTree.Spending).Count())).Id;
             var looks = new List<string>();
             for (var i = 0; i < 15; i++)
             {
                 var before = Look(w);
                 var last = w.LastChange;
-                switch (random.Next(21))
-                {
-                    case 0: w.SetCategory([Some(), Some()], Leaf()); break;
-                    case 1: w.SetTag([Some(), Some(), Some()], random.Next(2) == 0 ? Tags.Shared : Tags.Private); break;
-                    case 2: w.FileAlike(w.Rows.Where(r => r.Tx.Description == "QUIBBLE" && !r.IsSplit).ToList(), Leaf(), Tags.Shared, forLater: true); break;
-                    case 3: w.MergeInto(Leaf(), Leaf() is var to && to == Leaf() ? Restaurant : to); break;
-                    case 4: w.DeleteNode(Leaf(), random.Next(2) == 0 ? null : Leaf(), keepRules: false); break;
-                    case 5: w.RenameNode(Leaf(), $"Name {i}"); break;
-                    case 6: w.AddNode(EatingOut, $"New {i}"); break;
-                    case 7: w.MoveNode(Leaf(), EatingOut, 0); break;
-                    case 8: w.SaveRules([Rule("ZORBLE", Leaf(), i)]); break;
-                    case 9 when w.Rules.Count > 0: w.DeleteRule(w.Rules.OrderBy(r => r.Order).ElementAt(random.Next(w.Rules.Count)).Id); break;
-                    case 10: w.Reorder(w.Rules.Select(r => r.Id).OrderBy(_ => random.Next()).ToList()); break;
-                    case 11 when w.Row(random.Next(12)) is { IsPayingBack: false } row: w.Split(row, [new SplitLine(Leaf(), Tags.Shared, row.Tx.Amount + 1), new SplitLine(Leaf(), Tags.Private, -1)]); break;
-                    case 12 when w.Rows.FirstOrDefault(r => r.IsSplit) is { } split: w.Join(split); break;
-                    case 13: var (made, trip) = w.AddEvent($"Trip {i}"); w.After(made, () => w.SetEvent([Some()], trip)); break;
-                    case 14 when w.Events.All.Count > 0: w.DeleteEvent(w.Events.All[0].Id); break;
-                    case 15: w.AddKind($"Kind {i}", new Ratio(1, 3)); break;
-                    case 16 when w.Sharing.Kinds.Count > 1: w.DeleteKind(w.Sharing.Kinds[^1].Id, w.Sharing.Kinds[0].Id); break;
-                    case 17: w.SetPayingBack(["r11"], random.Next(2) == 0); break;
-                    case 18: w.SavePartnerPayment(new PartnerPayment($"p{random.Next(3)}", new(2026, 1, 5), $"What {i}", 10 + i, null, Leaf())); break;
-                    case 19: w.SettleUp(new(2026, 1, 20), 5 + i, random.Next(2) == 0); break;
-                    case 20: w.SetUsualTag(EatingOut, random.Next(2) == 0 ? Tags.Shared : Tags.Private, alsoExisting: true); break;
-                }
+                ChangeSomething(w, random, i);
                 if (w.LastChange != last)
                     looks.Add(before);
             }
@@ -473,7 +448,80 @@ public class UndoTests
         }
     }
 
-    private static void InTwo(Action<Workspace, Workspace, Action> run)
+    private static Models.Transaction[] Rows() => [.. Enumerable.Range(0, 12).Select(i => Tx(i == 11 ? 40 : -10 - i, new[] { "QUIBBLE", "ZORBLE", "WIMBLE" }[i % 3], counterparty: i == 11 ? "FRIEND EXAMPLE" : "", date: new(2026, 1, 1 + i)))];
+
+    private static void ChangeSomething(Workspace w, Random random, int i)
+    {
+        string Some() => $"r{random.Next(12)}";
+        string Leaf() => w.Tree.LeavesUnder(CategoryTree.Spending).ElementAt(random.Next(w.Tree.LeavesUnder(CategoryTree.Spending).Count())).Id;
+        switch (random.Next(21))
+        {
+            case 0: w.SetCategory([Some(), Some()], Leaf()); break;
+            case 1: w.SetTag([Some(), Some(), Some()], random.Next(2) == 0 ? Tags.Shared : Tags.Private); break;
+            case 2: w.FileAlike(w.Rows.Where(r => r.Tx.Description == "QUIBBLE" && !r.IsSplit).ToList(), Leaf(), Tags.Shared, forLater: true); break;
+            case 3: w.MergeInto(Leaf(), Leaf() is var to && to == Leaf() ? Restaurant : to); break;
+            case 4: w.DeleteNode(Leaf(), random.Next(2) == 0 ? null : Leaf(), keepRules: false); break;
+            case 5: w.RenameNode(Leaf(), $"Name {i}"); break;
+            case 6: w.AddNode(EatingOut, $"New {i}"); break;
+            case 7: w.MoveNode(Leaf(), EatingOut, 0); break;
+            case 8: w.SaveRules([Rule("ZORBLE", Leaf(), i)]); break;
+            case 9 when w.Rules.Count > 0: w.DeleteRule(w.Rules.OrderBy(r => r.Order).ElementAt(random.Next(w.Rules.Count)).Id); break;
+            case 10: w.Reorder(w.Rules.Select(r => r.Id).OrderBy(_ => random.Next()).ToList()); break;
+            case 11 when w.Row(random.Next(12)) is { IsPayingBack: false } row: w.Split(row, [new SplitLine(Leaf(), Tags.Shared, row.Tx.Amount + 1), new SplitLine(Leaf(), Tags.Private, -1)]); break;
+            case 12 when w.Rows.FirstOrDefault(r => r.IsSplit) is { } split: w.Join(split); break;
+            case 13: var (made, trip) = w.AddEvent($"Trip {i}"); w.After(made, () => w.SetEvent([Some()], trip)); break;
+            case 14 when w.Events.All.Count > 0: w.DeleteEvent(w.Events.All[0].Id); break;
+            case 15: w.AddKind($"Kind {i}", new Ratio(1, 3)); break;
+            case 16 when w.Sharing.Kinds.Count > 1: w.DeleteKind(w.Sharing.Kinds[^1].Id, w.Sharing.Kinds[0].Id); break;
+            case 17: w.SetPayingBack(["r11"], random.Next(2) == 0); break;
+            case 18: w.SavePartnerPayment(new PartnerPayment($"p{random.Next(3)}", new(2026, 1, 5), $"What {i}", 10 + i, null, Leaf())); break;
+            case 19: w.SettleUp(new(2026, 1, 20), 5 + i, random.Next(2) == 0); break;
+            case 20: w.SetUsualTag(EatingOut, random.Next(2) == 0 ? Tags.Shared : Tags.Private, alsoExisting: true); break;
+        }
+    }
+
+    // Two PCs change things at random. Whatever one of them takes back then, nothing is left that points to what isn't there.
+    [Fact]
+    public void Taking_back_next_to_changes_from_another_PC_leaves_nothing_broken()
+    {
+        for (var seed = 0; seed < 25; seed++)
+        {
+            InTwo((a, b, sync) =>
+            {
+                var random = new Random(seed);
+                a.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
+                sync();
+                for (var i = 0; i < 8; i++)
+                    ChangeSomething(a, random, i);
+                sync();
+                for (var i = 0; i < 8; i++)
+                    ChangeSomething(b, random, 100 + i);
+                sync();
+                var before = Broken(a);
+                while (a.LastChange is { } last)
+                {
+                    a.Undo(last);
+                    var now = Broken(a).Except(before).ToList();
+                    Assert.True(now.Count == 0, $"Seed {seed}: {string.Join(", ", now)}");
+                }
+                sync();
+                Assert.True(Look(a) == Look(b), $"Seed {seed}: the two PCs differ");
+            }, Rows());
+        }
+    }
+
+    private static List<string> Broken(Workspace w) =>
+    [
+        .. w.Rows.Where(r => r.LostCategory).Select(r => $"{r.Id} is in a category that is gone"),
+        .. w.Rows.Where(r => r.Split.Any(l => l.CategoryId is not null && w.Tree.Leaf(l.CategoryId) is null)).Select(r => $"a line of {r.Id} is in a category that is gone"),
+        .. w.Rules.Where(r => r.CategoryId is not null && w.Tree.Leaf(r.CategoryId) is null).Select(r => $"rule {r.Name} files into a category that is gone"),
+        .. w.Tree.Sections.SelectMany(s => w.Tree.Children(s.Id)).Where(c => !w.Tree.Children(c.Id).Any()).Select(c => $"{c.Name} has no subcategory"),
+        .. w.Tree.NameCollision is { } collision ? new[] { collision } : [],
+        .. w.PartnerPayments.Where(p => p.CategoryId is not null && w.Tree.Leaf(p.CategoryId) is null).Select(p => $"{p.What} is in a category that is gone"),
+        .. w.Sharing.Kinds.Where(k => k.Steps.Count(s => s.From is null) != 1).Select(k => $"{k.Name} has no first ratio"),
+    ];
+
+    private static void InTwo(Action<Workspace, Workspace, Action> run, Models.Transaction[]? rows = null)
     {
         var folder = Directory.CreateTempSubdirectory("ft-undo").FullName;
         try
@@ -484,7 +532,7 @@ public class UndoTests
                 job.Run();
                 w.FinishSync(job);
             }
-            using var a = With(Tx(-10, "QUIBBLE"), Tx(-20, "QUIBBLE"));
+            using var a = With(rows ?? [Tx(-10, "QUIBBLE"), Tx(-20, "QUIBBLE")]);
             using var b = new Workspace(new StateStore(":memory:"));
             a.Sync.Connect(folder);
             b.Sync.Connect(folder);

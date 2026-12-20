@@ -535,9 +535,10 @@ public sealed partial class Workspace : IDisposable
     private void KeepWhatWouldNotFit(UndoStep step, List<(Entry Entry, string? Value)> writes)
     {
         var after = writes.ToDictionary(w => w.Entry, w => w.Value);
-        string? Text(string kind, string id, string field) => Parse<string>(after.TryGetValue(new Entry(kind, id, field), out var value) ? value : _store.Get(new Entry(kind, id, field)));
+        string? Value(Entry entry) => after.TryGetValue(entry, out var value) ? value : _store.Get(entry);
+        string? Text(string kind, string id, string field) => Parse<string>(Value(new Entry(kind, id, field)));
         bool IsThere(string id) => CategoryTree.IsSection(id) || (Text(Node, id, "name") is not null
-            && Parse<bool?>(after.TryGetValue(new Entry(Node, id, Deleted), out var value) ? value : _store.Get(new Entry(Node, id, Deleted))) != true);
+            && Parse<bool?>(Value(new Entry(Node, id, Deleted))) != true);
         void Drop(Func<Entry, bool> which)
         {
             foreach (var (entry, _) in writes.Where(w => which(w.Entry)))
@@ -572,8 +573,9 @@ public sealed partial class Workspace : IDisposable
             {
                 Assign when w.Entry.Field == "category" => IsGone(Parse<string>(Plain(w.Value))),
                 Assign when w.Entry.Field == "split" => Parse<List<SplitLine>>(Plain(w.Value))?.Any(l => IsGone(l.CategoryId)) == true,
-                Paid when w.Entry.Field == "category" => IsGone(Parse<string>(w.Value)),
-                RuleEntry when w.Entry.Field == Doc => Parse<AppRule>(w.Value) is { } rule && (IsGone(rule.CategoryId) || rule.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(IsGone))),
+                // By what it would say then, as the write can be the one that brings back what was deleted.
+                Paid => IsGone(Text(Paid, w.Entry.Id, "category")),
+                RuleEntry => Parse<AppRule>(Value(new Entry(RuleEntry, w.Entry.Id, Doc))) is { } rule && (IsGone(rule.CategoryId) || rule.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(IsGone))),
                 _ => false,
             }).Select(w => (w.Entry.Kind, w.Entry.Id)).ToHashSet();
             Drop(e => left.Contains((e.Kind, e.Id)));
