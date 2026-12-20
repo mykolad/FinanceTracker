@@ -103,6 +103,7 @@ internal sealed class SyncService
     private DispatcherQueueTimer? _regular;
     private FileSystemWatcher? _watcher;
     private bool _isRunning;
+    private Task _running = Task.CompletedTask;
 
     /// <summary>Why changes aren't getting across, or null when all is well.</summary>
     public string? Waiting { get; private set; }
@@ -150,13 +151,24 @@ internal sealed class SyncService
         _ = SyncAsync();
     }
 
-    public async Task SyncAsync()
+    /// <summary>One that begins now, and not the end of one that began before something changed.</summary>
+    public async Task SyncNowAsync()
     {
-        if (_isRunning)
-        {
-            _soon?.Start();
-            return;
-        }
+        while (_isRunning)
+            await _running;
+        await SyncAsync();
+    }
+
+    public Task SyncAsync()
+    {
+        if (!_isRunning)
+            return _running = RunAsync();
+        _soon?.Start();
+        return Task.CompletedTask;
+    }
+
+    private async Task RunAsync()
+    {
         if (AppServices.Workspace.Sync.Prepare() is not { } job)
         {
             StatusChanged?.Invoke(this, EventArgs.Empty);

@@ -19,12 +19,19 @@ public sealed record SyncSeal(int Version, int Number, string? Key, int Iteratio
 {
     internal const string Pattern = "encryption-*.json";
 
+    /// <summary>Made by a newer version of the app, in a form that this one can't open.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NeedsNewerApp => Version > Known;
+
     /// <summary>The newest form this version of the app can read.</summary>
     internal const int Known = 1;
 
     /// <summary>Whether it counts rather than another. Two PCs can each encrypt the folder before they hear of each other, and then
     /// both have to settle on the same one. An encrypted folder goes before a readable one.</summary>
     internal bool IsAfter(SyncSeal? other) => other is null || (Number != other.Number ? Number > other.Number : string.CompareOrdinal(Key ?? "", other.Key ?? "") > 0);
+
+    /// <summary>The number in a note's name, which is there also while the note itself is still on its way.</summary>
+    internal static int NumberOf(string file) => Path.GetFileName(file).Split('-') is [_, var number, ..] && int.TryParse(number, out var n) ? n : 0;
 
     internal string FileName => $"encryption-{Number:D4}-{Key ?? "off"}.json";
 }
@@ -48,7 +55,8 @@ public static class SyncEncryption
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    private sealed record Head(int Encrypted, string Key, string Nonce);
+    /// <param name="Number">That of the note it was written under. It tells a file from before from one whose note hasn't arrived yet.</param>
+    internal sealed record Head(int Encrypted, string Key, int Number, string Nonce);
 
     /// <summary>A new key and the note for the folder. Takes a moment.</summary>
     /// <param name="number">One more than the folder's newest.</param>
@@ -88,21 +96,21 @@ public static class SyncEncryption
     private static byte[] Sign(SyncKey key, int number) => HMACSHA256.HashData(key.Secret, Encoding.UTF8.GetBytes($"offworld budget sync off|{number}"));
 
     /// <summary>As the text of a file: a line that says which key it needs, and one with all the rest.</summary>
-    internal static string Encrypt(string text, SyncKey key)
+    internal static string Encrypt(string text, SyncKey key, int number)
     {
         using var packed = new MemoryStream();
         using (var zip = new GZipStream(packed, CompressionLevel.Optimal, leaveOpen: true))
             zip.Write(Encoding.UTF8.GetBytes(text));
         var nonce = RandomNumberGenerator.GetBytes(NonceSize);
-        return JsonSerializer.Serialize(new Head(1, key.Id, Convert.ToBase64String(nonce)), Json) + "\n" + Convert.ToBase64String(Seal(key.Secret, nonce, packed.ToArray(), Content(key.Id))) + "\n";
+        return JsonSerializer.Serialize(new Head(1, key.Id, number, Convert.ToBase64String(nonce)), Json) + "\n" + Convert.ToBase64String(Seal(key.Secret, nonce, packed.ToArray(), Content(key.Id, number))) + "\n";
     }
 
-    /// <summary>The key a file needs, going by its first line, or null when it isn't encrypted.</summary>
-    internal static string? KeyOf(string? firstLine)
+    /// <summary>What an encrypted file says in its first line, or null when it isn't encrypted.</summary>
+    internal static Head? HeadOf(string? firstLine)
     {
         try
         {
-            return firstLine is not null && firstLine.Contains("\"encrypted\"", StringComparison.Ordinal) ? JsonSerializer.Deserialize<Head>(firstLine, Json)?.Key : null;
+            return firstLine is not null && firstLine.Contains("\"encrypted\"", StringComparison.Ordinal) ? JsonSerializer.Deserialize<Head>(firstLine, Json) is { Key: not null, Nonce: not null } head ? head : null : null;
         }
         catch (JsonException)
         {
@@ -115,9 +123,9 @@ public static class SyncEncryption
     {
         try
         {
-            if (lines.Length < 2 || JsonSerializer.Deserialize<Head>(lines[0], Json) is not { Nonce: { } nonce })
+            if (lines.Length < 2 || HeadOf(lines[0]) is not { } head)
                 return null;
-            using var packed = new MemoryStream(Unseal(key.Secret, Convert.FromBase64String(nonce), Convert.FromBase64String(lines[1]), Content(key.Id)));
+            using var packed = new MemoryStream(Unseal(key.Secret, Convert.FromBase64String(head.Nonce), Convert.FromBase64String(lines[1]), Content(key.Id, head.Number)));
             using var text = new StreamReader(new GZipStream(packed, CompressionMode.Decompress), Encoding.UTF8);
             return text.ReadToEnd();
         }
@@ -129,7 +137,7 @@ public static class SyncEncryption
 
     // What belongs to it without being secret. Changed, it doesn't open any more.
     private static byte[] About(string keyId, int number) => Encoding.UTF8.GetBytes($"offworld budget sync key|{keyId}|{number}");
-    private static byte[] Content(string keyId) => Encoding.UTF8.GetBytes($"offworld budget sync file|{keyId}");
+    private static byte[] Content(string keyId, int number) => Encoding.UTF8.GetBytes($"offworld budget sync file|{keyId}|{number}");
 
     private static byte[] FromPassphrase(string passphrase, byte[] salt, int iterations) =>
         Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase.Normalize(NormalizationForm.FormC)), salt, iterations, HashAlgorithmName.SHA256, KeySize);
