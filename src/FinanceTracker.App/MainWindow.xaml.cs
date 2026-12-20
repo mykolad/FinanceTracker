@@ -403,7 +403,7 @@ public sealed partial class MainWindow : Window
         (SyncNoticeTitle.Text, SyncNoticeText.Text) = locked is { NeedsNewerApp: true } ? ("Sync folder is encrypted", "A newer version of the app did that. Update the app on this PC")
             : locked is { Key: null } ? ("Sync has stopped", "The folder may not be encrypted any more. Settings asks you about it")
             : locked is null && AppServices.Workspace.Sync.IsHeld ? ("Sync is waiting for you", "Settings asks whether to encrypt the new folder")
-            : locked is not null ? ("Sync folder is encrypted", "It needs the passphrase from your other PC") : ("Waiting for OneDrive", "Changes stay on this PC until it reconnects");
+            : locked is not null ? ("Sync folder is encrypted", "It needs the passphrase from your other PC") : ("Waiting for the sync folder", "Changes stay on this PC until it can be reached");
         SyncNoticeLink.Visibility = Ui.Show(locked is { NeedsNewerApp: false } || (locked is null && AppServices.Workspace.Sync.IsHeld));
     }
 

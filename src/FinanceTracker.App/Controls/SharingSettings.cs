@@ -91,7 +91,7 @@ public sealed partial class SharingSettings : UserControl
             return;
         }
         // Kept, so that the name box doesn't lose the keyboard's place.
-        _cards.Children.Add(_nameCard ??= Card("\uE77B", "You share with", "Used in words like “Anna's share”. It stays on your PCs and in your OneDrive.", null, _partner));
+        _cards.Children.Add(_nameCard ??= Card("\uE77B", "You share with", "Used in words like “Anna's share”. It stays on your PCs and in your sync folder.", null, _partner));
         _cards.Children.Add(sharing.HasKinds ? Kinds() : OneKind(sharing.Usual!.Id));
         if (AccountsOf().Count > 0)
             _cards.Children.Add(Accounts());

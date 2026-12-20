@@ -28,11 +28,11 @@ internal static class EncryptionDialogs
             Children =
             {
                 Ui.Text(isChange ? "All files in the folder are written again with a new key. Your other PCs ask for the new passphrase once."
-                    : "The files in your OneDrive can then only be read with a passphrase. Each of your other PCs asks for it once."),
+                    : "The files in the sync folder can then only be read with a passphrase. Each of your other PCs asks for it once."),
                 Ui.Text("Update the app on all your PCs first. An older version doesn't know about this and goes on writing files that anybody can read."),
                 Ui.Labelled("Passphrase", first), Ui.Labelled("Passphrase again", second), problem,
                 Ui.Text("Write it down. Nobody can reset it. Without it a new PC can't read the folder, though a PC that has your data keeps it.", "MutedCaptionStyle"),
-                Ui.Text("It is for the files in OneDrive. The data on this PC is protected by your Windows account, as before.", "MutedCaptionStyle"),
+                Ui.Text("It is for the files in the sync folder. The data on this PC is protected by your Windows account, as before.", "MutedCaptionStyle"),
             },
         }, isChange ? "Change" : "Encrypt");
         void Check()
@@ -102,7 +102,7 @@ internal static class EncryptionDialogs
             return;
         }
         await Ui.MessageAsync("The sync folder is encrypted",
-            "The old files are removed about ten minutes after the new ones are there, or when the app runs next. OneDrive can keep removed files in its recycle bin for some time. Empty it on onedrive.com if you don't want to wait.");
+            "The old files are removed about ten minutes after the new ones are there, or when the app runs next. Your cloud service, such as OneDrive, can keep removed files in its recycle bin for some time. Empty it on its website if you don't want to wait.");
     }
 
     /// <summary>Asks for the passphrase another PC chose. True once the folder can be read.</summary>
@@ -165,7 +165,7 @@ internal static class EncryptionDialogs
     private static async Task<bool> AskToEncryptAsync()
     {
         var dialog = Sync.IsHeldUnknown
-            ? Ui.Dialog("Encrypt this folder?", Ui.Text("It isn't encrypted as far as this PC can see. If you encrypted it on another PC, cancel and wait until OneDrive has brought all its files. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…")
+            ? Ui.Dialog("Encrypt this folder?", Ui.Text("It isn't encrypted as far as this PC can see. If you encrypted it on another PC, cancel and wait until your cloud service has brought all its files. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…")
             : Ui.Dialog("Encrypt this folder too?", Ui.Text("The folder you used before is encrypted, and this one isn't. Nothing has been sent here yet. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…");
         dialog.SecondaryButtonText = "Go on without";
         switch (await Ui.ShowAsync(dialog))
@@ -216,7 +216,7 @@ internal static class EncryptionDialogs
 
     public static async Task TurnOffAsync()
     {
-        var dialog = Ui.Dialog("Stop encrypting the sync folder?", Ui.Text("The files are written again so that anybody who can open your OneDrive can read them. Your other PCs go along without being asked."), "Stop encrypting");
+        var dialog = Ui.Dialog("Stop encrypting the sync folder?", Ui.Text("The files are written again so that anybody who can open the sync folder can read them. Your other PCs go along without being asked."), "Stop encrypting");
         dialog.DefaultButton = ContentDialogButton.Close;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return;
@@ -241,7 +241,7 @@ internal static class EncryptionDialogs
     }
 
     private static async Task<bool> EncryptAnywayAsync() =>
-        await Ui.ShowAsync(Ui.Dialog("Another PC may have encrypted the folder", Ui.Text("A file from another PC is there only in part. It is best to wait until OneDrive has caught up. If it never comes, encrypt the folder here. The other PC then asks for this passphrase."),
+        await Ui.ShowAsync(Ui.Dialog("Another PC may have encrypted the folder", Ui.Text("A file from another PC is there only in part. It is best to wait until your cloud service has caught up. If it never comes, encrypt the folder here. The other PC then asks for this passphrase."),
             "Encrypt anyway", "Wait")) == ContentDialogResult.Primary;
 
     private static Task AnotherPcAsync() =>

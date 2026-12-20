@@ -59,7 +59,7 @@
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE753;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="OneDrive folder" />
+                        <TextBlock Text="Sync folder" />
                         <TextBlock x:Name="SyncFolderText" Style="{StaticResource MutedCaptionStyle}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
@@ -322,7 +322,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Your data never leaves this PC and your OneDrive. No account, no tracking." TextWrapping="Wrap" />
+                    <TextBlock Text="Your data never leaves this PC and your sync folder. No account, no tracking." TextWrapping="Wrap" />
                     <TextBlock x:Name="VersionText" Grid.Column="1" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                 </Grid>
             </Border>
