@@ -74,6 +74,21 @@ public class SharedExportTests
     }
 
     [Fact]
+    public void Two_equal_payments_that_end_at_the_same_balance_keep_keys_of_their_own()
+    {
+        // The second follows a top-up of the same amount.
+        Models.Transaction Coffee() => new() { Date = First, Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = "QUIBBLE", Counterparty = "", Amount = -10, Currency = "EUR", BalanceAfter = 90 };
+        string Key(string shared)
+        {
+            using var w = With(Coffee(), Coffee());
+            w.SetTag([shared], Tags.Shared);
+            return Assert.Single(SharedExport.For(w, First, Last).Payments).Key;
+        }
+        Assert.NotEqual(Key("r0"), Key("r1"));
+        Assert.Equal(Key("r1"), Key("r1"));
+    }
+
+    [Fact]
     public void It_says_which_statements_are_missing()
     {
         using var w = Sample();

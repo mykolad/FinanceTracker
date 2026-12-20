@@ -65,6 +65,7 @@ public sealed class SharedExport
     public static SharedExport For(Workspace workspace, DateOnly first, DateOnly last, bool withNames = true)
     {
         var (tree, sharing) = (workspace.Tree, workspace.Sharing);
+        var keys = Keys(workspace.Rows.Select(r => r.Tx));
         return new SharedExport
         {
             First = first,
@@ -78,15 +79,21 @@ public sealed class SharedExport
                 .OrderBy(p => p.Row.Tx.Date).ThenBy(p => p.Row.Id, StringComparer.Ordinal)
                 .Select(p => (Part: p, Leaf: tree.Leaf(p.CategoryId), p.Row.Tx))
                 .Select(p => new SharedPayment(p.Tx.Date, withNames ? Merchant.Text(p.Tx) : "", p.Leaf is null ? Categorizer.UncategorizedCategory : tree.Find(p.Leaf.ParentId)!.Name,
-                    p.Leaf?.Name ?? Categorizer.UncategorizedSubcategory, -p.Part.Whole, p.Tx.Currency, sharing.IsJoint(p.Tx), KeyOf(p.Tx))).ToList(),
+                    p.Leaf?.Name ?? Categorizer.UncategorizedSubcategory, -p.Part.Whole, p.Tx.Currency, sharing.IsJoint(p.Tx), keys[p.Tx.Id])).ToList(),
         };
     }
 
     // The app's own id, which is the same on every PC. But it differs between Revolut's two layouts, and each of the two people can
     // import another one. Their running balance is the same, and tells equal payments apart.
     // Without the account's name: the layout for a single account doesn't say whether it is the personal or the joint one.
-    private static string KeyOf(Transaction tx) => "p" + (tx is not { Bank: RevolutAccounts.Bank, BalanceAfter: { } balance } || RevolutAccounts.IsPocket(tx) ? tx.Id
-        : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{tx.Bank}|{tx.Date:yyyy-MM-dd}|{tx.Amount:0.00####}|{tx.Currency}|{tx.Description}|{balance:0.00####}"))))[..24].ToLowerInvariant());
+    private static string? AcrossLayouts(Transaction tx) => tx is not { Bank: RevolutAccounts.Bank, BalanceAfter: { } balance } || RevolutAccounts.IsPocket(tx) ? null
+        : string.Create(CultureInfo.InvariantCulture, $"{tx.Bank}|{tx.Date:yyyy-MM-dd}|{tx.Amount:0.00####}|{tx.Currency}|{tx.Description}|{balance:0.00####}");
+
+    // Of all payments and not only the shared ones: money back in between can bring two equal ones to the same balance, and each of the
+    // two people can have shared another of them. By id, which is all that tells those apart.
+    private static Dictionary<string, string> Keys(IEnumerable<Transaction> all) => all.GroupBy(AcrossLayouts)
+        .SelectMany(g => g.OrderBy(t => t.Id, StringComparer.Ordinal).Select((t, i) => (t.Id, Key: "p" + (g.Key is null ? t.Id
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(i == 0 ? g.Key : $"{g.Key}|{i + 1}")))[..24].ToLowerInvariant())))).ToDictionary(k => k.Id, k => k.Key);
 
     private static string MissingIn(Workspace workspace, DateOnly first, DateOnly last)
     {
