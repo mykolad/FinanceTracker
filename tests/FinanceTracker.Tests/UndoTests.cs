@@ -224,6 +224,116 @@ public class UndoTests
     }
 
     [Fact]
+    public void A_name_that_another_PC_took_since_is_not_given_back()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var (_, pets) = a.AddNode(CategoryTree.Spending, "Pets");
+            a.RenameNode(pets, "Animals");
+            sync();
+            b.AddNode(CategoryTree.Spending, "Pets");
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal("Animals", a.Tree.Find(pets)!.Name);
+            Assert.Null(a.Tree.NameCollision);
+        });
+    }
+
+    [Fact]
+    public void A_deleted_category_whose_name_was_taken_stays_deleted_with_its_payments_where_they_went()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var (_, pets) = a.AddNode(CategoryTree.Spending, "Pets");
+            var vet = a.Tree.Children(pets).Single().Id;
+            a.SetCategory(["r0"], vet);
+            a.DeleteNode(pets, Restaurant, keepRules: true);
+            sync();
+            b.AddNode(CategoryTree.Spending, "Pets");
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal(Restaurant, a.Row(0).CategoryId);
+        });
+    }
+
+    [Fact]
+    public void A_subcategory_does_not_go_back_under_a_category_that_is_gone()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var (_, pets) = a.AddNode(CategoryTree.Spending, "Pets");
+            var (_, vet) = a.AddNode(pets, "Vet");
+            a.SetCategory(["r0"], vet);
+            a.MoveNode(vet, EatingOut, 0);
+            sync();
+            b.DeleteNode(pets, null, keepRules: true);
+            sync();
+            a.Undo(a.LastChange!);
+            Assert.Equal(("Spending › Eating out › Vet", vet), (a.Tree.Path(vet), a.Row(0).CategoryId));
+        });
+    }
+
+    [Fact]
+    public void A_kind_of_shared_that_another_PC_renamed_or_used_keeps_its_ratio()
+    {
+        foreach (var isUsed in new[] { false, true })
+        {
+            InTwo((a, b, sync) =>
+            {
+                a.StartSharing("Partner", Ratio.Half);
+                var id = a.AddKind("Holidays", new Ratio(1, 3)).Id;
+                sync();
+                if (isUsed)
+                    b.SetTag(["r0"], Tags.Shared, id);
+                else
+                    b.RenameKind(id, "Trips");
+                sync();
+                Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+                Assert.Equal((isUsed ? "Holidays" : "Trips", new Ratio(1, 3)), (a.Sharing.Find(id)!.Name, a.Sharing.Find(id)!.Now.Mine));
+            });
+        }
+    }
+
+    [Fact]
+    public void Lines_that_were_put_in_events_since_stay_split()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.Split(a.Row(0), [new SplitLine(Supermarket, null, -6), new SplitLine(Restaurant, null, -4)]);
+            var (_, trip) = b.AddEvent("Trip");
+            sync();
+            b.Split(b.Row(0), b.Row(0).Split.ToList(), [null, trip]);
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal([trip], a.Row(0).EventIds);
+            Assert.Equal(2, a.Row(0).Parts.Count);
+        });
+    }
+
+    [Fact]
+    public void A_category_added_for_a_question_takes_no_place_until_it_is_answered()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"));
+        for (var i = 0; i < Workspace.ChangesKept; i++)
+            w.RenameNode(Supermarket, $"Shops {i}");
+        var before = w.Changes.ToList();
+        var (added, id) = w.AddNode(EatingOut, "Café", isForNow: true);
+        Assert.Equal(before, w.Changes);
+        w.Undo(added);
+        Assert.Null(w.Tree.Find(id));
+        Assert.Equal(before, w.Changes);
+
+        (added, id) = w.AddNode(EatingOut, "Café", isForNow: true);
+        w.After(added, () => w.SetCategory(["r0"], id));
+        w.Undo(w.LastChange!);
+        Assert.Null(w.Tree.Find(id));
+
+        (added, _) = w.AddNode(EatingOut, "Café", isForNow: true);
+        w.Confirm(added);
+        Assert.Same(added, w.LastChange);
+    }
+
+    [Fact]
     public void A_bulk_change_says_when_only_part_of_it_was_taken_back()
     {
         InTwo((a, b, sync) =>

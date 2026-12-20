@@ -288,7 +288,9 @@ public sealed partial class Workspace : IDisposable
     private static string Marked(string? own) => InheritedStart + (own ?? "null") + InheritedEnd;
 
     /// <summary>What is stored for an entry itself, whatever the row's other version says.</summary>
-    private string? Own(Entry entry) => _store.Get(entry) is not { } stored ? null : !IsMarked(stored) ? stored
+    private string? Own(Entry entry) => Plain(_store.Get(entry));
+
+    private static string? Plain(string? stored) => stored is null || !IsMarked(stored) ? stored
         : stored[InheritedStart.Length..^InheritedEnd.Length] is var own && own != "null" ? own : null;
 
     // Whether what counts for the user is stored with the version of the row that isn't shown: it is the later one.
@@ -483,7 +485,14 @@ public sealed partial class Workspace : IDisposable
         var rules = step.Previous.Where(p => p.Entry is { Kind: RuleEntry, Field: Doc or ChangedAt } && !IsStillThere(p.Entry)).Select(p => p.Entry.Id).ToHashSet();
         // An event or a category that was made stays once something is in it, such as payments from another PC.
         var inUse = InUse(step, [.. changedSince.Select(c => c.Id), .. rules]);
-        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id));
+        // A kind of shared is nothing without its ratio, nor the ratio without its kind.
+        foreach (var ratio in made.Where(m => m.Kind == Step).ToList())
+        {
+            var (its, kind) = ((Step, ratio.Id), (Kind, Read<string>(Step, ratio.Id, "kind") ?? ""));
+            if (made.Contains(kind) && (changedSince.Contains(its) || changedSince.Contains(kind) || inUse.Contains(kind.Item2)))
+                changedSince.UnionWith([its, kind]);
+        }
+        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id));
         bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
         // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
@@ -491,6 +500,7 @@ public sealed partial class Workspace : IDisposable
             && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
+        KeepWhatWouldNotFit(writes);
         var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
         {
@@ -517,6 +527,67 @@ public sealed partial class Workspace : IDisposable
         return result;
     }
 
+    // Takes out of an undo what can't be as it was any more next to what has changed since, so that it stays as it is now.
+    private void KeepWhatWouldNotFit(List<(Entry Entry, string? Value)> writes)
+    {
+        var after = writes.ToDictionary(w => w.Entry, w => w.Value);
+        string? Text(string kind, string id, string field) => Parse<string>(after.TryGetValue(new Entry(kind, id, field), out var value) ? value : _store.Get(new Entry(kind, id, field)));
+        bool IsThere(string id) => CategoryTree.IsSection(id) || (Text(Node, id, "name") is not null
+            && Parse<bool?>(after.TryGetValue(new Entry(Node, id, Deleted), out var value) ? value : _store.Get(new Entry(Node, id, Deleted))) != true);
+        void Drop(Func<Entry, bool> which)
+        {
+            foreach (var (entry, _) in writes.Where(w => which(w.Entry)))
+                after.Remove(entry);
+            writes.RemoveAll(w => which(w.Entry));
+        }
+
+        // A category whose name was taken meanwhile, or that would go back under one that is gone.
+        var gone = new HashSet<string>();
+        for (var again = after.Keys.Any(e => e.Kind == Node); again;)
+        {
+            again = false;
+            var nodes = _store.Ids(Node).Where(IsThere).Select(id => (Id: id, Name: Text(Node, id, "name")!, Parent: Text(Node, id, "parent") ?? "")).ToList();
+            foreach (var node in nodes.Where(n => after.Keys.Any(e => e.Kind == Node && e.Id == n.Id)))
+            {
+                bool IsRival((string Id, string Name, string Parent) other) => other.Id != node.Id && other.Name.Equals(node.Name, StringComparison.OrdinalIgnoreCase)
+                    && (CategoryTree.IsSection(node.Parent) ? CategoryTree.IsSection(other.Parent) : other.Parent == node.Parent)
+                    // Two that share a name already are no worse for it.
+                    && !(_nodes.TryGetValue(node.Id, out var now) && _nodes.TryGetValue(other.Id, out var then) && now.Name.Equals(then.Name, StringComparison.OrdinalIgnoreCase));
+                if (IsThere(node.Parent) && !nodes.Any(IsRival))
+                    continue;
+                Drop(e => e.Kind == Node && e.Id == node.Id);
+                if (!_nodes.ContainsKey(node.Id))
+                    gone.Add(node.Id);
+                again = true;
+                break;
+            }
+        }
+        // What was filed there goes on being where it is now.
+        if (gone.Count > 0)
+        {
+            bool IsGone(string? id) => id is not null && gone.Contains(id);
+            var left = writes.Where(w => w.Entry.Kind switch
+            {
+                Assign when w.Entry.Field == "category" => IsGone(Parse<string>(Plain(w.Value))),
+                Assign when w.Entry.Field == "split" => Parse<List<SplitLine>>(Plain(w.Value))?.Any(l => IsGone(l.CategoryId)) == true,
+                Paid when w.Entry.Field == "category" => IsGone(Parse<string>(w.Value)),
+                RuleEntry when w.Entry.Field == Doc => Parse<AppRule>(w.Value) is { } rule && (IsGone(rule.CategoryId) || rule.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(IsGone))),
+                _ => false,
+            }).Select(w => (w.Entry.Kind, w.Entry.Id)).ToHashSet();
+            Drop(e => left.Contains((e.Kind, e.Id)));
+        }
+
+        // Lines that were put in events since. Split in another way, the payment couldn't say which line is in which.
+        foreach (var (entry, value) in writes.Where(w => w.Entry is { Kind: Assign, Field: "split" }).ToList())
+        {
+            if (!_assignments.TryGetValue(entry.Id, out var now) || !now.Events.IsPerLine || now.Events.All.Distinct().Count() == 0 || after.ContainsKey(entry with { Field = "event" }))
+                continue;
+            var (lines, before) = (now.Split?.Count ?? 1, Parse<List<SplitLine>>(Plain(value))?.Count ?? 1);
+            if (now.Events.Count == lines && before != lines)
+                Drop(e => e.Kind == Assign && e.Id == entry.Id);
+        }
+    }
+
     /// <summary>Takes an added category or event out again, unless something needs it by now.</summary>
     public UndoResult UndoUnlessUsed(UndoStep added) => InUse(added, []).Count > 0 ? UndoResult.Nothing : Undo(added);
 
@@ -524,8 +595,8 @@ public sealed partial class Workspace : IDisposable
     private HashSet<string> InUse(UndoStep step, HashSet<string> staying)
     {
         HashSet<string> Made(string kind, string field) => step.Previous.Where(p => p.Entry.Kind == kind && p.Entry.Field == field && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
-        var (nodes, events, rules) = (Made(Node, "name"), Made(Event, "name"), Made(RuleEntry, Doc));
-        if (nodes.Count == 0 && events.Count == 0)
+        var (nodes, events, kinds, rules) = (Made(Node, "name"), Made(Event, "name"), Made(Kind, "name"), Made(RuleEntry, Doc));
+        if (nodes.Count == 0 && events.Count == 0 && kinds.Count == 0)
             return [];
         // Rules that came in with it, from the same file, go when it goes.
         rules.ExceptWith(staying);
@@ -538,7 +609,12 @@ public sealed partial class Workspace : IDisposable
             .. _rules.Values.Where(r => !rules.Contains(r.Id)).SelectMany(r => r.Conditions.Where(c => c.Field == Categorization.RuleFields.Category).SelectMany(c => c.Values).Append(r.CategoryId)),
             .. _nodes.Values.Where(n => !nodes.Contains(n.Id) || staying.Contains(n.Id)).Select(n => n.ParentId),
         ];
-        var used = referred.OfType<string>().Where(id => nodes.Contains(id) || events.Contains(id)).ToHashSet();
+        IEnumerable<string?> shared =
+        [
+            .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.Kind).Append(a.Kind)), .. _store.Ids(Paid).Select(id => Read<string>(Paid, id, "kind")),
+            .. _events.Values.Where(e => !events.Contains(e.Id)).Select(e => e.Kind), .. _nodes.Values.Where(n => !nodes.Contains(n.Id)).Select(n => n.Kind), GetSetting("usualKind"),
+        ];
+        var used = referred.OfType<string>().Where(id => nodes.Contains(id) || events.Contains(id)).Concat(shared.OfType<string>().Where(kinds.Contains)).ToHashSet();
         // A category stays with what it was made with: a subcategory needs the one above it, and that one needs something in it.
         for (var before = -1; before != used.Count;)
         {

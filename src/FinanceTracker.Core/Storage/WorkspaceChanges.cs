@@ -48,7 +48,10 @@ public sealed partial class Workspace
             IsRemembering = true;
         }
         if (step.IsEmpty)
+        {
+            Confirm(earlier);
             return earlier;
+        }
         if (at >= 0)
             _changes.RemoveAt(at);
         step.Earlier = earlier;
@@ -62,6 +65,13 @@ public sealed partial class Workspace
         step.Text = SentenceEnd().Split(text.Trim(), 2)[0].TrimEnd('.');
         LastChangeChanged?.Invoke(this, EventArgs.Empty);
         return step;
+    }
+
+    /// <summary>Something that was added for now stays, so it can be taken back like any other change.</summary>
+    public void Confirm(UndoStep step)
+    {
+        if (!_changes.Contains(step))
+            Remember(step);
     }
 
     /// <summary>Off while one action makes many changes, which it then remembers as one.</summary>

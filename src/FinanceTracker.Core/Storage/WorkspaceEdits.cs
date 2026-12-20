@@ -404,14 +404,16 @@ public sealed partial class Workspace
     // ------------------------------------------------------------ categories
 
     /// <summary>Adds a category, with a subcategory of the same name so it can be used at once, or a subcategory.</summary>
-    public (UndoStep Undo, string Id) AddNode(string parentId, string name)
+    /// <param name="isForNow">It is for something the user is still being asked about, and not among the <see cref="Changes"/> until
+    /// <see cref="After"/> makes it part of that, or <see cref="Confirm"/> says that it stays.</param>
+    public (UndoStep Undo, string Id) AddNode(string parentId, string name, bool isForNow = false)
     {
         var id = AppRule.NewId();
         var order = Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1;
         var writes = NodeWrites(new CategoryNode(id, parentId, name.Trim(), order)).ToList();
         if (CategoryTree.IsSection(parentId))
             writes.AddRange(NodeWrites(new CategoryNode(AppRule.NewId(), id, name.Trim(), 0)));
-        return (Commit(writes), id);
+        return (isForNow ? CommitQuietly(writes) : Commit(writes), id);
     }
 
     public UndoStep RenameNode(string id, string name) => Commit([Set(Node, id, "name", name.Trim())]);

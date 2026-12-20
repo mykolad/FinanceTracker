@@ -221,7 +221,7 @@ public sealed partial class MainWindow : Window
         UndoneBar.IsOpen = true;
     }
 
-    private void OnUndoneRows(object sender, RoutedEventArgs e) => Go("review", new ReviewRequest(_undoneRows, "Undone", IsAnyMonth: true));
+    private void OnUndoneRows(object sender, RoutedEventArgs e) => Go("review", new ReviewRequest(_undoneRows, "Undone", IsAnyMonth: true, WithTransfers: true));
 
     private void OnPointerPressed(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
     {

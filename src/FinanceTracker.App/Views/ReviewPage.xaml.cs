@@ -16,8 +16,9 @@ namespace FinanceTracker.App.Views;
 
 /// <summary>What Review should open on.</summary>
 /// <param name="RowIds">Only these rows, as from a sanity check or a line of the Summary.</param>
+/// <param name="WithTransfers">Whether the list of transactions shows the transfers among them too.</param>
 /// <param name="IsAnyMonth">Whether they can be from any month, rather than the one being looked at.</param>
-internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false);
+internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false, bool WithTransfers = false);
 
 public sealed partial class ReviewPage : Page, IKeepsViewState
 #if DEBUG
@@ -130,7 +131,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}";
 
         var isTransfers = TransfersView.IsChecked == true;
-        var view = rows.Where(r => r.IsTransfer == isTransfers).ToList();
+        var view = rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && _request is { WithTransfers: true } && only!.Contains(r.Id))).ToList();
         OnlyReview.Content = $"Needs review ({view.Count(r => r.NeedsReview):N0})";
         var words = SearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var wanted = view
@@ -567,7 +568,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var (rows, isTicked) = GroupRows(first);
         if (rows.Count == 0)
+        {
+            if (added is not null)
+                Data.Confirm(added);
             return;
+        }
         var ids = rows.Select(r => r.Id).ToHashSet();
         // All of a merchant that goes one way teaches the app; ticked rows are about themselves. The search and the
         // month can keep some of it out of sight, and a rule would change those unseen.
