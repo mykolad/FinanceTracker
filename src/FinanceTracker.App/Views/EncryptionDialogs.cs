@@ -213,7 +213,7 @@ internal static class EncryptionDialogs
     }
 
     private static async Task<bool> EncryptAnywayAsync() =>
-        await Ui.ShowAsync(Ui.Dialog("Another PC may have encrypted the folder", Ui.Text("An encrypted file began to arrive and can't be seen any more. It is best to wait until OneDrive has caught up. If it never comes, encrypt the folder here. The other PC then asks for this passphrase."),
+        await Ui.ShowAsync(Ui.Dialog("Another PC may have encrypted the folder", Ui.Text("A file from another PC is there only in part. It is best to wait until OneDrive has caught up. If it never comes, encrypt the folder here. The other PC then asks for this passphrase."),
             "Encrypt anyway", "Wait")) == ContentDialogResult.Primary;
 
     private static Task AnotherPcAsync() =>

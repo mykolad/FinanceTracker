@@ -136,7 +136,11 @@ public sealed class SyncFolder(StateStore store)
 
     private Dictionary<string, KnownFolder> KnownFolders() => store.GetMeta(FoldersMeta) is { } saved ? JsonSerializer.Deserialize<Dictionary<string, KnownFolder>>(saved, Json)! : [];
 
-    private static string NameOf(string folder) => System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(folder)).ToUpperInvariant();
+    private static string NameOf(string folder)
+    {
+        var path = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(folder));
+        return OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path;
+    }
 
     // ------------------------------------------------------------------ encryption
 
@@ -159,13 +163,13 @@ public sealed class SyncFolder(StateStore store)
         return Preparing(seal, isAnyway);
     }
 
-    /// <summary>A file began to arrive that is encrypted, and it can't be seen any more.</summary>
-    public bool IsWaitingForFiles => Unclear.Count > 0;
+    /// <summary>The folder wasn't encrypted just now only because of a file that isn't here in full, and may never be.</summary>
+    public bool IsWaitingForFiles { get; private set; }
 
     // Stored before it is in the folder. Should the app be stopped in between, the next sync goes on with it, also when OneDrive doesn't show the note.
     private SealJob Preparing(SyncSeal seal, bool isAnyway = false)
     {
-        var job = new SealJob(Path!, Seal, Ahead, isAnyway ? [] : Unclear, Keys(), seal);
+        var job = new SealJob(Path!, Seal, Ahead, isAnyway ? null : Unclear, Keys(), seal);
         Save(NextMeta, seal);
         return job;
     }
@@ -174,8 +178,10 @@ public sealed class SyncFolder(StateStore store)
     /// <returns>False as for <see cref="Encrypt"/>.</returns>
     public bool Finish(SealJob job)
     {
+        IsWaitingForFiles = false;
         if (job.Folder != Path)
             return false;
+        IsWaitingForFiles = job.IsWaitingForFiles;
         if (!job.IsWritten)
         {
             Save(NextMeta, null);
@@ -376,11 +382,13 @@ public sealed class SyncFolder(StateStore store)
 }
 
 /// <summary>Puts a new note about the encryption in the folder, if this PC knows how the folder is encrypted now.</summary>
-public sealed class SealJob(string folder, SyncSeal? seal, SyncSeal? ahead, IReadOnlyCollection<string> unclear, IReadOnlyDictionary<string, SyncKey> keys, SyncSeal next)
+/// <param name="unclear">Files that were seen only in part before. Null when the user doesn't want to wait for such files.</param>
+public sealed class SealJob(string folder, SyncSeal? seal, SyncSeal? ahead, IReadOnlyCollection<string>? unclear, IReadOnlyDictionary<string, SyncKey> keys, SyncSeal next)
 {
     internal string Folder => folder;
     internal SyncSeal New => next;
     internal bool IsWritten { get; private set; }
+    internal bool IsWaitingForFiles { get; private set; }
 
     public void Run()
     {
@@ -396,18 +404,18 @@ public sealed class SealJob(string folder, SyncSeal? seal, SyncSeal? ahead, IRea
     {
         // The notes come last, as OneDrive may have to fetch the files first.
         var files = SyncJob.DataFiles(folder).ToList();
-        // Seen in part earlier, and gone for now.
-        if (unclear.Except(files.Select(f => SyncJob.NameOf(folder, f))).Any())
-            return false;
         var lines = files.ConvertAll(f => File.ReadLines(f).FirstOrDefault());
         var (seals, coming) = SyncJob.Notes(folder);
         if (ahead is { IsExpected: true })
             coming.Add(ahead);
         var last = SyncSeal.Last(seals.Append(seal).Append(ahead is { IsExpected: true } ? null : ahead));
-        return (last is null || (!last.NeedsNewerApp && (last.Key is null || (keys.ContainsKey(last.Key) && !last.IsExpected))))
+        var isKnown = (last is null || (!last.NeedsNewerApp && (last.Key is null || (keys.ContainsKey(last.Key) && !last.IsExpected))))
             // One can have arrived since this one got its number.
             && next.IsAfter(last) && !coming.Any(s => s.IsAfter(last))
-            && !lines.Any(l => SyncEncryption.IsUnclear(l) || (SyncEncryption.HeadOf(l) is { } head && SyncSeal.Expected(head.Number, head.Key).IsAfter(last)));
+            && !lines.Any(l => SyncEncryption.HeadOf(l) is { } head && SyncSeal.Expected(head.Number, head.Key).IsAfter(last));
+        // Here in part, or seen in part earlier and gone for now.
+        IsWaitingForFiles = isKnown && unclear is not null && (lines.Any(SyncEncryption.IsUnclear) || unclear.Except(files.Select(f => SyncJob.NameOf(folder, f))).Any());
+        return isKnown && !IsWaitingForFiles;
     }
 }
 

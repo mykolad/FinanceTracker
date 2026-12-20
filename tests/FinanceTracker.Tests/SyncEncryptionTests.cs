@@ -806,22 +806,27 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.DoesNotContain("ZORBLE", AllText);
     }
 
-    [Fact]
-    public void A_file_that_never_comes_does_not_keep_the_user_from_encrypting()
+    [Theory]
+    [InlineData("{\"encrypted\":1", true)]
+    [InlineData("{\"encrypted\":1", false)]
+    [InlineData("", false)]
+    public void A_file_that_never_comes_does_not_keep_the_user_from_encrypting(string beginning, bool isGone)
     {
         var other = Directory.CreateDirectory(Path.Combine(_folder, "device-other")).FullName;
-        File.WriteAllText(Path.Combine(other, "000001-aaaaaaaa.jsonl"), "{\"encrypted\":1");
+        File.WriteAllText(Path.Combine(other, "000001-aaaaaaaa.jsonl"), beginning);
         using var a = Pc(Tx(-10, "QUIBBLE"));
         Sync(a);
-        Directory.Delete(other, true);
+        if (isGone)
+            Directory.Delete(other, true);
         Assert.Contains("arrived", Sync(a));
+        Assert.False(TryEncrypt(a));
         Assert.True(a.Sync.IsWaitingForFiles);
         var (seal, key) = SyncEncryption.Create(Passphrase, a.Sync.NextNumber());
         var job = a.Sync.PrepareEncrypting(seal, key, isAnyway: true);
         job.Run();
         Assert.True(a.Sync.Finish(job));
-        Assert.Null(Sync(a));
-        Assert.Single(Files);
+        Sync(a);
+        Assert.Equal(isGone ? 1 : 2, Files.Length);
         Assert.DoesNotContain("QUIBBLE", AllText);
     }
 
