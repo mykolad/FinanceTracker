@@ -334,6 +334,42 @@ public class UndoTests
     }
 
     [Fact]
+    public void Nothing_goes_back_to_a_category_that_another_PC_deleted()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var rule = Rule("ZORBLE", Takeaway);
+            a.SaveRules([rule]);
+            a.SetCategory(["r0"], Takeaway);
+            a.SetCategory(["r0"], Supermarket);
+            a.SaveRules([rule with { CategoryId = Supermarket }]);
+            sync();
+            b.DeleteNode(Takeaway, Restaurant, keepRules: true);
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal((Supermarket, Supermarket), (a.Rules.Single(r => r.Id == rule.Id).CategoryId, a.Row(0).CategoryId));
+        });
+    }
+
+    [Fact]
+    public void A_suggestion_does_not_go_back_to_a_category_that_stays_deleted()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var (_, pets) = a.AddNode(CategoryTree.Spending, "Pets");
+            var vet = a.Tree.Children(pets).Single().Id;
+            a.SetSuggestions([("r0", new Suggestion(vet, Confidence.High, "", [vet]))]);
+            a.DeleteNode(pets, Restaurant, keepRules: true);
+            sync();
+            b.AddNode(CategoryTree.Spending, "Pets");
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal(Restaurant, a.Row(0).Suggestion!.CategoryId);
+        });
+    }
+
+    [Fact]
     public void A_bulk_change_says_when_only_part_of_it_was_taken_back()
     {
         InTwo((a, b, sync) =>

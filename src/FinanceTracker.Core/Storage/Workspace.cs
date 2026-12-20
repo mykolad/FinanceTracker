@@ -24,6 +24,9 @@ public sealed class UndoStep
     /// <summary>The stamps of the other entries that were written.</summary>
     internal Dictionary<Entry, string> Written { get; } = [];
 
+    /// <summary>The categories there were just before.</summary>
+    internal HashSet<string> Nodes { get; } = [];
+
     /// <summary>What was written, except to bank rows and to what kept its place in time.</summary>
     internal Dictionary<Entry, string?> Values { get; } = [];
 
@@ -413,6 +416,7 @@ public sealed partial class Workspace : IDisposable
     private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false)
     {
         var undo = new UndoStep();
+        undo.Nodes.UnionWith(_nodes.Keys);
         var changes = new List<(Entry Entry, string? Value)>();
         // The last write to an entry is the one that counts.
         foreach (var (entry, value) in writes.GroupBy(w => w.Entry).Select(g => g.Last()))
@@ -500,7 +504,7 @@ public sealed partial class Workspace : IDisposable
             && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
-        KeepWhatWouldNotFit(writes);
+        KeepWhatWouldNotFit(step, writes);
         var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
         {
@@ -528,7 +532,7 @@ public sealed partial class Workspace : IDisposable
     }
 
     // Takes out of an undo what can't be as it was any more next to what has changed since, so that it stays as it is now.
-    private void KeepWhatWouldNotFit(List<(Entry Entry, string? Value)> writes)
+    private void KeepWhatWouldNotFit(UndoStep step, List<(Entry Entry, string? Value)> writes)
     {
         var after = writes.ToDictionary(w => w.Entry, w => w.Value);
         string? Text(string kind, string id, string field) => Parse<string>(after.TryGetValue(new Entry(kind, id, field), out var value) ? value : _store.Get(new Entry(kind, id, field)));
@@ -542,7 +546,6 @@ public sealed partial class Workspace : IDisposable
         }
 
         // A category whose name was taken meanwhile, or that would go back under one that is gone.
-        var gone = new HashSet<string>();
         for (var again = after.Keys.Any(e => e.Kind == Node); again;)
         {
             again = false;
@@ -556,13 +559,12 @@ public sealed partial class Workspace : IDisposable
                 if (IsThere(node.Parent) && !nodes.Any(IsRival))
                     continue;
                 Drop(e => e.Kind == Node && e.Id == node.Id);
-                if (!_nodes.ContainsKey(node.Id))
-                    gone.Add(node.Id);
                 again = true;
                 break;
             }
         }
-        // What was filed there goes on being where it is now.
+        // What was filed under one that won't be there goes on being where it is now. One that was missing before the change already is another matter.
+        var gone = step.Nodes.Where(id => !IsThere(id)).ToHashSet();
         if (gone.Count > 0)
         {
             bool IsGone(string? id) => id is not null && gone.Contains(id);
@@ -575,6 +577,8 @@ public sealed partial class Workspace : IDisposable
                 _ => false,
             }).Select(w => (w.Entry.Kind, w.Entry.Id)).ToHashSet();
             Drop(e => left.Contains((e.Kind, e.Id)));
+            var suggested = writes.Where(w => w.Entry is { Kind: Assign, Field: "suggestion" } && Parse<Suggestion>(Plain(w.Value)) is { } s && s.Alternatives.Append(s.CategoryId).Any(IsGone)).Select(w => w.Entry).ToHashSet();
+            Drop(suggested.Contains);
         }
 
         // Lines that were put in events since. Split in another way, the payment couldn't say which line is in which.
