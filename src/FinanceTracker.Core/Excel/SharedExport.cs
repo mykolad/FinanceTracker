@@ -198,7 +198,7 @@ public sealed class SharedExport
 
     private void WriteCalculation(IXLWorksheet sheet)
     {
-        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently", "", "", "Left out as in both", "Amount", "Can't be read", "Payment", "All of a joint payment", "Another currency"];
+        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently", "", "", "Left out as in both", "Amount", "Can't be read", "Payment", "All of the payment", "Another currency"];
         for (var i = 0; i < names.Length; i++)
             sheet.Cell(1, i + 1).Value = names[i];
         (sheet.Cell(1, 18).Value, sheet.Cell(1, 19).Value) = ("From", First.ToDateTime(TimeOnly.MinValue));
@@ -238,16 +238,16 @@ var isInPeriod = $"IF(AND(ISNUMBER({Of(from, Date, at)}),ISNUMBER({Of(from, Amou
             Put(CatPlace, $"IF({C(CatTotal)}=\"\",\"\",(RANK({C(CatTotal)},{All(CatTotal)})+COUNTIF(${L(CatTotal)}$2:{C(CatTotal)},{C(CatTotal)})-1)*{PerCategory})");
             Put(PathPlace, $"IF({C(PathTotal)}=\"\",\"\",INDEX({All(CatPlace)},{C(CatId)})+RANK({C(PathTotal)},{All(PathTotal)})+COUNTIF(${L(PathTotal)}$2:{C(PathTotal)},{C(PathTotal)})-1)");
             // The key of one that counts. Under those, whether it could be one of them although it counts: it has the same key and neither says
-            // that it's a joint account, or both are joint and a bank's two kinds of statement gave them different keys.
+            // that it's a joint account, or one does and a bank's two kinds of statement gave them different keys.
             string Upper(int column) => $"${L(column)}$2:${L(column)}${RowsOfYours + 1}";
 string Same(int column) => isYours ? Upper(column) : $"${L(column)}${RowsOfYours + 2}:${L(column)}${LastRow}";
             Put(Payment, $"IF({C(IsCounted)},{TextOf(from, Key, at)}&\"\",\"\")");
             // All lines of it together: one of the two can have split it and the other not.
-            Put(PaymentSum, $"IF({C(Payer)}={Both},IF({C(Payment)}=\"\",{C(Sum)},ROUND(SUMIFS({Same(Sum)},{Same(Payment)},{C(Payment)}),2)),\"\")");
+            Put(PaymentSum, $"IF({C(IsCounted)},IF({C(Payment)}=\"\",{C(Sum)},ROUND(SUMIFS({Same(Sum)},{Same(Payment)},{C(Payment)}),2)),\"\")");
             if (isYours)
                 Put(Alike, C(Payment));
             else
-                Put(Alike, $"IF({C(IsCounted)},IF(IF({C(Payment)}=\"\",TRUE,MATCH({C(Payment)},{Same(Payment)},0)={at - 1}),IF(IF({C(Payment)}=\"\",FALSE,ISNUMBER(MATCH({C(Payment)},{Upper(Alike)},0))),TRUE,IF({C(Payer)}={Both},COUNTIFS({Upper(Day)},{C(Day)},{Upper(PaymentSum)},{C(PaymentSum)},{Upper(Payer)},{Both})>0,FALSE)),FALSE),FALSE)");
+                Put(Alike, $"IF({C(IsCounted)},IF(IF({C(Payment)}=\"\",TRUE,MATCH({C(Payment)},{Same(Payment)},0)={at - 1}),IF(IF({C(Payment)}=\"\",FALSE,ISNUMBER(MATCH({C(Payment)},{Upper(Alike)},0))),TRUE,COUNTIFS({Upper(Day)},{C(Day)},{Upper(PaymentSum)},{C(PaymentSum)},{Upper(Payer)},IF({C(Payer)}={Both},\">0\",{Both}))>0),FALSE),FALSE)");
             // Once for each payment that both have, when they don't share the same part of it.
             if (!isYours)
             {
@@ -313,7 +313,7 @@ string Same(int column) => isYours ? Upper(column) : $"${L(column)}${RowsOfYours
             ("Outside these dates", $"{Count(Yours)}-{InPeriod(Yours)}+{Count(Theirs)}-{InPeriod(Theirs)}", "IF({0}>0,\"Left out.\",\"\")"),
             ("In another currency", $"COUNTIFS({All(IsForeign, Calc + "!")},TRUE)", "IF({0}>0,\"Left out, as amounts in different currencies can't be added up.\",\"\")"),
             ("Dates of the two files", $"IF(NOT({hasTheirs}),0,IF(AND(ISNUMBER({theirFrom}),ISNUMBER({theirTo})),IF(AND({theirFrom}<={FirstDay},{theirTo}>={LastDay}),0,1),1))",
-                $"IF({{0}}=0,\"\",IF(ISNUMBER({theirFrom}),\"{partner}'s file only has \"&DAY({theirFrom})&\".\"&MONTH({theirFrom})&\".\"&YEAR({theirFrom})&\" to \"&DAY({theirTo})&\".\"&MONTH({theirTo})&\".\"&YEAR({theirTo})&\", so the rest of the period is missing on that side.\",\"{partner}'s file doesn't say which dates it covers.\"))"),
+                $"IF({{0}}=0,\"\",IF(AND(ISNUMBER({theirFrom}),ISNUMBER({theirTo})),\"{partner}'s file only has \"&DAY({theirFrom})&\".\"&MONTH({theirFrom})&\".\"&YEAR({theirFrom})&\" to \"&DAY({theirTo})&\".\"&MONTH({theirTo})&\".\"&YEAR({theirTo})&\", so the rest of the period is missing on that side.\",\"{partner}'s file doesn't say which dates it covers.\"))"),
             ("Missing statements", $"IF({Of(Yours, Missing, 2)}=\"\",0,1)+IF({theirMissing}=\"\",0,1)", $"IF({Of(Yours, Missing, 2)}=\"\",\"\",\"You: \"&{Of(Yours, Missing, 2)}&\". \")&IF({theirMissing}=\"\",\"\",\"{partner}: \"&{theirMissing}&\".\")"),
             ("Not in the list below", $"MAX(0,COUNT({Calc}!${L(CatPlace)}$2:${L(PathPlace)}${LastRow})-{Listed})", $"IF({{0}}>0,\"Categories and subcategories. Only the {Listed} largest are listed, and the total has all of them.\",\"\")"),
         ];
