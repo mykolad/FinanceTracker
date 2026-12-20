@@ -170,7 +170,7 @@ public sealed class SharedExport
 
     // Of both lists, one under the other. Only functions that every Excel has: no UNIQUE, VSTACK or SORT.
     private const int IsCounted = 1, CatName = 2, PathName = 3, CatId = 4, PathId = 5, Day = 6, Sum = 7, Payer = 8, CatTotal = 9, PathTotal = 10, CatPlace = 11, PathPlace = 12, Alike = 13;
-    private const int ListPlace = 14, ListIsCategory = 15, ListId = 16, Differs = 17, Twin = 20, TwinSum = 21, Unread = 22;
+    private const int ListPlace = 14, ListIsCategory = 15, ListId = 16, Differs = 17, Twin = 20, TwinSum = 21, Unread = 22, Payment = 23, PaymentSum = 24;
     private const int You = 1, Them = 2, Both = 3;
     private const int PerCategory = 1_000_000;
 
@@ -189,7 +189,7 @@ public sealed class SharedExport
 
     private void WriteCalculation(IXLWorksheet sheet)
     {
-        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently", "", "", "Left out as in both", "Amount", "Can't be read"];
+        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently", "", "", "Left out as in both", "Amount", "Can't be read", "Payment", "All of a joint payment"];
         for (var i = 0; i < names.Length; i++)
             sheet.Cell(1, i + 1).Value = names[i];
         (sheet.Cell(1, 18).Value, sheet.Cell(1, 19).Value) = ("From", First.ToDateTime(TimeOnly.MinValue));
@@ -229,7 +229,14 @@ public sealed class SharedExport
             // The key of one that counts. Under those, whether it could be one of them although it counts: it has the same key and neither says
             // that it's a joint account, or both are joint and a bank's two kinds of statement gave them different keys.
             string Upper(int column) => $"${L(column)}$2:${L(column)}${RowsOfYours + 1}";
-            Put(Alike, isYours ? $"IF({C(IsCounted)},{Of(Yours, Key, at)}&\"\",\"\")" : $"IF({C(IsCounted)},IF(IF({Of(Theirs, Key, at)}=\"\",FALSE,ISNUMBER(MATCH({Of(Theirs, Key, at)},{Upper(Alike)},0))),TRUE,IF({C(Payer)}={Both},COUNTIFS({Upper(Day)},{C(Day)},{Upper(Sum)},{C(Sum)},{Upper(Payer)},{Both})>0,FALSE)),FALSE)");
+string Same(int column) => isYours ? Upper(column) : $"${L(column)}${RowsOfYours + 2}:${L(column)}${LastRow}";
+            Put(Payment, $"IF({C(IsCounted)},{Of(from, Key, at)}&\"\",\"\")");
+            // All lines of it together: one of the two can have split it and the other not.
+            Put(PaymentSum, $"IF({C(Payer)}={Both},IF({C(Payment)}=\"\",{C(Sum)},ROUND(SUMIFS({Same(Sum)},{Same(Payment)},{C(Payment)}),2)),\"\")");
+            if (isYours)
+                Put(Alike, C(Payment));
+            else
+                Put(Alike, $"IF({C(IsCounted)},IF(IF({C(Payment)}=\"\",TRUE,MATCH({C(Payment)},{Same(Payment)},0)={at - 1}),IF(IF({C(Payment)}=\"\",FALSE,ISNUMBER(MATCH({C(Payment)},{Upper(Alike)},0))),TRUE,IF({C(Payer)}={Both},COUNTIFS({Upper(Day)},{C(Day)},{Upper(PaymentSum)},{C(PaymentSum)},{Upper(Payer)},{Both})>0,FALSE)),FALSE),FALSE)");
             // Once for each payment that both have, when they don't share the same part of it.
             if (!isYours)
             {
@@ -281,11 +288,14 @@ public sealed class SharedExport
         string InCurrency(string sheetName) => $"COUNTIFS({Whole(sheetName, Date)},\">=\"&{FirstDay},{Whole(sheetName, Date)},\"<\"&{LastDay}+1,{Whole(sheetName, Currency)},{CountedCurrency})";
         var alike = $"COUNTIFS({All(Alike, Calc + "!")},TRUE)";
 
+        // By where they are and not by how many there are, as rows can be empty in between.
+        string Beyond(string sheetName, int room) => $"COUNTA({Of(sheetName, Date, room + 2)}:{Of(sheetName, Date, 1_048_576)})";
+
         (string Label, string Value, string Remark)[] checks =
         [
             ("Your payments", Count(Yours), "\"\""),
             ($"{Partner}'s payments", Count(Theirs), $"IF(NOT({hasTheirs}),\"None yet. The sheet “{Theirs.Replace("\"", "\"\"")}” says how to add them.\",IF(NOT({columnsAreRight}),\"These aren't the columns of “{Yours}”. Copy that whole sheet, with its first row, and paste it into cell A1.\",\"\"))"),
-            ("Too many to count", $"MAX(0,COUNTA({Whole(Theirs, Date)})-1-{RoomForTheirs})", $"IF({{0}}>0,\"The totals are too low: there is only room for {RoomForTheirs.ToString("N0", CultureInfo.InvariantCulture)} rows of {partner}'s. Both of you can export a shorter period.\",\"\")"),
+            ("Too many to count", $"{Beyond(Yours, RowsOfYours)}+{Beyond(Theirs, RoomForTheirs)}", $"IF({{0}}>0,\"The totals are too low: there is only room for {RowsOfYours.ToString("N0", CultureInfo.InvariantCulture)} rows of yours and {RoomForTheirs.ToString("N0", CultureInfo.InvariantCulture)} of {partner}'s, empty ones included. Both of you can export a shorter period.\",\"\")"),
             ("Joint payments in both files", $"COUNTIFS({Calc}!${L(Twin)}${RowsOfYours + 2}:${L(Twin)}${LastRow},\"?*\")", "IF({0}>0,\"Counted once.\",\"\")"),
             ("Joint payments shared differently", $"COUNTIFS({All(Differs, Calc + "!")},TRUE)", $"IF({{0}}>0,\"You and {partner} share different parts of the same payment, so the total depends on whose file this is. Here yours counts. Agree on one and export again.\",\"\")"),
             ("Payments that look the same", alike, $"IF({{0}}>0,\"Same day and amount in both files, and counted twice. If it's one payment, mark the account as joint in the app, and both import the same kind of statement.\",\"\")"),

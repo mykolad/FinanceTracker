@@ -13,11 +13,8 @@ internal static class ExportDialog
 {
     public static async Task RunAsync(YearMonth month)
     {
-        if (AppServices.Workspace.Tree.NameCollision is { } collision)
-        {
-            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one under Rules › Categories, then export again.");
+        if (!await HasClearNamesAsync())
             return;
-        }
         // Read again first: it may have been bought, or refunded, since the app started.
         await StoreLicense.RefreshAsync();
         if (StoreLicense.IsPurchased)
@@ -30,6 +27,15 @@ internal static class ExportDialog
             await AskToBuyAsync(month, free);
         else
             await ChooseFreeMonthAsync(month);
+    }
+
+    // In a workbook a category goes by its name.
+    private static async Task<bool> HasClearNamesAsync()
+    {
+        if (AppServices.Workspace.Tree.NameCollision is not { } collision)
+            return true;
+        await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one under Categories, then export again.");
+        return false;
     }
 
     private static async Task ChooseFreeMonthAsync(YearMonth month)
@@ -149,6 +155,8 @@ internal static class ExportDialog
     /// <summary>The shared spending of any period, to put together with the partner's in Excel. Only in the full version.</summary>
     public static async Task RunSharedAsync(YearMonth month)
     {
+        if (!await HasClearNamesAsync())
+            return;
         await StoreLicense.RefreshAsync();
         if (!TrialAllowance.MayExportShared(StoreLicense.IsPurchased))
         {
