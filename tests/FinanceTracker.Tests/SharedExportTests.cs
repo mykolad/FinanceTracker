@@ -58,6 +58,22 @@ public class SharedExportTests
     }
 
     [Fact]
+    public void A_payment_has_the_same_key_in_both_of_Revoluts_layouts()
+    {
+        string Key(string file)
+        {
+            using var w = new Workspace(new StateStore(":memory:"));
+            new Importing.StatementImporter(w).Import(file);
+            w.SetTag(w.Rows.Select(r => r.Id), Tags.Shared);
+            return string.Join(",", SharedExport.For(w, new(2000, 1, 1), new(2099, 12, 31)).Payments.Select(p => p.Key).Order(StringComparer.Ordinal));
+        }
+        // The one for a single account has a few of the same payments.
+        var (full, brief) = (Key(RevolutSample).Split(','), Key(RevolutAccountSample).Split(','));
+        Assert.NotEmpty(full.Intersect(brief));
+        Assert.Equal(full.Length, full.Distinct().Count());
+    }
+
+    [Fact]
     public void It_says_which_statements_are_missing()
     {
         using var w = Sample();

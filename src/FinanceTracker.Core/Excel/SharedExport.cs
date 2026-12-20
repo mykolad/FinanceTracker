@@ -1,8 +1,11 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using ClosedXML.Excel;
 using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
 using FinanceTracker.Models;
+using FinanceTracker.Parsing;
 using FinanceTracker.Storage;
 using FinanceTracker.Suggestions;
 
@@ -71,9 +74,14 @@ public sealed class SharedExport
                 .OrderBy(p => p.Row.Tx.Date).ThenBy(p => p.Row.Id, StringComparer.Ordinal)
                 .Select(p => (Part: p, Leaf: tree.Leaf(p.CategoryId), p.Row.Tx))
                 .Select(p => new SharedPayment(p.Tx.Date, withNames ? Merchant.Text(p.Tx) : "", p.Leaf is null ? Categorizer.UncategorizedCategory : tree.Find(p.Leaf.ParentId)!.Name,
-                    p.Leaf?.Name ?? Categorizer.UncategorizedSubcategory, -p.Part.Whole, p.Tx.Currency, sharing.IsJoint(p.Tx), "p" + p.Tx.Id)).ToList(),
+                    p.Leaf?.Name ?? Categorizer.UncategorizedSubcategory, -p.Part.Whole, p.Tx.Currency, sharing.IsJoint(p.Tx), KeyOf(p.Tx))).ToList(),
         };
     }
+
+    // The app's own id, which is the same on every PC. But it differs between Revolut's two layouts, and each of the two people can
+    // import another one. Their running balance is the same, and tells equal payments apart.
+    private static string KeyOf(Transaction tx) => "p" + (tx is not { Bank: RevolutAccounts.Bank, BalanceAfter: { } balance } || RevolutAccounts.IsPocket(tx) ? tx.Id
+        : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(string.Create(CultureInfo.InvariantCulture, $"{tx.Bank}|{tx.Date:yyyy-MM-dd}|{tx.Amount:0.00####}|{tx.Currency}|{tx.Description}|{balance:0.00####}"))))[..24].ToLowerInvariant());
 
     private static string MissingIn(Workspace workspace, DateOnly first, DateOnly last)
     {
@@ -199,7 +207,8 @@ public sealed class SharedExport
             Put(PathId, $"IF({C(IsCounted)},MATCH({Literal(C(PathName))},{All(PathName)},0),\"\")");
             Put(Day, $"IF({C(IsCounted)},{Of(from, Date, at)},\"\")");
             Put(Sum, $"IF({C(IsCounted)},{Of(from, Amount, at)},0)");
-            Put(Payer, $"IF({C(IsCounted)},IF({Of(from, Account, at)}=\"{Joint}\",{Both},{(isYours ? You : Them)}),\"\")");
+            // Joint when either of them says so, or it would depend on who pastes into whose file.
+            Put(Payer, $"IF({C(IsCounted)},IF({(isYours ? $"OR({Of(from, Account, at)}=\"{Joint}\",IF({Of(from, Key, at)}=\"\",FALSE,IFERROR(INDEX({Whole(Theirs, Account)},MATCH({Of(from, Key, at)},{Whole(Theirs, Key)},0))=\"{Joint}\",FALSE)))" : $"{Of(from, Account, at)}=\"{Joint}\"")},{Both},{(isYours ? You : Them)}),\"\")");
             Put(CatTotal, $"IF({C(CatId)}={r - 1},ROUND(SUMIFS({All(Sum)},{All(CatId)},{C(CatId)}),2),\"\")");
             Put(PathTotal, $"IF({C(PathId)}={r - 1},ROUND(SUMIFS({All(Sum)},{All(PathId)},{C(PathId)}),2),\"\")");
             // The largest first, each category followed by its subcategories.
@@ -261,7 +270,7 @@ public sealed class SharedExport
             ("Dates of the two files", $"IF(NOT({hasTheirs}),0,IF(AND(ISNUMBER({theirFrom}),ISNUMBER({theirTo})),IF(AND({theirFrom}<={FirstDay},{theirTo}>={LastDay}),0,1),1))",
                 $"IF({{0}}=0,\"\",IF(ISNUMBER({theirFrom}),\"{partner}'s file only has \"&DAY({theirFrom})&\".\"&MONTH({theirFrom})&\".\"&YEAR({theirFrom})&\" to \"&DAY({theirTo})&\".\"&MONTH({theirTo})&\".\"&YEAR({theirTo})&\", so the rest of the period is missing on that side.\",\"{partner}'s file doesn't say which dates it covers.\"))"),
             ("Missing statements", $"IF({Of(Yours, Missing, 2)}=\"\",0,1)+IF({theirMissing}=\"\",0,1)", $"IF({Of(Yours, Missing, 2)}=\"\",\"\",\"You: \"&{Of(Yours, Missing, 2)}&\". \")&IF({theirMissing}=\"\",\"\",\"{partner}: \"&{theirMissing}&\".\")"),
-            ("Not in the list below", $"ROUND(F{head + 1}-SUMIFS(F{head + 2}:F{head + 1 + Listed},B{head + 2}:B{head + 1 + Listed},\"\"),2)", $"IF({{0}}<>0,\"More than {Listed} categories and subcategories.\",\"\")"),
+            ("Not in the list below", $"MAX(0,COUNT({Calc}!${L(CatPlace)}$2:${L(PathPlace)}${LastRow})-{Listed})", $"IF({{0}}>0,\"Categories and subcategories. Only the {Listed} largest are listed, and the total has all of them.\",\"\")"),
         ];
         for (var i = 0; i < checks.Length; i++)
         {
