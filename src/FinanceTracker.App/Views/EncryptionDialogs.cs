@@ -54,7 +54,8 @@ internal static class EncryptionDialogs
         var folder = Sync.Path;
         try
         {
-            // What the folder holds now first, so that nothing another PC has just done is missed.
+            // What the folder holds now first, so that nothing another PC has just done is missed. What waits here goes out under the new key.
+            AppServices.Sync.IsReadOnly = true;
             await AppServices.Sync.SyncNowAsync();
             if (folder is null || Sync.Path != folder)
                 return;
@@ -80,6 +81,11 @@ internal static class EncryptionDialogs
             await Ui.MessageAsync("Not encrypted", "Windows couldn't keep the key on this PC. Nothing has changed.");
             return;
         }
+        finally
+        {
+            AppServices.Sync.IsReadOnly = false;
+            AppServices.Sync.Soon();
+        }
         await AppServices.Sync.SyncNowAsync();
         // Something of the old kind came in with it, which goes out in a new file.
         if (Sync.IsSwitching && AppServices.Sync.Waiting is null)
@@ -102,6 +108,8 @@ internal static class EncryptionDialogs
     /// <summary>Asks for the passphrase another PC chose. True once the folder can be read.</summary>
     public static async Task<bool> UnlockAsync()
     {
+        if (Sync.Locked is null && Sync.IsHeld)
+            return await AskToEncryptAsync();
         if (Sync.Locked is not { NeedsNewerApp: false } seal)
             return false;
         if (seal.Key is null)
@@ -152,6 +160,25 @@ internal static class EncryptionDialogs
         if (isOpen == true)
             await AppServices.Sync.SyncNowAsync();
         return isOpen == true;
+    }
+
+    private static async Task<bool> AskToEncryptAsync()
+    {
+        var dialog = Ui.Dialog("Encrypt this folder too?",
+            Ui.Text("The folder you used before is encrypted, and this one isn't. Nothing has been sent here yet. Without encryption, whoever can open the folder can read your transactions."), "Encrypt…");
+        dialog.SecondaryButtonText = "Go on without";
+        switch (await Ui.ShowAsync(dialog))
+        {
+            case ContentDialogResult.Primary:
+                await TurnOnAsync();
+                return true;
+            case ContentDialogResult.Secondary:
+                Sync.SendReadable();
+                await AppServices.Sync.SyncNowAsync();
+                return true;
+            default:
+                return false;
+        }
     }
 
     // The other PC had a key that this one never got, or somebody else put it there.

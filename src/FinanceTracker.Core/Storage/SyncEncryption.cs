@@ -31,6 +31,9 @@ public sealed record SyncSeal(int Version, int Number, string? Key, int Iteratio
     internal bool IsAfter(SyncSeal? other) => other is null || (Number != other.Number ? Number > other.Number
         : Key != other.Key ? string.CompareOrdinal(Key ?? "", other.Key ?? "") > 0 : string.CompareOrdinal(Signatures ?? "", other.Signatures ?? "") > 0);
 
+    /// <summary>Whether both are about one and the same key, however little is known of one of them.</summary>
+    internal bool IsSameKey(SyncSeal other) => Key is not null && Key == other.Key && Number == other.Number;
+
     /// <summary>The last of them, which is the one that counts.</summary>
     internal static SyncSeal? Last(IEnumerable<SyncSeal?> seals) => seals.Aggregate((SyncSeal?)null, (last, s) => s is not null && s.IsAfter(last) ? s : last);
 

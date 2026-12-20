@@ -947,6 +947,113 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void Nothing_readable_goes_to_a_new_folder_without_asking_when_the_one_before_was_encrypted()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        var (second, third) = (Path.Combine(_folder, "second"), Path.Combine(_folder, "third"));
+        // Also when sync was off in between, and for the folder after that one.
+        a.Sync.Disconnect();
+        a.Sync.Connect(second);
+        Assert.Contains("asks you", Sync(a));
+        a.Sync.Connect(third);
+        Assert.Contains("asks you", Sync(a));
+        Assert.True(a.Sync.IsHeld);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+        a.Sync.Connect(second);
+        Encrypt(a, "a brand new passphrase");
+        Assert.Null(Sync(a));
+        Assert.False(a.Sync.IsHeld);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+        a.Sync.Connect(third);
+        Sync(a);
+        a.Sync.SendReadable();
+        Assert.Null(Sync(a));
+        Assert.Contains("QUIBBLE", AllText);
+        // Back to the first, which is known to be encrypted.
+        a.Sync.Connect(_folder);
+        Assert.False(a.Sync.IsHeld);
+        Assert.Null(Sync(a));
+    }
+
+    [Fact]
+    public void What_waits_goes_out_under_the_new_key_only()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        var job = a.Sync.Prepare()!;
+        job.IsReadOnly = true;
+        job.Run();
+        Assert.Null(a.FinishSync(job).Waiting);
+        Assert.Empty(Files);
+        Encrypt(a);
+        Sync(a);
+        Assert.Single(Files);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+    }
+
+    [Fact]
+    public void Stopped_after_note_and_file_were_written_it_goes_on_with_only_the_file_in_sight()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var (seal, key) = SyncEncryption.Create(Passphrase, 1);
+        a.Sync.PrepareEncrypting(seal, key);
+        // Writes both, and is never finished.
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        a.Sync.Prepare()!.Run();
+        Assert.Equal(2, Files.Length);
+        File.Delete(Directory.GetFiles(_folder, "encryption-*.json").Single());
+        Assert.Null(Sync(a));
+        Assert.True(a.Sync.IsEncrypted);
+        Assert.Equal(1, SealCount);
+        LetTimePass(a);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+    }
+
+    [Fact]
+    public void A_new_file_that_stays_damaged_is_written_again()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var old = Files.Single();
+        Encrypt(a);
+        Sync(a);
+        var file = Files.Single(f => f != old);
+        File.WriteAllText(file, File.ReadAllText(file)[..^20]);
+        LetTimePass(a);
+        Assert.True(File.Exists(old));
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddHours(-2));
+        LetTimePass(a);
+        Assert.False(File.Exists(old) || File.Exists(file));
+        using var b = Pc();
+        Sync(b);
+        Unlock(b);
+        Assert.Null(Sync(b));
+        Assert.Single(b.Rows);
+    }
+
+    [Fact]
+    public void An_old_file_stays_when_its_key_is_gone()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        var old = Files.Single();
+        Encrypt(a, "a brand new passphrase");
+        // Windows can read the new one only.
+        var secrets = new List<byte[]>();
+        a.Sync.Unprotect = key => { secrets.Add(key); return key; };
+        a.Sync.Prepare();
+        a.Sync.Unprotect = key => key.SequenceEqual(secrets[0]) ? throw new System.Security.Cryptography.CryptographicException() : key;
+        LetTimePass(a);
+        Assert.True(File.Exists(old) && a.Sync.HasOldFiles);
+        a.Sync.Unprotect = key => key;
+        LetTimePass(a);
+        Assert.False(File.Exists(old) || a.Sync.HasOldFiles);
+    }
+
+    [Fact]
     public void An_old_note_that_comes_back_goes_again()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));

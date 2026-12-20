@@ -151,6 +151,9 @@ internal sealed class SyncService
         _ = SyncAsync();
     }
 
+    /// <summary>While the folder is about to be encrypted, nothing goes there the old way.</summary>
+    public bool IsReadOnly { get; set; }
+
     /// <summary>One that begins now, and not the end of one that began before something changed.</summary>
     public async Task SyncNowAsync()
     {
@@ -211,6 +214,7 @@ internal sealed class SyncService
         _isRunning = true;
         try
         {
+            job.IsReadOnly = IsReadOnly;
             await Task.Run(job.Run);
             Waiting = AppServices.Workspace.FinishSync(job).Waiting;
             if (Waiting is null)
@@ -228,6 +232,7 @@ internal sealed class SyncService
     {
         if (_isRunning || AppServices.Workspace.Sync.Prepare() is not { } job)
             return;
+        job.IsReadOnly = IsReadOnly;
         // Not for long: whatever doesn't make it goes out at the next start.
         if (Task.Run(job.Run).Wait(TimeSpan.FromSeconds(3)))
             AppServices.Workspace.FinishSync(job);

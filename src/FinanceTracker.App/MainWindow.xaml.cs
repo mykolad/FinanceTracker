@@ -402,8 +402,9 @@ public sealed partial class MainWindow : Window
         SyncNotice.Visibility = waiting is null ? Visibility.Collapsed : Visibility.Visible;
         (SyncNoticeTitle.Text, SyncNoticeText.Text) = locked is { NeedsNewerApp: true } ? ("Sync folder is encrypted", "A newer version of the app did that. Update the app on this PC")
             : locked is { Key: null } ? ("Sync has stopped", "The folder may not be encrypted any more. Settings asks you about it")
+            : locked is null && AppServices.Workspace.Sync.IsHeld ? ("Sync is waiting for you", "The new folder isn't encrypted. Settings asks you about it")
             : locked is not null ? ("Sync folder is encrypted", "It needs the passphrase from your other PC") : ("Waiting for OneDrive", "Changes stay on this PC until it reconnects");
-        SyncNoticeLink.Visibility = Ui.Show(locked is { NeedsNewerApp: false });
+        SyncNoticeLink.Visibility = Ui.Show(locked is { NeedsNewerApp: false } || (locked is null && AppServices.Workspace.Sync.IsHeld));
     }
 
     private void OnSyncNotice(object sender, RoutedEventArgs e) => Go("settings");

@@ -101,25 +101,26 @@ public sealed partial class SettingsPage : Page
         SyncFolderText.Text = folder ?? "Off. Data is kept on this PC only.";
         SyncFolderButton.Content = folder is null ? "Turn on…" : "Change…";
         SyncOffButton.Visibility = Ui.Show(folder is not null);
-        SyncStatusText.Text = folder is null ? "" : Data.Sync.Locked is { NeedsNewerApp: false } asked ? asked.Key is null ? "Waiting for your answer" : "Waiting for the passphrase" : AppServices.Sync.Waiting ?? (AppServices.Sync.LastSynced is not { } last ? "Syncing…"
+        SyncStatusText.Text = folder is null ? "" : Data.Sync.Locked is { NeedsNewerApp: false } asked ? asked.Key is null ? "Waiting for your answer" : "Waiting for the passphrase" : Data.Sync.IsHeld ? "Waiting for your answer" : AppServices.Sync.Waiting ?? (AppServices.Sync.LastSynced is not { } last ? "Syncing…"
             : (DateTimeOffset.Now - last).TotalMinutes < 1 ? "Synced just now" : $"Synced {(int)(DateTimeOffset.Now - last).TotalMinutes} min ago");
 
         var sync = Data.Sync;
         EncryptionCard.Visibility = Ui.Show(folder is not null);
         EncryptionOffButton.Visibility = Ui.Show(sync.IsEncrypted && sync.Locked is null);
         EncryptionButton.Visibility = Ui.Show(sync.Locked is null or { NeedsNewerApp: false });
-        EncryptionButton.Content = sync.Locked is { Key: null } ? "Answer…" : sync.Locked is not null ? "Enter passphrase…" : sync.IsEncrypted ? "Change passphrase…" : "Turn on…";
-        EncryptionButton.Style = Ui.Style(sync.Locked is not null ? "AccentButtonStyle" : "DefaultButtonStyle");
+        EncryptionButton.Content = sync.Locked is { Key: null } || (sync.Locked is null && sync.IsHeld) ? "Answer…" : sync.Locked is not null ? "Enter passphrase…" : sync.IsEncrypted ? "Change passphrase…" : "Turn on…";
+        EncryptionButton.Style = Ui.Style(sync.Locked is not null || sync.IsHeld ? "AccentButtonStyle" : "DefaultButtonStyle");
         EncryptionText.Text = sync.Locked is { NeedsNewerApp: true } ? "A newer version of the app encrypted the folder. Update the app on this PC."
             : sync.Locked is { Key: null } ? "The folder says that it isn't encrypted any more, and this PC can't tell whether that comes from you. Until you answer, nothing goes there."
             : sync.Locked is not null ? "Another PC encrypted the folder. Until you enter its passphrase, nothing goes there or comes from there."
+            : sync.IsHeld ? "The folder you used before is encrypted, and this one isn't. Until you answer, nothing goes there."
             : (sync.IsEncrypted ? sync.HasOldFiles ? "On. New files can only be read with your passphrase." : "On. The files in the folder can only be read with your passphrase." : "Off. Whoever can open the folder can read your transactions.")
                 + (sync.IsSwitching ? " The files haven't been written anew yet." : sync.HasOldFiles ? " The files from before are still there. The app removes them once it has read them all." : "");
     }
 
     private async void OnEncryption(object sender, RoutedEventArgs e)
     {
-        await (Data.Sync.Locked is not null ? EncryptionDialogs.UnlockAsync() : EncryptionDialogs.TurnOnAsync());
+        await (Data.Sync.Locked is not null || Data.Sync.IsHeld ? EncryptionDialogs.UnlockAsync() : EncryptionDialogs.TurnOnAsync());
         ShowSync();
     }
 
