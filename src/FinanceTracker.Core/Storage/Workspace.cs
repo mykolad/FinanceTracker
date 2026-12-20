@@ -505,7 +505,10 @@ public sealed partial class Workspace : IDisposable
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         KeepWhatWouldNotFit(step, writes);
-        var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(IsBehind)).ToHashSet());
+        // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
+        // it only arrives later. Not where the change made something new, as half of that could come back.
+        bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id));
+        var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(e => IsBehind(e) || IsFromThen(e))).ToHashSet());
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
         {
             foreach (var other in earlier ?? [])
@@ -621,6 +624,8 @@ public sealed partial class Workspace : IDisposable
         [
             .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.Kind).Append(a.Kind)), .. _store.Ids(Paid).Select(id => Read<string>(Paid, id, "kind")),
             .. _events.Values.Where(e => !events.Contains(e.Id)).Select(e => e.Kind), .. _nodes.Values.Where(n => !nodes.Contains(n.Id)).Select(n => n.Kind), GetSetting("usualKind"),
+            // Payments of a deleted kind can have become this one.
+            .. _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) == true).Select(id => Read<string>(Kind, id, "into")),
             // Without its first one, a later ratio would count from the beginning.
             .. _store.Ids(Step).Where(id => !Made(Step, "mine").Contains(id) && Read<bool?>(Step, id, Deleted) != true).Select(id => Read<string>(Step, id, "kind")),
         ];

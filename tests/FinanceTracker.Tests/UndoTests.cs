@@ -403,6 +403,59 @@ public class UndoTests
     }
 
     [Fact]
+    public void What_another_PC_changed_before_the_undo_stays_also_when_it_arrives_after_it()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.SetCategory(["r0", "r1"], Supermarket);
+            a.RenameNode(Takeaway, "Food to go");
+            sync();
+            b.SetCategory(["r0"], Restaurant);
+            b.RenameNode(Takeaway, "Pizza");
+            a.Undo(a.LastChange!);
+            a.Undo(a.LastChange!);
+            sync();
+            foreach (var w in new[] { a, b })
+                Assert.Equal((Restaurant, false, "Pizza"), (w.Row(0).CategoryId, w.Row(1).IsUserCategory, w.Tree.Leaf(Takeaway)!.Name));
+        });
+    }
+
+    [Fact]
+    public void A_ratio_that_goes_back_to_its_date_leaves_another_PCs_newer_one_there()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.StartSharing("Partner", Ratio.Half);
+            a.SetRatio(Sharing.FirstKind, new(2026, 6, 1), new Ratio(1, 3));
+            a.MoveRatio(a.Sharing.Usual!.Now, new(2026, 7, 1));
+            sync();
+            b.SetRatio(Sharing.FirstKind, new(2026, 6, 1), new Ratio(1, 5));
+            sync();
+            a.Undo(a.LastChange!);
+            sync();
+            foreach (var w in new[] { a, b })
+                Assert.Equal(new Ratio(1, 5), w.Sharing.Usual!.On(new(2026, 6, 15)).Mine);
+        });
+    }
+
+    [Fact]
+    public void A_kind_that_another_kinds_payments_went_to_stays()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.StartSharing("Partner", Ratio.Half);
+            var trips = a.AddKind("Trips", new Ratio(1, 4)).Id;
+            a.SetTag(["r0"], Tags.Shared, trips);
+            var holidays = a.AddKind("Holidays", new Ratio(1, 3)).Id;
+            sync();
+            b.DeleteKind(trips, holidays);
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal(holidays, a.Row(0).Parts[0].KindId);
+        });
+    }
+
+    [Fact]
     public void A_bulk_change_says_when_only_part_of_it_was_taken_back()
     {
         InTwo((a, b, sync) =>
@@ -533,13 +586,16 @@ public class UndoTests
                 sync();
                 for (var i = 0; i < 8; i++)
                     ChangeSomething(b, random, 100 + i);
-                sync();
+                // Every other time they only arrive after the undo.
+                var isLate = seed % 2 == 1;
+                if (!isLate)
+                    sync();
                 var before = Broken(a);
                 while (a.LastChange is { } last)
                 {
                     a.Undo(last);
                     var now = Broken(a).Except(before).ToList();
-                    Assert.True(now.Count == 0, $"Seed {seed}: {string.Join(", ", now)}");
+                    Assert.True(isLate || now.Count == 0, $"Seed {seed}: {string.Join(", ", now)}");
                 }
                 sync();
                 Assert.True(Look(a) == Look(b), $"Seed {seed}: the two PCs differ");
