@@ -67,9 +67,9 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     {
         InitializeComponent();
         _cells.Add(Labelled("Amount", Pair(_amountFrom, _amountTo)));
-        _anyDate.Click += (_, _) => Fill(Now() with { From = null, To = null });
+        _anyDate.Click += (_, _) => Fill(Now() with { From = null, To = null }, (_amountFrom.Text, _amountTo.Text));
         _cells.Add(Labelled("Dates", Pair(_from, _to), _anyDate));
-        _anyCategory.Click += (_, _) => Fill(Now() with { CategoryId = null });
+        _anyCategory.Click += (_, _) => Fill(Now() with { CategoryId = null }, (_amountFrom.Text, _amountTo.Text));
         _cells.Add(Labelled("Category", _category, _anyCategory));
         _cells.Add(Labelled("Account", Named(_account, "Account")));
         _cells.Add(_tagCell = Labelled("Shared or Private", Named(_tag, "Shared or Private")));
@@ -115,12 +115,15 @@ public sealed partial class SearchPage : Page, IKeepsViewState
 
     public YearMonth ShownMonth => AppServices.Month;
 
-    public string SaveViewState() => ViewStates.Write(Now());
+    // The amounts as typed, also when they aren't amounts: without them the search would come back as a broader one.
+    private sealed record ViewState(RowSearch Search, string AmountFrom, string AmountTo);
+
+    public string SaveViewState() => ViewStates.Write(new ViewState(Now(), _amountFrom.Text, _amountTo.Text));
 
     public void RestoreViewState(string state)
     {
-        if (ViewStates.Read<RowSearch>(state) is { } search)
-            Fill(search);
+        if (ViewStates.Read<ViewState>(state) is { Search: { } search, AmountFrom: { } from, AmountTo: { } to })
+            Fill(search, (from, to));
     }
 
     // ------------------------------------------------------------------- the form
@@ -193,11 +196,11 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     }
 
     /// <summary>Shows a search in the form and runs it.</summary>
-    private void Fill(RowSearch search)
+    private void Fill(RowSearch search, (string From, string To)? amounts = null)
     {
         _isFilling = true;
         Box.Text = search.Text;
-        (_amountFrom.Text, _amountTo.Text) = (Shown(search.AmountFrom), Shown(search.AmountTo));
+        (_amountFrom.Text, _amountTo.Text) = amounts ?? (Shown(search.AmountFrom), Shown(search.AmountTo));
         (_from.Date, _to.Date) = (search.From is { } from ? SharingDialogs.Moment(from) : null, search.To is { } to ? SharingDialogs.Moment(to) : null);
         (_categoryId, _unknown) = (search.CategoryId, search.Unknown);
         FillChoices(search.Account, search.Tag, search.EventId);
