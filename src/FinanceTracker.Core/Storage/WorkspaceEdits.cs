@@ -259,6 +259,30 @@ public sealed partial class Workspace
 
     public UndoStep SetEventKind(string eventId, string? kind) => Commit([Set(Event, eventId, "kind", kind)]);
 
+    // ---------------------------------------------------------------- searches
+
+    private const string Search = "search:";
+
+    private sealed record StoredSearch(string Name, RowSearch Search)
+    {
+        [System.Text.Json.Serialization.JsonExtensionData]
+        public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+    }
+
+    /// <summary>The searches the user keeps, by name.</summary>
+    public IReadOnlyList<SavedSearch> SavedSearches => _store.Ids(Setting).Where(id => id.StartsWith(Search, StringComparison.Ordinal))
+        .Select(id => (Id: id, Stored: Read<StoredSearch>(Setting, id, "value"))).Where(s => s.Stored is { Name: not null, Search: not null })
+        .Select(s => new SavedSearch(s.Id, s.Stored!.Name, s.Stored.Search)).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.Id, StringComparer.Ordinal).ToList();
+
+    /// <summary>Keeps a search. One of the same name makes way for it.</summary>
+    public UndoStep SaveSearch(string name, RowSearch search)
+    {
+        var id = SavedSearches.FirstOrDefault(s => s.Name.Equals(name.Trim(), StringComparison.OrdinalIgnoreCase))?.Id ?? Search + AppRule.NewId();
+        return Commit([Set(Setting, id, "value", new StoredSearch(name.Trim(), search with { Text = search.Text.Trim() }) { Unknown = Read<StoredSearch>(Setting, id, "value")?.Unknown })]);
+    }
+
+    public UndoStep DeleteSearch(string id) => Commit([Set<string>(Setting, id, "value", null)]);
+
     // ---------------------------------------------------------------- who owes whom
 
     private static string? Money(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture);
@@ -537,6 +561,9 @@ public sealed partial class Workspace
             if (Read<string>(Paid, id, "category") is { } category && Goes(category))
                 yield return Set(Paid, id, "category", New(category));
         }
+
+        foreach (var saved in SavedSearches.Where(s => Goes(s.Search.CategoryId)))
+            yield return Set(Setting, saved.Id, "value", Read<StoredSearch>(Setting, saved.Id, "value")! with { Search = saved.Search with { CategoryId = New(saved.Search.CategoryId) ?? RowSearch.None } });
 
         foreach (var rule in _rules.Values)
         {
