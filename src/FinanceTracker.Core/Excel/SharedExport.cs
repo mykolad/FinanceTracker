@@ -224,8 +224,10 @@ public sealed class SharedExport
             // The largest first, each category followed by its subcategories.
             Put(CatPlace, $"IF({C(CatTotal)}=\"\",\"\",(RANK({C(CatTotal)},{All(CatTotal)})+COUNTIF(${L(CatTotal)}$2:{C(CatTotal)},{C(CatTotal)})-1)*{PerCategory})");
             Put(PathPlace, $"IF({C(PathTotal)}=\"\",\"\",INDEX({All(CatPlace)},{C(CatId)})+RANK({C(PathTotal)},{All(PathTotal)})+COUNTIF(${L(PathTotal)}$2:{C(PathTotal)},{C(PathTotal)})-1)");
-            // The key of one that counts. Under those, whether the same key is in both files and neither says that it's a joint account.
-            Put(Alike, isYours ? $"IF({C(IsCounted)},{Of(Yours, Key, at)}&\"\",\"\")" : $"IF({C(IsCounted)},IF({Of(Theirs, Key, at)}=\"\",FALSE,ISNUMBER(MATCH({Of(Theirs, Key, at)},${L(Alike)}$2:${L(Alike)}${RowsOfYours + 1},0))),FALSE)");
+            // The key of one that counts. Under those, whether it could be one of them although it counts: it has the same key and neither says
+            // that it's a joint account, or both are joint and a bank's two kinds of statement gave them different keys.
+            string Upper(int column) => $"${L(column)}$2:${L(column)}${RowsOfYours + 1}";
+            Put(Alike, isYours ? $"IF({C(IsCounted)},{Of(Yours, Key, at)}&\"\",\"\")" : $"IF({C(IsCounted)},IF(IF({Of(Theirs, Key, at)}=\"\",FALSE,ISNUMBER(MATCH({Of(Theirs, Key, at)},{Upper(Alike)},0))),TRUE,IF({C(Payer)}={Both},COUNTIFS({Upper(Day)},{C(Day)},{Upper(Sum)},{C(Sum)},{Upper(Payer)},{Both})>0,FALSE)),FALSE)");
             // Once for each payment that both have, when they don't share the same part of it.
             if (!isYours)
             {
@@ -257,7 +259,7 @@ public sealed class SharedExport
 
     private void WriteTogether(IXLWorksheet sheet)
     {
-        const int head = 17, firstBucket = 8;
+        const int head = 18, firstBucket = 8;
         // As it stands in a formula's text.
         var partner = Partner.Replace("\"", "\"\"");
         string Long(DateOnly date) => date.ToString("d MMMM yyyy", CultureInfo.InvariantCulture);
@@ -277,6 +279,8 @@ public sealed class SharedExport
         string InCurrency(string sheetName) => $"COUNTIFS({Whole(sheetName, Date)},\">=\"&{FirstDay},{Whole(sheetName, Date)},\"<\"&{LastDay}+1,{Whole(sheetName, Currency)},{CountedCurrency})";
         var alike = $"COUNTIFS({All(Alike, Calc + "!")},TRUE)";
 
+        string Unread(string sheetName) => $"MAX(COUNTA({Whole(sheetName, Date)}),COUNTA({Whole(sheetName, Amount)}))-1-COUNTIFS({Whole(sheetName, Date)},\">0\",{Whole(sheetName, Amount)},\">=0\")-COUNTIFS({Whole(sheetName, Date)},\">0\",{Whole(sheetName, Amount)},\"<0\")";
+
         (string Label, string Value, string Remark)[] checks =
         [
             ("Your payments", Count(Yours), "\"\""),
@@ -284,7 +288,8 @@ public sealed class SharedExport
             ("Too many to count", $"MAX(0,COUNTA({Whole(Theirs, Date)})-1-{RoomForTheirs})", $"IF({{0}}>0,\"The totals are too low: there is only room for {RoomForTheirs.ToString("N0", CultureInfo.InvariantCulture)} rows of {partner}'s. Both of you can export a shorter period.\",\"\")"),
             ("Joint payments in both files", $"COUNTIFS({Calc}!${L(Twin)}${RowsOfYours + 2}:${L(Twin)}${LastRow},\"?*\")", "IF({0}>0,\"Counted once.\",\"\")"),
             ("Joint payments shared differently", $"COUNTIFS({All(Differs, Calc + "!")},TRUE)", $"IF({{0}}>0,\"You and {partner} share different parts of the same payment, so the total depends on whose file this is. Here yours counts. Agree on one and export again.\",\"\")"),
-            ("Payments that look the same", alike, $"IF({{0}}>0,\"Same day, shop and amount in both files, and counted twice. If it's a joint account, mark it as joint in the app and export again.\",\"\")"),
+            ("Payments that look the same", alike, $"IF({{0}}>0,\"Same day and amount in both files, and counted twice. If it's one payment, mark the account as joint in the app, and both import the same kind of statement.\",\"\")"),
+            ("Can't be read", $"{Unread(Yours)}+{Unread(Theirs)}", "IF({0}>0,\"Left out, as the date or the amount isn't a number. Paste the rows as they are, without going through another program.\",\"\")"),
             ("Outside these dates", $"{Count(Yours)}-{InPeriod(Yours)}+{Count(Theirs)}-{InPeriod(Theirs)}", "IF({0}>0,\"Left out.\",\"\")"),
             ("In another currency", $"{InPeriod(Yours)}-{InCurrency(Yours)}+{InPeriod(Theirs)}-{InCurrency(Theirs)}", "IF({0}>0,\"Left out, as amounts in different currencies can't be added up.\",\"\")"),
             ("Dates of the two files", $"IF(NOT({hasTheirs}),0,IF(AND(ISNUMBER({theirFrom}),ISNUMBER({theirTo})),IF(AND({theirFrom}<={FirstDay},{theirTo}>={LastDay}),0,1),1))",
