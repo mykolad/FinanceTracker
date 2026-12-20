@@ -617,6 +617,46 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.Single(b.Rows);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Stopped_around_writing_the_note_nothing_readable_goes_out_although_it_is_not_there(bool isWritten)
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var (seal, key) = SyncEncryption.Create(Passphrase, 1);
+        var job = a.Sync.PrepareEncrypting(seal, key);
+        if (isWritten)
+        {
+            job.Run();
+            File.Delete(Directory.GetFiles(_folder, "encryption-*.json").Single());
+        }
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        var before = Files;
+        Sync(a);
+        Assert.All(Files.Except(before), f => Assert.NotNull(SyncEncryption.HeadOf(File.ReadLines(f).First())));
+        LetTimePass(a);
+        Assert.True(a.Sync.IsEncrypted);
+        Assert.Equal(1, SealCount);
+        Assert.DoesNotContain("QUIBBLE", AllText);
+    }
+
+    [Fact]
+    public void When_the_note_can_not_be_written_all_stays_as_it_was()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        var (seal, key) = SyncEncryption.Create(Passphrase, 1);
+        var moved = _folder + "-away";
+        Directory.Move(_folder, moved);
+        Assert.ThrowsAny<IOException>(() => a.Sync.Encrypt(seal, key));
+        Directory.Move(moved, _folder);
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        Assert.Null(Sync(a));
+        Assert.False(a.Sync.IsEncrypted);
+        Assert.All(Files, f => Assert.Null(SyncEncryption.HeadOf(File.ReadLines(f).First())));
+    }
+
     [Fact]
     public void A_note_that_arrives_while_the_files_are_read_stops_the_sending()
     {

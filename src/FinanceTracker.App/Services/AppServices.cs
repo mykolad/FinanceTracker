@@ -181,6 +181,11 @@ internal sealed class SyncService
             await Task.Run(job.Run);
             return AppServices.Workspace.Sync.Finish(job);
         }
+        catch
+        {
+            AppServices.Workspace.Sync.Finish(job);
+            throw;
+        }
         finally
         {
             _isRunning = false;
