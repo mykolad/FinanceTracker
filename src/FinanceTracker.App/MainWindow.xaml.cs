@@ -83,6 +83,7 @@ public sealed partial class MainWindow : Window
         AddKey(Windows.System.VirtualKey.Left, GoBack);
         AddKey(Windows.System.VirtualKey.Right, GoForward);
         AddUndoKey();
+        AddKey(Windows.System.VirtualKey.F, OnSearchKey, Windows.System.VirtualKeyModifiers.Control);
         ShowUndo();
 #if DEBUG
         DebugCapture.Start(this, RootGrid);
@@ -134,9 +135,20 @@ public sealed partial class MainWindow : Window
 
     private bool _isForgotten;
 
-    private void AddKey(Windows.System.VirtualKey key, Action action)
+    // From any page. On the page itself, back to the box.
+    private void OnSearchKey()
     {
-        var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key, Modifiers = Windows.System.VirtualKeyModifiers.Menu };
+        if (Nav.Visibility != Visibility.Visible || Ui.IsDialogOpen)
+            return;
+        if (PageFrame.Content is SearchPage page)
+            page.FocusBox();
+        else
+            Go("search");
+    }
+
+    private void AddKey(Windows.System.VirtualKey key, Action action, Windows.System.VirtualKeyModifiers modifiers = Windows.System.VirtualKeyModifiers.Menu)
+    {
+        var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = key, Modifiers = modifiers };
         accelerator.Invoked += (_, args) =>
         {
             args.Handled = true;
@@ -321,6 +333,7 @@ public sealed partial class MainWindow : Window
             "regular" => typeof(RegularPage),
             "regular.one" => typeof(RegularOnePage),
             "owes" => typeof(OwesPage),
+            "search" => typeof(SearchPage),
             _ => typeof(SettingsPage),
         };
         // It stays when the page only went because of what was undone.

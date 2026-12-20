@@ -133,11 +133,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var isTransfers = TransfersView.IsChecked == true;
         var view = rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && _request is { WithTransfers: true } && only!.Contains(r.Id))).ToList();
         OnlyReview.Content = $"Needs review ({view.Count(r => r.NeedsReview):N0})";
-        var words = SearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = RowSearch.Words(SearchBox.Text);
         var wanted = view
             .Where(r => only is null || only.Contains(r.Id))
             .Where(r => OnlyReview.IsChecked != true || r.NeedsReview || _changed.Contains(r.Id))
-            .Where(r => words.Length == 0 || words.All(w => SearchText(r).Contains(w, StringComparison.CurrentCultureIgnoreCase)))
+            .Where(r => words.Length == 0 || RowSearch.HasWords(Data, r, words))
             .ToList();
         if (isTransfers)
             wanted = PairsTogether(wanted);
@@ -210,12 +210,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private bool IsAnyMonth => _request is { IsAnyMonth: true } || AllMonths.IsChecked == true;
 
     private static string Count(int rows) => rows == 1 ? "1 transaction" : $"{rows:N0} transactions";
-
-    private static string SearchText(LedgerRow row) => (row.IsPayingBack ? "paying back " : "") +
-        $"{row.Tx.Description} {row.Tx.Counterparty} {row.Tx.Account} {row.Tx.Reference} {row.PairId} "
-        + (row.IsSplit ? string.Join(" ", row.Split.Select(l => Data.Tree.Leaf(l.CategoryId) is { } leaf ? Data.Tree.Path(leaf.Id) : ""))
-            : row.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)
-        + " " + EventDialogs.Names(row);
 
     // The two sides of a transfer one after the other, where the newer of them would be.
     private static List<LedgerRow> PairsTogether(List<LedgerRow> rows)
