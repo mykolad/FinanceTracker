@@ -1,0 +1,154 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace FinanceTracker.Storage;
+
+/// <summary>
+/// What the sync folder says about its files, in a small file of its own next to them: that they are encrypted, and the key
+/// to them, which only the passphrase opens. Or that they aren't any more.
+/// </summary>
+/// <param name="Number">The highest one counts. A clock can be wrong.</param>
+/// <param name="Key">The name of the key, or null when the files are readable again.</param>
+/// <param name="Wrapped">The key itself, encrypted with one made from the passphrase.</param>
+/// <param name="Signatures">For files that are readable again: proof, by the name of a key, that it comes from somebody who has that key.
+/// Otherwise anybody who can write to the folder could make every PC put its data there for all to read. With every key there was,
+/// as another PC may have missed the last one.</param>
+public sealed record SyncSeal(int Version, int Number, string? Key, int Iterations = 0, string? Salt = null, string? Nonce = null, string? Wrapped = null, string? Signatures = null)
+{
+    internal const string Pattern = "encryption-*.json";
+
+    /// <summary>The newest form this version of the app can read.</summary>
+    internal const int Known = 1;
+
+    /// <summary>Whether it counts rather than another. Two PCs can each encrypt the folder before they hear of each other, and then
+    /// both have to settle on the same one. An encrypted folder goes before a readable one.</summary>
+    internal bool IsAfter(SyncSeal? other) => other is null || (Number != other.Number ? Number > other.Number : string.CompareOrdinal(Key ?? "", other.Key ?? "") > 0);
+
+    internal string FileName => $"encryption-{Number:D4}-{Key ?? "off"}.json";
+}
+
+/// <summary>An opened key to the files of a sync folder.</summary>
+public sealed record SyncKey(string Id, byte[] Secret);
+
+/// <summary>
+/// Encrypts the files PCs share. AES-256-GCM with a random key, and that key wrapped with one derived from the passphrase
+/// (PBKDF2, SHA-256), so the passphrase itself is never kept. All of it comes with .NET.
+/// </summary>
+public static class SyncEncryption
+{
+    private const int KeySize = 32, NonceSize = 12, TagSize = 16, SaltSize = 16;
+
+    // Slow on purpose, for whoever tries out passphrases: about a third of a second.
+    private const int Iterations = 1_000_000, FewestIterations = 100_000, MostIterations = 20_000_000;
+
+    /// <summary>Shorter ones can be found by trying.</summary>
+    public const int ShortestPassphrase = 10;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private sealed record Head(int Encrypted, string Key, string Nonce);
+
+    /// <summary>A new key and the note for the folder. Takes a moment.</summary>
+    /// <param name="number">One more than the folder's newest.</param>
+    public static (SyncSeal Seal, SyncKey Key) Create(string passphrase, int number)
+    {
+        var key = new SyncKey(Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant(), RandomNumberGenerator.GetBytes(KeySize));
+        var (salt, nonce) = (RandomNumberGenerator.GetBytes(SaltSize), RandomNumberGenerator.GetBytes(NonceSize));
+        var wrapped = Seal(FromPassphrase(passphrase, salt, Iterations), nonce, key.Secret, About(key.Id, number));
+        return (new SyncSeal(SyncSeal.Known, number, key.Id, Iterations, Convert.ToBase64String(salt), Convert.ToBase64String(nonce), Convert.ToBase64String(wrapped)), key);
+    }
+
+    /// <summary>The key, or null when the passphrase is another one. Takes a moment.</summary>
+    public static SyncKey? Open(SyncSeal seal, string passphrase)
+    {
+        if (seal is not { Version: SyncSeal.Known, Key: { } id, Salt: { } salt, Nonce: { } nonce, Wrapped: { } wrapped, Iterations: >= FewestIterations and <= MostIterations })
+            return null;
+        try
+        {
+            return new SyncKey(id, Unseal(FromPassphrase(passphrase, Convert.FromBase64String(salt), seal.Iterations), Convert.FromBase64String(nonce), Convert.FromBase64String(wrapped), About(id, seal.Number)));
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Says that the files are readable again, which takes the key they had.</summary>
+    internal static SyncSeal Off(IEnumerable<SyncKey> keys, int number) =>
+        new(SyncSeal.Known, number, null, Signatures: string.Join(' ', keys.OrderBy(k => k.Id, StringComparer.Ordinal).Select(k => $"{k.Id}:{Convert.ToHexString(Sign(k, number))}")));
+
+    internal static bool IsSigned(SyncSeal seal, IEnumerable<SyncKey> keys)
+    {
+        var signatures = (seal.Signatures ?? "").Split(' ');
+        return keys.Any(k => signatures.Any(s => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(s), Encoding.UTF8.GetBytes($"{k.Id}:{Convert.ToHexString(Sign(k, seal.Number))}"))));
+    }
+
+    private static byte[] Sign(SyncKey key, int number) => HMACSHA256.HashData(key.Secret, Encoding.UTF8.GetBytes($"offworld budget sync off|{number}"));
+
+    /// <summary>As the text of a file: a line that says which key it needs, and one with all the rest.</summary>
+    internal static string Encrypt(string text, SyncKey key)
+    {
+        using var packed = new MemoryStream();
+        using (var zip = new GZipStream(packed, CompressionLevel.Optimal, leaveOpen: true))
+            zip.Write(Encoding.UTF8.GetBytes(text));
+        var nonce = RandomNumberGenerator.GetBytes(NonceSize);
+        return JsonSerializer.Serialize(new Head(1, key.Id, Convert.ToBase64String(nonce)), Json) + "\n" + Convert.ToBase64String(Seal(key.Secret, nonce, packed.ToArray(), Content(key.Id))) + "\n";
+    }
+
+    /// <summary>The key a file needs, going by its first line, or null when it isn't encrypted.</summary>
+    internal static string? KeyOf(string? firstLine)
+    {
+        try
+        {
+            return firstLine is not null && firstLine.Contains("\"encrypted\"", StringComparison.Ordinal) ? JsonSerializer.Deserialize<Head>(firstLine, Json)?.Key : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What was encrypted, or null when a part of the file is missing or was changed.</summary>
+    internal static string? Decrypt(string[] lines, SyncKey key)
+    {
+        try
+        {
+            if (lines.Length < 2 || JsonSerializer.Deserialize<Head>(lines[0], Json) is not { Nonce: { } nonce })
+                return null;
+            using var packed = new MemoryStream(Unseal(key.Secret, Convert.FromBase64String(nonce), Convert.FromBase64String(lines[1]), Content(key.Id)));
+            using var text = new StreamReader(new GZipStream(packed, CompressionMode.Decompress), Encoding.UTF8);
+            return text.ReadToEnd();
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException or JsonException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    // What belongs to it without being secret. Changed, it doesn't open any more.
+    private static byte[] About(string keyId, int number) => Encoding.UTF8.GetBytes($"offworld budget sync key|{keyId}|{number}");
+    private static byte[] Content(string keyId) => Encoding.UTF8.GetBytes($"offworld budget sync file|{keyId}");
+
+    private static byte[] FromPassphrase(string passphrase, byte[] salt, int iterations) =>
+        Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase.Normalize(NormalizationForm.FormC)), salt, iterations, HashAlgorithmName.SHA256, KeySize);
+
+    private static byte[] Seal(byte[] key, byte[] nonce, byte[] plain, byte[] about)
+    {
+        var result = new byte[plain.Length + TagSize];
+        using var aes = new AesGcm(key, TagSize);
+        aes.Encrypt(nonce, plain, result.AsSpan(0, plain.Length), result.AsSpan(plain.Length), about);
+        return result;
+    }
+
+    private static byte[] Unseal(byte[] key, byte[] nonce, byte[] sealedText, byte[] about)
+    {
+        if (sealedText.Length < TagSize)
+            throw new CryptographicException();
+        var result = new byte[sealedText.Length - TagSize];
+        using var aes = new AesGcm(key, TagSize);
+        aes.Decrypt(nonce, sealedText.AsSpan(0, result.Length), sealedText.AsSpan(result.Length), result, about);
+        return result;
+    }
+}

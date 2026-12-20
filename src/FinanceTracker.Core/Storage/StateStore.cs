@@ -84,6 +84,8 @@ public sealed class StateStore : IDisposable
         command.ExecuteNonQuery();
     }
 
+    internal DateTimeOffset Now => _now();
+
     public string? Get(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Value : null;
 
     public string? StampOf(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
@@ -114,12 +116,13 @@ public sealed class StateStore : IDisposable
         Apply(values.Select(v => new Change(v.Entry.Kind, v.Entry.Id, v.Entry.Field, v.Value, SeedStamp)));
 
     /// <summary>Takes in changes from elsewhere: each one counts only if it is newer than what is here.</summary>
-    public IReadOnlyList<Change> Apply(IEnumerable<Change> changes, string? appliedFile = null)
+    /// <param name="passOn">Whether to queue what is taken in, as the file it came in is going to be removed.</param>
+    public IReadOnlyList<Change> Apply(IEnumerable<Change> changes, string? appliedFile = null, bool passOn = false)
     {
         var newer = changes.GroupBy(c => c.Entry).Select(g => g.MaxBy(c => c.Stamp, StringComparer.Ordinal)!)
             .Where(c => !_state.TryGetValue(c.Entry, out var cell) || string.CompareOrdinal(c.Stamp, cell.Stamp) > 0)
             .ToList();
-        Save(newer, toOutbox: false, appliedFile);
+        Save(newer, toOutbox: passOn, appliedFile);
         return newer;
     }
 
@@ -135,11 +138,11 @@ public sealed class StateStore : IDisposable
     }
 
     /// <summary>Queues everything this PC knows, for a folder that has none of it.</summary>
-    public void QueueEverything() => Execute("""
+    /// <param name="isSameFolder">The folder has it all, but in files that are going to be removed.</param>
+    public void QueueEverything(bool isSameFolder = false) => Execute("""
         DELETE FROM outbox;
         INSERT INTO outbox (kind, id, field, value, stamp) SELECT kind, id, field, value, stamp FROM state;
-        DELETE FROM applied_files;
-        """);
+        """ + (isSameFolder ? "" : "DELETE FROM applied_files;"));
 
     public void ClearOutbox() => Execute("DELETE FROM outbox");
 

@@ -19,4 +19,8 @@
     <EmbeddedResource Include="..\..\config\*.example.json" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>
 
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="FinanceTracker.Tests" />
+  </ItemGroup>
 </Project>
