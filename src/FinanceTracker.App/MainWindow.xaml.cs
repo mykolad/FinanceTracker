@@ -180,26 +180,32 @@ public sealed partial class MainWindow : Window
 
     private void OnUndo(object sender, RoutedEventArgs e) => Undo();
 
-    /// <summary>Takes back the last change, on whichever page it was made, and says what that was.</summary>
+    /// <summary>Takes back the last change, on whichever page it was made.</summary>
     public void Undo()
     {
+        if (AppServices.Workspace.LastChange is { } step)
+            TakeBack(step);
+    }
+
+    /// <summary>Takes back one change and says what came of it. For every button that does, at the top or next to a message.</summary>
+    internal void TakeBack(UndoStep step)
+    {
         var data = AppServices.Workspace;
-        if (Nav.Visibility != Visibility.Visible || Ui.IsDialogOpen || data.LastChange is not { } step)
+        if (Nav.Visibility != Visibility.Visible || Ui.IsDialogOpen)
             return;
         var before = data.Rows.ToDictionary(r => r.Id);
         _isUndoing = true;
         UndoResult result;
         try
         {
-            result = data.Undo(step);
+            result = data.TakeBack(step);
         }
         finally
         {
             _isUndoing = false;
         }
-        var said = data.RowsOf(step);
-        // Also the rows that go another way because of a rule or a category.
-        _undoneRows = result == UndoResult.Nothing ? [] : data.Rows.Where(r => said.Contains(r.Id) || (before.TryGetValue(r.Id, out var was) && !was.IsFiledLike(r))).Select(r => r.Id).ToList();
+        // Also the rows that go another way because of a rule, a category or an event.
+        _undoneRows = data.Rows.Where(r => before.TryGetValue(r.Id, out var was) && !was.LooksLike(r)).Select(r => r.Id).ToList();
         // In quotes, as the words are those of when it was done: "Eating out is now Private" would read as if it still were.
         var what = step.Text == "" ? "The last change" : $"“{step.Text}”";
         UndoneBar.Severity = result == UndoResult.All ? InfoBarSeverity.Success : InfoBarSeverity.Warning;

@@ -303,11 +303,11 @@ public class EventTests
     {
         using var w = TestWorkspace.With(On(2026, 1, 1, -10m, "SHOP"), On(2026, 1, 2, -5m, "CAFE"));
         var (added, id) = w.AddEvent("Trip");
-        w.Undo(w.SetEvent(["r0"], id).With(added));
+        w.Undo(w.After(added, () => w.SetEvent(["r0"], id)));
         Assert.Empty(w.Events.All);
 
         (added, id) = w.AddEvent("Trip");
-        var undo = w.SetEvent(["r0"], id).With(added);
+        var undo = w.After(added, () => w.SetEvent(["r0"], id));
         w.SetEvent(["r1"], id);
         w.Undo(undo);
         Assert.Equal((0, 1), (w.Row(0).EventIds.Count, w.Row(1).EventIds.Count));

@@ -29,16 +29,29 @@ public sealed partial class DoneBar : UserControl
         _next.Click += (_, _) => _then?.Invoke();
         Loaded += (_, _) =>
         {
-            AppServices.Workspace.Undone -= OnUndone;
+            Forget();
             AppServices.Workspace.Undone += OnUndone;
+            AppServices.Workspace.Expired += OnExpired;
         };
-        Unloaded += (_, _) => AppServices.Workspace.Undone -= OnUndone;
+        Unloaded += (_, _) => Forget();
+
+        void Forget()
+        {
+            AppServices.Workspace.Undone -= OnUndone;
+            AppServices.Workspace.Expired -= OnExpired;
+        }
     }
 
     private void Undo()
     {
         if (_step is { } step)
-            AppServices.Workspace.Undo(step);
+            App.MainWindow.TakeBack(step);
+    }
+
+    private void OnExpired(UndoStep step)
+    {
+        if (step == _step)
+            Close();
     }
 
     // By the button here or the one at the top of the window.

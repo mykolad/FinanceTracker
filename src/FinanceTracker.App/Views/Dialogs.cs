@@ -487,7 +487,7 @@ internal static class FormatDialog
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Format() is not { } chosen)
             return null;
-        AppServices.Workspace.SaveFormat(change?.Key ?? AppRule.NewId(), chosen);
+        AppServices.Workspace.Describe(AppServices.Workspace.SaveFormat(change?.Key ?? AppRule.NewId(), chosen), $"Changed the format of {chosen.Bank}");
         return chosen.Account;
     }
 }

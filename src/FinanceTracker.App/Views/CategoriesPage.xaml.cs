@@ -50,10 +50,12 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         InitializeComponent();
         AppServices.Workspace.Changed += OnDataChanged;
         Data.Undone += OnUndone;
+        Data.Expired += OnUndone;
         Unloaded += (_, _) =>
         {
             Data.Changed -= OnDataChanged;
             Data.Undone -= OnUndone;
+            Data.Expired -= OnUndone;
         };
         foreach (var bar in new[] { AskBar, TaggedBar })
             bar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => bar.Visibility = Ui.Show(bar.IsOpen));
@@ -309,7 +311,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     private void OnUndoTag(object sender, RoutedEventArgs e)
     {
         if (_undoTag is { } undo)
-            Data.Undo(undo);
+            App.MainWindow.TakeBack(undo);
     }
 
     // By the buttons here or the one at the top of the window.
@@ -334,7 +336,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     private void OnUndo(object sender, RoutedEventArgs e)
     {
         if (_undo is { } undo)
-            Data.Undo(undo);
+            App.MainWindow.TakeBack(undo);
     }
 
     private async void OnAdd(object sender, RoutedEventArgs e)

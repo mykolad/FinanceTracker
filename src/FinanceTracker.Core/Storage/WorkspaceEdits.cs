@@ -561,7 +561,12 @@ public sealed partial class Workspace
 
     private static string KindOf(Transaction t) => t.IsBrief ? BriefTx : Tx;
 
-    public UndoStep SaveFormat(string id, CsvFormat format) => CommitQuietly([Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)]);
+    public UndoStep SaveFormat(string id, CsvFormat format)
+    {
+        (Entry, string?)[] writes = [Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)];
+        // A new one is part of importing the file it was made for.
+        return _formats.ContainsKey(id) ? Commit(writes) : CommitQuietly(writes);
+    }
 
     public UndoStep DeleteFormat(string id) => Commit([Delete(Format, id)]);
 

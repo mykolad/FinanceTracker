@@ -14,15 +14,47 @@ public sealed partial class Workspace
     private readonly List<UndoStep> _changes = [];
 
     /// <summary>What can be taken back, the oldest first.</summary>
-    public IReadOnlyList<UndoStep> Changes => _changes.Where(c => !c.IsPartOfAnother).ToList();
+    public IReadOnlyList<UndoStep> Changes => _changes;
 
-    public UndoStep? LastChange => _changes.FindLast(c => !c.IsPartOfAnother);
+    public UndoStep? LastChange => _changes.LastOrDefault();
 
     /// <summary>There is another last change, or other words for it.</summary>
     public event EventHandler? LastChangeChanged;
 
     /// <summary>A change was taken back, by whichever button.</summary>
     public event Action<UndoStep>? Undone;
+
+    /// <summary>A change is too long ago now to be taken back.</summary>
+    public event Action<UndoStep>? Expired;
+
+    /// <summary>Takes a change back, the last one or another. For any button the user has: nothing happens once it isn't among the <see cref="Changes"/>.</summary>
+    public UndoResult TakeBack(UndoStep step) => _changes.Contains(step) ? Undo(step) : UndoResult.Nothing;
+
+    /// <summary>Makes a change one with the step before it that was only made for it, such as adding the category that a payment is then filed under.</summary>
+    /// <returns>What takes back both. Where the change itself came to nothing, that is the step before it.</returns>
+    public UndoStep After(UndoStep? earlier, Func<UndoStep> change)
+    {
+        if (earlier is null)
+            return change();
+        var at = _changes.IndexOf(earlier);
+        IsRemembering = false;
+        UndoStep step;
+        try
+        {
+            step = change();
+        }
+        finally
+        {
+            IsRemembering = true;
+        }
+        if (step.IsEmpty)
+            return earlier;
+        if (at >= 0)
+            _changes.RemoveAt(at);
+        step.Earlier = earlier;
+        Remember(step);
+        return step;
+    }
 
     /// <summary>Says what a change did. Only the first sentence of a message is used: the rest is about what comes next.</summary>
     public UndoStep Describe(UndoStep step, string text)
@@ -32,10 +64,6 @@ public sealed partial class Workspace
         return step;
     }
 
-    /// <summary>The rows a change was about.</summary>
-    public IReadOnlySet<string> RowsOf(UndoStep step) =>
-        AndEarlier(step).SelectMany(s => s.Previous).Where(p => p.Entry.Kind == Assign).Select(p => p.Entry.Id).ToHashSet();
-
     /// <summary>Off while one action makes many changes, which it then remembers as one.</summary>
     internal bool IsRemembering { get; set; } = true;
 
@@ -43,11 +71,13 @@ public sealed partial class Workspace
     {
         if (step.IsEmpty || !IsRemembering)
             return;
-        _changes.RemoveAll(c => c.IsPartOfAnother);
         _changes.Add(step);
-        if (_changes.Count > ChangesKept)
-            _changes.RemoveAt(0);
         LastChangeChanged?.Invoke(this, EventArgs.Empty);
+        if (_changes.Count <= ChangesKept)
+            return;
+        var oldest = _changes[0];
+        _changes.RemoveAt(0);
+        Expired?.Invoke(oldest);
     }
 
     private void Forget(UndoStep step)

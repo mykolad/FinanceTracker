@@ -128,10 +128,12 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         };
         Data.Changed += OnDataChanged;
         Data.Undone += OnUndone;
+        Data.Expired += OnUndone;
         Unloaded += (_, _) =>
         {
             Data.Changed -= OnDataChanged;
             Data.Undone -= OnUndone;
+            Data.Expired -= OnUndone;
         };
     }
 
@@ -511,7 +513,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
                 added = replaced.Added;
             _ = PreviewAsync(new Change(group.Key, [.. Data.Rules.Where(r => !ids.Contains(r.Id)), .. moved],
                 changes => $"{Ui.Rows(changes.Count)} {(changes.Count == 1 ? "moves" : "move")} from {group.Title} to {place}.",
-                () => Data.SaveRules(moved).With(added), $"Moved to {place}.", Added: added, AddedId: added is null ? null : id));
+                () => Data.After(added, () => Data.SaveRules(moved)), $"Moved to {place}.", Added: added, AddedId: added is null ? null : id));
         });
 
     // A sync changed or deleted one of its rules after the card was made.
@@ -646,7 +648,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private void OnUndo(object sender, RoutedEventArgs e)
     {
         if (_undo is { } undo)
-            Data.Undo(undo);
+            App.MainWindow.TakeBack(undo);
     }
 
     // By the button here or the one at the top of the window.

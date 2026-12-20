@@ -16,9 +16,6 @@ public sealed class UndoStep
     /// <summary>What was done, such as "24 rows filed as Groceries", for the button that takes it back.</summary>
     public string Text { get; internal set; } = "";
 
-    /// <summary>Another step has it as its <see cref="Earlier"/> and takes it back along with itself.</summary>
-    internal bool IsPartOfAnother { get; set; }
-
     internal List<(Entry Entry, string? Value)> Previous { get; } = [];
 
     /// <summary>Entries whose change kept their place in time, with the stamp it got. Taking it back keeps the place too.</summary>
@@ -37,14 +34,7 @@ public sealed class UndoStep
     internal Dictionary<Entry, string> Replaced { get; } = [];
 
     /// <summary>A step that came just before and is taken back with this one, such as adding the category a row was then filed under.</summary>
-    internal UndoStep? Earlier { get; private set; }
-
-    public UndoStep With(UndoStep? earlier)
-    {
-        Earlier = earlier;
-        earlier?.IsPartOfAnother = true;
-        return this;
-    }
+    internal UndoStep? Earlier { get; set; }
 
     public bool IsEmpty => Previous.Count == 0;
 }
@@ -474,10 +464,6 @@ public sealed partial class Workspace : IDisposable
     public UndoResult Undo(UndoStep step, IReadOnlySet<string>? keepRows = null, IReadOnlyList<UndoStep>? earlier = null)
     {
         Forget(step);
-        // An event or a category that was made stays once something is in it, such as payments from another PC.
-        var added = step.Previous.Where(p => p.Entry is { Kind: Event or Node, Field: "name" } && p.Value is null).Select(p => (p.Entry.Kind, p.Entry.Id)).ToHashSet();
-        if (added.Count > 0 && !IsInUse(step))
-            added.Clear();
         // Something said about the row since then stays.
         // So does a bank row that another import has brought in again, with a balance that was put right.
         bool IsOurs(Entry entry) => !(step.Amended.TryGetValue(entry, out var stamp) || (entry.Kind is Tx or BriefTx or Import && step.Written.TryGetValue(entry, out stamp)))
@@ -493,7 +479,11 @@ public sealed partial class Workspace : IDisposable
             .Select(p => (p.Entry.Kind, p.Entry.Id)).ToHashSet();
         var changedSince = made.Where(m => _store.Fields(m.Kind, m.Id).Select(f => new Entry(m.Kind, m.Id, f))
             .Any(e => _store.Get(e) is var now && (step.Values.TryGetValue(e, out var ours) ? now != ours : now is not null && !step.Previous.Any(p => p.Entry == e) && IsNewerThanStep(e)))).ToHashSet();
-        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !added.Contains((entry.Kind, entry.Id));
+        // What a rule says goes together with when that was decided: one that another PC changed would lose to a choice it outranks.
+        var rules = step.Previous.Where(p => p.Entry is { Kind: RuleEntry, Field: Doc or ChangedAt } && !IsStillThere(p.Entry)).Select(p => p.Entry.Id).ToHashSet();
+        // An event or a category that was made stays once something is in it, such as payments from another PC.
+        var inUse = InUse(step, [.. changedSince.Select(c => c.Id), .. rules]);
+        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id));
         bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
         // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
@@ -520,32 +510,46 @@ public sealed partial class Workspace : IDisposable
             }
         }
         Refresh(written);
-        if (step.Earlier is { } first)
-            UndoUnlessUsed(first);
+        var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
+        if (step.Earlier is { } first && UndoUnlessUsed(first) != result)
+            result = UndoResult.Part;
         Undone?.Invoke(step);
-        return writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
+        return result;
     }
 
     /// <summary>Takes an added category or event out again, unless something needs it by now.</summary>
-    public void UndoUnlessUsed(UndoStep added)
-    {
-        if (!IsInUse(added))
-            Undo(added);
-    }
+    public UndoResult UndoUnlessUsed(UndoStep added) => InUse(added, []).Count > 0 ? UndoResult.Nothing : Undo(added);
 
-    // Whether something has been filed under a category, or put in an event, that a step added. Then it stays when the step is undone.
-    private bool IsInUse(UndoStep step)
+    // The categories and events a step made that have to stay when it is undone, as something that stays is in them.
+    private HashSet<string> InUse(UndoStep step, HashSet<string> staying)
     {
-        var added = step.Previous.Where(p => p.Entry.Kind is Node or Event && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
+        HashSet<string> Made(string kind, string field) => step.Previous.Where(p => p.Entry.Kind == kind && p.Entry.Field == field && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
+        var (nodes, events, rules) = (Made(Node, "name"), Made(Event, "name"), Made(RuleEntry, Doc));
+        if (nodes.Count == 0 && events.Count == 0)
+            return [];
         // Rules that came in with it, from the same file, go when it goes.
-        var rules = step.Previous.Where(p => p.Entry is { Kind: RuleEntry, Field: Doc } && p.Value is null).Select(p => p.Entry.Id).ToHashSet();
-        bool Is(string? id) => id is not null && added.Contains(id);
-        return _assignments.Values.Any(a => Is(a.Category) || a.Split?.Any(l => Is(l.CategoryId)) == true || a.Events.All.Any(Is))
+        rules.ExceptWith(staying);
+        IEnumerable<string?> referred =
+        [
+            .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.CategoryId).Append(a.Category).Concat(a.Events.All)),
             // What the partner paid, also while sharing is off, or where a deleted one can come back.
-            || _store.Ids(Paid).Any(id => Is(Read<string>(Paid, id, "category")))
-            || _events.Values.Any(e => Is(e.Into) && !added.Contains(e.Id))
-            || _rules.Values.Where(r => !rules.Contains(r.Id)).Any(r => Is(r.CategoryId) || r.Conditions.Any(c => c.Field == Categorization.RuleFields.Category && c.Values.Any(Is)))
-            || _nodes.Values.Any(n => Is(n.ParentId) && !added.Contains(n.Id));
+            .. _store.Ids(Paid).Select(id => Read<string>(Paid, id, "category")),
+            .. _events.Values.Where(e => !events.Contains(e.Id) || staying.Contains(e.Id)).Select(e => e.Into),
+            .. _rules.Values.Where(r => !rules.Contains(r.Id)).SelectMany(r => r.Conditions.Where(c => c.Field == Categorization.RuleFields.Category).SelectMany(c => c.Values).Append(r.CategoryId)),
+            .. _nodes.Values.Where(n => !nodes.Contains(n.Id) || staying.Contains(n.Id)).Select(n => n.ParentId),
+        ];
+        var used = referred.OfType<string>().Where(id => nodes.Contains(id) || events.Contains(id)).ToHashSet();
+        // A category stays with what it was made with: a subcategory needs the one above it, and that one needs something in it.
+        for (var before = -1; before != used.Count;)
+        {
+            before = used.Count;
+            foreach (var node in _nodes.Values.Where(n => nodes.Contains(n.Id) && n.ParentId is not null && nodes.Contains(n.ParentId)))
+            {
+                if (used.Contains(node.Id) || used.Contains(node.ParentId!))
+                    used.UnionWith([node.Id, node.ParentId!]);
+            }
+        }
+        return used;
     }
 
     private void Refresh(IReadOnlyList<Change> changes)

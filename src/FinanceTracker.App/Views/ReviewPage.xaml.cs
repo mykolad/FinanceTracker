@@ -47,10 +47,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         List.ItemsSource = _shown;
         Data.Changed += OnDataChanged;
         Data.Undone += OnUndone;
+        Data.Expired += OnUndone;
         Unloaded += (_, _) =>
         {
             Data.Changed -= OnDataChanged;
             Data.Undone -= OnUndone;
+            Data.Expired -= OnUndone;
         };
     }
 
@@ -428,7 +430,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         _changed.Add(row.Id);
         if (added is not null)
         {
-            var undo = Data.SetCategory([row.Id], categoryId).With(added);
+            var undo = Data.After(added, () => Data.SetCategory([row.Id], categoryId));
             var done = $"Added {Data.Tree.Path(categoryId)} and filed this payment there.";
             if (_shown.Contains(row))
                 row.Say(done, undo);
@@ -596,8 +598,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
         _changed.UnionWith(ids);
-        var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught);
-        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo.With(added));
+        string? ruleId = null;
+        var undo = Data.After(added, () =>
+        {
+            (var filed, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught);
+            return filed;
+        });
+        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo);
     }
 
     private async void OnGroupNotTransfer(object sender, RoutedEventArgs e)
@@ -681,7 +688,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         name = Data.Events.Find(eventId)?.Name ?? name;
         var (made, id) = eventId is null ? Data.AddEvent(name) : (null, eventId);
-        var undo = Data.SetEvent(ids, id).With(made);
+        var undo = Data.After(made, () => Data.SetEvent(ids, id));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
         var summary = EventSummary.For(Data, id)!;
         var holds = $"It now has {EventText.Payments(summary.Payments.Count)}, {EventText.Total(summary)}.";
@@ -821,10 +828,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnUndo(object sender, RoutedEventArgs e)
     {
         if (RowOf(sender).LastChange is { } change)
-            Data.Undo(change);
+            App.MainWindow.TakeBack(change);
     }
 
-    // By the button under the row or the one at the top of the window.
+    // By the button under the row or the one at the top of the window. Or it is too long ago now.
     private void OnUndone(UndoStep step)
     {
         foreach (var row in _shown.Where(r => r.LastChange == step))

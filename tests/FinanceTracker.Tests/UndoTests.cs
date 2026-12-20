@@ -33,7 +33,6 @@ public class UndoTests
         Assert.Equal("Renamed 'Supermarket' to 'Food shops'", w.LastChange!.Text);
         Assert.Equal(UndoResult.All, w.Undo(w.LastChange));
         Assert.Equal(("Supermarket", "'QUIBBLE' is filed as Groceries"), (w.Tree.Leaf(Supermarket)!.Name, w.LastChange!.Text));
-        Assert.Equal(["r0"], w.RowsOf(w.LastChange));
         w.Undo(w.LastChange);
         Assert.Null(w.Row(0).CategoryId);
         Assert.Null(w.LastChange);
@@ -63,11 +62,66 @@ public class UndoTests
     {
         using var w = With(Tx(-10, "WIMBLE"));
         var (added, id) = w.AddNode(EatingOut, "Zoo café");
-        w.SetCategory(["r0"], id).With(added);
+        w.After(added, () => w.SetCategory(["r0"], id));
         Assert.Single(w.Changes);
         w.Undo(w.LastChange!);
         Assert.Null(w.Tree.Find(id));
         Assert.Null(w.LastChange);
+    }
+
+    [Fact]
+    public void Two_steps_that_belong_together_take_one_place_and_the_first_stays_when_nothing_follows()
+    {
+        using var w = With(Tx(-10, "WIMBLE"));
+        for (var i = 0; i < Workspace.ChangesKept - 1; i++)
+            w.RenameNode(Supermarket, $"Shops {i}");
+        var (added, id) = w.AddNode(EatingOut, "Zoo café");
+        var both = w.After(added, () => w.SetCategory(["r0"], id));
+        Assert.Equal((Workspace.ChangesKept, both), (w.Changes.Count, w.LastChange));
+        w.Undo(both);
+
+        (added, id) = w.AddNode(EatingOut, "Zoo café");
+        Assert.Same(added, w.After(added, () => w.SetCategory([], id)));
+        Assert.Same(added, w.LastChange);
+    }
+
+    [Fact]
+    public void One_that_is_too_long_ago_is_said_so_and_does_nothing_any_more()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"));
+        var expired = new List<UndoStep>();
+        w.Expired += expired.Add;
+        var first = w.SetCategory(["r0"], Supermarket);
+        for (var i = 0; i < Workspace.ChangesKept; i++)
+            w.RenameNode(Takeaway, $"Shops {i}");
+        Assert.Equal([first], expired);
+        Assert.Equal(UndoResult.Nothing, w.TakeBack(first));
+        Assert.Equal(Supermarket, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void What_is_shown_of_a_row_tells_whether_it_was_changed()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"));
+        var (_, id) = w.AddEvent("Trip");
+        var before = w.Row(0);
+        w.SetEvent(["r0"], id);
+        Assert.True(before.IsFiledLike(w.Row(0)));
+        Assert.False(before.LooksLike(w.Row(0)));
+        w.Undo(w.LastChange!);
+        Assert.True(before.LooksLike(w.Row(0)));
+    }
+
+    [Fact]
+    public void An_edited_bank_format_can_be_taken_back_but_not_the_one_made_for_an_import()
+    {
+        using var w = With();
+        var format = new Parsing.CsvFormat { Bank = "Bank", Account = "A", Header = "a;b;c", DateColumn = 0, DescriptionColumn = 1, AmountColumn = 2 };
+        w.SaveFormat("f", format);
+        Assert.Null(w.LastChange);
+        w.SaveFormat("f", format with { Account = "B" });
+        Assert.Equal(UndoResult.All, w.Undo(w.LastChange!));
+        Assert.Equal("A", w.Formats["f"].Account);
     }
 
     [Fact]
@@ -106,6 +160,67 @@ public class UndoTests
             sync();
             Assert.Equal(Look(b), Look(a));
         });
+    }
+
+    [Fact]
+    public void A_rule_that_another_PC_trimmed_keeps_its_place_in_time()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var rule = Rule("QUIBBLE, ZORBLE", Supermarket);
+            a.SaveRules([rule]);
+            a.SaveRules([rule with { CategoryId = Restaurant, ChangedAt = AppRule.JustNow }]);
+            var at = a.Rules.Single(r => r.Id == rule.Id).ChangedAt;
+            sync();
+            var theirs = b.Rules.Single(r => r.Id == rule.Id);
+            b.TrimRules([theirs with { Conditions = Rule("QUIBBLE", null).Conditions }], []);
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal((Restaurant, at), (a.Rules.Single(r => r.Id == rule.Id).CategoryId, a.Rules.Single(r => r.Id == rule.Id).ChangedAt));
+        });
+    }
+
+    [Fact]
+    public void An_event_that_another_PC_added_to_stays_and_that_is_said()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var (made, id) = a.AddEvent("Trip");
+            a.After(made, () => a.SetEvent(["r0"], id));
+            sync();
+            b.SetEvent(["r1"], id);
+            sync();
+            Assert.Equal(UndoResult.Part, a.Undo(a.LastChange!));
+            Assert.Equal((0, 1), (a.Row(0).EventIds.Count, a.Row(1).EventIds.Count));
+        });
+    }
+
+    [Fact]
+    public void Of_imported_categories_only_those_that_something_needs_stay()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"ft-{Guid.NewGuid():N}.json");
+        File.WriteAllText(file, """{ "categories": { "Spending": { "Pets": ["Vet", "Food for pets"], "Boats": ["Sails"], "Eating out": ["Picnic"] } } }""");
+        try
+        {
+            InTwo((a, b, sync) =>
+            {
+                RuleJson.Import(a, [file]);
+                string Id(string name) => a.Tree.Leaves.Single(l => l.Name == name).Id;
+                var (vet, sails, picnic) = (Id("Vet"), Id("Sails"), Id("Picnic"));
+                sync();
+                // A new name on another PC is kept, and so is what it is under.
+                b.RenameNode(vet, "Animal doctor");
+                sync();
+                Assert.Equal(UndoResult.Part, a.Undo(a.LastChange!));
+                Assert.Equal("Spending › Pets › Animal doctor", a.Tree.Path(vet));
+                Assert.Null(a.Tree.Find(sails));
+                Assert.Null(a.Tree.Find(picnic));
+            });
+        }
+        finally
+        {
+            File.Delete(file);
+        }
     }
 
     [Fact]
@@ -174,7 +289,6 @@ public class UndoTests
             for (var i = 0; i < 15; i++)
             {
                 var before = Look(w);
-                var count = w.Changes.Count;
                 var last = w.LastChange;
                 switch (random.Next(21))
                 {
@@ -191,7 +305,7 @@ public class UndoTests
                     case 10: w.Reorder(w.Rules.Select(r => r.Id).OrderBy(_ => random.Next()).ToList()); break;
                     case 11 when w.Row(random.Next(12)) is { IsPayingBack: false } row: w.Split(row, [new SplitLine(Leaf(), Tags.Shared, row.Tx.Amount + 1), new SplitLine(Leaf(), Tags.Private, -1)]); break;
                     case 12 when w.Rows.FirstOrDefault(r => r.IsSplit) is { } split: w.Join(split); break;
-                    case 13: w.SetEvent([Some()], w.AddEvent($"Trip {i}").Id); break;
+                    case 13: var (made, trip) = w.AddEvent($"Trip {i}"); w.After(made, () => w.SetEvent([Some()], trip)); break;
                     case 14 when w.Events.All.Count > 0: w.DeleteEvent(w.Events.All[0].Id); break;
                     case 15: w.AddKind($"Kind {i}", new Ratio(1, 3)); break;
                     case 16 when w.Sharing.Kinds.Count > 1: w.DeleteKind(w.Sharing.Kinds[^1].Id, w.Sharing.Kinds[0].Id); break;
@@ -200,9 +314,6 @@ public class UndoTests
                     case 19: w.SettleUp(new(2026, 1, 20), 5 + i, random.Next(2) == 0); break;
                     case 20: w.SetUsualTag(EatingOut, random.Next(2) == 0 ? Tags.Shared : Tags.Private, alsoExisting: true); break;
                 }
-                // Adding an event and putting something in it are two here.
-                if (w.Changes.Count - count is 2)
-                    w.Changes[^1].With(w.Changes[^2]);
                 if (w.LastChange != last)
                     looks.Add(before);
             }

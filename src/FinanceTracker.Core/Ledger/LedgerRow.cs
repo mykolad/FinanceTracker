@@ -142,6 +142,10 @@ public sealed class LedgerRow
     /// <summary>Whether it counts the same in every total: category, tag and split.</summary>
     public bool IsFiledLike(LedgerRow other) => CategoryId == other.CategoryId && Tag == other.Tag && Split.SequenceEqual(other.Split);
 
+    /// <summary>Whether nothing that the user can see of it is different, such as its category, its event or that it needs review.</summary>
+    public bool LooksLike(LedgerRow other) => IsFiledLike(other) && EventIds.SequenceEqual(other.EventIds) && Parts.Select(p => p.KindId).SequenceEqual(other.Parts.Select(p => p.KindId))
+        && (IsPayingBack, IsReviewed, NeedsReview, Repeats, RepeatEnds, RepeatKind) == (other.IsPayingBack, other.IsReviewed, other.NeedsReview, other.Repeats, other.RepeatEnds, other.RepeatKind);
+
     public bool IsSplit => Split.Count > 0;
 
     /// <summary>The category the user chose no longer exists, such as one deleted on another PC.</summary>
