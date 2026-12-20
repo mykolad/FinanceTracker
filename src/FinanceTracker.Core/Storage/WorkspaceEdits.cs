@@ -378,10 +378,14 @@ public sealed partial class Workspace
     /// </summary>
     public UndoStep TrimRules(IEnumerable<AppRule> trimmed, IEnumerable<string> deleted) =>
         // As in Writes: what a newer version of the app has added since must not be lost.
-        Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).Select(r => Set(RuleEntry, r.Id, Doc, r))
+        Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).SelectMany(r => new[] { Set(RuleEntry, r.Id, Doc, r) }.Concat(SameTime(r.Id)))
             .Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList(),
             // Just after the version it replaces, as the time of an older rule is worked out from that (DateOlderData).
-            e => e is { Kind: RuleEntry, Field: Doc });
+            e => e is { Kind: RuleEntry, Field: Doc or ChangedAt }, alsoUnchanged: e => e is { Kind: RuleEntry, Field: ChangedAt });
+
+    // When it was decided is written along with what is left of a rule, so an undo on another PC takes both or neither.
+    private IEnumerable<(Entry, string?)> SameTime(string ruleId) => new Entry(RuleEntry, ruleId, ChangedAt) is var entry && _store.Get(entry) is { } at
+        && at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
 
     public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
 

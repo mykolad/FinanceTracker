@@ -456,6 +456,69 @@ public class UndoTests
     }
 
     [Fact]
+    public void Events_stay_on_their_lines_whichever_of_the_two_another_PC_changed()
+    {
+        SplitLine Line(string category, decimal amount) => new(category, null, amount);
+        InTwo((a, b, sync) =>
+        {
+            var (_, trip) = a.AddEvent("Trip");
+            a.Split(a.Row(0), [Line(Supermarket, -6), Line(Restaurant, -4)], [null, trip]);
+            a.SetEvent(["r0"], trip);
+            sync();
+            b.Split(b.Row(0), [Line(Supermarket, -5), Line(Restaurant, -3), Line(Takeaway, -2)]);
+            sync();
+            // The list for two lines says nothing about three.
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal([trip, trip, trip], a.Row(0).Parts.Select(p => p.EventId));
+        });
+        InTwo((a, b, sync) =>
+        {
+            a.Split(a.Row(0), [Line(Supermarket, -6), Line(Restaurant, -4)]);
+            a.Split(a.Row(0), [Line(Restaurant, -9), Line(Supermarket, -1)]);
+            var (_, trip) = b.AddEvent("Trip");
+            sync();
+            b.Split(b.Row(0), b.Row(0).Split.ToList(), [null, trip]);
+            sync();
+            // As many lines as before, but the one in the event is another.
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal((-1m, trip), (a.Row(0).Parts[1].Amount, a.Row(0).Parts[1].EventId));
+        });
+    }
+
+    [Fact]
+    public void The_start_of_the_count_goes_back_as_a_whole_or_not_at_all()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 10));
+            a.SetOweStart(new OweStart(new(2026, 3, 1), 20));
+            sync();
+            b.SetOweStart(new OweStart(new(2026, 3, 1), 25));
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
+            Assert.Equal(new OweStart(new(2026, 3, 1), 25), a.Sharing.Start);
+        });
+    }
+
+    [Fact]
+    public void A_trimmed_rule_stays_trimmed_also_when_that_arrives_after_the_undo()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var rule = Rule("QUIBBLE, ZORBLE", Supermarket);
+            a.SaveRules([rule]);
+            a.SaveRules([rule with { CategoryId = Restaurant, ChangedAt = AppRule.JustNow }]);
+            var at = a.Rules.Single(r => r.Id == rule.Id).ChangedAt;
+            sync();
+            b.TrimRules([b.Rules.Single(r => r.Id == rule.Id) with { Conditions = Rule("QUIBBLE", null).Conditions }], []);
+            a.Undo(a.LastChange!);
+            sync();
+            foreach (var w in new[] { a, b })
+                Assert.Equal((Restaurant, at, 1), (w.Rules.Single(r => r.Id == rule.Id).CategoryId, w.Rules.Single(r => r.Id == rule.Id).ChangedAt, w.Rules.Single(r => r.Id == rule.Id).Conditions[0].Values.Count));
+        });
+    }
+
+    [Fact]
     public void A_bulk_change_says_when_only_part_of_it_was_taken_back()
     {
         InTwo((a, b, sync) =>

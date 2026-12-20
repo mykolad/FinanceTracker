@@ -27,6 +27,9 @@ public sealed class UndoStep
     /// <summary>The categories there were just before.</summary>
     internal HashSet<string> Nodes { get; } = [];
 
+    /// <summary>For a payment whose split or events were written, what the other of the two said then: which event goes with which line.</summary>
+    internal Dictionary<Entry, string?> Beside { get; } = [];
+
     /// <summary>What was written, except to bank rows and to what kept its place in time.</summary>
     internal Dictionary<Entry, string?> Values { get; } = [];
 
@@ -413,7 +416,7 @@ public sealed partial class Workspace : IDisposable
         return Commit(writes.Concat(chosen ?? []), e => e.Kind == Assign && !fresh.Contains(e));
     }
 
-    private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false)
+    private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null)
     {
         var undo = new UndoStep();
         undo.Nodes.UnionWith(_nodes.Keys.Where(id => Tree.SelfAndAncestors(id).Any(n => CategoryTree.IsSection(n.Id))));
@@ -423,7 +426,7 @@ public sealed partial class Workspace : IDisposable
         {
             var stored = _store.Get(entry);
             // A choice that says the same as the row's other version is still written: the two can come apart again.
-            if (keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
+            if (alsoUnchanged?.Invoke(entry) == true ? false : keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
                 continue;
             if (_store.StampOf(entry) is { } before)
                 undo.Replaced[entry] = before;
@@ -434,6 +437,11 @@ public sealed partial class Workspace : IDisposable
         var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
         foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is not (Tx or BriefTx or Import) && !keepsPlace(c.Entry)))
             undo.Values[entry] = value;
+        foreach (var (entry, _) in changes.Where(c => c.Entry is { Kind: Assign, Field: "split" or "event" }))
+        {
+            var other = entry with { Field = entry.Field == "split" ? "event" : "split" };
+            undo.Beside[other] = _store.Get(other);
+        }
         foreach (var change in written)
             (keepsPlace(change.Entry) ? undo.Amended : undo.Written)[change.Entry] = change.Stamp;
         if (!isQuiet)
@@ -487,6 +495,9 @@ public sealed partial class Workspace : IDisposable
             .Any(e => _store.Get(e) is var now && (step.Values.TryGetValue(e, out var ours) ? now != ours : now is not null && !step.Previous.Any(p => p.Entry == e) && IsNewerThanStep(e)))).ToHashSet();
         // What a rule says goes together with when that was decided: one that another PC changed would lose to a choice it outranks.
         var rules = step.Previous.Where(p => p.Entry is { Kind: RuleEntry, Field: Doc or ChangedAt } && !IsStillThere(p.Entry)).Select(p => p.Entry.Id).ToHashSet();
+        // Where the count of who owes whom starts and what was owed then are one thing to the user.
+        var isStartChanged = step.Previous.Any(p => IsOweStart(p.Entry) && !IsStillThere(p.Entry));
+        static bool IsOweStart(Entry entry) => entry is { Kind: Setting, Id: "oweFrom" or "oweStart" or "oweCurrency" };
         // An event or a category that was made stays once something is in it, such as payments from another PC.
         var inUse = InUse(step, [.. changedSince.Select(c => c.Id), .. rules]);
         // A kind of shared is nothing without its ratio, nor the ratio without its kind.
@@ -496,7 +507,7 @@ public sealed partial class Workspace : IDisposable
             if (made.Contains(kind) && (changedSince.Contains(its) || changedSince.Contains(kind) || inUse.Contains(kind.Item2)))
                 changedSince.UnionWith([its, kind]);
         }
-        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id));
+        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id)) && !(isStartChanged && IsOweStart(entry));
         bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
         // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
@@ -508,7 +519,7 @@ public sealed partial class Workspace : IDisposable
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
         // it only arrives later. Not where the change made something new, as half of that could come back.
         bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id));
-        var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(e => IsBehind(e) || IsFromThen(e))).ToHashSet());
+        var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(e => IsBehind(e) || IsFromThen(e))).ToHashSet(), isUndo: true);
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
         {
             foreach (var other in earlier ?? [])
@@ -588,13 +599,15 @@ public sealed partial class Workspace : IDisposable
             Drop(suggested.Contains);
         }
 
-        // Lines that were put in events since. Split in another way, the payment couldn't say which line is in which.
-        foreach (var (entry, value) in writes.Where(w => w.Entry is { Kind: Assign, Field: "split" }).ToList())
+        // Which line is in which event is in two values. One of them doesn't go back when the other says something else since: the events
+        // would end up on other lines, or on none.
+        foreach (var (entry, value) in writes.Where(w => w.Entry is { Kind: Assign, Field: "split" or "event" }).ToList())
         {
-            if (!_assignments.TryGetValue(entry.Id, out var now) || !now.Events.IsPerLine || now.Events.All.Distinct().Count() == 0 || after.ContainsKey(entry with { Field = "event" }))
+            var other = entry with { Field = entry.Field == "split" ? "event" : "split" };
+            if (after.ContainsKey(other) || !step.Beside.TryGetValue(other, out var then) || _store.Get(other) == then)
                 continue;
-            var (lines, before) = (now.Split?.Count ?? 1, Parse<List<SplitLine>>(Plain(value))?.Count ?? 1);
-            if (now.Events.Count == lines && before != lines)
+            bool IsPerLine(string? events) => Plain(events) is { } text && text.StartsWith('[');
+            if (entry.Field == "split" ? IsPerLine(_store.Get(other)) : IsPerLine(value))
                 Drop(e => e.Kind == Assign && e.Id == entry.Id);
         }
     }
