@@ -200,13 +200,14 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         (_amountFrom.Text, _amountTo.Text) = (Shown(search.AmountFrom), Shown(search.AmountTo));
         (_from.Date, _to.Date) = (search.From is { } from ? SharingDialogs.Moment(from) : null, search.To is { } to ? SharingDialogs.Moment(to) : null);
         (_categoryId, _unknown) = (search.CategoryId, search.Unknown);
-        FillChoices(search.Account, search.Tag, Data.Events.Resolve(search.EventId) ?? search.EventId);
+        FillChoices(search.Account, search.Tag, search.EventId);
         ShowCategory();
         _isFilling = false;
         ShowSaved();
         Run();
 
-        static string Shown(decimal? amount) => amount is { } a ? Money.ForBox(a) : "";
+        // With all the places that were typed, or the search would find something else now.
+        static string Shown(decimal? amount) => amount?.ToString("0.00##########", System.Globalization.CultureInfo.CurrentCulture) ?? "";
     }
 
     // What is there to choose from, with what is chosen now. Something that is gone is still named, or the search would change unseen.
@@ -215,7 +216,9 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         var accounts = Data.Rows.Select(r => r.Tx.Account).Distinct().Order(StringComparer.CurrentCultureIgnoreCase).ToList();
         _accounts = Choices(_account, [(null, AnyText), .. accounts.Select(a => ((string?)a, a))], account);
         _tags = Choices(_tag, [(null, AnyText), (Tags.Shared, Tags.Shared), (Tags.Private, Tags.Private), (RowSearch.None, "Neither yet")], tag);
-        _events = Choices(_event, [(null, AnyText), (RowSearch.Any, "In an event"), (RowSearch.None, "In no event"), .. Data.Events.All.Select(e => ((string?)e.Id, e.Name))], eventId, "Deleted event");
+        _events = Choices(_event, [(null, AnyText), (RowSearch.Any, "In an event"), (RowSearch.None, "In no event"), .. Data.Events.All.Select(e => ((string?)e.Id, e.Name))], eventId,
+            // One that was merged stays itself, as that can be undone, and is called what it became.
+            Data.Events.Find(eventId)?.Name ?? "Deleted event");
         _tagCell.Visibility = Ui.Show(Data.SharesCosts || tag is not null);
         _eventCell.Visibility = Ui.Show(Data.Events.All.Count > 0 || eventId is not null);
         Place();
