@@ -90,7 +90,7 @@
                     <StackPanel Grid.Column="1">
                         <TextBlock x:Name="SyncNoticeTitle" Text="Waiting for OneDrive" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                         <TextBlock x:Name="SyncNoticeText" Text="Changes stay on this PC until it reconnects" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
-                        <HyperlinkButton x:Name="SyncNoticeLink" Content="Enter it in Settings" FontSize="12" Style="{StaticResource LinkStyle}" Padding="0,2" Visibility="Collapsed" Click="OnSyncNotice" />
+                        <HyperlinkButton x:Name="SyncNoticeLink" Content="Open Settings" FontSize="12" Style="{StaticResource LinkStyle}" Padding="0,2" Visibility="Collapsed" Click="OnSyncNotice" />
                     </StackPanel>
                 </Grid>
             </NavigationView.PaneFooter>

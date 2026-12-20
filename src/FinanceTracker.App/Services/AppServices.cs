@@ -159,6 +159,27 @@ internal sealed class SyncService
         await SyncAsync();
     }
 
+    /// <summary>Something else that is done to the folder, in the background and never at the same time as a sync.</summary>
+    /// <param name="finish">On this thread, before the next sync can begin.</param>
+    public async Task<T> AloneAsync<T>(Action work, Func<T> finish)
+    {
+        while (_isRunning)
+            await _running;
+        _isRunning = true;
+        var done = new TaskCompletionSource();
+        _running = done.Task;
+        try
+        {
+            await Task.Run(work);
+            return finish();
+        }
+        finally
+        {
+            _isRunning = false;
+            done.SetResult();
+        }
+    }
+
     public Task SyncAsync()
     {
         if (!_isRunning)

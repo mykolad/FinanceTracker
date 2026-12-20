@@ -243,8 +243,12 @@ public sealed class SyncEncryptionTests : IDisposable
         Sync(a, b, a);
         var (first, firstKey) = SyncEncryption.Create("the first passphrase", 1);
         var (second, secondKey) = SyncEncryption.Create("the second passphrase", 1);
-        a.Sync.Encrypt(first, firstKey);
-        b.Sync.Encrypt(second, secondKey);
+        Assert.True(a.Sync.Encrypt(first, firstKey));
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        File.Move(note, note + ".later");
+        Assert.True(b.Sync.Encrypt(second, secondKey));
+        File.Move(note + ".later", note);
+        Assert.Equal(2, SealCount);
         Sync(a, b, a, b);
         var (locked, other, passphrase) = a.Sync.Locked is not null ? (a, b, "the second passphrase") : (b, a, "the first passphrase");
         Assert.Null(other.Sync.Locked);
@@ -324,9 +328,10 @@ public sealed class SyncEncryptionTests : IDisposable
         a.Sync.Unprotect = _ => throw new System.Security.Cryptography.CryptographicException();
         SyncJob.Write(_folder, new SyncSeal(1, 5, null));
         a.SetCategory(["r0"], TestWorkspace.Takeaway);
-        Assert.Contains("passphrase", Sync(a));
+        Assert.Contains("asks you", Sync(a));
         Assert.DoesNotContain("takeaway", AllText);
         a.Sync.Unprotect = key => key;
+        Assert.True(TryEncrypt(a));
         Assert.Null(Sync(a));
         // Nor after connecting again, as it still has the key to what the folder holds.
         a.Sync.Connect(_folder);
@@ -407,6 +412,141 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.False(a.Sync.IsEncrypted);
     }
 
+    [Fact]
+    public void Two_PCs_that_stop_encrypting_at_the_same_time_do_not_write_over_each_other()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Encrypt(a);
+        Sync(a);
+        LetTimePass(a);
+        Encrypt(a, "a brand new passphrase");
+        Sync(a, b);
+        Unlock(b, "a brand new passphrase");
+        Sync(b, a);
+        LetTimePass(a, b);
+        // The first has an older key too, so the two don't say the same.
+        var (one, other) = (a.Sync.PrepareStopping()!, b.Sync.PrepareStopping()!);
+        one.Run();
+        other.Run();
+        Assert.True(a.Sync.Finish(one) && b.Sync.Finish(other));
+        Assert.Equal(3, SealCount);
+        LetTimePass(a, b);
+        Assert.Null(Sync(a, b));
+        Assert.Equal(1, SealCount);
+        Assert.False(a.Sync.IsEncrypted || b.Sync.IsEncrypted);
+    }
+
+    [Fact]
+    public void A_PC_that_missed_a_new_passphrase_asks_before_it_believes_that_the_files_are_readable()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Encrypt(a);
+        Sync(a, b);
+        Unlock(b);
+        Sync(b, a);
+        LetTimePass(a, b);
+        Encrypt(a, "a brand new passphrase");
+        Sync(a);
+        LetTimePass(a);
+        // Only has the new key.
+        using var c = Pc();
+        Sync(c);
+        Unlock(c, "a brand new passphrase");
+        Sync(c);
+        Assert.True(c.Sync.StopEncrypting());
+        LetTimePass(c, a);
+        Assert.Equal(1, SealCount);
+
+        b.SetCategory(["r0"], TestWorkspace.Takeaway);
+        var before = Files.Length;
+        Assert.Contains("asks you", Sync(b));
+        Assert.Equal(before, Files.Length);
+        b.Sync.AcceptReadable(b.Sync.Locked!);
+        Assert.Null(Sync(b));
+        Sync(a);
+        Assert.Equal(TestWorkspace.Takeaway, a.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void What_was_seen_in_the_folder_still_counts_when_OneDrive_shows_it_no_longer()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Sync(a, b);
+        Encrypt(a);
+        Sync(a);
+        Assert.Contains("passphrase", Sync(b));
+        var hidden = Files.Where(f => SyncEncryption.HeadOf(File.ReadLines(f).First()) is not null).Append(Directory.GetFiles(_folder, "encryption-*.json").Single()).ToList();
+        foreach (var f in hidden)
+            File.Move(f, f + ".later");
+        b.SetCategory(["r0"], TestWorkspace.Takeaway);
+        var before = Files;
+        Assert.Contains("passphrase", Sync(b));
+        Assert.Equal(before, Files);
+        Assert.False(TryEncrypt(b));
+        Assert.True(Unlock(b));
+        Assert.Null(Sync(b));
+        Assert.NotNull(SyncEncryption.HeadOf(File.ReadLines(Files.Except(before).Single()).First()));
+    }
+
+    [Fact]
+    public void Connected_again_with_the_key_a_PC_waits_for_the_note_each_time()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        File.Move(note, note + ".later");
+        a.Sync.Connect(_folder);
+        for (var i = 0; i < 3; i++)
+            Assert.Contains("hasn't arrived", Sync(a));
+        Assert.Single(Files);
+        File.Move(note + ".later", note);
+        Assert.Null(Sync(a));
+        Assert.DoesNotContain("QUIBBLE", AllText);
+    }
+
+    [Fact]
+    public void Of_two_notes_with_one_number_the_one_still_arriving_is_waited_for_if_it_would_count()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Encrypt(a);
+        Sync(a, b);
+        Unlock(b);
+        Sync(b, a);
+        var (off, changed) = (a.Sync.PrepareStopping()!, SyncEncryption.Create("a brand new passphrase", b.Sync.NextNumber()));
+        off.Run();
+        File.WriteAllText(Path.Combine(_folder, changed.Seal.FileName), "{\"vers");
+        Assert.Contains("hasn't arrived", Sync(b));
+        Assert.False(b.Sync.StopEncrypting());
+        Assert.DoesNotContain("QUIBBLE", AllText);
+        SyncJob.Write(_folder, changed.Seal);
+        Assert.Contains("passphrase", Sync(b));
+    }
+
+    [Fact]
+    public void A_file_that_looks_empty_for_a_while_is_not_taken_for_an_old_one()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        Encrypt(a);
+        Sync(a);
+        var file = Files.Single(f => SyncEncryption.HeadOf(File.ReadLines(f).First()) is not null);
+        var text = File.ReadAllText(file);
+        foreach (var part in new[] { "", text[..15] })
+        {
+            File.WriteAllText(file, part);
+            LetTimePass(a);
+            Assert.True(File.Exists(file));
+        }
+        File.WriteAllText(file, text);
+        LetTimePass(a);
+        Assert.Equal(file, Files.Single());
+    }
+
     // Three PCs work, sync, encrypt, change the passphrase and stop encrypting in any order, some of it at the same time.
     [Fact]
     public void Whatever_the_order_all_end_up_with_the_same_data_in_one_kind_of_file()
@@ -423,6 +563,8 @@ public sealed class SyncEncryptionTests : IDisposable
             var jobs = new SyncJob?[3];
             void UnlockAny(Workspace w)
             {
+                if (w.Sync.Locked is { Key: null } readable)
+                    w.Sync.AcceptReadable(readable);
                 if (w.Sync.Locked is { Key: { } id } && passphrases.TryGetValue(id, out var known))
                     Assert.True(Unlock(w, known));
             }

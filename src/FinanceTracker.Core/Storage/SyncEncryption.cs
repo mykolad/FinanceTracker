@@ -28,12 +28,25 @@ public sealed record SyncSeal(int Version, int Number, string? Key, int Iteratio
 
     /// <summary>Whether it counts rather than another. Two PCs can each encrypt the folder before they hear of each other, and then
     /// both have to settle on the same one. An encrypted folder goes before a readable one.</summary>
-    internal bool IsAfter(SyncSeal? other) => other is null || (Number != other.Number ? Number > other.Number : string.CompareOrdinal(Key ?? "", other.Key ?? "") > 0);
+    internal bool IsAfter(SyncSeal? other) => other is null || (Number != other.Number ? Number > other.Number
+        : Key != other.Key ? string.CompareOrdinal(Key ?? "", other.Key ?? "") > 0 : string.CompareOrdinal(Signatures ?? "", other.Signatures ?? "") > 0);
 
-    /// <summary>The number in a note's name, which is there also while the note itself is still on its way.</summary>
-    internal static int NumberOf(string file) => Path.GetFileName(file).Split('-') is [_, var number, ..] && int.TryParse(number, out var n) ? n : 0;
+    /// <summary>The last of them, which is the one that counts.</summary>
+    internal static SyncSeal? Last(IEnumerable<SyncSeal?> seals) => seals.Aggregate((SyncSeal?)null, (last, s) => s is not null && s.IsAfter(last) ? s : last);
 
-    internal string FileName => $"encryption-{Number:D4}-{Key ?? "off"}.json";
+    /// <summary>What is known of a note that isn't here yet, from a file that was written under it.</summary>
+    internal static SyncSeal Expected(int number, string? key) => new(Known, number, key);
+
+    /// <summary>The same from the note's name, which is there also while the note itself is still on its way.</summary>
+    internal static SyncSeal? Expected(string file) =>
+        Path.GetFileNameWithoutExtension(file).Split('-') is [_, var number, var key, ..] && int.TryParse(number, out var n) ? Expected(n, key == "off" ? null : key) : null;
+
+    /// <summary>Whether it says no more than <see cref="Expected(int, string?)"/>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool IsExpected => Version == Known && Wrapped is null && Signatures is null;
+
+    // Two PCs can say at the same time that the files are readable again, each with the keys it has. Neither may write over the other's note.
+    internal string FileName => $"encryption-{Number:D4}-{Key ?? (Signatures is null ? "off" : "off-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Signatures)))[..8].ToLowerInvariant())}.json";
 }
 
 /// <summary>An opened key to the files of a sync folder.</summary>
@@ -56,7 +69,7 @@ public static class SyncEncryption
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <param name="Number">That of the note it was written under. It tells a file from before from one whose note hasn't arrived yet.</param>
-    internal sealed record Head(int Encrypted, string Key, int Number, string Nonce);
+    public sealed record Head(int Encrypted, string Key, int Number, string Nonce);
 
     /// <summary>A new key and the note for the folder. Takes a moment.</summary>
     /// <param name="number">One more than the folder's newest.</param>
@@ -115,6 +128,20 @@ public static class SyncEncryption
         catch (JsonException)
         {
             return null;
+        }
+    }
+
+    /// <summary>Whether this is the first line of a file that isn't encrypted, and not the beginning of one that hasn't arrived in full.</summary>
+    internal static bool IsReadable(string? firstLine)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(firstLine ?? "");
+            return json.RootElement.ValueKind == JsonValueKind.Object && !json.RootElement.TryGetProperty("encrypted", out _);
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 

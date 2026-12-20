@@ -63,7 +63,8 @@ internal static class EncryptionDialogs
             // Another folder was chosen meanwhile: the question wasn't about that one.
             if (Sync.Path != folder)
                 return;
-            if (!Sync.Encrypt(seal, key))
+            var job = Sync.PrepareEncrypting(seal, key);
+            if (!await AppServices.Sync.AloneAsync(job.Run, () => Sync.Finish(job)))
             {
                 await AnotherPcAsync();
                 return;
@@ -80,6 +81,14 @@ internal static class EncryptionDialogs
             return;
         }
         await AppServices.Sync.SyncNowAsync();
+        // Something of the old kind came in with it, which goes out in a new file.
+        if (Sync.IsSwitching && AppServices.Sync.Waiting is null)
+            await AppServices.Sync.SyncNowAsync();
+        if (Sync.IsSwitching)
+        {
+            await Ui.MessageAsync("Not finished yet", $"From now on this PC encrypts what it writes, but the new files aren't in the folder yet, and the old ones can still be read. The app goes on by itself. {AppServices.Sync.Waiting}");
+            return;
+        }
         await Ui.MessageAsync("The sync folder is encrypted",
             "The old files are removed about ten minutes after the new ones are there, or when the app runs next. OneDrive can keep removed files in its recycle bin for some time. Empty it on onedrive.com if you don't want to wait.");
     }
@@ -87,8 +96,10 @@ internal static class EncryptionDialogs
     /// <summary>Asks for the passphrase another PC chose. True once the folder can be read.</summary>
     public static async Task<bool> UnlockAsync()
     {
-        if (Sync.Locked is not { Key: not null, NeedsNewerApp: false } seal)
+        if (Sync.Locked is not { NeedsNewerApp: false } seal)
             return false;
+        if (seal.Key is null)
+            return await AskReadableAsync(seal);
         var box = Passphrase("Passphrase");
         var problem = Ui.Text("", "BadTextStyle");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
@@ -105,7 +116,7 @@ internal static class EncryptionDialogs
         }, "Open");
         dialog.IsPrimaryButtonEnabled = false;
         box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
-        var isOpen = false;
+        bool? isOpen = false;
         dialog.PrimaryButtonClick += async (_, e) =>
         {
             // The dialog stays while the passphrase is tried, and when it is wrong.
@@ -120,8 +131,8 @@ internal static class EncryptionDialogs
             {
                 wrong = "It is right, but Windows couldn't keep the key on this PC.";
             }
-            e.Cancel = !isOpen;
-            if (!isOpen)
+            e.Cancel = isOpen == false;
+            if (isOpen == false)
             {
                 problem.Text = wrong;
                 box.SelectAll();
@@ -129,18 +140,42 @@ internal static class EncryptionDialogs
             deferral.Complete();
         };
         await Ui.ShowAsync(dialog);
-        if (isOpen)
+        if (isOpen is null)
+            await Ui.MessageAsync("The folder has changed", "The folder was encrypted anew while you typed, or another one was chosen. If it still needs a passphrase, enter it again.");
+        if (isOpen == true)
             await AppServices.Sync.SyncNowAsync();
-        return isOpen;
+        return isOpen == true;
     }
 
-    internal static async Task<bool> TryAsync(SyncSeal seal, string passphrase)
+    // The other PC had a key that this one never got, or somebody else put it there.
+    private static async Task<bool> AskReadableAsync(SyncSeal seal)
+    {
+        var dialog = Ui.Dialog("Did you stop encrypting the sync folder?",
+            Ui.Text("The folder says that its files aren't encrypted any more. This PC can't tell whether that comes from you, so it has stopped syncing. If you did that on another PC, go on without encryption. If not, encrypt the folder again."),
+            "Encrypt again…");
+        dialog.SecondaryButtonText = "Go on without";
+        switch (await Ui.ShowAsync(dialog))
+        {
+            case ContentDialogResult.Primary:
+                await TurnOnAsync();
+                return true;
+            case ContentDialogResult.Secondary when Sync.Locked == seal:
+                Sync.AcceptReadable(seal);
+                await AppServices.Sync.SyncNowAsync();
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    /// <returns>Null when it is no longer the one that was asked about.</returns>
+    internal static async Task<bool?> TryAsync(SyncSeal seal, string passphrase)
     {
         if (await Task.Run(() => SyncEncryption.Open(seal, passphrase)) is not { } key)
             return false;
-        // Only if it is still the one that was asked about.
-        if (Sync.Locked == seal)
-            Sync.Unlock(seal, key);
+        if (Sync.Locked != seal)
+            return null;
+        Sync.Unlock(seal, key);
         return true;
     }
 
@@ -156,7 +191,7 @@ internal static class EncryptionDialogs
             await AppServices.Sync.SyncNowAsync();
             if (Sync.Path != folder)
                 return;
-            if (!Sync.StopEncrypting())
+            if (Sync.PrepareStopping() is not { } job || !await AppServices.Sync.AloneAsync(job.Run, () => Sync.Finish(job)))
             {
                 await AnotherPcAsync();
                 return;
