@@ -91,8 +91,9 @@
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE7BA;" FontSize="16" Foreground="{ThemeResource SystemFillColorCautionBrush}" VerticalAlignment="Top" Margin="0,2,0,0" />
                     <StackPanel Grid.Column="1">
-                        <TextBlock Text="Waiting for OneDrive" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="SyncNoticeTitle" Text="Waiting for OneDrive" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                         <TextBlock x:Name="SyncNoticeText" Text="Changes stay on this PC until it reconnects" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <HyperlinkButton x:Name="SyncNoticeLink" Content="Open Settings" FontSize="12" Style="{StaticResource LinkStyle}" Padding="0,2" Visibility="Collapsed" Click="OnSyncNotice" />
                     </StackPanel>
                 </Grid>
             </NavigationView.PaneFooter>
