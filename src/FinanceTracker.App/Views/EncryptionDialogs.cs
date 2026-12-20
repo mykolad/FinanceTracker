@@ -63,8 +63,7 @@ internal static class EncryptionDialogs
             // Another folder was chosen meanwhile: the question wasn't about that one.
             if (Sync.Path != folder)
                 return;
-            var job = Sync.PrepareEncrypting(seal, key);
-            if (!await AppServices.Sync.AloneAsync(job.Run, () => Sync.Finish(job)))
+            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareEncrypting(seal, key) : null))
             {
                 await AnotherPcAsync();
                 return;
@@ -191,7 +190,7 @@ internal static class EncryptionDialogs
             await AppServices.Sync.SyncNowAsync();
             if (Sync.Path != folder)
                 return;
-            if (Sync.PrepareStopping() is not { } job || !await AppServices.Sync.AloneAsync(job.Run, () => Sync.Finish(job)))
+            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareStopping() : null))
             {
                 await AnotherPcAsync();
                 return;

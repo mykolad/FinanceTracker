@@ -136,6 +136,7 @@ public sealed partial class SettingsPage : Page
             return;
         try
         {
+            await AppServices.Sync.IdleAsync();
             Data.Sync.Connect(folder);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -156,8 +157,9 @@ public sealed partial class SettingsPage : Page
         return await Ui.ShowAsync(dialog) == ContentDialogResult.Primary;
     }
 
-    private void OnSyncOff(object sender, RoutedEventArgs e)
+    private async void OnSyncOff(object sender, RoutedEventArgs e)
     {
+        await AppServices.Sync.IdleAsync();
         Data.Sync.Disconnect();
         AppServices.Sync.FolderChanged();
         ShowSync();

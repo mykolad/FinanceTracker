@@ -159,19 +159,27 @@ internal sealed class SyncService
         await SyncAsync();
     }
 
-    /// <summary>Something else that is done to the folder, in the background and never at the same time as a sync.</summary>
-    /// <param name="finish">On this thread, before the next sync can begin.</param>
-    public async Task<T> AloneAsync<T>(Action work, Func<T> finish)
+    /// <summary>Until nothing is being done to the folder. Wait for it before choosing another one, or a note about the encryption ends up in a folder that is no longer used.</summary>
+    public async Task IdleAsync()
     {
         while (_isRunning)
             await _running;
+    }
+
+    /// <summary>Puts a note about the encryption in the folder, in the background and never at the same time as a sync.</summary>
+    /// <param name="prepare">On this thread once it is its turn. Null when there is nothing to do any more.</param>
+    public async Task<bool> AloneAsync(Func<SealJob?> prepare)
+    {
+        await IdleAsync();
+        if (prepare() is not { } job)
+            return false;
         _isRunning = true;
         var done = new TaskCompletionSource();
         _running = done.Task;
         try
         {
-            await Task.Run(work);
-            return finish();
+            await Task.Run(job.Run);
+            return AppServices.Workspace.Sync.Finish(job);
         }
         finally
         {

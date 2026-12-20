@@ -314,7 +314,8 @@ public sealed class SealJob(string folder, SyncSeal? seal, SyncSeal? ahead, IRea
         var (seals, coming) = SyncJob.Notes(folder);
         var last = SyncSeal.Last(seals.Append(seal).Append(ahead));
         return (last is null || (!last.NeedsNewerApp && (last.Key is null || (keys.ContainsKey(last.Key) && !last.IsExpected))))
-            && !coming.Any(s => s.IsAfter(last))
+            // One can have arrived since this one got its number.
+            && next.IsAfter(last) && !coming.Any(s => s.IsAfter(last))
             && !SyncJob.DataFiles(folder).Any(f => SyncEncryption.HeadOf(File.ReadLines(f).FirstOrDefault()) is { } head && SyncSeal.Expected(head.Number, head.Key).IsAfter(last))
             && !SyncJob.DataFiles(folder).Any(f => SyncEncryption.IsUnclear(File.ReadLines(f).FirstOrDefault()));
     }
@@ -359,6 +360,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     /// <summary>The folder is or was encrypted as far as this PC knows.</summary>
     internal bool NeedsProof => _needsProof || Seal?.Key is not null || Ahead?.Key is not null;
     private bool _needsProof;
+    private readonly HashSet<string> _seen = [];
 
     /// <summary>For tests: what happens in the folder while this one is at work.</summary>
     internal Action? Received { get; set; }
@@ -476,6 +478,15 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         var (seals, coming) = Notes(folder);
         foreach (var note in seals.Concat(coming))
             WaitFor(note);
+        // A file can be there before its note.
+        foreach (var file in DataFiles(folder).Where(f => !_seen.Contains(f)))
+        {
+            var line = File.ReadLines(file).FirstOrDefault();
+            if (SyncEncryption.HeadOf(line) is { } head)
+                WaitFor(SyncSeal.Expected(head.Number, head.Key));
+            else if (Seal?.Key is null && SyncEncryption.IsUnclear(line))
+                (IsLocked, Waiting) = (true, "Some changes from another PC haven't arrived yet.");
+        }
         // Removed by somebody. Without it no other PC could open the files.
         if (!IsLocked && Seal is not null && Seal == _lastSeal && !seals.Contains(Seal))
             Write(folder, Seal);
@@ -484,6 +495,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private void Receive()
     {
         var files = DataFiles(folder).Order(StringComparer.Ordinal).ToList();
+        _seen.UnionWith(files);
         foreach (var file in files)
         {
             var name = Path.GetRelativePath(folder, file).Replace('\\', '/');

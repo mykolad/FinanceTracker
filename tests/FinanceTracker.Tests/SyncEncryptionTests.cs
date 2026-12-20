@@ -428,7 +428,11 @@ public sealed class SyncEncryptionTests : IDisposable
         // The first has an older key too, so the two don't say the same.
         var (one, other) = (a.Sync.PrepareStopping()!, b.Sync.PrepareStopping()!);
         one.Run();
+        // Neither has heard of the other.
+        var note = Directory.GetFiles(_folder, "encryption-*-off-*.json").Single();
+        File.Move(note, note + ".later");
         other.Run();
+        File.Move(note + ".later", note);
         Assert.True(a.Sync.Finish(one) && b.Sync.Finish(other));
         Assert.Equal(3, SealCount);
         LetTimePass(a, b);
@@ -732,6 +736,45 @@ public sealed class SyncEncryptionTests : IDisposable
         File.Move(newer + ".later", newer);
         Assert.Contains("passphrase", Sync(b));
         Assert.True(Unlock(b, "a brand new passphrase"));
+    }
+
+    [Fact]
+    public void A_file_that_arrives_before_its_note_while_the_others_are_read_stops_the_sending_too()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc(Tx(-20, "ZORBLE", account: "Other"));
+        Encrypt(a);
+        Sync(a);
+        var (note, file) = (Directory.GetFiles(_folder, "encryption-*.json").Single(), Files.Single());
+        var text = File.ReadAllText(file);
+        File.Delete(note);
+        foreach (var part in new[] { "", text })
+        {
+            File.Delete(file);
+            var job = b.Sync.Prepare()!;
+            job.Received = () => File.WriteAllText(file, part);
+            job.Run();
+            Assert.Contains("arrived", b.FinishSync(job).Waiting);
+            Assert.Single(Files);
+        }
+    }
+
+    [Fact]
+    public void A_new_key_gives_way_when_another_note_arrived_while_it_was_made()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Encrypt(a);
+        Sync(a, b);
+        Unlock(b);
+        Sync(b);
+        var (seal, key) = SyncEncryption.Create("a brand new passphrase", b.Sync.NextNumber());
+        a.Sync.StopEncrypting();
+        Encrypt(a, "yet another passphrase");
+        a.Sync.StopEncrypting();
+        Assert.False(b.Sync.Encrypt(seal, key));
+        // It never had the key in between.
+        Assert.Contains("asks you", Sync(b));
     }
 
     // Three PCs work, sync, encrypt, change the passphrase and stop encrypting in any order, some of it at the same time.

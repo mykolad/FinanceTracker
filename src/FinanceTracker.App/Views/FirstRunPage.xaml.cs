@@ -190,6 +190,7 @@ public sealed partial class FirstRunPage : Page
     private async Task<bool> SaveFolderAsync()
     {
         var sync = AppServices.Workspace.Sync;
+        await AppServices.Sync.IdleAsync();
         if (UseThisPc.IsChecked == true)
         {
             if (sync.Path is not null)
