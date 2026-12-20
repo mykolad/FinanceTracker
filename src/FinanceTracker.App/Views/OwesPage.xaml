@@ -36,11 +36,12 @@
                                 </StackPanel>
                             </Button>
                             <Button x:Name="SettleButton" Content="Settled up…" Style="{StaticResource AccentButtonStyle}" Click="OnSettle" />
-                            <Button Style="{StaticResource IconButtonStyle}" AutomationProperties.Name="More" VerticalAlignment="Center" ToolTipService.ToolTip="Starting point, settings">
+                            <Button Style="{StaticResource IconButtonStyle}" AutomationProperties.Name="More" VerticalAlignment="Center" ToolTipService.ToolTip="Starting point, export, settings">
                                 <FontIcon Glyph="&#xE712;" FontSize="14" />
                                 <Button.Flyout>
                                     <MenuFlyout>
                                         <MenuFlyoutItem Text="Change starting point…" Click="OnStart" />
+                                        <MenuFlyoutItem Text="Export shared spending…" Click="OnExport" />
                                         <MenuFlyoutItem Text="Ratios and accounts in Settings" Click="OnSettings" />
                                     </MenuFlyout>
                                 </Button.Flyout>

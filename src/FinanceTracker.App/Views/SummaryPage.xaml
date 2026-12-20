@@ -323,12 +323,15 @@
                     <TextBlock x:Name="NotIncludedText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
                     <HyperlinkButton x:Name="ReviewLink" Content="Review it" Style="{StaticResource LinkStyle}" Click="OnReviewUncategorized" />
                 </StackPanel>
-                <Button Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Right" Click="OnExport">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xEDE1;" FontSize="14" />
-                        <TextBlock Text="Export to Excel" />
-                    </StackPanel>
-                </Button>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                    <Button x:Name="SharedExportButton" Content="Export shared spending…" Click="OnExportShared" />
+                    <Button Style="{StaticResource AccentButtonStyle}" Click="OnExport">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xEDE1;" FontSize="14" />
+                            <TextBlock Text="Export to Excel" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </Grid>
         </Border>
 

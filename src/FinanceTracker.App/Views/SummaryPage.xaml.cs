@@ -398,7 +398,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowChoices(MonthSummary s)
     {
         _isRefreshing = true;
-        TagChoice.Visibility = Ui.Show(Data.SharesCosts);
+        TagChoice.Visibility = SharedExportButton.Visibility = Ui.Show(Data.SharesCosts);
         (AllTags.IsChecked, SharedTag.IsChecked, PrivateTag.IsChecked) = (_tag is null, _tag == Tags.Shared, _tag == Tags.Private);
         var hasEvents = s.EventIds.Count > 0;
         (LeaveOut.IsOn, LeaveOut.IsEnabled) = (_leaveOut && hasEvents, hasEvents);
@@ -682,6 +682,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(AppServices.Month);
 
+    private async void OnExportShared(object sender, RoutedEventArgs e) => await ExportDialog.RunSharedAsync(AppServices.Month);
+
     private void OnImport(object sender, RoutedEventArgs e) => App.MainWindow.Go("import");
 
     private void OnOtherMonth(object sender, RoutedEventArgs e)
@@ -728,6 +730,10 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         {
             Body.ChangeView(null, 10000, null, true);
         }
+        else if (step == "exportshared")
+            _ = ExportDialog.RunSharedAsync(AppServices.Month);
+        else if (step.StartsWith("writeshared ", StringComparison.Ordinal))
+            _ = ExportDialog.WriteSharedAsync(FinanceTracker.Excel.SharedExport.For(Data, new(2026, 1, 1), new(2026, 12, 31)), step[12..]);
         else if (step == "export")
         {
             _ = ExportDialog.RunAsync(AppServices.Month);

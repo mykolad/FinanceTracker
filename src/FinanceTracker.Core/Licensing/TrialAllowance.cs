@@ -16,6 +16,9 @@ public static class TrialAllowance
     public static bool MayExport(YearMonth month, YearMonth? freeMonth, bool isFullVersion) =>
         isFullVersion || freeMonth is null || freeMonth == month;
 
+    /// <summary>The workbook for two people holds any number of months, so it isn't among what the trial may export.</summary>
+    public static bool MayExportShared(bool isFullVersion) => isFullVersion;
+
     /// <param name="from">The oldest month the history would show or compare with.</param>
     /// <param name="newest">The newest month there is data for.</param>
     public static bool MayShowHistory(YearMonth from, YearMonth newest, bool isFullVersion) =>
