@@ -166,7 +166,7 @@ public sealed class SharedExport
 
     // Of both lists, one under the other. Only functions that every Excel has: no UNIQUE, VSTACK or SORT.
     private const int IsCounted = 1, CatName = 2, PathName = 3, CatId = 4, PathId = 5, Day = 6, Sum = 7, Payer = 8, CatTotal = 9, PathTotal = 10, CatPlace = 11, PathPlace = 12, Alike = 13;
-    private const int ListPlace = 14, ListIsCategory = 15, ListId = 16, Differs = 17;
+    private const int ListPlace = 14, ListIsCategory = 15, ListId = 16, Differs = 17, Twin = 20, TwinSum = 21;
     private const int You = 1, Them = 2, Both = 3;
     private const int PerCategory = 1_000_000;
 
@@ -185,7 +185,7 @@ public sealed class SharedExport
 
     private void WriteCalculation(IXLWorksheet sheet)
     {
-        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently"];
+        string[] names = ["Counts", "Category", "Category and subcategory", "Category no.", "Subcategory no.", "Date", "Amount", "Paid by", "Category total", "Subcategory total", "Category place", "Subcategory place", "Payment, or looks the same", "Place", "Is category", "No.", "Shared differently", "", "", "Left out as in both", "Amount"];
         for (var i = 0; i < names.Length; i++)
             sheet.Cell(1, i + 1).Value = names[i];
         (sheet.Cell(1, 18).Value, sheet.Cell(1, 19).Value) = ("From", First.ToDateTime(TimeOnly.MinValue));
@@ -200,7 +200,12 @@ public sealed class SharedExport
             void Put(int column, string formula) => sheet.Cell(r, column).FormulaA1 = formula;
             var isValid = $"AND(ISNUMBER({Of(from, Date, at)}),ISNUMBER({Of(from, Amount, at)}),TRIM({Of(from, Currency, at)})={CountedCurrency},{Of(from, Date, at)}>={FirstDay},INT(N({Of(from, Date, at)}))<={LastDay})";
             // A payment from a joint account is in both exports, and counts in the first.
-            Put(IsCounted, isYours ? isValid : $"IF({isValid},NOT({IsInBoth(at)}),FALSE)");
+            if (!isYours)
+            {
+                Put(Twin, $"IF({isValid},IF({IsInBoth(at)},{Of(Theirs, Key, at)},\"\"),\"\")");
+                Put(TwinSum, $"IF({C(Twin)}=\"\",0,{Of(Theirs, Amount, at)})");
+            }
+            Put(IsCounted, isYours ? isValid : $"IF({isValid},{C(Twin)}=\"\",FALSE)");
             Put(CatName, $"IF({C(IsCounted)},IF(TRIM({Of(from, Category, at)})=\"\",\"{Categorizer.UncategorizedCategory}\",TRIM({Of(from, Category, at)})),\"\")");
             Put(PathName, $"IF({C(IsCounted)},{C(CatName)}&\" > \"&IF(TRIM({Of(from, Subcategory, at)})=\"\",{C(CatName)},TRIM({Of(from, Subcategory, at)})),\"\")");
             // A category goes by the first row it is on, whoever's that is. So two lists of categories become one.
@@ -219,7 +224,10 @@ public sealed class SharedExport
             Put(Alike, isYours ? $"IF({C(IsCounted)},{Of(Yours, Key, at)}&\"\",\"\")" : $"IF({C(IsCounted)},IF({Of(Theirs, Key, at)}=\"\",FALSE,ISNUMBER(MATCH({Of(Theirs, Key, at)},${L(Alike)}$2:${L(Alike)}${RowsOfYours + 1},0))),FALSE)");
             // Once for each payment that both have, when they don't share the same part of it.
             if (!isYours)
-                Put(Differs, $"IF({isValid},IF({IsInBoth(at)},IF(MATCH({Of(Theirs, Key, at)},{Whole(Theirs, Key)},0)={at},ROUND(SUMIFS({Whole(Theirs, Amount)},{Whole(Theirs, Key)},{Of(Theirs, Key, at)})-SUMIFS(${L(Sum)}$2:${L(Sum)}${RowsOfYours + 1},${L(Alike)}$2:${L(Alike)}${RowsOfYours + 1},{Of(Theirs, Key, at)}),2)<>0,FALSE),FALSE),FALSE)");
+            {
+                string Block(int column) => $"${L(column)}${RowsOfYours + 2}:${L(column)}${LastRow}";
+                Put(Differs, $"IF({C(Twin)}=\"\",FALSE,IF(MATCH({C(Twin)},{Block(Twin)},0)={at - 1},ROUND(SUMIFS({Block(TwinSum)},{Block(Twin)},{C(Twin)})-SUMIFS(${L(Sum)}$2:${L(Sum)}${RowsOfYours + 1},${L(Alike)}$2:${L(Alike)}${RowsOfYours + 1},{C(Twin)}),2)<>0,FALSE))");
+            }
         }
         var places = $"${L(CatPlace)}$2:${L(PathPlace)}${LastRow}";
         for (var n = 1; n <= Listed; n++)
