@@ -923,6 +923,30 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void An_old_file_that_is_only_partly_back_is_left_until_all_of_it_is_there()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Assert.False(a.Sync.HasReceived);
+        Sync(a);
+        var old = Files.Single();
+        var text = File.ReadAllText(old);
+        Encrypt(a);
+        File.WriteAllText(old, text[..(text.IndexOf('\n') + 5)]);
+        LetTimePass(a);
+        Assert.True(File.Exists(old) && a.Sync.HasOldFiles);
+        File.WriteAllText(old, text);
+        LetTimePass(a);
+        Assert.False(File.Exists(old) || a.Sync.HasOldFiles);
+        Assert.False(a.Sync.HasReceived);
+        using var b = Pc();
+        Sync(b);
+        Assert.False(b.Sync.HasReceived);
+        Unlock(b);
+        Sync(b);
+        Assert.True(b.Sync.HasReceived);
+    }
+
+    [Fact]
     public void An_old_note_that_comes_back_goes_again()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));

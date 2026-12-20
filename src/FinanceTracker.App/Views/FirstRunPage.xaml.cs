@@ -191,9 +191,9 @@ public sealed partial class FirstRunPage : Page
                     (NextButton.IsEnabled, BackButton.IsEnabled) = (true, true);
                 }
                 // What another PC said about sharing isn't here yet, and an answer given now would replace it. Settings has the question too.
-                // An encrypted folder has data of another PC for certain, so without any here it is still on its way.
+                // An encrypted folder has data of another PC for certain, so until a file of it was read it is still on its way.
                 var data = AppServices.Workspace;
-                _skipsSharing = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !data.HasSaidSharesCosts && data.Rows.Count == 0));
+                _skipsSharing = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !data.Sync.HasReceived && !data.HasSaidSharesCosts && data.Rows.Count == 0));
                 if (_skipsSharing)
                     _step++;
                 else

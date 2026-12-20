@@ -48,6 +48,9 @@ public sealed class SyncFolder(StateStore store)
     /// <summary>Files from before the folder was encrypted, or from before it no longer was, are still there.</summary>
     public bool HasOldFiles => store.GetMeta(CleanupMeta) is not null;
 
+    /// <summary>Whether changes of another PC were ever taken in from this folder.</summary>
+    public bool HasReceived => store.AppliedFiles().Any(f => !f.StartsWith(DevicePrefix + store.DeviceId + "/", StringComparison.Ordinal));
+
     /// <summary>Encrypted, or readable again, but the files written anew for it aren't there yet.</summary>
     public bool IsSwitching => store.GetMeta(CleanupMeta) == "";
 
@@ -326,15 +329,16 @@ public sealed class SyncFolder(StateStore store)
             store.SetMeta(CleanupMeta, "");
         foreach (var (name, changes, keyId) in files)
             received.AddRange(store.Apply(changes, name, passOn: keyId != keyNow));
-        if (job.IsSent)
-            store.RemoveFromOutbox(job.LastNumber);
         if (job.SentFile is { } sent)
         {
-            store.Apply([], sent);
+            // Before the outbox is cleared. Stopped in between, it is sent once more.
             var written = NewFiles;
             if (written.Count == 0 || HasOldFiles)
                 store.SetMeta(NewFilesMeta, JsonSerializer.Serialize(written.Append(sent), Json));
+            store.Apply([], sent);
         }
+        if (job.IsSent)
+            store.RemoveFromOutbox(job.LastNumber);
 
         // Before what it waits for, so that a stop in between leaves more to prove and not less.
         if (job.LastKey is { } lastKey && lastKey.IsAfter(LastKey))
@@ -805,7 +809,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             var isKnown = TryHeadOf(name, file, out var head);
             if (isKnown && head?.Key == Seal?.Key)
                 continue;
-            if (isKnown && applied.Contains(name))
+            // Read in full once more: OneDrive can be in the middle of bringing it back, and then it may hold more than it does now.
+            if (isKnown && applied.Contains(name) && (TryRead(file, out var current) is not null || (current is not null && !keys.ContainsKey(current.Key))))
                 File.Delete(file);
             else
                 isAnyLeft = true;
