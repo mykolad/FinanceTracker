@@ -39,11 +39,17 @@ public sealed record SyncSeal(int Version, int Number, string? Key, int Iteratio
 
     /// <summary>The same from the note's name, which is there also while the note itself is still on its way.</summary>
     internal static SyncSeal? Expected(string file) =>
-        Path.GetFileNameWithoutExtension(file).Split('-') is [_, var number, var key, ..] && int.TryParse(number, out var n) ? Expected(n, key == "off" ? null : key) : null;
+        Path.GetFileNameWithoutExtension(file).Split('-') is [_, var number, var key, ..] && int.TryParse(number, out var n)
+            ? key.StartsWith("off", StringComparison.Ordinal) ? Expected(n, null) : key.Length >= KeyName && IsKeyName(key[..KeyName]) ? Expected(n, key[..KeyName]) : null : null;
+
+    private const int KeyName = 12;
+
+    /// <summary>The only form this app gives them. They become part of a file's name, so nothing else may pass.</summary>
+    internal static bool IsKeyName(string key) => key.Length == KeyName && key.All(char.IsAsciiHexDigitLower);
 
     /// <summary>A form this version knows, with all that belongs to it. Otherwise it is as good as not here yet.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    internal bool IsComplete => NeedsNewerApp || (Version == Known && (Key is null || Wrapped is not null));
+    internal bool IsComplete => NeedsNewerApp || (Version == Known && (Key is null || (Wrapped is not null && IsKeyName(Key))));
 
     /// <summary>Whether it says no more than <see cref="Expected(int, string?)"/>.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
@@ -127,7 +133,7 @@ public static class SyncEncryption
     {
         try
         {
-            return firstLine is not null && firstLine.Contains("\"encrypted\"", StringComparison.Ordinal) ? JsonSerializer.Deserialize<Head>(firstLine, Json) is { Key: not null, Nonce: not null } head ? head : null : null;
+            return firstLine is not null && firstLine.Contains("\"encrypted\"", StringComparison.Ordinal) ? JsonSerializer.Deserialize<Head>(firstLine, Json) is { Key: { } key, Nonce: not null } head && SyncSeal.IsKeyName(key) ? head : null : null;
         }
         catch (JsonException)
         {
@@ -138,9 +144,13 @@ public static class SyncEncryption
     /// <summary>Whether this can be the first line of an encrypted file of which too little is here to tell.</summary>
     internal static bool IsUnclear(string? firstLine)
     {
-        const string start = "{\"encrypted\"";
-        return HeadOf(firstLine) is null && (string.IsNullOrEmpty(firstLine) || firstLine[0] == '\0' || start.StartsWith(firstLine, StringComparison.Ordinal) || firstLine.StartsWith(start, StringComparison.Ordinal));
+        return HeadOf(firstLine) is null && (string.IsNullOrEmpty(firstLine) || firstLine[0] == '\0' || Start.StartsWith(firstLine, StringComparison.Ordinal) || IsMarked(firstLine));
     }
+
+    private const string Start = "{\"encrypted\"";
+
+    /// <summary>Whether the file is encrypted for certain, even if no more than that is here.</summary>
+    internal static bool IsMarked(string? firstLine) => firstLine?.StartsWith(Start, StringComparison.Ordinal) == true;
 
     /// <summary>Whether this is the first line of a file that isn't encrypted, and not the beginning of one that hasn't arrived in full.</summary>
     internal static bool IsReadable(string? firstLine)

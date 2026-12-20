@@ -740,6 +740,70 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void A_renamed_copy_of_an_old_note_goes_and_a_note_can_not_name_another_file()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        var first = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        var copy = first.Replace(".json", "-LAPTOP.json");
+        File.Copy(first, copy);
+        var outside = Path.Combine(Path.GetDirectoryName(_folder)!, Path.GetFileName(_folder) + "-outside.json");
+        File.WriteAllText(outside, "kept");
+        var (seal, _) = SyncEncryption.Create(Passphrase, 0);
+        File.WriteAllText(Path.Combine(_folder, "encryption-0000-x.json"), System.Text.Json.JsonSerializer.Serialize(seal with { Key = "/../../" + Path.GetFileName(_folder) + "-outside" }, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
+        Encrypt(a, "a brand new passphrase");
+        LetTimePass(a);
+        Assert.True(File.Exists(outside));
+        File.Delete(outside);
+        Assert.False(File.Exists(copy) || File.Exists(first));
+    }
+
+    [Fact]
+    public void Encrypted_files_without_their_note_are_reason_enough_to_ask()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        File.Delete(Directory.GetFiles(_folder, "encryption-*.json").Single());
+        SyncJob.Write(_folder, new SyncSeal(1, 2, null));
+        using var b = Pc(Tx(-20, "ZORBLE", account: "Other"));
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.Contains("asks you", Sync(b));
+            Assert.NotNull(b.Sync.Locked);
+        }
+        Assert.Single(Files);
+        b.Sync.AcceptReadable(b.Sync.Locked!);
+        Sync(b);
+        Assert.Contains("ZORBLE", AllText);
+    }
+
+    [Fact]
+    public void The_beginning_of_an_encrypted_file_still_counts_when_it_is_out_of_sight_again()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc(Tx(-20, "ZORBLE", account: "Other"));
+        Encrypt(a);
+        Sync(a);
+        var (note, file) = (Directory.GetFiles(_folder, "encryption-*.json").Single(), Files.Single());
+        var (noteText, text) = (File.ReadAllText(note), File.ReadAllText(file));
+        File.Delete(note);
+        File.WriteAllText(file, text[..20]);
+        Assert.Contains("arrived", Sync(b));
+        File.Delete(file);
+        Assert.Contains("arrived", Sync(b));
+        b.Sync.Connect(_folder);
+        Assert.Contains("arrived", Sync(b));
+        Assert.Empty(Files);
+        File.WriteAllText(note, noteText);
+        Assert.Contains("passphrase", Sync(b));
+        Assert.True(Unlock(b));
+        Assert.Null(Sync(b));
+        Assert.DoesNotContain("ZORBLE", AllText);
+    }
+
+    [Fact]
     public void A_PC_that_is_behind_does_not_put_an_old_note_back()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));
