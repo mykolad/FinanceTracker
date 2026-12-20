@@ -16,8 +16,9 @@ namespace FinanceTracker.App.Views;
 
 /// <summary>What Review should open on.</summary>
 /// <param name="RowIds">Only these rows, as from a sanity check or a line of the Summary.</param>
+/// <param name="WithTransfers">Whether the list of transactions shows the transfers among them too.</param>
 /// <param name="IsAnyMonth">Whether they can be from any month, rather than the one being looked at.</param>
-internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false);
+internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false, bool WithTransfers = false);
 
 public sealed partial class ReviewPage : Page, IKeepsViewState
 #if DEBUG
@@ -45,8 +46,15 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         InitializeComponent();
         List.ItemsSource = _shown;
-        AppServices.Workspace.Changed += OnDataChanged;
-        Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
+        Data.Changed += OnDataChanged;
+        Data.Undone += OnUndone;
+        Data.Expired += OnUndone;
+        Unloaded += (_, _) =>
+        {
+            Data.Changed -= OnDataChanged;
+            Data.Undone -= OnUndone;
+            Data.Expired -= OnUndone;
+        };
     }
 
     public ReviewLayout Layout { get; } = new();
@@ -123,7 +131,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}";
 
         var isTransfers = TransfersView.IsChecked == true;
-        var view = rows.Where(r => r.IsTransfer == isTransfers).ToList();
+        var view = rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && _request is { WithTransfers: true } && only!.Contains(r.Id))).ToList();
         OnlyReview.Content = $"Needs review ({view.Count(r => r.NeedsReview):N0})";
         var words = SearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var wanted = view
@@ -423,7 +431,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         _changed.Add(row.Id);
         if (added is not null)
         {
-            var undo = Data.SetCategory([row.Id], categoryId).With(added);
+            var undo = Data.After(added, () => Data.SetCategory([row.Id], categoryId));
             var done = $"Added {Data.Tree.Path(categoryId)} and filed this payment there.";
             if (_shown.Contains(row))
                 row.Say(done, undo);
@@ -560,7 +568,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var (rows, isTicked) = GroupRows(first);
         if (rows.Count == 0)
+        {
+            if (added is not null)
+                Data.Confirm(added);
             return;
+        }
         var ids = rows.Select(r => r.Id).ToHashSet();
         // All of a merchant that goes one way teaches the app; ticked rows are about themselves. The search and the
         // month can keep some of it out of sight, and a rule would change those unseen.
@@ -591,8 +603,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
         _changed.UnionWith(ids);
-        var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught);
-        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo.With(added));
+        string? ruleId = null;
+        var undo = Data.After(added, () =>
+        {
+            (var filed, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught);
+            return filed;
+        });
+        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo);
     }
 
     private async void OnGroupNotTransfer(object sender, RoutedEventArgs e)
@@ -676,7 +693,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         name = Data.Events.Find(eventId)?.Name ?? name;
         var (made, id) = eventId is null ? Data.AddEvent(name) : (null, eventId);
-        var undo = Data.SetEvent(ids, id).With(made);
+        var undo = Data.After(made, () => Data.SetEvent(ids, id));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
         var summary = EventSummary.For(Data, id)!;
         var holds = $"It now has {EventText.Payments(summary.Payments.Count)}, {EventText.Total(summary)}.";
@@ -743,12 +760,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (isMixed)
         {
             row.Ask($"Do the same with {(similar.Count == 1 ? "1 row" : $"{similar.Count:N0} rows")} of {name} with a similar amount?",
-                $"{done} {name} goes different ways, so only similar amounts are offered: {others}.", $"Apply to {(similar.Count == 1 ? "that row" : $"those {similar.Count:N0} rows")}", similar, false, isTagOnly, change);
+                $"{done} {name} goes different ways, so only similar amounts are offered: {others}.", $"Apply to {(similar.Count == 1 ? "that row" : $"those {similar.Count:N0} rows")}", similar, false, isTagOnly, change, done);
             return;
         }
         row.Ask(isTagOnly ? $"Mark every {name} payment as {filed.Tag}?" : $"Use this category for every {name} payment?",
             $"{done} {(similar.Count == 0 ? $"New {name} payments will get {(isTagOnly ? "the same tag" : "this category")} too." : $"That changes {others}. New {name} payments will get it too.")}",
-            $"Apply to all {name} payments", similar, true, isTagOnly, change);
+            $"Apply to all {name} payments", similar, true, isTagOnly, change, done);
     }
 
     private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
@@ -815,11 +832,15 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnUndo(object sender, RoutedEventArgs e)
     {
-        var row = RowOf(sender);
-        if (row.LastChange is not { } change)
-            return;
-        row.ClearInfo();
-        Data.Undo(change);
+        if (RowOf(sender).LastChange is { } change)
+            App.MainWindow.TakeBack(change);
+    }
+
+    // By the button under the row or the one at the top of the window. Or it is too long ago now.
+    private void OnUndone(UndoStep step)
+    {
+        foreach (var row in _shown.Where(r => r.LastChange == step))
+            row.ClearInfo();
     }
 
     private void OnOpenInRules(object sender, RoutedEventArgs e) =>
@@ -923,8 +944,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private async Task SplitAsync(ReviewRow row)
     {
         _changed.Add(row.Id);
-        if (await RowDialogs.SplitAsync(row.Row))
-            row.ClearInfo();
+        if (await RowDialogs.SplitAsync(row.Row) is not { } done)
+            return;
+        if (_shown.Contains(row))
+            row.Say(done.Text, done.Undo);
+        else
+            TellAbove($"'{row.Description}': {done.Text}", done.Undo);
     }
 
     // -------------------------------------------------------------------- the foot

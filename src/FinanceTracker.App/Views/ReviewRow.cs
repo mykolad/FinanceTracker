@@ -326,10 +326,11 @@ public sealed partial class ReviewRow : ObservableObject
     public string RelatedLabel => Related.Count == 1 ? $"'{Related[0].Name}' too?" : $"{Related.Count:N0} similar names too?";
     public InfoBarSeverity InfoSeverity => _isAsking ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
 
-    internal void Ask(string title, string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, bool isTagOnly, UndoStep change)
+    internal void Ask(string title, string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, bool isTagOnly, UndoStep change, string done)
     {
         InfoTitle = title;
         (_isAsking, InfoText, AskLabel, Similar, IsForLater, IsTagOnly, Related, LastChange, NewRuleId) = (true, text, label, similar, isForLater, isTagOnly, [], change, null);
+        Describe(change, done);
         OnPropertyChanged(string.Empty);
     }
 
@@ -337,8 +338,13 @@ public sealed partial class ReviewRow : ObservableObject
     {
         InfoTitle = "";
         (_isAsking, InfoText, Similar, Related, LastChange, NewRuleId) = (false, text, [], related ?? [], change, newRuleId);
+        Describe(change, text);
         OnPropertyChanged(string.Empty);
     }
+
+    // Away from the row, the words have to say which one it is.
+    private void Describe(UndoStep change, string text) =>
+        Services.AppServices.Workspace.Describe(change, text.Contains(Merchant.Stem(Merchant.Text(Row.Tx)), StringComparison.OrdinalIgnoreCase) ? text : $"{Description}: {text}");
 
     internal void ClearInfo()
     {

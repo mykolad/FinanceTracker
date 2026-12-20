@@ -260,7 +260,7 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
         }
         var count = Data.Rows.Count(r => ids.Contains(r.Id) && CanAdd(r));
         var (made, id) = isNew ? Data.AddEvent(name) : (null, _eventId!);
-        var undo = count == 0 ? made! : Data.SetEvent(ids, id).With(made);
+        var undo = Data.After(made, () => Data.SetEvent(ids, id));
         App.MainWindow.ForgetCurrent();
         App.MainWindow.Go("event", new EventRequest(id, new EventDone(isNew ? $"Created {name}{(count == 0 ? "" : $" with {EventText.Payments(count)}")}." : $"Added {EventText.Payments(count)} to {name}.", undo)));
     }

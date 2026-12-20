@@ -28,8 +28,12 @@ public sealed partial class SettingsPage : Page
         AppServices.Sync.StatusChanged += OnSyncChanged;
         AppServices.Model.ModelsChanged += OnModelsChanged;
         AppServices.Model.DownloadChanged += OnModelsChanged;
+        Data.Undone += OnUndone;
+        Data.Expired += OnUndone;
         Unloaded += (_, _) =>
         {
+            Data.Undone -= OnUndone;
+            Data.Expired -= OnUndone;
             StoreLicense.Changed -= OnLicenseChanged;
             AppServices.Sync.StatusChanged -= OnSyncChanged;
             AppServices.Model.ModelsChanged -= OnModelsChanged;
@@ -247,7 +251,7 @@ public sealed partial class SettingsPage : Page
                 var choice = new CheckBox { Content = setting, Tag = kind };
                 choice.Click += (_, _) =>
                 {
-                    Data.SetTold([kind], choice.IsChecked == true);
+                    Data.Describe(Data.SetTold([kind], choice.IsChecked == true), $"Sentences on Summary: {setting} turned {(choice.IsChecked == true ? "on" : "off")}");
                     ShowSentences();
                 };
                 SentenceChoices.Children.Add(choice);
@@ -260,7 +264,7 @@ public sealed partial class SettingsPage : Page
 
     private void OnTellAll(object sender, RoutedEventArgs e)
     {
-        Data.SetTold(SentenceKinds.All.Select(k => k.Kind), true);
+        Data.Describe(Data.SetTold(SentenceKinds.All.Select(k => k.Kind), true), "Sentences on Summary: all turned on");
         ShowSentences();
     }
 
@@ -327,6 +331,8 @@ public sealed partial class SettingsPage : Page
             return;
         var result = RuleJson.Import(Data, files);
         _undoRules = result.Undo;
+        if (_undoRules is not null)
+            Data.Describe(_undoRules, "Imported rules and categories from files");
         var parts = new[]
         {
             result.CategoriesAdded == 0 ? "" : $"{result.CategoriesAdded} categories added",
@@ -367,10 +373,16 @@ public sealed partial class SettingsPage : Page
 
     private void OnUndoRules(object sender, RoutedEventArgs e)
     {
-        RulesBar.IsOpen = false;
         if (_undoRules is { } undo)
-            Data.Undo(undo);
-        _undoRules = null;
+            App.MainWindow.TakeBack(undo);
+    }
+
+    // By the button here or the one at the top of the window.
+    private void OnUndone(UndoStep step)
+    {
+        if (step == _undoRules)
+            (_undoRules, RulesBar.IsOpen) = (null, false);
+        Refresh();
     }
 
     private async void OnFormats(object sender, RoutedEventArgs e)
@@ -383,7 +395,7 @@ public sealed partial class SettingsPage : Page
             Grid.SetColumn(remove, 1);
             remove.Click += (_, _) =>
             {
-                Data.DeleteFormat(id);
+                Data.Describe(Data.DeleteFormat(id), $"Removed the format of {format.Bank}");
                 list.Children.Remove(row);
             };
             row.Children.Add(new StackPanel { Children = { Ui.Text(format.Bank), Ui.Text(format.Account, "MutedCaptionStyle") } });

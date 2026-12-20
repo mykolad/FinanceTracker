@@ -270,6 +270,9 @@ public sealed partial class RuleEditor : UserControl
             return "A newer version of the app made this rule. Update the app on this PC to use or change it. Until then it sorts nothing here.";
         if (AppRule.RegexProblem(rule.Regex) is { } regex)
             return regex;
+        // Taken back by Undo, or deleted on another PC, while the rule was open.
+        if (rule is { Kind: RuleKind.Category, CategoryId: { } target } && Data.Tree.Leaf(target) is null)
+            return "The category it files into isn't there any more. Choose another one.";
         if ((FromBox.Text != "" && rule.AmountMin is null) || (ToBox.Text != "" && rule.AmountMax is null))
             return "Enter amounts as numbers.";
         return rule is { AmountMin: { } min, AmountMax: { } max } && min > max ? "The first amount is larger than the second." : null;

@@ -165,7 +165,8 @@ internal static class CategoryPicker
         under.SelectionChanged += (_, _) => Check();
         save.Click += (_, _) =>
         {
-            var (undo, id) = AppServices.Workspace.AddNode(parents[under.SelectedIndex].Id, name.Text);
+            var (undo, id) = AppServices.Workspace.AddNode(parents[under.SelectedIndex].Id, name.Text, isForNow: true);
+            AppServices.Workspace.Describe(undo, $"Added the category {name.Text.Trim()}");
             added(id, undo);
         };
         Check();
@@ -245,8 +246,11 @@ internal sealed partial class CategoryButton : Button
         content.Children.Add(_text);
         content.Children.Add(arrow);
         Content = content;
-        Click += (_, _) => CategoryPicker.Show(this, SelectedId, Options, (id, _) =>
+        Click += (_, _) => CategoryPicker.Show(this, SelectedId, Options, (id, added) =>
         {
+            // Whatever comes of the form it is chosen in, the category is there.
+            if (added is not null)
+                AppServices.Workspace.Confirm(added);
             SelectedId = id;
             Picked?.Invoke(this, EventArgs.Empty);
         });

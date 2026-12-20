@@ -100,10 +100,11 @@ public sealed class StateStore : IDisposable
     /// Entries to correct without making them newer: just after the value they replace, so that everything that
     /// was later than that still is.
     /// </param>
-    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlySet<Entry>? amended = null)
+    /// <param name="isUndo">Before any other correction of the same value, so one made on another PC wins from what is put back here.</param>
+    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlySet<Entry>? amended = null, bool isUndo = false)
     {
         var changes = writes.Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value,
-            amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{NextStamp()[..21]}{_writer}" : NextStamp())).ToList();
+            amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{(isUndo ? "!" : "")}{NextStamp()[..21]}{_writer}" : NextStamp())).ToList();
         Save(changes, toOutbox: GetMeta("syncFolder") is not null);
         return changes;
     }

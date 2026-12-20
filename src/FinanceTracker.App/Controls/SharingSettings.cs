@@ -64,7 +64,7 @@ public sealed partial class SharingSettings : UserControl
         if (name == "")
             _partner.Text = Data.Sharing.Partner;
         else if (name != Data.Sharing.Partner)
-            Data.SetPartner(name);
+            Data.Describe(Data.SetPartner(name), $"Changed the name to {name}");
     }
 
     private void Show()
@@ -188,10 +188,10 @@ public sealed partial class SharingSettings : UserControl
             payee.LostFocus += (_, _) =>
             {
                 if (payee.Text.Trim() != Data.Sharing.Payee)
-                    Data.SetPayee(payee.Text);
+                    Data.Describe(Data.SetPayee(payee.Text), $"Changed the name {SharingText.Partner} has at the bank");
             };
             var sure = new CheckBox { Content = "Always count it as paying back, without asking" };
-            sure.Click += (_, _) => Data.SetPayeeSure(sure.IsChecked == true);
+            sure.Click += (_, _) => Data.Describe(Data.SetPayeeSure(sure.IsChecked == true), $"Counting {SharingText.Partner}'s payments as paying back turned {(sure.IsChecked == true ? "on" : "off")}");
             var open = new HyperlinkButton { Style = Ui.Style("LinkStyle"), Padding = new Thickness(0, 4, 0, 4) };
             open.Click += (_, _) => App.MainWindow.Go("owes");
             var label = Ui.Labelled("", payee);

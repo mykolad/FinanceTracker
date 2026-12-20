@@ -116,6 +116,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             (_editedId, _openGroup, _undo) = (null, null, undo);
             FromReviewBar.IsOpen = false;
             _saved = (KeyOf(rule), text);
+            Data.Describe(undo, text.StartsWith("Saved", StringComparison.Ordinal) ? $"Saved the rule '{rule.Name}'" : text);
             Refresh();
             ScrollTo(KeyOf(rule));
         };
@@ -126,7 +127,14 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             Refresh();
         };
         Data.Changed += OnDataChanged;
-        Unloaded += (_, _) => Data.Changed -= OnDataChanged;
+        Data.Undone += OnUndone;
+        Data.Expired += OnUndone;
+        Unloaded += (_, _) =>
+        {
+            Data.Changed -= OnDataChanged;
+            Data.Undone -= OnUndone;
+            Data.Expired -= OnUndone;
+        };
     }
 
     private static Workspace Data => AppServices.Workspace;
@@ -214,7 +222,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             (_editedId, _openGroup) = (null, null);
             Refresh();
             if (wasUnsaved)
-                _ = Ui.MessageAsync("Rule deleted", "The rule you were changing was deleted on another PC, so your changes to it are gone.");
+                _ = Ui.MessageAsync("Rule deleted", "The rule you were changing was deleted, so your changes to it are gone.");
             return;
         }
         // Suggestions come in one after another while the AI works, and building the cards takes the cursor out of a box.
@@ -505,7 +513,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
                 added = replaced.Added;
             _ = PreviewAsync(new Change(group.Key, [.. Data.Rules.Where(r => !ids.Contains(r.Id)), .. moved],
                 changes => $"{Ui.Rows(changes.Count)} {(changes.Count == 1 ? "moves" : "move")} from {group.Title} to {place}.",
-                () => Data.SaveRules(moved).With(added), $"Moved to {place}.", Added: added, AddedId: added is null ? null : id));
+                () => Data.After(added, () => Data.SaveRules(moved)), $"Moved to {place}.", Added: added, AddedId: added is null ? null : id));
         });
 
     // A sync changed or deleted one of its rules after the card was made.
@@ -525,6 +533,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         DropPreview();
         _undo = Data.TrimRules([], group.Rules.Select(r => r.Id));
         _saved = (group.Key, $"Deleted {many} of {group.Title}.");
+        Data.Describe(_undo, _saved.Value.Text);
         Refresh();
     }
 
@@ -551,7 +560,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             return;
         ForgetPreview();
         _saved = (pending.Change.Group, pending.Change.SavedText + (pending.Rows.Count == 0 ? "" : $" {Ui.Rows(pending.Rows.Count)} updated."));
-        _undo = pending.Change.Save();
+        var title = GroupsNow().FirstOrDefault(g => g.Key == pending.Change.Group)?.Title ?? "Rules";
+        _undo = Data.Describe(pending.Change.Save(), $"{title}: {pending.Change.SavedText}");
         Refresh();
     }
 
@@ -637,10 +647,18 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void OnUndo(object sender, RoutedEventArgs e)
     {
-        (_saved, DoneBar.IsOpen) = (null, false);
         if (_undo is { } undo)
-            Data.Undo(undo);
-        _undo = null;
+            App.MainWindow.TakeBack(undo);
+    }
+
+    // By the button here or the one at the top of the window.
+    private void OnUndone(UndoStep step)
+    {
+        // The category that a change still being looked at would file into.
+        if (_change?.Added == step)
+            ForgetPreview();
+        if (step == _undo)
+            (_undo, _saved, DoneBar.IsOpen) = (null, null, false);
         // The order may be what was taken back.
         if (Data.Rules.FirstOrDefault(r => r.Id == _editedId) is { } edited)
             _editor.MoveTo(edited.Order);
@@ -661,6 +679,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
                 return;
             }
             _undo = Data.SaveRules([rule with { Conditions = [.. rule.Conditions, RuleAnalysis.OwnNameCondition(name)] }]);
+            Data.Describe(_undo, $"Added your name to the rule '{rule.Name}'");
             _saved = (group.Key, $"Now only payments to your own name match: {Ui.Rows(RuleAnalysis.Analyse(Data.Rows, Data.Tree, Data.Rules, RuleKind.Category)[rule.Id].Applies)}.");
             Refresh();
         };
@@ -844,6 +863,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         if (_editedId is { } edited && ids.IndexOf(edited) is >= 0 and var place)
             _editor.MoveTo(place);
         var changed = Data.Rows.Count(r => !before[r.Id].IsFiledLike(r));
+        Data.Describe(undo, "Changed the order of the rules");
         (_undo, _saved) = (undo, ("", $"Order saved. {(changed == 0 ? "No row changes." : $"{Ui.Rows(changed)} updated.")}"));
         Refresh();
     }

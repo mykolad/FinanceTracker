@@ -273,11 +273,11 @@ public sealed partial class Workspace
     /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>
     /// <param name="isSure">From now on, money from and to that name is paying back without asking.</param>
     public UndoStep SetPayingBack(IEnumerable<string> rowIds, bool isPayingBack, string? payee = null, bool isSure = false) =>
-        Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", "yes") } : []]);
+        Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", payee?.Trim() ?? Sharing.Payee) } : []]);
 
     public UndoStep SetPayee(string? name) => Commit([Set(Setting, "payee", "value", name?.Any(char.IsLetterOrDigit) == true ? name.Trim() : null)]);
 
-    public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? "yes" : null)]);
+    public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? Sharing.Payee : null)]);
 
     public UndoStep SetJoint(string bank, string account, bool isJoint) => Commit([Set(Setting, $"{Joint}{bank}|{account}", "value", isJoint ? "yes" : null)]);
 
@@ -366,7 +366,7 @@ public sealed partial class Workspace
     public UndoStep KeepApart(SameServiceHint hint) => Commit([Set(Setting, ApartId(hint.Old.Key, hint.New.Key), "value", "yes")]);
 
     public UndoStep SetSuggestions(IEnumerable<(string RowId, Suggestion Suggestion)> suggestions) =>
-        Commit(suggestions.Select(s => Set(Assign, s.RowId, "suggestion", s.Suggestion)));
+        CommitQuietly(suggestions.Select(s => Set(Assign, s.RowId, "suggestion", s.Suggestion)));
 
     // ----------------------------------------------------------------- rules
 
@@ -378,10 +378,16 @@ public sealed partial class Workspace
     /// </summary>
     public UndoStep TrimRules(IEnumerable<AppRule> trimmed, IEnumerable<string> deleted) =>
         // As in Writes: what a newer version of the app has added since must not be lost.
-        Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).Select(r => Set(RuleEntry, r.Id, Doc, r))
+        Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).SelectMany(r => new[] { Set(RuleEntry, r.Id, Doc, r) }.Concat(SameTime(r.Id)))
             .Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList(),
             // Just after the version it replaces, as the time of an older rule is worked out from that (DateOlderData).
-            e => e is { Kind: RuleEntry, Field: Doc });
+            e => e is { Kind: RuleEntry, Field: Doc or ChangedAt }, alsoUnchanged: IsDecisionTime);
+
+    private static bool IsDecisionTime(Entry entry) => entry is { Kind: RuleEntry, Field: ChangedAt };
+
+    // When it was decided is written along with what is left of a rule, so an undo on another PC takes both or neither.
+    private IEnumerable<(Entry, string?)> SameTime(string ruleId) => new Entry(RuleEntry, ruleId, ChangedAt) is var entry && _store.Get(entry) is { } at
+        && at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
 
     public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
 
@@ -404,14 +410,16 @@ public sealed partial class Workspace
     // ------------------------------------------------------------ categories
 
     /// <summary>Adds a category, with a subcategory of the same name so it can be used at once, or a subcategory.</summary>
-    public (UndoStep Undo, string Id) AddNode(string parentId, string name)
+    /// <param name="isForNow">It is for something the user is still being asked about, and not among the <see cref="Changes"/> until
+    /// <see cref="After"/> makes it part of that, or <see cref="Confirm"/> says that it stays.</param>
+    public (UndoStep Undo, string Id) AddNode(string parentId, string name, bool isForNow = false)
     {
         var id = AppRule.NewId();
         var order = Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1;
         var writes = NodeWrites(new CategoryNode(id, parentId, name.Trim(), order)).ToList();
         if (CategoryTree.IsSection(parentId))
             writes.AddRange(NodeWrites(new CategoryNode(AppRule.NewId(), id, name.Trim(), 0)));
-        return (Commit(writes), id);
+        return (isForNow ? CommitQuietly(writes) : Commit(writes), id);
     }
 
     public UndoStep RenameNode(string id, string name) => Commit([Set(Node, id, "name", name.Trim())]);
@@ -535,7 +543,11 @@ public sealed partial class Workspace
             if (rule.Kind == RuleKind.Category && Goes(rule.CategoryId))
             {
                 if (keepRules)
+                {
                     yield return Set(RuleEntry, rule.Id, Doc, rule with { CategoryId = New(rule.CategoryId) });
+                    foreach (var time in SameTime(rule.Id))
+                        yield return time;
+                }
                 else
                     yield return Delete(RuleEntry, rule.Id);
             }
@@ -543,9 +555,14 @@ public sealed partial class Workspace
             {
                 var conditions = rule.Conditions.Select(c => c.Field != RuleFields.Category ? c
                     : c with { Values = c.Values.Select(New).OfType<string>().Distinct().ToList() }).ToList();
-                yield return conditions.Any(c => c.Values.Count == 0)
-                    ? Delete(RuleEntry, rule.Id)
-                    : Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
+                if (conditions.Any(c => c.Values.Count == 0))
+                {
+                    yield return Delete(RuleEntry, rule.Id);
+                    continue;
+                }
+                yield return Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
+                foreach (var time in SameTime(rule.Id))
+                    yield return time;
             }
         }
     }
@@ -556,12 +573,17 @@ public sealed partial class Workspace
     // --------------------------------------------------------------- imports
 
     public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions) =>
-        Commit(transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
+        CommitQuietly(transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
             .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList());
 
     private static string KindOf(Transaction t) => t.IsBrief ? BriefTx : Tx;
 
-    public UndoStep SaveFormat(string id, CsvFormat format) => Commit([Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)]);
+    public UndoStep SaveFormat(string id, CsvFormat format)
+    {
+        (Entry, string?)[] writes = [Set(Format, id, Doc, format), Set<bool?>(Format, id, Deleted, null)];
+        // A new one is part of importing the file it was made for.
+        return _formats.ContainsKey(id) ? Commit(writes) : CommitQuietly(writes);
+    }
 
     public UndoStep DeleteFormat(string id) => Commit([Delete(Format, id)]);
 
