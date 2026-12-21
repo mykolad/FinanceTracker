@@ -14,13 +14,19 @@ internal static class EncryptionDialogs
 {
     private static SyncFolder Sync => AppServices.Workspace.Sync;
 
-    /// <summary>Turns it on with a new passphrase, or gives an encrypted folder another one.</summary>
+    private const string Forgotten = "Don't know it any more? Choose another, empty sync folder under Settings › Sync. Everything on this PC goes there, and you decide anew about encryption. Then choose that folder on your other PCs too.";
+
+    /// <summary>Turns it on with a new passphrase, or gives an encrypted folder another one, for which the one in use is asked.</summary>
     public static async Task TurnOnAsync()
     {
         var isChange = Sync.IsEncrypted;
-        var (first, second) = (Passphrase("Passphrase"), Passphrase("Passphrase again"));
+        // Not where the user answers what somebody else did to the folder: encrypting it again has to be easy.
+        var seal = Sync.Locked is null && !Sync.IsHeld ? Sync.InUse : null;
+        var isNew = isChange ? "New passphrase" : "Passphrase";
+        var (current, first, second) = (Passphrase("Current passphrase"), Passphrase(isNew), Passphrase(isNew + " again"));
         var problem = Ui.Text("", "BadTextStyle");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
+        var forgotten = Ui.Text(Forgotten, "MutedCaptionStyle");
         var dialog = Ui.Dialog(isChange ? "Change the passphrase" : "Encrypt the sync folder", new StackPanel
         {
             Spacing = 12,
@@ -30,27 +36,60 @@ internal static class EncryptionDialogs
                 Ui.Text(isChange ? "All files in the folder are written again with a new key. Your other PCs ask for the new passphrase once."
                     : "The files in the sync folder can then only be read with a passphrase. Each of your other PCs asks for it once."),
                 Ui.Text("Update the app on all your PCs first. An older version doesn't know about this and goes on writing files that anybody can read."),
-                Ui.Labelled("Passphrase", first), Ui.Labelled("Passphrase again", second), problem,
-                Ui.Text("Write it down. Nobody can reset it. Without it a new PC can't read the folder, though a PC that has your data keeps it.", "MutedCaptionStyle"),
+                Ui.Labelled("Current passphrase", current), Ui.Labelled(isNew, first), Ui.Labelled(isNew + " again", second), problem,
+                forgotten,
+                Ui.Text((isChange ? "Write the new one down." : "Write it down.") + " Nobody can reset it. Without it a new PC can't read the folder, though a PC that has your data keeps it.", "MutedCaptionStyle"),
                 Ui.Text("It is for the files in the sync folder. The data on this PC is protected by your Windows account, as before.", "MutedCaptionStyle"),
             },
         }, isChange ? "Change" : "Encrypt");
         void Check()
         {
             var isShort = first.Password.Length < SyncEncryption.ShortestPassphrase;
-            dialog.IsPrimaryButtonEnabled = !isShort && first.Password == second.Password;
-            problem.Text = first.Password == "" ? "" : isShort ? $"Use at least {SyncEncryption.ShortestPassphrase} characters. A few words are easy to remember."
-                : second.Password != "" && first.Password != second.Password ? "The two aren't the same." : "";
+            dialog.IsPrimaryButtonEnabled = !isShort && first.Password == second.Password && (seal is null || current.Password != "");
+            SharingDialogs.Say(problem, first.Password == "" ? "" : isShort ? $"Use at least {SyncEncryption.ShortestPassphrase} characters. A few words are easy to remember."
+                : second.Password != "" && first.Password != second.Password ? "The two aren't the same." : "");
         }
         first.PasswordChanged += (_, _) => Check();
         second.PasswordChanged += (_, _) => Check();
+        current.PasswordChanged += (_, _) => Check();
         Check();
+        if (seal is null)
+            forgotten.Visibility = ((FrameworkElement)current.Parent).Visibility = Visibility.Collapsed;
+        else
+            Confirm(dialog, seal, current, problem, "That isn't the current passphrase.", first, second);
         if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
-            await EncryptAsync(first.Password);
+            await EncryptAsync(first.Password, seal);
     }
 
-    internal static async Task EncryptAsync(string passphrase)
+    // The dialog stays while the passphrase is tried, and when it is wrong.
+    private static void Confirm(ContentDialog dialog, SyncSeal seal, PasswordBox box, TextBlock problem, string wrong, params PasswordBox[] others) =>
+        dialog.PrimaryButtonClick += async (_, e) =>
+        {
+            var deferral = e.GetDeferral();
+            PasswordBox[] boxes = [box, .. others];
+            dialog.IsPrimaryButtonEnabled = false;
+            foreach (var each in boxes)
+                each.IsEnabled = false;
+            var passphrase = box.Password;
+            problem.Text = "";
+            e.Cancel = !await Task.Run(() => SyncEncryption.Open(seal, passphrase) is not null);
+            foreach (var each in boxes)
+                each.IsEnabled = true;
+            if (e.Cancel)
+            {
+                SharingDialogs.Say(problem, wrong);
+                dialog.IsPrimaryButtonEnabled = true;
+                box.Focus(FocusState.Programmatic);
+                box.SelectAll();
+            }
+            deferral.Complete();
+        };
+
+    /// <param name="confirmed">The one in use whose passphrase the user entered. Another one by now wasn't confirmed, and nothing happens.</param>
+    internal static async Task EncryptAsync(string passphrase, SyncSeal? confirmed = null)
     {
+        SealJob? Prepare(SyncSeal seal, SyncKey key, string folder, bool isAnyway) =>
+            Sync.Path == folder && (confirmed is null || Sync.InUse == confirmed) ? Sync.PrepareEncrypting(seal, key, isAnyway) : null;
         var folder = Sync.Path;
         try
         {
@@ -64,8 +103,8 @@ internal static class EncryptionDialogs
             // Another folder was chosen meanwhile: the question wasn't about that one.
             if (Sync.Path != folder)
                 return;
-            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareEncrypting(seal, key) : null)
-                && !(Sync.IsWaitingForFiles && await EncryptAnywayAsync() && await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareEncrypting(seal, key, isAnyway: true) : null)))
+            if (!await AppServices.Sync.AloneAsync(() => Prepare(seal, key, folder, isAnyway: false))
+                && !(Sync.IsWaitingForFiles && await EncryptAnywayAsync() && await AppServices.Sync.AloneAsync(() => Prepare(seal, key, folder, isAnyway: true))))
             {
                 await AnotherPcAsync();
                 return;
@@ -125,7 +164,7 @@ internal static class EncryptionDialogs
             {
                 Ui.Text("Enter the passphrase you chose on your other PC. This PC keeps it safe from then on, and doesn't ask again."),
                 Ui.Labelled("Passphrase", box), problem,
-                Ui.Text("Don't know it any more? On a PC that still syncs, choose a new one under Settings › Sync.", "MutedCaptionStyle"),
+                Ui.Text("Don't know it any more? On a PC that still has your data, choose another, empty sync folder under Settings › Sync, and then choose that folder here too. If no PC has your data any more, import your bank statements again. Your categories, rules and splits aren't in those.", "MutedCaptionStyle"),
             },
         }, "Open");
         dialog.IsPrimaryButtonEnabled = false;
@@ -148,7 +187,7 @@ internal static class EncryptionDialogs
             e.Cancel = isOpen == false;
             if (isOpen == false)
             {
-                problem.Text = wrong;
+                SharingDialogs.Say(problem, wrong);
                 dialog.IsPrimaryButtonEnabled = box.Password != "";
                 box.SelectAll();
             }
@@ -216,17 +255,42 @@ internal static class EncryptionDialogs
 
     public static async Task TurnOffAsync()
     {
-        var dialog = Ui.Dialog("Stop encrypting the sync folder?", Ui.Text("The files are written again so that anybody who can open the sync folder can read them. Your other PCs go along without being asked."), "Stop encrypting");
-        dialog.DefaultButton = ContentDialogButton.Close;
-        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+        if (Sync.InUse is not { } seal)
             return;
         var folder = Sync.Path;
+        var box = Passphrase("Passphrase");
+        var problem = Ui.Text("", "BadTextStyle");
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
+        var dialog = Ui.Dialog("Stop encrypting the sync folder?", new StackPanel
+        {
+            Spacing = 12,
+            Width = 420,
+            Children =
+            {
+                Ui.Text("The files are written again so that anybody who can open the sync folder can read them. Your other PCs go along without being asked."),
+                Ui.Labelled("Enter the passphrase to confirm", box), problem,
+                Ui.Text(Forgotten, "MutedCaptionStyle"),
+            },
+        }, "Stop encrypting");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        dialog.IsPrimaryButtonEnabled = false;
+        box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
+        Confirm(dialog, seal, box, problem, "That isn't the passphrase.");
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return;
+        // Encrypted anew while the question was open: that passphrase wasn't asked for.
+        if (Sync.Path != folder || Sync.InUse != seal)
+        {
+            await AnotherPcAsync();
+            return;
+        }
         try
         {
             await AppServices.Sync.SyncNowAsync();
             if (Sync.Path != folder)
                 return;
-            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareStopping() : null))
+            // Asked again once it is this one's turn: a sync or a change of the passphrase can have ended in between.
+            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder && Sync.InUse == seal ? Sync.PrepareStopping() : null))
             {
                 await AnotherPcAsync();
                 return;

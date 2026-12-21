@@ -53,8 +53,9 @@ public sealed partial class Workspace
     public UndoStep MarkReviewed(IEnumerable<string> rowIds)
     {
         var ids = rowIds.ToHashSet();
-        // What past choices say about a row changes as the user makes new ones. Accepting it settles it.
-        var guessed = Rows.Where(r => ids.Contains(r.Id) && r.IsFromPastChoices).ToDictionary(r => r.Id);
+        // What past choices say about a row changes as the user makes new ones, and what their name says goes with the name.
+        // Accepting it settles it.
+        var guessed = Rows.Where(r => ids.Contains(r.Id) && (r.IsFromPastChoices || r.IsFromOwnName)).ToDictionary(r => r.Id);
         return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? Writes(r, new PastChoice(r.CategoryId, r.Tag, r.Split, 1)) : [])
             .Append(Set<bool?>(Assign, id, "reviewed", true)));
     }

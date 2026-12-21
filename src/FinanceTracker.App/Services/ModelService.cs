@@ -153,9 +153,8 @@ internal sealed class ModelService : ITransactionClassifier
         _downloading = new CancellationTokenSource();
         (DownloadPercent, DownloadProblem) = (0, null);
         var download = RunDownloadAsync(_downloading.Token);
-        // It can be over already, when the process with the model didn't start.
-        if (!download.IsCompleted)
-            _download = download;
+        // It can end at once, such as while models are being deleted, and then there is nothing to join.
+        _download = download.IsCompleted ? null : download;
         return download;
     }
 

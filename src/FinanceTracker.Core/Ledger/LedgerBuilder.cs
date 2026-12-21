@@ -16,6 +16,9 @@ public sealed record LedgerInput(
 {
     public EventBook Events { get; init; } = EventBook.Empty;
     public Sharing Sharing { get; init; } = Sharing.None;
+
+    /// <summary>The user's name as the bank writes it, or null.</summary>
+    public string? OwnName { get; init; }
 }
 
 /// <summary>
@@ -40,6 +43,7 @@ public static class LedgerBuilder
         MarkPayingBack(rows, input);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
+        FileOwnName(rows, input);
         PairTransfers(rows, own);
         FindLikelyTransfers(rows, input, own);
         return rows;
@@ -281,15 +285,32 @@ public static class LedgerBuilder
         }
     }
 
+    // Only what nothing else files. A rule or an earlier choice can say that money to the user's own name is an investment.
+    // What the user has approved stays as it was: MarkReviewed writes down what the name said.
+    private static void FileOwnName(List<LedgerRow> rows, LedgerInput input)
+    {
+        var name = new OwnName(input.OwnName);
+        if (!name.IsUsable || !HasOwnAccounts(input.Tree))
+            return;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsReviewed: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false } row
+                && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
+                && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && name.IsOtherSide(row.Tx))
+                rows[i] = AsTransfer(row, "The statement has your own name on the other side.", input, isFromOwnName: true);
+        }
+    }
+
     // The user can delete that category, or move it to another section, where it is no longer about transfers.
     private static bool HasOwnAccounts(CategoryTree tree) => tree.Leaf(CategoryTree.OwnAccounts) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Transfers;
 
-    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input)
+    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input, bool isFromOwnName = false)
     {
         var filed = new LedgerRow
         {
             Tx = row.Tx, CategoryId = CategoryTree.OwnAccounts, SectionId = CategoryTree.Transfers, Source = RowSource.OwnAccount, Reason = reason,
             DecidedAt = row.DecidedAt, IsReviewed = row.IsReviewed, Suggestion = row.Suggestion, Events = row.Events,
+            IsFromOwnName = isFromOwnName,
         };
         Fill(filed, input);
         return filed;
