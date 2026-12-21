@@ -158,7 +158,7 @@
             <StackPanel x:Name="SessionPanel" Spacing="10">
                 <Grid>
                     <TextBlock x:Name="SessionTitle" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
-                    <HyperlinkButton Content="Clear list" HorizontalAlignment="Right" Click="OnClear" Style="{StaticResource LinkStyle}" ToolTipService.ToolTip="Empties this list. The rows that were imported stay." />
+                    <HyperlinkButton Content="Clear list" HorizontalAlignment="Right" Click="OnClear" Style="{StaticResource LinkStyle}" ToolTipService.ToolTip="Empties this list. Asks first what to do with the payments that were imported." />
                 </Grid>
                 <ItemsControl x:Name="Files" ItemTemplate="{StaticResource FileTemplate}" />
 

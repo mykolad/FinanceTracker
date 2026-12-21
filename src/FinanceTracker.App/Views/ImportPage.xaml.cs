@@ -302,8 +302,20 @@ public sealed partial class ImportPage : Page
             Add([path], account);
     }
 
-    private void OnClear(object sender, RoutedEventArgs e)
+    // A file's payments are in as soon as it is added, and once the list is empty nothing here can take them out.
+    private async void OnClear(object sender, RoutedEventArgs e)
     {
+        if (_ids.Count > 0)
+        {
+            var payments = _ids.Count == 1 ? "1 new payment" : $"{_ids.Count:N0} new payments";
+            var dialog = Ui.Dialog($"Keep the {payments}?", Ui.Text($"{(_ids.Count == 1 ? "It is" : "They are")} in the app already. Clearing the list doesn't take {(_ids.Count == 1 ? "it" : "them")} out."), "Keep and clear list");
+            dialog.SecondaryButtonText = "Take out and clear list";
+            var answer = await Ui.ShowAsync(dialog);
+            if (answer == ContentDialogResult.None)
+                return;
+            if (answer == ContentDialogResult.Secondary)
+                new StatementImporter(AppServices.Workspace).UndoImports(AppServices.ImportSession);
+        }
         AppServices.ImportSession.Clear();
         Refresh();
     }
@@ -398,6 +410,8 @@ public sealed partial class ImportPage : Page
             FilesView.ChangeView(null, 10000, null, true);
         else if (step == "format")
             _ = FormatDialog.ShowAsync(AppServices.ImportSession.First(f => f.Status == ImportStatus.Unrecognised).Path);
+        else if (step == "clear")
+            OnClear(this, new RoutedEventArgs());
         else if (step == "open")
             OnOpenReview(this, new RoutedEventArgs());
         return Task.CompletedTask;

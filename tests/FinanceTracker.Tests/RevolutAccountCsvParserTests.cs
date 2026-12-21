@@ -796,6 +796,22 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     }
 
     [Fact]
+    public void Taking_all_files_of_an_import_back_leaves_what_was_there_before()
+    {
+        Import(Consolidated("before.csv", Renamed));
+        var before = _workspace.Rows.Select(r => (r.Id, r.Tx.BalanceAfter)).Order().ToList();
+        // One that has the earlier rows too, the same in the other layout, one file twice and one that can't be read.
+        ImportedFile[] files = [Import(Consolidated("more.csv", [.. Renamed, ("Jan 7, 2026", "NEW", -5m)])), Import(Write("flat.csv", RenamedCsv)),
+            Import(SebSample), Import(SebSample), Import(Write("other.csv", "nothing"))];
+        Assert.True(_workspace.Rows.Count > before.Count);
+
+        new StatementImporter(_workspace).UndoImports(files);
+        Assert.Equal(before, _workspace.Rows.Select(r => (r.Id, r.Tx.BalanceAfter)).Order());
+        Assert.Equal(before.Count, _workspace.Transactions.Count);
+        Assert.Equal("before.csv", Assert.Single(_workspace.Imports).FileName);
+    }
+
+    [Fact]
     public void A_file_without_one_readable_row_stays_blocked()
     {
         var file = Import(Write("none.csv", Header + "Card Payment,Current,2026-01-21 10:00:00,2026-01-21 10:00:00,SHOP,x,0.00,EUR,COMPLETED,1.00\n"));

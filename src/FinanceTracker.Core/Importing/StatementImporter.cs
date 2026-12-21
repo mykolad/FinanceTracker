@@ -113,6 +113,13 @@ public sealed class StatementImporter(Workspace workspace)
         (file.Undo, file.WasForced, file.Status, file.NewRowIds, file.StoredRowIds) = (null, false, file.Repeats is null ? ImportStatus.Blocked : ImportStatus.Repeated, [], []);
     }
 
+    /// <summary>Takes back everything these files brought in. What was there before them stays.</summary>
+    public void UndoImports(IReadOnlyList<ImportedFile> files)
+    {
+        foreach (var file in files.Reverse().Where(f => f.Undo is not null))
+            UndoImportAnyway(file, files);
+    }
+
     public ImportedFile Read(string path, string? account = null)
     {
         try
