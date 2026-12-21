@@ -19,6 +19,9 @@ internal static class CrashWatcher
     // What a console program ends with when it is told to stop.
     private const int Stopped = unchecked((int)0xC000013A);
 
+    // What the C runtime's abort ends with where it doesn't report a crash to Windows. All other codes of a crash are negative.
+    private const int Aborted = 3;
+
     /// <summary>In the app: starts the process that watches it.</summary>
     public static void Start()
     {
@@ -43,8 +46,9 @@ internal static class CrashWatcher
             _ = app.SafeHandle;
             var started = app.StartTime;
             app.WaitForExit();
-            // Codes for a crash are negative. Closing the app gives 0, and ending it in Task Manager 1.
-            if (app.ExitCode >= 0 || app.ExitCode == Stopped || app.ExitTime - started < LongEnough || !Reporting.RunLog.IsOpen(AppServices.DataFolder))
+            // Closing the app gives 0, ending it in Task Manager 1, and signing out of Windows a large positive number.
+            var hasCrashed = app.ExitCode is < 0 and not Stopped or Aborted;
+            if (!hasCrashed || app.ExitTime - started < LongEnough || !Reporting.RunLog.IsOpen(AppServices.DataFolder))
                 return 0;
             var again = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
             // A developer's list of steps, which may well be what made it crash.
