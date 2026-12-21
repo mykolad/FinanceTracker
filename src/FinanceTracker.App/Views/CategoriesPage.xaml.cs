@@ -84,15 +84,15 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         _selectedId = view.SelectedId;
         _collapsed.Clear();
         _collapsed.UnionWith(view.Collapsed);
-        Tree.ItemsSource = null;
-        Refresh();
+        Refresh(remembersExpanded: false);
     }
 
     private static Workspace Data => AppServices.Workspace;
 
     private CategoryNode Selected => Data.Tree.Find(_selectedId) ?? Data.Tree.Find(CategoryTree.Spending)!;
 
-    private void Refresh()
+    /// <param name="remembersExpanded">What is open in the tree now stays open. False when what should be open was just decided.</param>
+    private void Refresh(bool remembersExpanded = true)
     {
         _isFilling = true;
         if (Data.Tree.Find(_selectedId) is null)
@@ -102,7 +102,10 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             _asked = null;
         }
         if (Tree.ItemsSource is IEnumerable<CategoryItem> old)
-            RememberExpanded(old);
+        {
+            if (remembersExpanded)
+                RememberExpanded(old);
+        }
         else if (!_hasOpened)
             // Opens on the sections and their categories; subcategories are a click away.
             _collapsed.UnionWith(Data.Tree.Sections.SelectMany(s => Data.Tree.Children(s.Id)).Select(c => c.Id));
@@ -123,6 +126,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             };
         }
         var items = new ObservableCollection<CategoryItem>(Data.Tree.Sections.Select(Item));
+        // Before its items go: the tree would keep what was selected after freeing it, and the next selection would crash the app.
+        Tree.SelectedItem = null;
         Tree.ItemsSource = items;
         Tree.SelectedItem = Find(items, Selected.Id);
         _isFilling = false;
@@ -155,7 +160,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
 
     private void OnSelectionChanged(TreeView sender, TreeViewSelectionChangedEventArgs args)
     {
-        if (_isFilling || sender.SelectedItem is not CategoryItem item)
+        // Not the tree's SelectedItem, which is still the one before while this runs.
+        if (_isFilling || args.AddedItems.FirstOrDefault() is not CategoryItem item)
             return;
         _selectedId = item.Node.Id;
         _asked = null;
@@ -348,9 +354,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         _selectedId = id;
         _asked = null;
         TaggedBar.IsOpen = false;
-        // Forgotten first, so what was just opened isn't closed again by how the tree looked before.
-        Tree.ItemsSource = null;
-        Refresh();
+        // Or what was just opened is closed again by how the tree looked before.
+        Refresh(remembersExpanded: false);
     }
 
     private async void OnRename(object sender, RoutedEventArgs e)
@@ -392,7 +397,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
                 Done(parent.Id != item.Node.ParentId ? $"Moved '{item.Name}' to {tree.Path(parent.Id)}." : $"Moved '{item.Name}' within {tree.Path(parent.Id)}.", undo);
         }
         // Once the drag is over: the tree can't be refilled from inside its own event.
-        DispatcherQueue.TryEnqueue(Refresh);
+        DispatcherQueue.TryEnqueue(() => Refresh());
     }
 
 #if DEBUG
@@ -401,9 +406,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         if (step.StartsWith("usual ", StringComparison.Ordinal))
         {
             _selectedId = CategoryTree.SeedId("Spending", "Eating out");
-            Tree.ItemsSource = null;
             _collapsed.Remove(_selectedId);
-            Refresh();
+            Refresh(remembersExpanded: false);
             PickUsual(step[6..]);
             return;
         }
@@ -419,8 +423,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         }
         _selectedId = CategoryTree.SeedId("Spending", "Eating out", "Takeaway");
         _collapsed.Remove(CategoryTree.SeedId("Spending", "Eating out"));
-        Tree.ItemsSource = null;
-        Refresh();
+        Refresh(remembersExpanded: false);
         if (step == "delete")
             _ = RunAsync(CategoryDialogs.DeleteAsync);
         await Task.Delay(100);
