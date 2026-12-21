@@ -342,7 +342,7 @@ public class LedgerTests
         using var w = TestWorkspace.With();
         var rule = TestWorkspace.Rule("MOBILE PAYMENT", CategoryTree.OwnAccounts);
         Assert.True(RuleAnalysis.NeedsOwnName(rule, w.Tree));
-        rule.Conditions.Add(RuleAnalysis.OwnNameCondition("Your Name"));
+        rule.Conditions.Add(RuleAnalysis.OwnNameCondition(["Your Name"]));
         Assert.False(RuleAnalysis.NeedsOwnName(rule, w.Tree));
         Assert.Equal(["Your Name", "Name Your"], rule.Conditions[1].Values);
         Assert.Null(RuleAnalysis.FromRow(TestWorkspace.With(Tx(-5m, "Mobile payment")).Row(0), 0, true));
@@ -433,6 +433,32 @@ public class SyncTests : IDisposable
         var job = w.Sync.Prepare()!;
         job.Run();
         return w.FinishSync(job).Waiting;
+    }
+
+    [Fact]
+    public void Two_PCs_can_each_add_a_name()
+    {
+        var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z");
+        using var a = new Workspace(new StateStore(":memory:", () => clock));
+        using var b = new Workspace(new StateStore(":memory:", () => clock));
+        a.OwnNames = ["Ann Example"];
+        a.Sync.Connect(_folder);
+        b.Sync.Connect(_folder);
+        Sync(a);
+        Sync(b);
+        clock = clock.AddMinutes(1);
+        a.OwnNames = ["Ann Example", "Ann Sample"];
+        b.OwnNames = ["Ann Example", "Anna Example"];
+        foreach (var w in new[] { a, b, a })
+            Sync(w);
+        Assert.Equal(["Ann Example", "Ann Sample", "Anna Example"], a.OwnNames);
+        Assert.Equal(a.OwnNames, b.OwnNames);
+
+        clock = clock.AddMinutes(1);
+        b.OwnNames = ["Ann Example", "Ann Sample"];
+        Sync(b);
+        Sync(a);
+        Assert.Equal(["Ann Example", "Ann Sample"], a.OwnNames);
     }
 
     [Fact]

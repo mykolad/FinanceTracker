@@ -671,14 +671,14 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         var add = new Button { Content = "Add your name", IsEnabled = _editedId != rule.Id };
         add.Click += async (_, _) =>
         {
-            if (await RowDialogs.OwnNameAsync() is not { } name)
+            if (await RowDialogs.OwnNamesAsync() is not { } names)
                 return;
             if (IsOutdated(group))
             {
                 Refresh();
                 return;
             }
-            _undo = Data.SaveRules([rule with { Conditions = [.. rule.Conditions, RuleAnalysis.OwnNameCondition(name)] }]);
+            _undo = Data.SaveRules([rule with { Conditions = [.. rule.Conditions, RuleAnalysis.OwnNameCondition(names)] }]);
             Data.Describe(_undo, $"Added your name to the rule '{rule.Name}'");
             _saved = (group.Key, $"Now only payments to your own name match: {Ui.Rows(RuleAnalysis.Analyse(Data.Rows, Data.Tree, Data.Rules, RuleKind.Category)[rule.Id].Applies)}.");
             Refresh();

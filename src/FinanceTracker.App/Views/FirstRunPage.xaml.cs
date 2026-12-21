@@ -111,7 +111,7 @@ public sealed partial class FirstRunPage : Page
     {
         var data = AppServices.Workspace;
         if (OwnNameBox.Text == "")
-            OwnNameBox.Text = data.OwnName ?? "";
+            OwnNameBox.Text = string.Join("\r", data.OwnNames);
         if (_usual.Count > 0 && _filledFrom == Stored())
             return;
         // "No" said a moment ago, in this setup, leaves the categories still to be answered.
@@ -203,7 +203,7 @@ public sealed partial class FirstRunPage : Page
                     FillSharing();
                 break;
             case 2:
-                AppServices.Workspace.OwnName = OwnNameBox.Text;
+                AppServices.Workspace.OwnNames = Matching.OwnName.Lines(OwnNameBox.Text);
                 SaveSharing();
                 break;
             case 3:
@@ -269,7 +269,7 @@ public sealed partial class FirstRunPage : Page
         else if (step.StartsWith("folder ", StringComparison.Ordinal))
             _folder = step[7..];
         else if (step.StartsWith("name ", StringComparison.Ordinal))
-            OwnNameBox.Text = step[5..];
+            OwnNameBox.Text = step[5..].Replace('|', '\r');
         else if (step == "next")
             OnNext(this, new RoutedEventArgs());
         else if (step == "back")

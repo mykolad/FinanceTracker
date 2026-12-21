@@ -115,14 +115,18 @@ public static class RuleAnalysis
         && rule.Conditions.Any(c => c.Field is RuleFields.Text or RuleFields.Description && c.Values.Any(BankWording.IsGeneric));
 
     /// <summary>The condition "Add your name" adds. Banks write a name either way round.</summary>
-    public static RuleCondition OwnNameCondition(string name)
+    public static RuleCondition OwnNameCondition(IEnumerable<string> names)
     {
-        var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        static string[] BothWays(string name)
+        {
+            var words = name.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return words.Length < 2 ? [name.Trim()] : [string.Join(' ', words), $"{words[^1]} {string.Join(' ', words[..^1])}"];
+        }
         return new RuleCondition
         {
             Field = RuleFields.Counterparty,
             Op = RuleOps.ContainsAny,
-            Values = words.Length < 2 ? [name.Trim()] : [string.Join(' ', words), $"{words[^1]} {string.Join(' ', words[..^1])}"],
+            Values = names.SelectMany(BothWays).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         };
     }
 

@@ -6,12 +6,12 @@ using FinanceTracker.Suggestions;
 namespace FinanceTracker.Matching;
 
 /// <summary>
-/// The user's name as banks write it. Money to or from that name stayed with the user. The whole name has to be there and
+/// One of the user's names as banks write it. Money to or from that name stayed with the user. The whole name has to be there and
 /// nothing else, in any order: "ANN" alone would also be somebody else, and "ANN EXAMPLE LTD" is a company.
 /// </summary>
 public sealed partial class OwnName(string? name)
 {
-    private readonly string _key = Parts(name ?? "") > 1 && Words(name ?? "") is var words ? string.Join(' ', words) : "";
+    private readonly string _key = Parts(name ?? "") > 1 ? Key(name ?? "") : "";
 
     /// <summary>Whether it can be told from other names. A first name alone can't.</summary>
     public bool IsUsable => _key != "";
@@ -25,7 +25,13 @@ public sealed partial class OwnName(string? name)
         return IsSame(text) || IsSame(Lead().Replace(text, ""));
     }
 
-    private bool IsSame(string text) => string.Join(' ', Words(text)) == _key;
+    /// <summary>The names in a box with one on each line.</summary>
+    public static IReadOnlyList<string> Lines(string text) => text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>The same for two ways to write one name, such as with the surname first.</summary>
+    public static string Key(string name) => string.Join(' ', Words(name));
+
+    private bool IsSame(string text) => Key(text) == _key;
 
     // By spaces and commas only: "Anne-Marie" and "O'Connor" are one part of a name, though two words below.
     private static int Parts(string name) => name.Split([.. " ,;\t"]).Count(p => p.Any(char.IsLetter));

@@ -172,7 +172,8 @@ unnoticed.
 
 **The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
 past choice covers the row, and the other side is the whole name and nothing else, in any order. A relative, a company with the
-name in it or a first name alone never counts. Setup asks for the name, and Import does while there is none.
+name in it or a first name alone never counts. Setup asks for the name, and Import does while there is none. Banks can write it
+differently, so there can be several (`Workspace.OwnNames`), each a setting of its own.
 
 **Money back from a shop goes into the shop's spending category**, not Income
 (`CompiledRule.MatchesRefund`). Only where no rule matches the incoming row itself,

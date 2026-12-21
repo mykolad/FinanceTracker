@@ -118,7 +118,7 @@ public sealed partial class Workspace : IDisposable
 
     public LedgerInput Input => _input ??= new LedgerInput(
         Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnName = OwnName };
+        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames };
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
@@ -320,12 +320,26 @@ public sealed partial class Workspace : IDisposable
 
     public void SetSetting(string name, string? value) => CommitQuietly([Set(Setting, name, "value", value)]);
 
-    /// <summary>The user's name as the bank writes it, which is what tells their own transfers from payments.</summary>
-    public string? OwnName
+    // The first one is a setting without a key, as it was when there could be only one. Each other has its own, so two PCs can each add one.
+    private const string FirstOwnName = "ownName", MoreOwnNames = FirstOwnName + ":";
+
+    /// <summary>The user's name as their banks write it, which is what tells their own transfers from payments. More than one where banks differ.</summary>
+    public IReadOnlyList<string> OwnNames
     {
-        get => GetSetting("ownName");
-        set => SetSetting("ownName", string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+        get => new[] { GetSetting(FirstOwnName) }.Concat(MoreNames().Select(GetSetting)).OfType<string>().DistinctBy(Matching.OwnName.Key).ToList();
+        set
+        {
+            var names = value.Select(n => n.Trim()).Where(n => n.Any(char.IsLetter)).DistinctBy(Matching.OwnName.Key).ToList();
+            var wanted = names.Skip(1).ToDictionary(n => MoreOwnNames + Matching.OwnName.Key(n), string? (n) => n);
+            wanted[FirstOwnName] = names.FirstOrDefault();
+            foreach (var gone in MoreNames().Where(id => !wanted.ContainsKey(id)).ToList())
+                wanted[gone] = null;
+            // Only what is new: writing the rest again would win over what another PC said meanwhile.
+            CommitQuietly(wanted.Where(w => w.Value != GetSetting(w.Key)).Select(w => Set(Setting, w.Key, "value", w.Value)).ToList());
+        }
     }
+
+    private IEnumerable<string> MoreNames() => _store.Ids(Setting).Where(id => id.StartsWith(MoreOwnNames, StringComparison.Ordinal)).Order(StringComparer.Ordinal);
 
     /// <summary>Whether a transaction is split by itself when the user split the same merchant and amount before.</summary>
     public bool SplitsLikeBefore

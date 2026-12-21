@@ -290,10 +290,10 @@ public sealed partial class ImportPage : Page
     // Asked with the first files, as only then there is something it changes. Also when setup got a first name alone, which isn't used.
     private void ShowName(bool hasRows)
     {
-        var name = AppServices.Workspace.OwnName;
-        NameCard.Visibility = Ui.Show(hasRows && !new Matching.OwnName(name).IsUsable && AppServices.Workspace.GetLocal("ownNameAsked") is null);
+        var names = AppServices.Workspace.OwnNames;
+        NameCard.Visibility = Ui.Show(hasRows && !names.Any(n => new Matching.OwnName(n).IsUsable) && AppServices.Workspace.GetLocal("ownNameAsked") is null);
         if (NameBox.Text == "")
-            NameBox.Text = name ?? "";
+            NameBox.Text = names.FirstOrDefault() ?? "";
     }
 
     private void OnNameChanged(object sender, TextChangedEventArgs e) => NameButton.IsEnabled = new Matching.OwnName(NameBox.Text).IsUsable;
@@ -302,7 +302,7 @@ public sealed partial class ImportPage : Page
     {
         static HashSet<string> Own() => AppServices.Workspace.Rows.Where(r => r.Source == RowSource.OwnAccount).Select(r => r.Id).ToHashSet();
         var before = Own();
-        AppServices.Workspace.OwnName = NameBox.Text;
+        AppServices.Workspace.OwnNames = [NameBox.Text];
         var found = Own().Except(before).Count();
         NameBar.Title = "Name saved.";
         NameBar.Message = found == 0 ? "No payment here needed it. It is used for the next files too."
