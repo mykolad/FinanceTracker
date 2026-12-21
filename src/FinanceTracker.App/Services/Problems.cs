@@ -35,9 +35,10 @@ internal static class Problems
                 Log.Note(ex);
         };
         TaskScheduler.UnobservedTaskException += (_, e) => Log.Note(e.Exception);
+        // With something for the command line, as Windows takes none at all for not wanting to be restarted.
         // Not with a throwaway data folder: opened again by Windows, the app would no longer know of it and use the real data.
         if (Environment.GetEnvironmentVariable("FINANCETRACKER_DATA_FOLDER") is not { Length: > 0 })
-            _ = RegisterApplicationRestart(null, NotAfterUpdate | NotAfterReboot);
+            _ = RegisterApplicationRestart("/restarted", NotAfterUpdate | NotAfterReboot);
     }
 
     /// <summary>Notes an error nothing caught, and says whether the app can go on.</summary>
@@ -149,7 +150,7 @@ internal static class Problems
     private delegate nint SubclassProc(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    private static extern int RegisterApplicationRestart(string? commandLine, int flags);
+    private static extern int RegisterApplicationRestart(string commandLine, int flags);
 
     [DllImport("comctl32.dll")]
     private static extern bool SetWindowSubclass(nint window, SubclassProc proc, nuint id, nuint data);

@@ -28,7 +28,7 @@ public static class Program
         instance.Activated += (_, _) => App.BringToFront();
         Application.Start(initialization =>
         {
-            SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(DispatcherQueue.GetForCurrentThread()));
+            SynchronizationContext.SetSynchronizationContext(new CatchingContext(DispatcherQueue.GetForCurrentThread()));
             _ = new App();
         });
         return 0;

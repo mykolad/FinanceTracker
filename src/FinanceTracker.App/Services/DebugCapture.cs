@@ -86,6 +86,17 @@ internal static class DebugCapture
                 });
                 await Task.Delay(700);
                 break;
+            case "throwevent":
+                // In an event of WinUI's own.
+                var probe = new Microsoft.UI.Xaml.Controls.Grid();
+                probe.Loaded += (_, _) => throw new InvalidOperationException("QUIBBLE 12.34");
+                ((Microsoft.UI.Xaml.Controls.Grid)root).Children.Add(probe);
+                await Task.Delay(700);
+                break;
+            case "throwqueue":
+                window.DispatcherQueue.TryEnqueue(() => throw new InvalidOperationException("QUIBBLE 12.34"));
+                await Task.Delay(700);
+                break;
             case "crash":
                 // In native code, where nothing can catch it: the same memory is freed twice.
                 unsafe

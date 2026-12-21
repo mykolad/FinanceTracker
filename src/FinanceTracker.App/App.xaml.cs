@@ -11,15 +11,19 @@ public partial class App : Application
     {
         InitializeComponent();
         Problems.Start();
-        // What was done before the error is stored already, so there is no need to close.
-        UnhandledException += (_, e) =>
-        {
-            if (Problems.CanGoOn(e.Exception) && MainWindow is { } window)
-            {
-                e.Handled = true;
-                window.ShowError();
-            }
-        };
+        UnhandledException += (_, e) => e.Handled = GoOnAfter(e.Exception);
+    }
+
+    /// <summary>
+    /// Says that something went wrong instead of closing: what was done before is stored already. False when there are
+    /// too many errors, or no window to say it in.
+    /// </summary>
+    internal static bool GoOnAfter(Exception error)
+    {
+        if (!Problems.CanGoOn(error) || MainWindow is not { } window)
+            return false;
+        window.ShowError();
+        return true;
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
