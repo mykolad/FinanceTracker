@@ -1,0 +1,263 @@
+using System.IO.Compression;
+using System.Text;
+using ClosedXML.Excel;
+using FinanceTracker.Excel;
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Parsing;
+using FinanceTracker.Storage;
+using static FinanceTracker.Tests.TestData;
+
+namespace FinanceTracker.Tests;
+
+public class CurrencyTests
+{
+    private static readonly YearMonth January = new(2026, 1);
+    private static readonly string Transfer = CategoryTree.SeedId("Transfers", "Transfer", "Between own accounts");
+
+    // The 9th is a Friday. Invented rates, in the file's own form: newest first and a comma at the end.
+    private const string File = """
+        Date,USD,JPY,EEK,PLN,
+        2026-01-12,1.25,160,N/A,4.4,
+        2026-01-09,1.2,150,N/A,4,
+        2026-01-08,1.6,150,N/A,4,
+        """;
+
+    private static EcbRates Rates(string text = File) => EcbRates.Read(new MemoryStream(Encoding.UTF8.GetBytes(text)));
+
+    private static Transaction On(int day, decimal amount, string text = "SHOP", string currency = "EUR", string account = "Account A") =>
+        Tx(amount, text, date: new DateOnly(2026, 1, day), currency: currency, account: account);
+
+    /// <summary>Two euro payments, one of $24 on a Saturday and one of zł40 on the Monday after, all groceries.</summary>
+    private static Workspace With(params Transaction[] more)
+    {
+        var w = TestWorkspace.With([On(5, -10m), On(6, -20m), On(10, -24m, currency: "USD"), On(12, -44m, currency: "PLN"), On(7, -1m, "OTHER"), .. more]);
+        w.SetCategoryAndTag(["r0", "r1", "r2", "r3", "r4"], TestWorkspace.Supermarket, Tags.Private);
+        return w;
+    }
+
+    [Fact]
+    public void A_day_without_a_rate_gets_the_last_one_before_it()
+    {
+        var rates = Rates();
+        Assert.Equal(new EuroRate(1.2m, new(2026, 1, 9)), rates.Find("USD", new(2026, 1, 11)));
+        Assert.Equal(1.25m, rates.Find("USD", new(2026, 1, 12))!.PerEuro);
+        Assert.Null(rates.Find("USD", new(2026, 1, 7)));
+        // Later than the file goes: a few days can be a holiday, more can't.
+        Assert.NotNull(rates.Find("USD", new(2026, 1, 19)));
+        Assert.Null(rates.Find("USD", new(2026, 1, 20)));
+        Assert.Null(rates.Find("EEK", new(2026, 1, 9)));
+        Assert.Null(rates.Find("UAH", new(2026, 1, 9)));
+        Assert.Equal((new DateOnly(2026, 1, 8), new DateOnly(2026, 1, 12)), (rates.First, rates.Last));
+    }
+
+    [Fact]
+    public void The_file_is_read_as_it_is_published_and_nothing_else_is_taken_for_it()
+    {
+        var zipped = new MemoryStream();
+        using (var zip = new ZipArchive(zipped, ZipArchiveMode.Create, leaveOpen: true))
+        using (var csv = new StreamWriter(zip.CreateEntry("eurofxref-hist.csv").Open()))
+            csv.Write(File);
+        zipped.Position = 0;
+        Assert.Equal(1.2m, EcbRates.Read(zipped).Find("USD", new(2026, 1, 9))!.PerEuro);
+
+        Assert.All(new[] { "", "Date,Description,Amount\n2026-01-09,Shop,1.00", "Date,USD,\n2026-01-09,N/A,", "<html>Not found</html>", "PK but no zip" },
+            t => Assert.Throws<InvalidDataException>(() => Rates(t)));
+    }
+
+    [Fact]
+    public void Totals_count_another_currency_once_there_is_a_rate()
+    {
+        using var w = With();
+        var before = MonthSummary.For(w, January);
+        Assert.Equal((-31m, 2, 0), (before.Spending, before.OtherCurrency.Count, before.Converted.Count));
+        Assert.Equal(2, w.WithoutRate.Count);
+
+        w.UseRates(Rates());
+        // $24 at 1.2 and zł44 at 4.4.
+        var after = MonthSummary.For(w, January);
+        Assert.Equal((-61m, 0, 2), (after.Spending, after.OtherCurrency.Count, after.Converted.Count));
+        Assert.Equal(-61m, HistorySummary.For(w, January, January).Spending);
+        Assert.Equal(20m, MonthCalendar.For(w, after).Days[9].Spent);
+        Assert.Empty(w.WithoutRate);
+
+        // The payment itself stays what the bank says, wherever it is shown or edited.
+        var row = w.Row(2);
+        Assert.Equal((-24m, "USD", -24m), (row.Tx.Amount, row.Tx.Currency, row.Parts[0].Amount));
+        var part = after.SpendingByCategory.Parts.Single(p => p.Row.Id == "r2");
+        Assert.Equal((-20m, -24m, new DateOnly(2026, 1, 9)), (part.Amount, part.Original, part.Converted!.Published));
+        Assert.Contains(new AccountLine("Account A", "USD", 1, 0m, -24m), HistorySummary.For(w, January, January).Accounts(null, "EUR"));
+        Assert.Contains(new AccountLine("Account A", "USD", 1, 0m, -24m), HistorySummary.For(w, January, January, leaveOutEvents: true).Accounts(null, "EUR"));
+        Assert.Equal(-24m, new RowSearch { Text = "SHOP" }.Find(w).Totals.Single(t => t.Currency == "USD").Out);
+    }
+
+    [Fact]
+    public void An_older_file_replaces_no_rate_and_a_newer_one_does()
+    {
+        using var w = With();
+        // From before Monday's rates were out.
+        w.UseRates(Rates("Date,USD,PLN,\n2026-01-09,1.2,4,"));
+        Assert.Equal(new EuroRate(4m, new(2026, 1, 9)), w.RateOf("PLN", new(2026, 1, 12)));
+        w.UseRates(Rates());
+        Assert.Equal(new EuroRate(4.4m, new(2026, 1, 12)), w.RateOf("PLN", new(2026, 1, 12)));
+        w.UseRates(Rates("Date,USD,PLN,\n2026-01-09,1.2,4,"));
+        Assert.Equal(4.4m, w.RateOf("PLN", new(2026, 1, 12))!.PerEuro);
+        // Nothing of it is for the user to undo.
+        Assert.DoesNotContain(w.Changes, c => c.Text.Contains("rate", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void A_later_payment_waits_for_a_rate_of_its_own()
+    {
+        using var w = With();
+        w.UseRates(Rates());
+        w.AddImport(new ImportRecord("j", "later.csv", "SEB", "", "2026-01-13", "2026-01-13", 1, 1, 0, []), [On(13, -12m, currency: "USD").WithId("later")]);
+        Assert.Equal(["later"], w.WithoutRate.Select(r => r.Id));
+    }
+
+    [Fact]
+    public void Totals_in_another_currency_than_the_euro_go_by_both_rates()
+    {
+        using var w = TestWorkspace.With(On(9, -10m, currency: "USD"), On(9, -10m, currency: "USD"), On(9, -10m), On(9, -40m, currency: "PLN"));
+        w.SetCategory(["r0", "r1", "r2", "r3"], TestWorkspace.Supermarket);
+        Assert.Equal("USD", w.BaseCurrency);
+        w.UseRates(Rates());
+        // €10 are $12, and zł40 are €10.
+        Assert.Equal(-44m, MonthSummary.For(w, January).Spending);
+    }
+
+    [Fact]
+    public void What_the_statement_says_wins_over_a_rate()
+    {
+        var parsed = new RevolutCsvParser().Parse(RevolutSample).ToList();
+        var dollars = parsed.Where(t => t.Currency == "USD").ToList();
+        Assert.Equal([(-18.40m, "EUR"), (4.60m, "EUR")], dollars.Select(t => t.BankValue!.Value));
+        Assert.All(parsed.Where(t => t.Currency == "EUR"), t => Assert.Null(t.BankValue));
+
+        using var w = TestWorkspace.With([.. parsed]);
+        w.UseRates(Rates());
+        var id = w.Rows.Single(r => r.Tx.Amount == -20m && r.Tx.Currency == "USD").Id;
+        w.SetCategory([id], TestWorkspace.Supermarket);
+        Assert.Equal(new Conversion("EUR", -18.40m, null), w.RowsAs(false).Single(r => r.Id == id).Converted);
+        // In the store too, so another PC has it.
+        Assert.Equal((-18.40m, "EUR"), w.Transaction(id)!.BankValue);
+    }
+
+    [Theory]
+    [InlineData("\"Jan 8, 2026\",Amazon,Shopping,-$20.00 (-€18.40),$30.00 (€27.60)", -18.40)]
+    [InlineData("\"Jan 8, 2026\",Dinner 2 (€7.00),Shopping,-$20.00 (-€18.40),$30.00 (€27.60)", -18.40)]
+    [InlineData("\"Jan 8, 2026\",Amazon,Shopping,-$20.00,$30.00", null)]
+    public void Rows_from_before_have_it_in_the_banks_own_line(string line, double? value) =>
+        Assert.Equal((decimal?)value, RevolutCsvParser.ValueIn(line, -20m, "USD")?.Item1);
+
+    [Fact]
+    public void Two_amount_columns_are_told_apart()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            System.IO.File.WriteAllText(path, """
+                Consolidated statement
+                Current Accounts Transaction Statements
+                "Personal Account (USD)",,,,,,,
+                Date,Description,Category,"Money in/out","Money in/out",Balance,"Tax withheld","Tax withheld","Other taxes","Other taxes",Fees,Fees
+                "Jan 8, 2026",Amazon,Shopping,-€18.40,-$20.00,$30.00,,,,,,
+                "Jan 9, 2026",Refund,Shopping,€4.60,$5.00,$35.00,,,,,,
+                "Personal Account (EUR)",,,,,,,
+                Date,Description,Category,"Money in/out",Balance,"Tax withheld","Other taxes",Fees
+                "Jan 8, 2026",Shop,Shopping,-€3.00,€7.00,,,
+                """);
+            var rows = new RevolutCsvParser().Parse(path).ToList();
+            Assert.Equal([(-20m, "USD", 30m, (-18.40m, "EUR")), (5m, "USD", 35m, (4.60m, "EUR"))], rows.Take(2).Select(t => (t.Amount, t.Currency, t.BalanceAfter!.Value, t.BankValue!.Value)));
+            Assert.Equal((-3m, "EUR", 7m, null), (rows[2].Amount, rows[2].Currency, rows[2].BalanceAfter, rows[2].BankValue));
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Transfers_stay_in_their_own_currency()
+    {
+        // The two sides are of days with different rates, and still cancel out.
+        using var w = With(On(8, -48m, "MOVE", "USD"), On(9, 48m, "MOVE", "USD", "Account B"));
+        w.SetCategory(["r5", "r6"], Transfer);
+        w.UseRates(Rates());
+        Assert.All(w.RowsAs(false).Where(r => r.IsTransfer), r => Assert.Null(r.Converted));
+        Assert.Equal(-61m, MonthSummary.For(w, January).Spending);
+        Assert.Empty(MonthSummary.For(w, January).OtherCurrency);
+    }
+
+    [Fact]
+    public void The_lines_of_a_split_payment_add_up_to_what_all_of_it_comes_to()
+    {
+        using var w = With(On(9, -10m, "SPLIT", "USD"));
+        w.Split(w.Row(5), [new(TestWorkspace.Supermarket, Tags.Private, -3.33m), new(TestWorkspace.Takeaway, Tags.Private, -3.33m), new(TestWorkspace.Restaurant, Tags.Private, -3.34m)]);
+        w.UseRates(Rates());
+        var parts = w.RowsAs(false).Single(r => r.Id == "r5").Parts;
+        Assert.Equal(-8.33m, parts.Sum(p => p.Amount));
+        Assert.Equal([-3.33m, -3.33m, -3.34m], parts.Select(p => p.Original));
+    }
+
+    [Fact]
+    public void A_shared_cost_is_converted_and_then_divided()
+    {
+        using var w = With();
+        w.SharesCosts = true;
+        w.SetCategoryAndTag(["r2"], TestWorkspace.Supermarket, Tags.Shared);
+        w.StartSharing("Anna", new Ratio(1, 4));
+        w.UseRates(Rates());
+        var part = w.RowsAs(true).Single(r => r.Id == "r2").Parts[0];
+        Assert.Equal((-5m, -20m, -24m, "EUR"), (part.Amount, part.Whole, part.Original, part.Currency));
+        Assert.Equal(-46m, MonthSummary.For(w, January, mine: true).Spending);
+    }
+
+    [Fact]
+    public void An_event_counts_it_too()
+    {
+        using var w = With();
+        var id = w.AddEvent("Trip").Id;
+        w.SetEvent(["r1", "r2"], id);
+        Assert.Equal((20m, 1), (EventSummary.For(w, id)!.Total, EventSummary.For(w, id)!.OtherCurrency.Count));
+        w.UseRates(Rates());
+        var trip = EventSummary.For(w, id)!;
+        Assert.Equal((40m, 0), (trip.Total, trip.OtherCurrency.Count));
+        Assert.Equal((-20m, "EUR", -24m, true), (trip.Payments[1].Amount, trip.Payments[1].Currency, trip.Payments[1].Original, trip.Payments[1].IsConverted));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_report_has_both_amounts(bool hasRatio)
+    {
+        using var w = With();
+        if (hasRatio)
+        {
+            w.SharesCosts = true;
+            w.StartSharing("Anna", Ratio.Half);
+        }
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xlsx");
+        List<string> Headers()
+        {
+            MonthExport.Write(path, w.RowsAs(false), w.Tree, January, w.Events, w.Sharing);
+            using var book = new XLWorkbook(path);
+            return book.Worksheet("Transactions").Row(1).CellsUsed().Select(c => c.GetString()).ToList();
+        }
+        try
+        {
+            var usual = Headers();
+            Assert.DoesNotContain("Original amount", usual);
+            w.UseRates(Rates());
+            Assert.Equal([.. usual, "Original amount", "Original currency"], Headers());
+            using var book = new XLWorkbook(path);
+            var row = book.Worksheet("Transactions").RowsUsed().Single(r => r.Cell(usual.Count + 2).GetString() == "USD");
+            Assert.Equal((-20m, "EUR", -24m), (row.Cell(7).GetValue<decimal>(), row.Cell(8).GetString(), row.Cell(usual.Count + 1).GetValue<decimal>()));
+        }
+        finally
+        {
+            System.IO.File.Delete(path);
+        }
+    }
+}

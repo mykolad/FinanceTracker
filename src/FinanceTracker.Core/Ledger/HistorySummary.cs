@@ -78,7 +78,7 @@ public sealed record AccountLine(string Account, string Currency, int Transactio
 
 /// <summary>
 /// Many months together. What counts is the same as in <see cref="MonthSummary"/>: no transfers, and
-/// nothing uncategorized or in another currency, which are counted apart.
+/// nothing uncategorized or in another currency without a rate to convert it at, which are counted apart.
 /// </summary>
 public sealed class HistorySummary
 {
@@ -105,6 +105,9 @@ public sealed class HistorySummary
     public required IReadOnlyList<LedgerRow> Uncategorized { get; init; }
     public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }
 
+    /// <summary>In another currency and counted all the same.</summary>
+    public required IReadOnlyList<LedgerRow> Converted { get; init; }
+
     /// <summary>Whether a period is a year rather than a month.</summary>
     public required bool IsByYear { get; init; }
 
@@ -127,7 +130,7 @@ public sealed class HistorySummary
     /// <summary>The accounts with transactions in a period, those in the base currency first and then by how much moved.</summary>
     public IReadOnlyList<AccountLine> Accounts(HistoryPeriod? period, string baseCurrency) =>
         // Of a split row only the lines that are in an event are left out.
-        RowsIn(period).Where(r => r.Added is null).Select(r => (r.Tx, Amount: !IsWithoutEvents || r.IsPayingBack ? r.Tx.Amount : r.Parts.Where(p => p.EventId is null).Sum(p => p.Whole), IsIn: !IsWithoutEvents || r.IsPayingBack || r.Parts.Any(p => p.EventId is null)))
+        RowsIn(period).Where(r => r.Added is null).Select(r => (r.Tx, Amount: !IsWithoutEvents || r.IsPayingBack ? r.Tx.Amount : r.Parts.Where(p => p.EventId is null).Sum(p => p.Original), IsIn: !IsWithoutEvents || r.IsPayingBack || r.Parts.Any(p => p.EventId is null)))
             .Where(r => r.IsIn).GroupBy(r => (r.Tx.Account, r.Tx.Currency)).Select(g => new AccountLine(g.Key.Account, g.Key.Currency, g.Count(),
                 g.Where(r => r.Amount > 0).Sum(r => r.Amount), g.Where(r => r.Amount < 0).Sum(r => r.Amount)))
             .OrderBy(a => a.Currency != baseCurrency).ThenBy(a => a.Currency, StringComparer.Ordinal).ThenByDescending(a => a.In - a.Out).ThenBy(a => a.Account, StringComparer.Ordinal).ToList();
@@ -176,13 +179,14 @@ public sealed class HistorySummary
             Events = EventShare.Of(all),
             IsWithoutEvents = leaveOutEvents,
             Rows = rows,
-            Uncategorized = rows.Where(r => r.Tx.Currency == currency && r.Parts.Any(p => p.CategoryId is null)).ToList(),
-            OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
+            Uncategorized = rows.Where(r => r.Currency == currency && r.Parts.Any(p => p.CategoryId is null)).ToList(),
+            OtherCurrency = rows.Where(r => r.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
+            Converted = rows.Where(r => r.Converted is not null && r.Parts.Any(p => p.CategoryId is not null)).ToList(),
         };
     }
 
     private static List<LedgerPart> Counted(IEnumerable<LedgerRow> rows, string currency, string? tag) =>
-        rows.Where(r => r.Tx.Currency == currency).SelectMany(r => r.Parts).Where(p => p.CategoryId is not null && (tag is null || p.Tag == tag)).ToList();
+        rows.Where(r => r.Currency == currency).SelectMany(r => r.Parts).Where(p => p.CategoryId is not null && (tag is null || p.Tag == tag)).ToList();
 
     private static decimal Section(IEnumerable<LedgerPart> parts, string section) => parts.Where(p => p.SectionId == section).Sum(p => p.Amount);
 

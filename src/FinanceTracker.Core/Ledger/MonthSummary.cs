@@ -17,8 +17,8 @@ public sealed record SpendingLine(string Id, string Name, decimal Shared, decima
 
 /// <summary>
 /// One month's figures. Transfers are left out of everything. So are rows nobody has categorised and
-/// rows in another currency: adding either would make a total that looks right and isn't, so they are
-/// counted and shown instead.
+/// rows in another currency that there is no exchange rate for: adding either would make a total that looks
+/// right and isn't, so they are counted and shown instead.
 /// </summary>
 public sealed class MonthSummary
 {
@@ -55,7 +55,11 @@ public sealed class MonthSummary
 
     public required decimal PocketTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
+    /// <summary>In another currency and without a rate to convert them at, so in no total.</summary>
     public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }
+
+    /// <summary>In another currency and counted all the same.</summary>
+    public required IReadOnlyList<LedgerRow> Converted { get; init; }
     public required IReadOnlyList<LedgerRow> LostCategory { get; init; }
     /// <summary>What the partner paid and the user typed in. It counts too, and is in no statement.</summary>
     public required IReadOnlyList<LedgerRow> Added { get; init; }
@@ -73,7 +77,7 @@ public sealed class MonthSummary
         IReadOnlyList<AcceptedDifferenceIn>? differences = null, string? tag = null, bool leaveOutEvents = false, bool mine = false)
     {
         var rows = allRows.Where(r => r.Month == month).ToList();
-        var counted = rows.Where(r => r.Tx.Currency == currency).ToList();
+        var counted = rows.Where(r => r.Currency == currency).ToList();
         var all = counted.SelectMany(r => r.Parts).ToList();
         var parts = leaveOutEvents ? all.Where(p => p.EventId is null).ToList() : all;
         decimal Section(string id) => parts.Where(p => p.SectionId == id).Sum(p => p.Amount);
@@ -94,9 +98,10 @@ public sealed class MonthSummary
             Spending = Section(CategoryTree.Spending),
             Investments = Section(CategoryTree.Investments),
             SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending && (tag is null || p.Tag == tag)).ToList()),
-            PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
+            PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer && p.Converted is null).Sum(p => p.Amount),
             OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
-            OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
+            OtherCurrency = rows.Where(r => r.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
+            Converted = rows.Where(r => r.Converted is not null && r.Parts.Any(p => p.CategoryId is not null)).ToList(),
             LostCategory = rows.Where(r => r.LostCategory && !r.IsPayingBack).ToList(),
             Uncategorized = open.Select(p => p.Row).Distinct().ToList(),
             UncategorizedAmount = open.Sum(p => Math.Abs(p.Whole)),

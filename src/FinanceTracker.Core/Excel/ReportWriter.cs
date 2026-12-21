@@ -86,7 +86,11 @@ public sealed class ReportWriter
     public const string YourShare = "your share", WholeCost = "whole cost";
 
     private readonly string? _countedAs;
-    private int LastColumn => _countedAs is null ? ColEvent : ColWhole;
+
+    // Whether amounts were converted from another currency. Then what the bank has is in two more columns, after all others.
+    private bool _hasOriginals;
+    private int ColOriginal => (_countedAs is null ? ColEvent : ColWhole) + 1;
+    private int LastColumn => _hasOriginals ? ColOriginal + 1 : ColOriginal - 1;
 
     /// <param name="countedAs">What shared costs are counted as, where the user set a ratio: <see cref="YourShare"/> or <see cref="WholeCost"/>.</param>
     public ReportWriter(CategoriesConfig tree, IEnumerable<string> tags, bool isFromApp = false, string? countedAs = null)
@@ -99,6 +103,7 @@ public sealed class ReportWriter
 
     public void Write(string path, IReadOnlyList<Transaction> transactions)
     {
+        _hasOriginals = transactions.Any(t => t.OriginalAmount is not null);
         var sectionOf = _tree.SectionOfCategory;
         var main = new List<Transaction>();
         var transfers = new List<Transaction>();
@@ -213,6 +218,7 @@ public sealed class ReportWriter
             "Amount", "Currency", "Category path", "Section", "Category", "Subcategory",
             "Tag", "Transfer", "Rule", "Tag rule", "Notes", "Event",
             .. _countedAs is null ? Array.Empty<string>() : ["Ratio", "Whole amount"],
+            .. _hasOriginals ? ["Original amount", "Original currency"] : Array.Empty<string>(),
         ];
 
         for (var i = 0; i < headers.Length; i++)
@@ -266,6 +272,11 @@ public sealed class ReportWriter
                 ws.Cell(row, ColRatio).Value = tx.Ratio;
                 if (tx.Ratio != "" || (_countedAs == YourShare && tx.RatioIfShared != ""))
                     ws.Cell(row, ColWhole).Value = tx.WholeAmount ?? tx.Amount;
+            }
+            if (tx.OriginalAmount is { } original)
+            {
+                ws.Cell(row, ColOriginal).Value = original;
+                ws.Cell(row, ColOriginal + 1).Value = tx.OriginalCurrency;
             }
             row++;
         }
@@ -323,6 +334,12 @@ public sealed class ReportWriter
             ws.Column(ColRatio).Width = 8;
             ws.Column(ColWhole).Width = 14;
             ws.Column(ColWhole).Style.NumberFormat.Format = MoneyFormat;
+        }
+        if (_hasOriginals)
+        {
+            ws.Column(ColOriginal).Width = 15;
+            ws.Column(ColOriginal).Style.NumberFormat.Format = MoneyFormat;
+            ws.Column(ColOriginal + 1).Width = 16;
         }
         ws.Columns(ColDate, ColBank).AdjustToContents();
 

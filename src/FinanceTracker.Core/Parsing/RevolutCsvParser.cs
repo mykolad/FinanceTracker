@@ -41,6 +41,8 @@ public sealed partial class RevolutCsvParser : IStatementParser
         var account = "";
         var currency = "EUR";
         var inTable = false;
+        // The last "Money in/out" column: with another currency there can be two, one of them in euros.
+        var amountAt = 3;
         var inBalanceTable = false;
         var summaryAccount = "";
         var numbers = new Dictionary<string, string>();
@@ -99,6 +101,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
             if (c0 == "Date" && row.At(1) == "Description")
             {
                 inTable = true;
+                amountAt = Math.Max(3, Array.FindLastIndex(row, c => c == "Money in/out"));
                 continue;
             }
 
@@ -118,10 +121,11 @@ public sealed partial class RevolutCsvParser : IStatementParser
                 continue;
             }
 
-            var amount = ParseMoney(row.At(3));
+            var ownAt = amountAt > 3 && CurrencyOf(row.At(3)) == currency ? 3 : amountAt;
+            var amount = ParseMoney(row.At(ownAt));
             if (amount is null)
             {
-                problems.Add(new RowProblem(record.Line, "amount", row.At(3), record.Raw, "Expected an amount like -€12.40."));
+                problems.Add(new RowProblem(record.Line, "amount", row.At(ownAt), record.Raw, "Expected an amount like -€12.40."));
                 continue;
             }
 
@@ -137,7 +141,8 @@ public sealed partial class RevolutCsvParser : IStatementParser
                 Currency = currency,
                 BankCategory = row.At(2),
                 Reference = "",
-                BalanceAfter = ParseMoney(row.At(4)),
+                BalanceAfter = ParseMoney(row.At(amountAt + 1)),
+                BankValue = amountAt > 3 ? ValueOf(row.At(ownAt == 3 ? amountAt : 3), amount.Value, currency) : ValueIn(row.At(3), amount.Value, currency),
                 SourceFile = sourceFile,
                 SourceLine = record.Line,
                 RawLine = record.Raw,
@@ -259,6 +264,17 @@ public sealed partial class RevolutCsvParser : IStatementParser
             balances[summaryAccount] = (known.Opening, ParseMoney(row.At(3)));
     }
 
+    /// <summary>What an amount is worth in another currency, from the brackets after it: "-$20.00 (-€18.40)".</summary>
+    /// <param name="text">The amount, or the whole line of a row. A description can have brackets too, so the ones after this amount are taken.</param>
+    internal static (decimal, string)? ValueIn(string text, decimal amount, string currency) =>
+        InBrackets().Matches(text).FirstOrDefault(m => ParseMoney(m.Groups[1].Value) == Math.Abs(amount)) is { } found ? ValueOf(found.Groups[2].Value, amount, currency) : null;
+
+    // Always in the same direction: nothing is gained in one currency and lost in another.
+    private static (decimal, string)? ValueOf(string text, decimal amount, string currency) =>
+        CurrencyOf(text) is { } of && of != currency && ParseMoney(text) is { } value ? (Math.Abs(value) * (amount < 0 ? -1 : 1), of) : null;
+
+    private static string? CurrencyOf(string text) => text.Contains('€') ? "EUR" : text.Contains('£') ? "GBP" : text.Contains('$') ? "USD" : null;
+
     private static bool TryParseDate(string value, out DateOnly date) =>
         DateOnly.TryParseExact(value, "MMM d, yyyy", CultureInfo.InvariantCulture,
             DateTimeStyles.None, out date);
@@ -283,6 +299,9 @@ public sealed partial class RevolutCsvParser : IStatementParser
 
         return match.Groups[1].Value == "-" ? -amount : amount;
     }
+
+    [GeneratedRegex(@"([\d,]+\.?\d*)\s*\((-?\s*[€$£]\s*[\d,]+\.?\d*)\)")]
+    private static partial Regex InBrackets();
 
     [GeneratedRegex(@"^(.+?)\s*\(([A-Z]{3})\)$")]
     private static partial Regex AccountHeading();

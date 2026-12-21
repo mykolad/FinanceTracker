@@ -128,7 +128,7 @@ internal static class ExportDialog
             return false;
         }
 
-        Tell($"Exported {month.Label}", path, !sharing.HasRatio ? "" : mine ? " Shared costs are counted as your share." : " Shared costs are counted in full.");
+        Tell($"Exported {month.Label}", path, (!sharing.HasRatio ? "" : mine ? " Shared costs are counted as your share." : " Shared costs are counted in full.") + (rows.Any(r => r.Month == month && r.Converted is not null) ? " Amounts in other currencies are converted, with the original next to them." : ""));
         return true;
     }
 

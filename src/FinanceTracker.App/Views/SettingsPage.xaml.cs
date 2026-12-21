@@ -77,6 +77,7 @@ public sealed partial class SettingsPage : Page
         SharesSwitch.IsOn = Data.SharesCosts;
         OnSharesToggled(this, new RoutedEventArgs());
         ShowInvesting();
+        RatesText.Text = RatesDialog.Status();
         ShowQuestions();
         ShowSentences();
         OwnNameBox.Text = Data.OwnName ?? "";
@@ -298,6 +299,12 @@ public sealed partial class SettingsPage : Page
     {
         await InvestingGoals.AskOutsideAsync();
         ShowInvesting();
+    }
+
+    private async void OnRates(object sender, RoutedEventArgs e)
+    {
+        await RatesDialog.ShowAsync();
+        RatesText.Text = RatesDialog.Status();
     }
 
     private static List<Question> TurnedOff => Question.All.Where(q => !Data.IsAsked(q.Key)).ToList();
