@@ -382,6 +382,10 @@ total.
 **SEB** — flat semicolon CSV, `dd.MM.yyyy`, comma decimals, sign lives in a
 separate `D/C` column. One file may hold several accounts.
 
+**SEB, credit card** — the same columns, so the same parser. The account is the card's number with most of it hidden
+(`Transaction.IsCard`), and one file has every card of the agreement. Money back is a debit with a minus, so the amount keeps its
+sign. The description holds the price and the town, which `Shop` takes off the merchant's name. The repayment isn't in the file.
+
 **LHV** — CSV or XML. The customer chooses the CSV's language and both separators, so
 `LhvCsvParser` goes by the 16 documented columns and LHV's own account number, never by a
 header text.
@@ -432,6 +436,13 @@ transfer without a rule (`OwnAccounts`, `RowSource.OwnAccount`), after the user'
 a move to savings can be an investment. Its other side, in a statement that names nobody, is
 filed along only when a single row can be it. An unknown number proves nothing: some banks
 send money on through an account of their own.
+
+**A credit card's repayment is proven by its amount, never by the wording** (`CreditCards`). Once the card's statement is imported its
+payments are the spending, and the repayment would count them again. The bank takes a calendar month's total over all cards, fees
+included, early in the next month, so a repayment that is exactly that is a transfer, and beats the rules, which were written for
+a card without a statement. It never pairs: its other side is the payments themselves (`LedgerRow.RepaysCard`). One that doesn't
+add up stays open. What the user filed as spending by hand stays too, and Summary says it counts twice. Money put on Revolut with
+the card is a transfer only when the same amount came in there by card (`TopUps`), as it can be a friend's account.
 
 **Only `Transfer` rows are eligible to pair, and that restriction is load-bearing:**
 a single month can hold two unrelated payments of the same round amount (e.g. a

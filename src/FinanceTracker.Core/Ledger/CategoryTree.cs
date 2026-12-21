@@ -37,6 +37,7 @@ public sealed class CategoryTree
 
     /// <summary>The seeded subcategories the app itself refers to.</summary>
     public static readonly string OwnAccounts = SeedId("Transfers", "Transfer", "Between own accounts");
+    public static readonly string CardPayment = SeedId("Transfers", "Transfer", "Credit card payment");
     public static readonly string PocketTransfer = SeedId("Transfers", "Transfer", "Pocket transfer");
 
     private readonly Dictionary<string, CategoryNode> _nodes;

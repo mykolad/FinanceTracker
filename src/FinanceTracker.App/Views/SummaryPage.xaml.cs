@@ -658,6 +658,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency));
         if (s.OneSidedTransfers.Count > 0)
             yield return new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 one-sided transfer" : $"{s.OneSidedTransfers.Count:N0} one-sided transfers", false, Ids(s.OneSidedTransfers));
+        if (s.CardCountedTwice.Count > 0)
+            yield return new SanityCheck(s.CardCountedTwice.Count == 1 ? "1 credit card repayment is in your spending, and so are the card's own payments"
+                : $"{s.CardCountedTwice.Count:N0} credit card repayments are in your spending, and so are the card's own payments", false, Ids(s.CardCountedTwice));
         if (s.UntaggedSpending.Count > 0 && Data.SharesCosts)
             yield return new SanityCheck($"{Ui.Rows(s.UntaggedSpending.Count)} of spending neither Shared nor Private", false, Ids(s.UntaggedSpending));
         foreach (var d in s.AcceptedDifferences)

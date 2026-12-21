@@ -55,6 +55,8 @@ public sealed class MonthSummary
 
     public required decimal PocketTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
+    /// <summary>Repayments of a credit card filed as spending although the card's own payments count too.</summary>
+    public required IReadOnlyList<LedgerRow> CardCountedTwice { get; init; }
     public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }
     public required IReadOnlyList<LedgerRow> LostCategory { get; init; }
     /// <summary>What the partner paid and the user typed in. It counts too, and is in no statement.</summary>
@@ -96,6 +98,7 @@ public sealed class MonthSummary
             SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending && (tag is null || p.Tag == tag)).ToList()),
             PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
             OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
+            CardCountedTwice = counted.Where(r => r.CountsCardTwice).ToList(),
             OtherCurrency = rows.Where(r => r.Tx.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
             LostCategory = rows.Where(r => r.LostCategory && !r.IsPayingBack).ToList(),
             Uncategorized = open.Select(p => p.Row).Distinct().ToList(),

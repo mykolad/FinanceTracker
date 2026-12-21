@@ -1,14 +1,15 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using FinanceTracker.Models;
 
 namespace FinanceTracker.Parsing;
 
 /// <summary>
-/// Parses a SEB "kontovv" account statement export.
+/// Parses a SEB "kontovv" account statement export, and that of a credit card, which has the same columns.
 /// Semicolon-delimited, dd.MM.yyyy dates, comma decimal separator, and a
 /// separate D/C column that carries the sign.
 /// </summary>
-public sealed class SebCsvParser : IStatementParser
+public sealed partial class SebCsvParser : IStatementParser
 {
     /// <summary>SEB writes "1 234,56": comma decimal, space thousands. Spelled out
     /// rather than taken from a culture, so the tool does not depend on the
@@ -22,9 +23,9 @@ public sealed class SebCsvParser : IStatementParser
     internal const string Name = "SEB";
 
     public string Bank => Name;
-    public string Statement => "Account statement";
-    public string FileToExport => "Account statement from the internet bank";
-    public string Covers => "One or more accounts in one file";
+    public string Statement => "Account or credit card statement";
+    public string FileToExport => "Account or credit card statement from the internet bank";
+    public string Covers => "One or more accounts or cards in one file";
 
     public bool CanParse(string path)
     {
@@ -88,16 +89,18 @@ public sealed class SebCsvParser : IStatementParser
                 problems.Add(new RowProblem(row.Line, "debit/credit mark", row.At(iDc), row.Raw, "Expected D or C."));
                 continue;
             }
-            var signed = dc == "D" ? -Math.Abs(amount) : Math.Abs(amount);
+            // Money back on a card is a debit with a minus.
+            var signed = dc == "D" ? -amount : amount;
 
             var description = row.At(iDescription);
-            var counterparty = row.At(iName);
+            var isCard = IsCardNumber(row.At(iAccount));
+            var counterparty = isCard ? Shop(row.At(iName)) : row.At(iName);
 
             transactions.Add(new Transaction
             {
                 Date = date,
                 Bank = Bank,
-                Account = AccountNumber.Label(Bank, row.At(iAccount)),
+                Account = isCard ? AccountNumber.Label($"{Bank} card", row.At(iAccount)) : AccountNumber.Label(Bank, row.At(iAccount)),
                 AccountIban = AccountNumber.Iban(row.At(iAccount)),
                 CounterpartyIban = AccountNumber.Iban(row.At(iOther)),
                 Description = string.IsNullOrWhiteSpace(description) ? counterparty : description,
@@ -114,6 +117,26 @@ public sealed class SebCsvParser : IStatementParser
         // SEB exports carry no balances, so there is nothing to check the rows against.
         return new StatementParseResult(transactions, problems, []);
     }
+
+    /// <summary>Whether a line is from a credit card's statement, which has the card's number with most of it hidden.</summary>
+    public static bool IsCard(string raw) => IsCardNumber(raw.TrimStart('\uFEFF', '"'));
+
+    private static bool IsCardNumber(string account) => account.StartsWith('*');
+
+    /// <summary>"(12.30 EUR) SHOP/TALLINN/EST" is the same shop at any price and in any town.</summary>
+    private static string Shop(string text)
+    {
+        if (CardPayment().Match(text) is not { Success: true } match)
+            return text;
+        var name = match.Groups["name"].Value;
+        return (PlaceAtEnd().Match(name) is { Success: true, Index: > 0 } place ? name[..place.Index] : name).Trim();
+    }
+
+    [GeneratedRegex(@"^\(-?[\d ., ]+ [A-Z]{3}\)\s*(?<name>\S.*)$")]
+    private static partial Regex CardPayment();
+
+    [GeneratedRegex(@"/[^/]*/[A-Z]{3}\s*$")]
+    private static partial Regex PlaceAtEnd();
 
     /// <summary>The account numbers in a line of the statement, which has its columns in a fixed order.</summary>
     /// <param name="account">The row's account and reference as stored. Where the line doesn't have them in their places, it is from

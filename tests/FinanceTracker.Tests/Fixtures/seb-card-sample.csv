@@ -1,0 +1,7 @@
+Account;Document No.;Date;Beneficiary's account;"Beneficiary's name";BIC/SWIFT;Type;(D/C);Amount;Reference no.;Archive ID;"Description";Commission fee;Currency;ID code/Registry code 
+"**** **** **00 0001";"9000000001";"28.01.2026";"";"Kaardi..**0001 hooldustasu kuus (01/2026)/";"";"";"d";2,00;"";"9000000001";"Kaardi..**0001 hooldustasu kuus (01/2026)/";0;"EUR";
+"**** **** **00 0002";"9000000002";"05.01.2026";"";"(1234.50 EUR) QUIBBLE TOURS/Tallinn/EST";"";"";"d";1234,50;"";"9000000002";"(1234.50 EUR) QUIBBLE TOURS/Tallinn/EST";0;"EUR";
+"**** **** **00 0002";"9000000003";"12.01.2026";"";"(50.00 EUR) Revolut**0000*/Dublin/IRL";"";"";"d";50,00;"";"9000000003";"(50.00 EUR) Revolut**0000*/Dublin/IRL";0;"EUR";
+"**** **** **00 0002";"9000000004";"12.01.2026";"";"(50.00 EUR) Revolut**0000*/Dublin/IRL";"";"";"d";50,00;"";"9000000004";"(50.00 EUR) Revolut**0000*/Dublin/IRL";0;"EUR";
+"**** **** **00 0002";"9000000005";"20.01.2026";"";"(1234.50 EUR) QUIBBLE TOURS/Tallinn/EST";"";"";"d";-1234,50;"";"9000000005";"(1234.50 EUR) QUIBBLE TOURS/Tallinn/EST";0;"EUR";
+"**** **** **00 0002";"9000000006";"21.01.2026";"";"(20.00 EUR) RIMI/SM SAMPLE RIMI/SAMPLETOWN   /EST";"";"";"d";20,00;"";"9000000006";"(20.00 EUR) RIMI/SM SAMPLE RIMI/SAMPLETOWN   /EST";0;"EUR";

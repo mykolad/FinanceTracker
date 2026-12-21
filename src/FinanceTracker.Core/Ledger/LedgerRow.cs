@@ -180,7 +180,13 @@ public sealed class LedgerRow
     /// <summary>"T004", when both sides of the transfer are known.</summary>
     public string? PairId { get; internal set; }
     public LedgerRow? OtherSide { get; internal set; }
-    public bool IsOneSided => IsTransfer && OtherSide is null;
+    public bool IsOneSided => IsTransfer && OtherSide is null && RepaysCard is null;
+
+    /// <summary>The month whose credit card payments this pays for, when they were imported too. They are the other side.</summary>
+    public YearMonth? RepaysCard { get; internal set; }
+
+    /// <summary>It pays for a card and is spending all the same, and so are the card's own payments.</summary>
+    public bool CountsCardTwice => RepaysCard is not null && Parts.Any(p => p.SectionId == CategoryTree.Spending);
 
     /// <summary>Why this looks like a transfer nobody has confirmed, or null.</summary>
     public string? LikelyTransfer { get; internal set; }

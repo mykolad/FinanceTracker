@@ -58,6 +58,9 @@ public sealed class Transaction
     /// <summary>From an XML statement. A bank's XML and CSV can tell the same payment differently.</summary>
     public bool IsXml => RawLine.StartsWith('<');
 
+    /// <summary>From a credit card's own statement.</summary>
+    public bool IsCard => Bank == Parsing.SebCsvParser.Name && Parsing.SebCsvParser.IsCard(RawLine);
+
     // Filled in by the Categorizer.
     public string Category { get; set; } = "";
     public string Subcategory { get; set; } = "";

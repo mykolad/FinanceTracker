@@ -260,7 +260,7 @@ The tool warns on startup if a rule assigns a category that
 
 ## How the two formats are handled
 
-**SEB** — semicolon-delimited, `dd.MM.yyyy`, comma decimals, and a separate `D/C`
+**SEB** — accounts and credit cards. Semicolon-delimited, `dd.MM.yyyy`, comma decimals, and a separate `D/C`
 column that carries the sign. One file can hold several accounts.
 
 **Revolut** — not a flat table but a report:
@@ -356,15 +356,20 @@ Two kinds of rows land there:
 
 - **No rule matched.** The console lists the biggest ones after each run.
 - **A rule sent them there on purpose.** `Credit card repayment (assign manually)`
-  is the example: the card's own spending is not in these exports, so filing the
-  repayment as a `Transfer` would make that spending vanish. It is left for you to
-  split or categorise by hand.
+  is the example: without the card's own statement its spending is not in these
+  exports, so filing the repayment as a `Transfer` would make that spending vanish.
+  It is left for you to split or categorise by hand.
 
 That rule has to exist rather than just be absent — SEB describes card repayments
 as `Krediitkaardi leping …/põhiosa/…`, so with no rule they would fall through to
 the `/põhiosa/` rule and be filed as `Financial / Loan principal`. It must stay
-above the loan rules. (`Transfer / Credit card payment` is still in the category
-tree if you do import the card statement and want to net the two off.)
+above the loan rules.
+
+Put the card's own statement (SEB) into `input/` as well and its payments become the
+spending. The repayment is then filed as `Transfer / Credit card payment`, whatever
+the rules say, when it is exactly what the card's payments of the month before add up
+to. When it isn't, such as with a statement that starts halfway, it stays for you to
+file and the console says so.
 
 A handful of rows typically end up uncategorised: the card repayment, the odd
 `Private transfer` or own-name payment that needs a human decision, and a few

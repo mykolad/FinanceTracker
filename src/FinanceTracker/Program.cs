@@ -152,6 +152,29 @@ var ordered = transactions.OrderBy(t => t.Date).ThenBy(t => t.Bank).ThenBy(t => 
 var outputPath = GetOption("--output") ?? DefaultOutputPath();
 categorizer.Apply(ordered);
 
+// A credit card whose own statement is here too: its payments are the spending, so the repayment that is exactly their total, and
+// what was put on Revolut with it, are transfers. The repayment beats the rules, which are for a card without a statement.
+var repaid = new HashSet<Transaction>();
+if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var transferKinds))
+{
+    var repayments = CreditCards.Repayments(ordered);
+    var name = new[] { "Credit card payment", "Between own accounts" }.FirstOrDefault(transferKinds.Contains);
+    foreach (var tx in name is null ? [] : repayments.Where(r => r.IsProven).Select(r => r.Payment))
+    {
+        (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, name!, "Credit card repayment");
+        repaid.Add(tx);
+    }
+    if (transferKinds.Contains("Between own accounts"))
+    {
+        // Coming in, a rule for Apple would take "Apple Pay top-up" for money back from there.
+        foreach (var tx in CreditCards.TopUps(ordered).SelectMany(p => new[] { p.Card, p.Arrived })
+                     .Where(t => t.HasMatchedRule ? t.Amount > 0 && categoriesConfig.SectionOfCategory.GetValueOrDefault(t.Category) == Categorizer.SpendingSection : t.Category == Categorizer.UncategorizedCategory))
+            (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Top-up by card");
+    }
+    foreach (var open in repayments.Where(r => !repaid.Contains(r.Payment)))
+        Console.WriteLine($"  !  The credit card repayment of {open.Payment.Date:yyyy-MM-dd} isn't what the card's payments of {open.Month} add up to. File it by hand, or both count.");
+}
+
 // A payment to an account whose own statement is here too stayed with the user: the bank names the account. Rules come first.
 var own = new OwnAccounts(ordered);
 if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var kinds) && kinds.Contains("Between own accounts"))
@@ -173,7 +196,7 @@ new Tagger(tagsConfig.Rules, tagsConfig.DefaultTag).Apply(ordered);
 
 // Pair the two legs of each internal transfer. Runs last: it only considers rows
 // the Categorizer marked Internal.
-var transfers = new TransferMatcher(own: own).Match(ordered);
+var transfers = new TransferMatcher(own: own).Match(ordered, repaid);
 
 WarnAboutUnknownCategories(ordered, categoriesConfig);
 WarnAboutUnknownTags(ordered, tagsConfig);

@@ -38,6 +38,7 @@ public static class LedgerBuilder
         var rows = input.Transactions
             .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own))
             .ToList();
+        FileCards(rows, input);
         FileOtherSides(rows, input, own);
         // Before past choices: what the two pay each other says nothing about how else money from that name is filed.
         MarkPayingBack(rows, input);
@@ -128,6 +129,7 @@ public static class LedgerBuilder
             Repeats = row.Repeats,
             RepeatEnds = row.RepeatEnds,
             RepeatKind = row.RepeatKind,
+            RepaysCard = row.RepaysCard,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
@@ -272,6 +274,36 @@ public static class LedgerBuilder
         return (categoryId is null ? null : tree.DefaultTag(categoryId), null);
     }
 
+    /// <summary>
+    /// What goes to and from a credit card whose statement was imported. A repayment that is exactly what the card's payments add up
+    /// to beats the rules: they were written for a card whose own payments aren't there, and would count it all twice. What the
+    /// user said of the row stays, and Summary warns when that counts twice.
+    /// </summary>
+    private static void FileCards(List<LedgerRow> rows, LedgerInput input)
+    {
+        var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
+        bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || row.IsLeftOpen || row.IsSplit || (row.IsUserCategory && !row.IsTransfer);
+        var category = IsTransferLeaf(input.Tree, CategoryTree.CardPayment) ? CategoryTree.CardPayment : HasOwnAccounts(input.Tree) ? CategoryTree.OwnAccounts : null;
+        foreach (var repayment in CreditCards.Repayments(input.Transactions))
+        {
+            var row = rows[index[repayment.Payment]];
+            if (repayment.IsProven && category is not null && !row.IsTransfer && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
+                rows[index[repayment.Payment]] = row = AsTransfer(row, $"It is exactly what you paid with your credit card in {repayment.Month.Label}, and those payments are here themselves.", input, category);
+            // Filed by hand it can also be one that doesn't add up, and then some of it counts twice.
+            if (repayment.IsProven || !row.IsTransfer)
+                row.RepaysCard = repayment.Month;
+        }
+        if (!HasOwnAccounts(input.Tree))
+            return;
+        foreach (var (card, arrived) in CreditCards.TopUps(rows.Where(r => !IsRuledOut(r)).Select(r => r.Tx)))
+        {
+            foreach (var (leg, other) in new[] { (card, arrived), (arrived, card) })
+                // A rule for Apple would take "Apple Pay top-up" coming in for money back from there.
+                if (rows[index[leg]] is { Source: RowSource.None or RowSource.Suggested, RuleId: "" } or { Tx.Amount: > 0, SectionId: CategoryTree.Spending, IsUserCategory: false, IsReviewed: false })
+                    rows[index[leg]] = AsTransfer(rows[index[leg]], string.Create(CultureInfo.InvariantCulture, $"The same amount {(other == arrived ? "arrived in" : "left")} {other.Account} on {other.Date:d MMM}, by card."), input);
+        }
+    }
+
     private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
     {
         if (!HasOwnAccounts(input.Tree))
@@ -302,13 +334,15 @@ public static class LedgerBuilder
     }
 
     // The user can delete that category, or move it to another section, where it is no longer about transfers.
-    private static bool HasOwnAccounts(CategoryTree tree) => tree.Leaf(CategoryTree.OwnAccounts) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Transfers;
+    private static bool HasOwnAccounts(CategoryTree tree) => IsTransferLeaf(tree, CategoryTree.OwnAccounts);
 
-    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input, bool isFromOwnName = false)
+    private static bool IsTransferLeaf(CategoryTree tree, string id) => tree.Leaf(id) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Transfers;
+
+    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input, string? categoryId = null, bool isFromOwnName = false)
     {
         var filed = new LedgerRow
         {
-            Tx = row.Tx, CategoryId = CategoryTree.OwnAccounts, SectionId = CategoryTree.Transfers, Source = RowSource.OwnAccount, Reason = reason,
+            Tx = row.Tx, CategoryId = categoryId ?? CategoryTree.OwnAccounts, SectionId = CategoryTree.Transfers, Source = RowSource.OwnAccount, Reason = reason,
             DecidedAt = row.DecidedAt, IsReviewed = row.IsReviewed, Suggestion = row.Suggestion, Events = row.Events,
             IsFromOwnName = isFromOwnName,
         };
@@ -320,7 +354,7 @@ public static class LedgerBuilder
     // common in a month, and they would match each other.
     private static void PairTransfers(List<LedgerRow> rows, OwnAccounts own)
     {
-        var transfers = rows.Where(r => r.IsTransfer).ToDictionary(r => r.Tx);
+        var transfers = rows.Where(r => r.IsTransfer && r.RepaysCard is null).ToDictionary(r => r.Tx);
         var number = 0;
         foreach (var (left, right) in new TransferMatcher(own: own).Pair(transfers.Keys.ToList()).OrderBy(p => p.Out.Date))
         {

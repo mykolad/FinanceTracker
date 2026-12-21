@@ -33,7 +33,8 @@ public sealed class TransferMatcher
     /// <param name="own">The user's accounts by number, for statements that say which account is on the other side.</param>
     public TransferMatcher(int windowDays = 5, OwnAccounts? own = null) => (_windowDays, _own) = (windowDays, own ?? new OwnAccounts([]));
 
-    public MatchResult Match(IReadOnlyList<Transaction> transactions)
+    /// <param name="settled">Transfers known to have no other side in the data, such as a card's repayment.</param>
+    public MatchResult Match(IReadOnlyList<Transaction> transactions, IReadOnlySet<Transaction>? settled = null)
     {
         // Only internal transfers can pair. This restriction is load-bearing: in
         // the June data a €2,220.00 savings withdrawal would otherwise "match" an
@@ -45,7 +46,7 @@ public sealed class TransferMatcher
         foreach (var leg in legs)
             leg.Transfer = Unmatched;
 
-        var found = Pair(legs);
+        var found = Pair(settled is null ? legs : legs.Where(l => !settled.Contains(l)).ToList());
         for (var i = 0; i < found.Count; i++)
             found[i].Out.Transfer = found[i].In.Transfer = $"T{i + 1:D3}";
 
