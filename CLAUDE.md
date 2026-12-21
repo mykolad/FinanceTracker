@@ -157,6 +157,9 @@ to a folder with no note about encryption only after the user was asked (`SyncFo
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
 for the account. The database itself isn't encrypted. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
 
+**Changing the passphrase or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`). Somebody who forgot it
+chooses another, empty folder: all of the PC's data goes there, so nothing is lost while one PC still has it.
+
 **Another PC may run a newer version.** What this version doesn't know stays in the
 store untouched. A rule with a field, operator or condition it can't check is
 switched off rather than run without it (`AppRule.NeedsNewerApp`), since it would
