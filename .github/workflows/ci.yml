@@ -60,3 +60,48 @@ jobs:
       # The Store package takes its Windows App SDK parts differently, so it can break on its own.
       - name: Build the Store package
         run: dotnet build src/FinanceTracker.App --configuration Release -p:Platform=x64 -p:FinanceTrackerPackage=true
+
+  # Temporary: tries recovery in the real app. Removed before the pull request.
+  try-recovery:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet build src/FinanceTracker.App
+      - shell: pwsh
+        run: |
+          $exe = (Get-ChildItem src/FinanceTracker.App/bin -Recurse -Filter FinanceTracker.App.exe | Select-Object -First 1).FullName
+          $out = "$pwd\shots"; mkdir $out | Out-Null
+          function Show($folder) { Get-ChildItem $folder -Filter *.log -EA 0 | ForEach-Object { "--- $($_.FullName)"; Get-Content $_.FullName } }
+          "=== handled error"
+          $env:FINANCETRACKER_DATA_FOLDER = "$env:TEMP\ft1"
+          $env:FINANCETRACKER_CAPTURE = "wait 3000;throw;png $out\error.png;report;png $out\report.png;wait 500"
+          $p = Start-Process $exe -PassThru; Start-Sleep 15
+          "alive: $(-not $p.HasExited)"; Show $env:FINANCETRACKER_DATA_FOLDER
+          $p.CloseMainWindow() | Out-Null; Start-Sleep 5
+          "after closing, exited: $($p.HasExited) code $($p.ExitCode)"; Show $env:FINANCETRACKER_DATA_FOLDER
+          if (-not $p.HasExited) { $p.Kill() }
+          Remove-Item Env:FINANCETRACKER_DATA_FOLDER
+          "=== native crash after 65 seconds"
+          $env:FINANCETRACKER_CAPTURE = "wait 65000;crash"
+          $p = Start-Process $exe -PassThru
+          Remove-Item Env:FINANCETRACKER_CAPTURE
+          Start-Sleep 110
+          "first exited: $($p.HasExited) code $($p.ExitCode)"
+          "running now:"; Get-Process FinanceTracker.App, WerFault -EA 0 | Format-Table Id, Name, StartTime
+          Show "$env:LOCALAPPDATA\Offworld Budget"
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000} -MaxEvents 2 -EA 0 | Format-List TimeCreated, Message
+          Get-Process FinanceTracker.App -EA 0 | Stop-Process -Force; Start-Sleep 2
+          "=== next start"
+          $env:FINANCETRACKER_CAPTURE = "wait 2000;png $out\after.png;report;png $out\after-report.png;wait 500"
+          $p = Start-Process $exe -PassThru; Start-Sleep 15
+          Show "$env:LOCALAPPDATA\Offworld Budget"
+          Get-ChildItem "$env:LOCALAPPDATA\Offworld Budget", "$env:TEMP\ft1" -Filter capture-error.txt -EA 0 | Get-Content
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
