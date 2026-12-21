@@ -67,3 +67,37 @@ jobs:
       # The Store package takes its Windows App SDK parts differently, so it can break on its own.
       - name: Build the Store package
         run: dotnet build src/FinanceTracker.App --configuration Release -p:Platform=x64 -p:FinanceTrackerPackage=true
+
+  # Temporary: leaves a page right after typing in its search box, with and without the fix.
+  try-search:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - shell: pwsh
+        run: |
+          function Try-It($name) {
+            dotnet build src/FinanceTracker.App -v q | Select-String 'error'
+            $exe = (Get-ChildItem src/FinanceTracker.App/bin/Debug -Recurse -Filter FinanceTracker.App.exe | Select-Object -First 1).FullName
+            foreach ($page in 'review', 'rules', 'search') {
+              $data = (New-Item -ItemType Directory "$env:TEMP/$name-$page").FullName
+              $env:FINANCETRACKER_DATA_FOLDER = $data
+              $env:OneDrive = $data
+              $to = 'categories'
+              $env:FINANCETRACKER_CAPTURE = "wait 3000;" + ("go $page;type lidl;go $to;wait 500;" * 5)
+              $app = Start-Process $exe -PassThru
+              Start-Sleep 20
+              "TRY $name $page exited=$($app.HasExited) steps=$((Get-Content $data/run.log | Measure-Object).Count) errors=$((Select-String -Path $data/run.log -Pattern 'Error ' | Measure-Object).Count)"
+              Get-Content $data/run.log | Select-String 'Error|at Fin' | Select-Object -First 6 | ForEach-Object { "TRY   $_" }
+              Get-Content $data/capture-error.txt -ErrorAction SilentlyContinue | ForEach-Object { "TRY   $_" }
+              if (-not $app.HasExited) { $app.Kill(); $app.WaitForExit() }
+            }
+          }
+          Try-It with
+          git checkout cdee0d60f026f44f5f2a4b3c40faf4587d202714 -- src/FinanceTracker.App/Views
+          Try-It without

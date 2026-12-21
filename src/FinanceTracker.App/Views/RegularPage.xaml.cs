@@ -55,7 +55,12 @@ public sealed partial class RegularPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => Refresh();
+    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        // The box says so a moment after the typing, when the page can have been left already.
+        if (IsLoaded)
+            Refresh();
+    }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e)
     {
