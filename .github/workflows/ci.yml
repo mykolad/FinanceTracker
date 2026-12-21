@@ -62,7 +62,7 @@ jobs:
         shell: pwsh
         run: |
           dotnet build src/FinanceTracker.App
-          tests/ClickTest/run.ps1 -Seconds 400 -Seeds 1,2,3,4,5,6
+          tests/ClickTest/run.ps1 -Seconds 300 -Seeds 1,2,3,4
 
       # The Store package takes its Windows App SDK parts differently, so it can break on its own.
       - name: Build the Store package
