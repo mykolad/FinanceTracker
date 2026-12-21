@@ -67,3 +67,42 @@ jobs:
       # The Store package takes its Windows App SDK parts differently, so it can break on its own.
       - name: Build the Store package
         run: dotnet build src/FinanceTracker.App --configuration Release -p:Platform=x64 -p:FinanceTrackerPackage=true
+
+  # Temporary: the real model in its own process, ended on purpose. Removed before the pull request.
+  try-model:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - shell: pwsh
+        run: |
+          # A small one, only to see that it runs.
+          (Get-Content src/FinanceTracker.App/Services/ModelService.cs) -replace '"phi-3.5-mini"','"qwen2.5-0.5b"' | Set-Content src/FinanceTracker.App/Services/ModelService.cs
+          dotnet build src/FinanceTracker.App
+          $exe = (Get-ChildItem src/FinanceTracker.App/bin -Recurse -Filter FinanceTracker.App.exe | Select-Object -First 1).FullName
+          $data = "$env:TEMP\ai"; mkdir $data, "$env:TEMP\st" | Out-Null
+          Copy-Item tests/FinanceTracker.Tests/Fixtures/seb-sample.csv "$env:TEMP\st"
+          $head = '"Account";"Document No.";"Date";"Beneficiary''s account";"Beneficiary''s name";"Beneficiary''s bank code";"Type";"(D/C)";"Amount";"Reference number";"Archive ID";"Description";"Fee";"Currency";"Personal code or register code"'
+          $rows = 1..25 | % { '"EE000000000000000001";"{0}";"05.03.2026";"";"SHOP{1} EXAMPLE";"";"MK";"D";"12,50";"";"M{0}";"SHOP{1} bakery";"0,00";"EUR";""' -f $_, [char](64+$_) }
+          [IO.File]::WriteAllText("$env:TEMP\st\m.csv", ((@($head)+$rows) -join "`r`n") + "`r`n")
+          $env:FINANCETRACKER_DATA_FOLDER = $data
+          $env:FINANCETRACKER_CAPTURE = "wait 1000;finish;go settings;do download;wait 240000;go import;do add $env:TEMP\st;wait 170000;quit"
+          $p = Start-Process $exe -PassThru; $null = $p.Handle
+          function AI { Get-CimInstance Win32_Process -Filter "Name='FinanceTracker.App.exe'" | ? CommandLine -like '*--model*' }
+          $kills = 0
+          $end = (Get-Date).AddSeconds(440); $was = 0; $seen = $null
+          while ((Get-Date) -lt $end -and -not $p.HasExited) {
+            $a = AI
+            if ($a -and $a.ProcessId -ne $was) { $was = $a.ProcessId; $seen = Get-Date; "$(Get-Date -f T) AI process $was" }
+            $log = Get-Content "$data\run.log" -EA 0
+            $ready = @($log -match 'AI model ready').Count
+            if ($a -and $ready -gt $kills -and $kills -lt 2) { Start-Sleep 3; "$(Get-Date -f T) ending it, $([int]($a.WorkingSetSize/1MB)) MB, app $([int]($p.WorkingSet64/1MB)) MB"; Stop-Process -Id $a.ProcessId -Force; $kills++ }
+            Start-Sleep 1
+          }
+          "app exited: $($p.HasExited) $($p.ExitCode); AI left: $(AI)"
+          Get-Content "$data\*.log", "$data\capture-error.txt" -EA 0
+          Get-ChildItem "$data\model" -Recurse -EA 0 | Measure-Object Length -Sum | % { "model MB $($_.Sum/1MB)" }
+          Get-ChildItem "$data\model\logs" -EA 0 | Get-Content -Tail 15
