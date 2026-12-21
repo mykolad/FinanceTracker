@@ -34,6 +34,9 @@ public static partial class RevolutAccounts
     /// Every row finds at most one partner, so two equal payments are never taken for one. A single-account
     /// statement has the rows of all pockets, so when fewer pockets are known by name, what is left over
     /// is a payment from another one and stays.
+    ///
+    /// Revolut can call a merchant one thing in one export and another in the next ("Shop" and "The Shop"), so what no name
+    /// finds a partner for goes by the running balance.
     /// </summary>
     public static List<StatementPair> Pair(IEnumerable<Transaction> transactions)
     {
@@ -47,6 +50,9 @@ public static partial class RevolutAccounts
         var paired = pairs.Select(p => p.Brief.Id).ToHashSet();
         var noBalance = revolut.Where(t => !t.IsBrief && !IsPocket(t) && t.BalanceAfter is null).ToLookup(LooseKey);
         pairs.AddRange(Match(revolut.Where(t => t.IsBrief && !IsPocket(t) && !paired.Contains(t.Id)).GroupBy(LooseKey), noBalance));
+        paired = pairs.SelectMany(p => new[] { p.Brief.Id, p.Full.Id }).ToHashSet();
+        var renamed = revolut.Where(t => !paired.Contains(t.Id) && NamelessKey(t) is not null).ToLookup(t => t.IsBrief);
+        pairs.AddRange(Match(renamed[true].GroupBy(NamelessKey), renamed[false].ToLookup(NamelessKey)));
         return pairs;
     }
 
@@ -75,18 +81,21 @@ public static partial class RevolutAccounts
         (existing, incoming) = (existing.Where(t => t.Bank == Bank).ToList(), incoming.Where(t => t.Bank == Bank).ToList());
         var (before, after) = (Counted(existing), Counted([.. existing, .. incoming]));
         var (idsBefore, idsAfter) = (before.Select(t => t.Id).ToHashSet(), after.Select(t => t.Id).ToHashSet());
-        var fresh = after.Where(t => !idsBefore.Contains(t.Id)).GroupBy(LooseKey).ToDictionary(g => g.Key, g => g.ToList());
-        foreach (var old in before.Where(t => !idsAfter.Contains(t.Id)))
+        var fresh = after.Where(t => !idsBefore.Contains(t.Id)).ToList();
+        // By what tells them best first, over all rows, so that none takes the place of another's exact match.
+        var replaced = before.Where(t => !idsAfter.Contains(t.Id)).ToList();
+        Take((old, t) => Key(t) == Key(old));
+        Take((old, t) => t.BalanceAfter is null && LooseKey(t) == LooseKey(old));
+        Take((old, t) => NamelessKey(old) is { } key && NamelessKey(t) == key);
+        return fresh.Select(t => t.Id).Concat(others).ToList();
+
+        void Take(Func<Transaction, Transaction, bool> isSame)
         {
-            if (!fresh.TryGetValue(LooseKey(old), out var same))
-                continue;
-            var at = same.FindIndex(t => Key(t) == Key(old));
-            if (at < 0)
-                at = same.FindIndex(t => t.BalanceAfter is null);
-            if (at >= 0)
-                same.RemoveAt(at);
+            var byDay = fresh.ToLookup(t => (t.Date, t.Amount));
+            var taken = new HashSet<string>();
+            replaced.RemoveAll(old => byDay[(old.Date, old.Amount)].FirstOrDefault(t => !taken.Contains(t.Id) && isSame(old, t)) is { } same && taken.Add(same.Id));
+            fresh.RemoveAll(t => taken.Contains(t.Id));
         }
-        return fresh.Values.SelectMany(g => g).Select(t => t.Id).Concat(others).ToList();
     }
 
     // Both statements give an account of its own the same running balance, which tells equal payments
@@ -95,6 +104,13 @@ public static partial class RevolutAccounts
         IsPocket(t) ? (t.Date, t.Amount, t.Currency, t.Description, "", null) : (t.Date, t.Amount, t.Currency, t.Description, t.Account, t.BalanceAfter);
 
     private static (DateOnly, decimal, string, string, string, decimal?) LooseKey(Transaction t) => Key(t) with { Item6 = null };
+
+    /// <summary>
+    /// What a payment is known by when its name differs from one export to the next: the balance it left on its account. Null where that
+    /// proves nothing: for a pocket, and for a balance that is missing or can be wrong.
+    /// </summary>
+    internal static (DateOnly, decimal, string, string, decimal)? NamelessKey(Transaction t) =>
+        t is { Bank: Bank, IsXml: false, IsDoubtful: false, BalanceAfter: { } balance } && !IsPocket(t) ? (t.Date, t.Amount, t.Currency, t.Account, balance) : null;
 
     /// <summary>Whether a row is from a pocket. Every name but the bank's own two is one, as the user can call pockets anything.</summary>
     public static bool IsPocket(Transaction t) => !OwnAccounts.Any(a => t.Account == Name(a, t.Currency));

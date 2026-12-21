@@ -390,7 +390,10 @@ fee, `REVERTED` rows skipped. On a real month all 263 rows matched the
 consolidated ones that way. Its rows have ids of their own (`IsBrief`) and are all
 stored; `RevolutAccounts.Pair` works out which ones a consolidated statement
 covers, and only the consolidated one counts. Anything that adds up stored rows
-must leave the covered ones out, as `Workspace.Input` does. Don't merge them at
+must leave the covered ones out, as `Workspace.Input` does. Revolut names a merchant differently from one export
+to the next ("Shop", "The Shop"), so a row whose name finds no partner goes by date, amount and the
+balance after it (`NamelessKey`), and so does a later export of the same layout (`TransactionId`). Never by the
+name being alike, and never where there is no balance to prove it. Don't merge them at
 import: two PCs can each import another layout while offline.
 
 ## Transfers

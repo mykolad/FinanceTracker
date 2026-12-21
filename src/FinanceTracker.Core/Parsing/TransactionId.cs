@@ -29,6 +29,9 @@ public static class TransactionId
         // without it, unless a row of this file has that very balance.
         var keys = rows.Where(t => t.IsBrief).Select(Key).ToHashSet();
         var withoutBalance = (stored ?? []).Where(t => t is { IsBrief: true, BookedAt: not null } && accounts.Contains(t.Account) && !keys.Contains(Key(t))).ToLookup(KeyWithoutBalance);
+        // Revolut can give a merchant another name in a later export. A stored row whose own name is in this file isn't that.
+        var names = rows.Select(NameKey).ToHashSet();
+        var renamed = (stored ?? []).Where(t => accounts.Contains(t.Account) && RevolutAccounts.NamelessKey(t) is not null && !names.Contains(NameKey(t))).ToLookup(RenamedKey);
         var corrected = new HashSet<string>();
         var ids = new string[rows.Count];
         foreach (var account in rows.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)))
@@ -63,6 +66,14 @@ public static class TransactionId
                 var hasWholeDay = date != first && date != last;
 
                 Assign((row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
+                foreach (var row in open.Where(r => RevolutAccounts.NamelessKey(r.Tx) is not null).ToList())
+                {
+                    if (renamed[RenamedKey(row.Tx)].FirstOrDefault(t => !corrected.Contains(t.Id)) is not { } other)
+                        continue;
+                    ids[row.Index] = other.Id;
+                    corrected.Add(other.Id);
+                    open.Remove(row);
+                }
                 Assign((row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || other.IsDoubtful || row.IsDoubtful));
                 Assign((_, other) => other is null);
 
@@ -101,6 +112,11 @@ public static class TransactionId
         // The moment and the balance tell equal payments of one day apart even when they come in separate files.
         return !row.IsBrief ? key : key + string.Create(CultureInfo.InvariantCulture, $"|brief {row.BookedAt:s} {row.BalanceAfter:0.00####}");
     }
+
+    private static (DateOnly, decimal, string, string, string, decimal?) NameKey(Transaction row) => (row.Date, row.Amount, row.Currency, row.Account, row.Description, row.BalanceAfter);
+
+    // Only within one layout: a row of the other one has an id of its own.
+    private static (bool, DateTime?, (DateOnly, decimal, string, string, decimal)?) RenamedKey(Transaction row) => (row.IsBrief, row.BookedAt, RevolutAccounts.NamelessKey(row));
 
     private static (string, DateTime?, decimal, string, string) KeyWithoutBalance(Transaction row) => (row.Account, row.BookedAt, row.Amount, row.Currency, row.Description);
 }
