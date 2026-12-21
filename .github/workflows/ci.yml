@@ -67,21 +67,3 @@ jobs:
       # The Store package takes its Windows App SDK parts differently, so it can break on its own.
       - name: Build the Store package
         run: dotnet build src/FinanceTracker.App --configuration Release -p:Platform=x64 -p:FinanceTrackerPackage=true
-
-  # Temporary: a longer click test over the three changes together.
-  try-clicks:
-    runs-on: windows-latest
-    timeout-minutes: 18
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: 10.0.x
-      - shell: pwsh
-        run: |
-          dotnet build src/FinanceTracker.App -v q
-          (Get-Content tests/ClickTest/run.ps1 -Raw).Replace('Remove-Item $work -Recurse', '# Remove-Item $work -Recurse') | Set-Content tests/ClickTest/run.ps1
-          tests/ClickTest/run.ps1 -Seconds 420 -Seeds 11,12,13,14 | ForEach-Object { "TRY $_" }
-          $all = Get-ChildItem $env:TEMP/offworld-clicks-*/*/clicks.txt | Get-Content
-          $all | ForEach-Object { if ($_ -match '^\S+ (\w+Page( dialog)?):') { $Matches[1] } } | Group-Object | Sort-Object Count -Descending | ForEach-Object { "TRY $($_.Count) $($_.Name)" }
-          $all | ForEach-Object { if ($_ -match "^\S+ (\w+Page( dialog)?: \w+ .*(nvest|name|passphrase|ncrypt|goal|bank format|Manage|hared).*)") { $Matches[1] } } | Group-Object | Sort-Object Count -Descending | Select-Object -First 45 | ForEach-Object { "TRY   $($_.Count) $($_.Name)" }
