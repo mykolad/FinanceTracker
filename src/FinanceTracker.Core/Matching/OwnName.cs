@@ -30,9 +30,9 @@ public sealed partial class OwnName(string? name)
     // By spaces and commas only: "Anne-Marie" and "O'Connor" are one part of a name, though two words below.
     private static int Parts(string name) => name.Split([.. " ,;\t"]).Count(p => p.Any(char.IsLetter));
 
-    // Without accents, as many banks leave them out.
+    // Without accents, as many banks leave them out. A sign that is in no name, such as "&", stays: "EXAMPLE & ANN" is a firm.
     private static string[] Words(string text) =>
-        string.Concat(RowSearch.Fold(text).Select(c => char.IsLetterOrDigit(c) ? c : ' ')).Split(' ', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal).ToArray();
+        string.Concat(RowSearch.Fold(text).Select(c => char.IsLetterOrDigit(c) ? c.ToString() : char.IsWhiteSpace(c) || ",;.-'’".Contains(c) ? " " : $" {c} ")).Split(' ', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal).ToArray();
 
     [GeneratedRegex(@"^\s*((payment|transfer|money)\s+)?(from|to)\s+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Lead();

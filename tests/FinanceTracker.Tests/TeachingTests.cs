@@ -169,6 +169,8 @@ public class TeachingTests
     [InlineData("To ANN EXAMPLE", "", true)]
     // A company, a relative, and part of the name.
     [InlineData("", "ANN EXAMPLE LTD", false)]
+    [InlineData("", "EXAMPLE & ANN", false)]
+    [InlineData("", "ANN+EXAMPLE", false)]
     [InlineData("", "TOM EXAMPLE", false)]
     [InlineData("", "ANN", false)]
     public void Only_the_user_s_whole_name_makes_a_transfer(string description, string counterparty, bool isOwn)
