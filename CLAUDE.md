@@ -289,9 +289,10 @@ the JSON files name a category without its section.
 says, and so does everything that shows or edits a payment, search, regular payments, who owes whom and the export of shared
 spending. A total has to take its rows from one of the first two and filter on `Currency` of the row or part, never `Tx.Currency`: with `Rows` it
 silently leaves the converted ones out. The bank's own value wins (`Transaction.BankValue`, Revolut's euros), then the
-European Central Bank's rate of the payment's day or the last one before it. Only the rates that are needed are stored, by the day of the payment
+European Central Bank's rate of the payment's day, or on a weekend or holiday the last one before it. An older file gives a later day none
+(`EcbRates.Find`), so a day's rate is the same from every file and two PCs can't disagree. Only the rates that are needed are stored, by the day of the payment
 (`Workspace.UseRates`), so a payment without one is left out and asked about, and never counted at an old rate. They
-sync, so every PC counts the same. Transfers aren't converted: two sides at two rates wouldn't cancel out. The
+sync, so every PC counts the same. Transfers aren't converted, nor a split's line that is one (`LedgerPart.Currency`): two sides at two rates wouldn't cancel out. The
 report has converted amounts, with `Original amount` and `Original currency` as its last columns only when there are any.
 The download happens only when the user presses Download in `RatesDialog`, never by itself.
 

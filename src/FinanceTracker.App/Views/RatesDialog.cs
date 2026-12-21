@@ -58,12 +58,19 @@ internal static class RatesDialog
         using var closed = new CancellationTokenSource();
         EcbRates? rates = null;
 
+        void Fail(string text)
+        {
+            problem.Visibility = Ui.Show(true);
+            SharingDialogs.Say(problem, text);
+        }
+
         async Task Get(ContentDialogButtonClickEventArgs args, Func<Task<EcbRates?>> from)
         {
             // Stays open until there are rates, so that a failed download can be tried again.
             args.Cancel = true;
             (dialog.IsPrimaryButtonEnabled, dialog.IsSecondaryButtonEnabled) = (false, false);
-            problem.Visibility = Ui.Show(false);
+            // Emptied too, so that the same problem a second time is read out again.
+            (problem.Text, problem.Visibility) = ("", Ui.Show(false));
             try
             {
                 rates = await from();
@@ -74,13 +81,11 @@ internal static class RatesDialog
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                problem.Text = "The download didn't work. Check your internet connection and try again.";
-                problem.Visibility = Ui.Show(true);
+                Fail("The download didn't work. Check your internet connection and try again.");
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                problem.Text = "That isn't the file with the rates, or it can't be read. It is called eurofxref-hist, as a ZIP or a CSV file.";
-                problem.Visibility = Ui.Show(true);
+                Fail("That isn't the file with the rates, or it can't be read. It is called eurofxref-hist, as a ZIP or a CSV file.");
             }
             finally
             {

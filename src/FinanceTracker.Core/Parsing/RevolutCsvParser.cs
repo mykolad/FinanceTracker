@@ -265,9 +265,12 @@ public sealed partial class RevolutCsvParser : IStatementParser
     }
 
     /// <summary>What an amount is worth in another currency, from the brackets after it: "-$20.00 (-€18.40)".</summary>
-    /// <param name="text">The amount, or the whole line of a row. A description can have brackets too, so the ones after this amount are taken.</param>
-    internal static (decimal, string)? ValueIn(string text, decimal amount, string currency) =>
+    private static (decimal, string)? ValueIn(string text, decimal amount, string currency) =>
         InBrackets().Matches(text).FirstOrDefault(m => ParseMoney(m.Groups[1].Value) == Math.Abs(amount)) is { } found ? ValueOf(found.Groups[2].Value, amount, currency) : null;
+
+    /// <summary>The same for a row's whole line, as it is stored.</summary>
+    internal static (decimal, string)? ValueInLine(string line, decimal amount, string currency) =>
+        DelimitedReader.Parse(line, ',').FirstOrDefault() is { } row ? ValueIn(row.At(3), amount, currency) : null;
 
     // Always in the same direction: nothing is gained in one currency and lost in another.
     private static (decimal, string)? ValueOf(string text, decimal amount, string currency) =>

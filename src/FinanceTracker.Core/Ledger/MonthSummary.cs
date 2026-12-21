@@ -78,7 +78,7 @@ public sealed class MonthSummary
     {
         var rows = allRows.Where(r => r.Month == month).ToList();
         var counted = rows.Where(r => r.Currency == currency).ToList();
-        var all = counted.SelectMany(r => r.Parts).ToList();
+        var all = counted.SelectMany(r => r.Parts).Where(p => p.Currency == currency).ToList();
         var parts = leaveOutEvents ? all.Where(p => p.EventId is null).ToList() : all;
         decimal Section(string id) => parts.Where(p => p.SectionId == id).Sum(p => p.Amount);
         var open = parts.Where(p => p.CategoryId is null).ToList();
@@ -98,10 +98,10 @@ public sealed class MonthSummary
             Spending = Section(CategoryTree.Spending),
             Investments = Section(CategoryTree.Investments),
             SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending && (tag is null || p.Tag == tag)).ToList()),
-            PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer && p.Converted is null).Sum(p => p.Amount),
+            PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
             OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
-            OtherCurrency = rows.Where(r => r.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
-            Converted = rows.Where(r => r.Converted is not null && r.Parts.Any(p => p.CategoryId is not null)).ToList(),
+            OtherCurrency = rows.Where(r => r.Currency != currency && r.IsInTotals).ToList(),
+            Converted = rows.Where(r => r.Parts.Any(p => p.Converted is not null && p.CategoryId is not null)).ToList(),
             LostCategory = rows.Where(r => r.LostCategory && !r.IsPayingBack).ToList(),
             Uncategorized = open.Select(p => p.Row).Distinct().ToList(),
             UncategorizedAmount = open.Sum(p => Math.Abs(p.Whole)),

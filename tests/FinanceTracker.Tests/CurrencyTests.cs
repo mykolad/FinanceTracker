@@ -44,12 +44,28 @@ public class CurrencyTests
         Assert.Equal(new EuroRate(1.2m, new(2026, 1, 9)), rates.Find("USD", new(2026, 1, 11)));
         Assert.Equal(1.25m, rates.Find("USD", new(2026, 1, 12))!.PerEuro);
         Assert.Null(rates.Find("USD", new(2026, 1, 7)));
-        // Later than the file goes: a few days can be a holiday, more can't.
-        Assert.NotNull(rates.Find("USD", new(2026, 1, 19)));
-        Assert.Null(rates.Find("USD", new(2026, 1, 20)));
+        // Later than the file goes there is a rate of that day, which this file doesn't have.
+        Assert.Null(rates.Find("USD", new(2026, 1, 13)));
+        // Not quoted any more on a day the file has.
+        Assert.Null(Rates("Date,USD,RUB,\n2026-01-12,1.2,N/A,\n2026-01-09,1.2,117,").Find("RUB", new(2026, 1, 12)));
         Assert.Null(rates.Find("EEK", new(2026, 1, 9)));
         Assert.Null(rates.Find("UAH", new(2026, 1, 9)));
         Assert.Equal((new DateOnly(2026, 1, 8), new DateOnly(2026, 1, 12)), (rates.First, rates.Last));
+    }
+
+    [Fact]
+    public void After_the_files_last_day_only_weekends_and_holidays_have_a_rate()
+    {
+        EuroRate? Find(string last, string day) => Rates($"Date,USD,\n{last},1.2,").Find("USD", DateOnly.Parse(day));
+        Assert.Equal(new DateOnly(2026, 4, 5), EcbRates.EasterSunday(2026));
+        Assert.Equal(new DateOnly(2024, 3, 31), EcbRates.EasterSunday(2024));
+        // From the Thursday before Easter to its Monday, over Christmas, and at New Year.
+        Assert.NotNull(Find("2026-04-02", "2026-04-06"));
+        Assert.Null(Find("2026-04-02", "2026-04-07"));
+        Assert.NotNull(Find("2026-12-24", "2026-12-27"));
+        Assert.Null(Find("2026-12-24", "2026-12-28"));
+        Assert.NotNull(Find("2026-12-31", "2027-01-03"));
+        Assert.Null(Find("2026-12-30", "2027-01-01"));
     }
 
     [Fact]
@@ -93,12 +109,13 @@ public class CurrencyTests
     }
 
     [Fact]
-    public void An_older_file_replaces_no_rate_and_a_newer_one_does()
+    public void An_older_file_gives_no_rate_for_a_later_day_and_takes_none_away()
     {
         using var w = With();
         // From before Monday's rates were out.
         w.UseRates(Rates("Date,USD,PLN,\n2026-01-09,1.2,4,"));
-        Assert.Equal(new EuroRate(4m, new(2026, 1, 9)), w.RateOf("PLN", new(2026, 1, 12)));
+        Assert.Null(w.RateOf("PLN", new(2026, 1, 12)));
+        Assert.Equal(["r3"], w.WithoutRate.Select(r => r.Id));
         w.UseRates(Rates());
         Assert.Equal(new EuroRate(4.4m, new(2026, 1, 12)), w.RateOf("PLN", new(2026, 1, 12)));
         w.UseRates(Rates("Date,USD,PLN,\n2026-01-09,1.2,4,"));
@@ -147,9 +164,10 @@ public class CurrencyTests
     [Theory]
     [InlineData("\"Jan 8, 2026\",Amazon,Shopping,-$20.00 (-€18.40),$30.00 (€27.60)", -18.40)]
     [InlineData("\"Jan 8, 2026\",Dinner 2 (€7.00),Shopping,-$20.00 (-€18.40),$30.00 (€27.60)", -18.40)]
+    [InlineData("\"Jan 8, 2026\",Dinner 20 (€7.00),Shopping,-$20.00 (-€18.40),$30.00 (€27.60)", -18.40)]
     [InlineData("\"Jan 8, 2026\",Amazon,Shopping,-$20.00,$30.00", null)]
     public void Rows_from_before_have_it_in_the_banks_own_line(string line, double? value) =>
-        Assert.Equal((decimal?)value, RevolutCsvParser.ValueIn(line, -20m, "USD")?.Item1);
+        Assert.Equal((decimal?)value, RevolutCsvParser.ValueInLine(line, -20m, "USD")?.Item1);
 
     [Fact]
     public void Two_amount_columns_are_told_apart()
@@ -188,6 +206,34 @@ public class CurrencyTests
         Assert.All(w.RowsAs(false).Where(r => r.IsTransfer), r => Assert.Null(r.Converted));
         Assert.Equal(-61m, MonthSummary.For(w, January).Spending);
         Assert.Empty(MonthSummary.For(w, January).OtherCurrency);
+    }
+
+    [Fact]
+    public void A_line_of_a_split_that_is_a_transfer_stays_too()
+    {
+        using var w = With(On(9, -102m, "CASH", "USD"), On(9, -12m, "CASH", "USD"));
+        w.Split(w.Row(5), [new(Transfer, null, -100m), new(TestWorkspace.Supermarket, Tags.Private, -2m)]);
+        w.Split(w.Row(6), [new(Transfer, null, -10m), new(CategoryTree.PocketTransfer, null, -2m)]);
+        Assert.DoesNotContain("r6", w.WithoutRate.Select(r => r.Id));
+        w.UseRates(Rates());
+        var parts = w.RowsAs(false).Single(r => r.Id == "r5").Parts;
+        Assert.Equal([(-100m, "USD"), (-1.67m, "EUR")], parts.Select(p => (p.Amount, p.Currency)));
+        var month = MonthSummary.For(w, January);
+        Assert.Equal((-62.67m, 0m, 3), (month.Spending, month.PocketTransfers, month.Converted.Count));
+        Assert.Equal(-62.67m, HistorySummary.For(w, January, January).Spending);
+        Assert.Equal(["USD", "EUR"], MonthExport.ToTransactions([w.RowsAs(false).Single(r => r.Id == "r5")], w.Tree).Select(t => t.Currency));
+    }
+
+    [Fact]
+    public void The_banks_value_in_a_third_currency_is_converted_and_not_the_amount()
+    {
+        var zloty = On(9, -40m, currency: "PLN");
+        using var w = TestWorkspace.With(On(9, -10m, currency: "USD"), On(9, -10m, currency: "USD"),
+            new Transaction { Date = zloty.Date, Bank = "Revolut", Account = "Account B", Description = "SHOP", Amount = -40m, Currency = "PLN", BankValue = (-9m, "EUR") });
+        w.SetCategory(["r0", "r1", "r2"], TestWorkspace.Supermarket);
+        w.UseRates(Rates());
+        // The bank's €9 at 1.2, and not €10 as zł40 would be.
+        Assert.Equal(-10.80m, w.Counted(w.Row(2)).Parts[0].Amount);
     }
 
     [Fact]

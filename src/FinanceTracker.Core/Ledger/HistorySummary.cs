@@ -180,13 +180,13 @@ public sealed class HistorySummary
             IsWithoutEvents = leaveOutEvents,
             Rows = rows,
             Uncategorized = rows.Where(r => r.Currency == currency && r.Parts.Any(p => p.CategoryId is null)).ToList(),
-            OtherCurrency = rows.Where(r => r.Currency != currency && !r.IsTransfer && !r.IsPayingBack).ToList(),
-            Converted = rows.Where(r => r.Converted is not null && r.Parts.Any(p => p.CategoryId is not null)).ToList(),
+            OtherCurrency = rows.Where(r => r.Currency != currency && r.IsInTotals).ToList(),
+            Converted = rows.Where(r => r.Parts.Any(p => p.Converted is not null && p.CategoryId is not null)).ToList(),
         };
     }
 
     private static List<LedgerPart> Counted(IEnumerable<LedgerRow> rows, string currency, string? tag) =>
-        rows.Where(r => r.Currency == currency).SelectMany(r => r.Parts).Where(p => p.CategoryId is not null && (tag is null || p.Tag == tag)).ToList();
+        rows.Where(r => r.Currency == currency).SelectMany(r => r.Parts).Where(p => p.Currency == currency && p.CategoryId is not null && (tag is null || p.Tag == tag)).ToList();
 
     private static decimal Section(IEnumerable<LedgerPart> parts, string section) => parts.Where(p => p.SectionId == section).Sum(p => p.Amount);
 

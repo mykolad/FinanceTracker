@@ -252,14 +252,17 @@ public sealed partial class Workspace : IDisposable
     private Conversion? ConversionOf(LedgerRow row)
     {
         var tx = row.Tx;
-        if (tx.Currency == BaseCurrency || row.IsTransfer || row.IsPayingBack)
+        if (tx.Currency == BaseCurrency || !row.IsInTotals)
             return null;
         // What the bank itself says it was worth. Not where it rounded a tiny amount to nothing.
-        if (tx.BankValue is { } value && value.Currency == BaseCurrency && (value.Amount != 0 || tx.Amount == 0))
-            return new Conversion(BaseCurrency, value.Amount, null);
-        return RateOf(tx.Currency, tx.Date) is { } from && RateOf(BaseCurrency, tx.Date) is { } to
-            ? new Conversion(BaseCurrency, Math.Round(tx.Amount / from.PerEuro * to.PerEuro, 2), from.Published < to.Published ? from.Published : to.Published) : null;
+        if (tx.BankValue is { } value && (value.Amount != 0 || tx.Amount == 0)
+            && (value.Currency == BaseCurrency ? new Conversion(BaseCurrency, value.Amount, null) : AtRates(value.Amount, value.Currency, tx.Date)) is { } worth)
+            return worth;
+        return AtRates(tx.Amount, tx.Currency, tx.Date);
     }
+
+    private Conversion? AtRates(decimal amount, string currency, DateOnly date) => RateOf(currency, date) is { } from && RateOf(BaseCurrency, date) is { } to
+        ? new Conversion(BaseCurrency, Math.Round(amount / from.PerEuro * to.PerEuro, 2), from.Published < to.Published ? from.Published : to.Published) : null;
 
     // Kept by the day of the payment and not by the day the rate is of, so that one that is missing is never taken for a weekend.
     private static string RateId(string currency, DateOnly date) => string.Create(CultureInfo.InvariantCulture, $"{currency} {date:yyyy-MM-dd}");
@@ -267,22 +270,19 @@ public sealed partial class Workspace : IDisposable
     /// <summary>The rate that is stored for payments of a day.</summary>
     public EuroRate? RateOf(string currency, DateOnly date) => currency == EcbRates.Euro ? new EuroRate(1, date) : EuroRate.Parse(Read<string>(Rate, RateId(currency, date), "value"));
 
-    /// <summary>Whether any rate of the European Central Bank is in use.</summary>
-    public bool HasRates => _store.Ids(Rate).Any();
-
     /// <summary>Rows that are left out of the totals for want of a rate.</summary>
-    public IReadOnlyList<LedgerRow> WithoutRate => CountedRows.Where(r => r.Currency != BaseCurrency && !r.IsTransfer && !r.IsPayingBack).ToList();
+    public IReadOnlyList<LedgerRow> WithoutRate => CountedRows.Where(r => r.Currency != BaseCurrency && r.IsInTotals).ToList();
 
     /// <summary>
     /// Keeps the rates that the payments in other currencies need, one for each currency and day. They sync like everything else, so every PC
-    /// counts the same. A file older than what is stored replaces nothing.
+    /// counts the same. It doesn't matter which PC had the newer file, as a day has the same rate in every one that reaches it.
     /// </summary>
     public void UseRates(EcbRates rates)
     {
-        var needed = Shown().Where(t => t.Currency != BaseCurrency).SelectMany(t => new[] { (t.Currency, t.Date), (Currency: BaseCurrency, t.Date) })
+        var needed = Shown().Where(t => t.Currency != BaseCurrency).SelectMany(t => new[] { (t.Currency, t.Date), (Currency: BaseCurrency, t.Date), (Currency: t.BankValue?.Currency ?? EcbRates.Euro, t.Date) })
             .Where(n => n.Currency != EcbRates.Euro).Distinct();
         CommitQuietly(needed.Select(n => (n.Currency, n.Date, Found: rates.Find(n.Currency, n.Date)))
-            .Where(n => n.Found is not null && !(RateOf(n.Currency, n.Date) is { } known && known.Published > n.Found.Published))
+            .Where(n => n.Found is not null)
             .Select(n => Set(Rate, RateId(n.Currency, n.Date), "value", n.Found!.ToString())).ToList());
     }
 
@@ -903,7 +903,7 @@ public sealed partial class Workspace : IDisposable
             BookedAt = BookedAt is null ? null : DateTime.ParseExact(BookedAt, "s", CultureInfo.InvariantCulture),
             IsDoubtful = Doubtful == true,
             // Rows stored before the app kept it still have the bank's own line.
-            BankValue = BankValue is { } value && BankValueCurrency is { } currency ? (value, currency) : Bank == RevolutAccounts.Bank && !isBrief ? RevolutCsvParser.ValueIn(Raw, Amount, Currency) : null,
+            BankValue = BankValue is { } value && BankValueCurrency is { } currency ? (value, currency) : Bank == RevolutAccounts.Bank && !isBrief ? RevolutCsvParser.ValueInLine(Raw, Amount, Currency) : null,
         };
 
         private static string? NullIfEmpty(string value) => value == "" ? null : value;

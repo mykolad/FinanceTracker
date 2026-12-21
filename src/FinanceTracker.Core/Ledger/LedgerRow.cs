@@ -211,7 +211,10 @@ public sealed class LedgerRow
     /// <summary>What the bank's amount was converted into for the totals, or null.</summary>
     public Conversion? Converted { get; private set; }
 
-    /// <summary>What the amounts of its parts are in.</summary>
+    /// <summary>Whether any of it counts in the totals, which leave out transfers and what the two who share pay each other.</summary>
+    public bool IsInTotals => Parts.Any(p => p.SectionId != CategoryTree.Transfers);
+
+    /// <summary>What the amounts of its parts are in, except for a split's lines that are transfers: those are never converted.</summary>
     public string Currency => Converted?.Currency ?? Tx.Currency;
 
     /// <summary>The same row with its parts in the currency of the totals. The transaction stays as the bank has it.</summary>
@@ -219,11 +222,14 @@ public sealed class LedgerRow
     {
         var row = (LedgerRow)MemberwiseClone();
         row.Converted = conversion;
-        var amounts = Parts.Select(p => Tx.Amount == 0 ? 0 : Math.Round(p.Amount * conversion.Amount / Tx.Amount, 2)).ToList();
+        decimal In(decimal amount) => Tx.Amount == 0 ? 0 : Math.Round(amount * conversion.Amount / Tx.Amount, 2);
+        var amounts = Parts.Select(p => In(p.Amount)).ToList();
+        var counted = Enumerable.Range(0, amounts.Count).Where(i => Parts[i].SectionId != CategoryTree.Transfers).ToList();
         // Rounded one by one, the lines of a split can miss the whole by a cent.
-        if (amounts.Count > 1 && Parts.Sum(p => p.Amount) == Tx.Amount)
-            amounts[Enumerable.Range(0, amounts.Count).MaxBy(i => Math.Abs(amounts[i]))] += conversion.Amount - amounts.Sum();
-        row.Parts = Parts.Select((p, i) => p with { Amount = amounts[i], OriginalAmount = p.Amount, Converted = conversion }).ToList();
+        if (counted.Count > 1)
+            amounts[counted.MaxBy(i => Math.Abs(amounts[i]))] += In(counted.Sum(i => Parts[i].Amount)) - counted.Sum(i => amounts[i]);
+        // A line that is a transfer stays as it is, like a whole transfer.
+        row.Parts = Parts.Select((p, i) => p.SectionId == CategoryTree.Transfers ? p : p with { Amount = amounts[i], OriginalAmount = p.Amount, Converted = conversion }).ToList();
         return row;
     }
 
