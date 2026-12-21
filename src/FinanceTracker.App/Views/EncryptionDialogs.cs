@@ -265,7 +265,8 @@ internal static class EncryptionDialogs
             await AppServices.Sync.SyncNowAsync();
             if (Sync.Path != folder)
                 return;
-            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder ? Sync.PrepareStopping() : null))
+            // Asked again once it is this one's turn: a sync or a change of the passphrase can have ended in between.
+            if (!await AppServices.Sync.AloneAsync(() => Sync.Path == folder && Sync.InUse == seal ? Sync.PrepareStopping() : null))
             {
                 await AnotherPcAsync();
                 return;
