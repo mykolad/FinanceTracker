@@ -47,6 +47,7 @@ public static class LedgerBuilder
         FileOwnName(rows, input);
         PairTransfers(rows, own);
         FindLikelyTransfers(rows, input, own);
+        FindCardsCountedTwice(rows);
         return rows;
     }
 
@@ -130,6 +131,7 @@ public static class LedgerBuilder
             RepeatEnds = row.RepeatEnds,
             RepeatKind = row.RepeatKind,
             RepaysCard = row.RepaysCard,
+            IsDoubtfulRepayment = row.IsDoubtfulRepayment,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
         };
@@ -292,16 +294,33 @@ public static class LedgerBuilder
             // Filed by hand it can also be one that doesn't add up, and then some of it counts twice.
             if (repayment.IsProven || !row.IsTransfer)
                 row.RepaysCard = repayment.Month;
+            // A rule can have filed it, such as one for loans, and nobody would look at it again.
+            row.IsDoubtfulRepayment = !repayment.IsProven && !row.IsTransfer && !IsRuledOut(row);
         }
         if (!HasOwnAccounts(input.Tree))
             return;
         foreach (var (card, arrived) in CreditCards.TopUps(rows.Where(r => !IsRuledOut(r)).Select(r => r.Tx)))
         {
+            // Both or neither: with one side left in Income, the other wouldn't be spending any more.
+            if (!CanBeTopUp(rows[index[card]]) || !CanBeTopUp(rows[index[arrived]]))
+                continue;
             foreach (var (leg, other) in new[] { (card, arrived), (arrived, card) })
-                // A rule for Apple would take "Apple Pay top-up" coming in for money back from there.
-                if (rows[index[leg]] is { Source: RowSource.None or RowSource.Suggested, RuleId: "" } or { Tx.Amount: > 0, SectionId: CategoryTree.Spending, IsUserCategory: false, IsReviewed: false })
+                if (!rows[index[leg]].IsTransfer)
                     rows[index[leg]] = AsTransfer(rows[index[leg]], string.Create(CultureInfo.InvariantCulture, $"The same amount {(other == arrived ? "arrived in" : "left")} {other.Account} on {other.Date:d MMM}, by card."), input);
         }
+    }
+
+    // A rule for Apple would take "Apple Pay top-up" coming in for money back from there.
+    private static bool CanBeTopUp(LedgerRow row) => row.IsTransfer || row is { Source: RowSource.None or RowSource.Suggested, RuleId: "" }
+        or { Tx.Amount: > 0, SectionId: CategoryTree.Spending, IsUserCategory: false, IsReviewed: false };
+
+    /// <summary>Last, as it goes by what every row ended up as: a card's payments that nobody has filed yet are in no total.</summary>
+    private static void FindCardsCountedTwice(List<LedgerRow> rows)
+    {
+        static bool IsSpent(LedgerRow row) => row.Parts.Any(p => p.SectionId == CategoryTree.Spending);
+        var spent = rows.Where(r => r.Tx.IsCard && IsSpent(r)).Select(r => (r.Month, r.Tx.Currency)).ToHashSet();
+        foreach (var row in rows)
+            row.CountsCardTwice = row.RepaysCard is { } month && IsSpent(row) && spent.Contains((month, row.Tx.Currency));
     }
 
     private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
@@ -373,7 +392,7 @@ public static class LedgerBuilder
         if (open.Count == 0)
             return;
         var matcher = new TransferMatcher(own: own);
-        var candidates = rows.Where(r => r.IsOneSided).Concat(open).ToLookup(r => Math.Abs(r.Tx.Amount));
+        var candidates = rows.Where(r => r.IsOneSided || (CreditCards.IsArrived(r.Tx) && r is { IsTransfer: false, CategoryId: not null, IsUserCategory: false })).Concat(open).ToLookup(r => Math.Abs(r.Tx.Amount));
         foreach (var row in open)
         {
             var other = candidates[Math.Abs(row.Tx.Amount)].Where(r => matcher.IsOtherSide(row.Tx, r.Tx))

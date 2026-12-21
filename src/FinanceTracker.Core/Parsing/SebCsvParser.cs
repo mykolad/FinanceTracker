@@ -100,7 +100,7 @@ public sealed partial class SebCsvParser : IStatementParser
             {
                 Date = date,
                 Bank = Bank,
-                Account = isCard ? AccountNumber.Label($"{Bank} card", row.At(iAccount)) : AccountNumber.Label(Bank, row.At(iAccount)),
+                Account = isCard ? CardLabel(row.At(iAccount)) : AccountNumber.Label(Bank, row.At(iAccount)),
                 AccountIban = AccountNumber.Iban(row.At(iAccount)),
                 CounterpartyIban = AccountNumber.Iban(row.At(iOther)),
                 Description = string.IsNullOrWhiteSpace(description) ? counterparty : description,
@@ -118,10 +118,30 @@ public sealed partial class SebCsvParser : IStatementParser
         return new StatementParseResult(transactions, problems, []);
     }
 
-    /// <summary>Whether a line is from a credit card's statement, which has the card's number with most of it hidden.</summary>
-    public static bool IsCard(string raw) => IsCardNumber(raw.TrimStart('\uFEFF', '"'));
+    private const string CardName = Name + " card";
 
+    /// <summary>Whether a row's account is a credit card, by the name that the parser gave it.</summary>
+    public static bool IsCard(string account) => account.StartsWith(CardName, StringComparison.Ordinal);
+
+    // The card's own statement has its number with most of it hidden.
     private static bool IsCardNumber(string account) => account.StartsWith('*');
+
+    private static string CardLabel(string number) => $"{CardName} …{number[^Math.Min(4, number.Length)..]}";
+
+    /// <summary>
+    /// A row as it would be read today. Before the app knew credit cards it took one for an account, and money back for a payment.
+    /// The bank's own line is stored with every row, so that can be put right without importing it again.
+    /// </summary>
+    internal static Transaction AsCard(Transaction row) =>
+        row.Bank != Name || row.IsCard || CardLine(row) is not { } fields ? row
+            : row.With(CardLabel(fields[0]), Shop(row.Counterparty), fields[7].ToUpperInvariant() == "D" && fields[8].TrimStart().StartsWith('-') ? Math.Abs(row.Amount) : row.Amount);
+
+    /// <summary>What a card's row had for its account and amount before the app knew cards. Its id is made of those, so that it stays the same row.</summary>
+    internal static (string Account, decimal Amount) Before(Transaction card) =>
+        ($"{Name}{card.Account[CardName.Length..]}", CardLine(card) is { } fields && fields[7].ToUpperInvariant() == "D" ? -Math.Abs(card.Amount) : card.Amount);
+
+    private static string[]? CardLine(Transaction row) =>
+        DelimitedReader.Parse(row.RawLine, ';').FirstOrDefault() is { Length: 15 } fields && IsCardNumber(fields[0].TrimStart('\uFEFF')) && fields[10] == row.Reference ? fields : null;
 
     /// <summary>"(12.30 EUR) SHOP/TALLINN/EST" is the same shop at any price and in any town.</summary>
     private static string Shop(string text)

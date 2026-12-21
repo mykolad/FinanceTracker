@@ -167,12 +167,15 @@ if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, ou
     if (transferKinds.Contains("Between own accounts"))
     {
         // Coming in, a rule for Apple would take "Apple Pay top-up" for money back from there.
-        foreach (var tx in CreditCards.TopUps(ordered).SelectMany(p => new[] { p.Card, p.Arrived })
-                     .Where(t => t.HasMatchedRule ? t.Amount > 0 && categoriesConfig.SectionOfCategory.GetValueOrDefault(t.Category) == Categorizer.SpendingSection : t.Category == Categorizer.UncategorizedCategory))
+        bool IsTransfer(Transaction t) => t.Category == Categorizer.TransferCategory;
+        bool CanBeTopUp(Transaction t) => IsTransfer(t) || (t.HasMatchedRule
+            ? t.Amount > 0 && categoriesConfig.SectionOfCategory.GetValueOrDefault(t.Category) == Categorizer.SpendingSection : t.Category == Categorizer.UncategorizedCategory);
+        // Both sides or neither, or one would be left in Income or Spending on its own.
+        foreach (var tx in CreditCards.TopUps(ordered).Where(p => CanBeTopUp(p.Card) && CanBeTopUp(p.Arrived)).SelectMany(p => new[] { p.Card, p.Arrived }).Where(t => !IsTransfer(t)))
             (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Top-up by card");
     }
     foreach (var open in repayments.Where(r => !repaid.Contains(r.Payment)))
-        Console.WriteLine($"  !  The credit card repayment of {open.Payment.Date:yyyy-MM-dd} isn't what the card's payments of {open.Month} add up to. File it by hand, or both count.");
+        Console.WriteLine($"  !  The credit card repayment of {open.Payment.Date:yyyy-MM-dd} isn't what the card's payments of {open.Month} add up to. File it by hand, or both may count.");
 }
 
 // A payment to an account whose own statement is here too stayed with the user: the bank names the account. Rules come first.

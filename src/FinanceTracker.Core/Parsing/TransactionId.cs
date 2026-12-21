@@ -109,8 +109,9 @@ public static class TransactionId
 
     private static string Key(Transaction row)
     {
-        var key = string.Join('|', row.Bank, row.Account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
+        var (account, amount) = row.IsCard ? SebCsvParser.Before(row) : (row.Account, row.Amount);
+        var key = string.Join('|', row.Bank, account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
             row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
         // The account's name has only the end of its number, which two accounts can share, and a bank can number the payments
         // of each from one. LHV's long references are the bank's only ones, and then the number stays out: a row from

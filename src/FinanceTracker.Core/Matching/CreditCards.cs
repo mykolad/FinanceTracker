@@ -18,7 +18,8 @@ public static partial class CreditCards
     /// <summary>
     /// What was paid for the cards in months of which their statement has rows. The bank takes a calendar month's total, fees
     /// included, early in the next one. The wording alone proves nothing, as the statement can lack a card or a few days: only
-    /// the exact total does.
+    /// the exact total does. The card's statement doesn't say which agreement it is under, so repayments of two agreements are never
+    /// added up, and where two of them could be the one, neither is proven.
     /// </summary>
     public static IReadOnlyList<CardRepayment> Repayments(IReadOnlyCollection<Transaction> transactions)
     {
@@ -31,26 +32,64 @@ public static partial class CreditCards
         {
             if (!months.TryGetValue(group.Key, out var cards))
                 continue;
-            // Cards under one agreement are paid together, those under two each on their own.
             var payments = group.ToList();
-            var isAll = payments.Sum(p => -p.Amount) == cards.Sum();
-            var left = cards.ToList();
-            found.AddRange(payments.Select(p => new CardRepayment(p, group.Key.Month, isAll || left.Remove(-p.Amount))));
+            // Cards under one agreement are paid together, those under two each on their own.
+            var agreements = payments.GroupBy(p => Agreement().Match(p.Description).Value).ToList();
+            var all = agreements.Where(a => a.Sum(p => -p.Amount) == cards.Sum()).ToList();
+            bool IsOneCard(Transaction p) => cards.Count(c => c == -p.Amount) is > 0 and var count && payments.Count(o => o.Amount == p.Amount) <= count;
+            var proven = (all.Count switch
+            {
+                0 => payments.Where(IsOneCard),
+                1 when agreements.Where(a => a != all[0]).All(a => !a.Any(IsOneCard)) => all[0],
+                _ => [],
+            }).ToHashSet();
+            found.AddRange(payments.Select(p => new CardRepayment(p, group.Key.Month, proven.Contains(p))));
         }
         return found;
     }
 
     /// <summary>
     /// Money put on the user's own Revolut account with a credit card, with the row there. The card's statement says only that it
-    /// went to Revolut, where it could be a friend's account too, so the same amount has to have come in with a card.
+    /// went to Revolut, where it could be a friend's account too, so the same amount has to have come in with a card, on that day
+    /// or the one next to it. Neither side names the other, so where more left than arrived, or the other way round, nobody can
+    /// tell which are the user's own, and none is taken.
     /// </summary>
-    public static IReadOnlyList<(Transaction Card, Transaction Arrived)> TopUps(IEnumerable<Transaction> transactions) =>
-        new TransferMatcher().Pair(transactions.Where(t => t.Amount < 0
-            ? t.IsCard && RevolutOnCard().IsMatch(t.Counterparty)
-            : t.Bank == RevolutAccounts.Bank && CardTopUp().IsMatch(t.Description)).ToList());
+    public static IReadOnlyList<(Transaction Card, Transaction Arrived)> TopUps(IEnumerable<Transaction> transactions)
+    {
+        var matcher = new TransferMatcher(windowDays: 1);
+        var found = new List<(Transaction Card, Transaction Arrived)>();
+        foreach (var equal in transactions.Where(t => t.Amount < 0
+                     ? t.IsCard && RevolutOnCard().IsMatch(t.Counterparty)
+                     : IsArrived(t)).GroupBy(t => (Math.Abs(t.Amount), t.Currency)))
+        {
+            var near = new List<Transaction>();
+            foreach (var tx in equal.OrderBy(t => t.Date))
+            {
+                if (near.Count > 0 && tx.Date.DayNumber - near[^1].Date.DayNumber > 1)
+                    Take(near);
+                near.Add(tx);
+            }
+            Take(near);
+        }
+        return found;
+
+        void Take(List<Transaction> near)
+        {
+            if (near.Count(t => t.Amount < 0) * 2 == near.Count && matcher.Pair(near) is var pairs && pairs.Count * 2 == near.Count)
+                found.AddRange(pairs);
+            near.Clear();
+        }
+    }
+
+    /// <summary>Whether it came in on Revolut by card, which some rules take for money back from Apple or Google.</summary>
+    internal static bool IsArrived(Transaction tx) => tx is { Bank: RevolutAccounts.Bank, Amount: > 0 } && CardTopUp().IsMatch(tx.Description);
 
     private static bool IsRepayment(Transaction tx) =>
         tx is { Bank: SebCsvParser.Name, IsCard: false, Amount: < 0 } && tx.Description.Contains("Krediitkaardi leping", StringComparison.OrdinalIgnoreCase);
+
+    // "Krediitkaardi leping 1234567890/põhiosa/L123456789"
+    [GeneratedRegex(@"Krediitkaardi leping\s*[^/]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Agreement();
 
     // "Revolut**1234*"
     [GeneratedRegex(@"^Revolut\*+\d{4}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

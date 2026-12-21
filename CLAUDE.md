@@ -441,9 +441,12 @@ send money on through an account of their own.
 **A credit card's repayment is proven by its amount, never by the wording** (`CreditCards`). Once the card's statement is imported its
 payments are the spending, and the repayment would count them again. The bank takes a calendar month's total over all cards, fees
 included, early in the next month, so a repayment that is exactly that is a transfer, and beats the rules, which were written for
-a card without a statement. It never pairs: its other side is the payments themselves (`LedgerRow.RepaysCard`). One that doesn't
-add up stays open. What the user filed as spending by hand stays too, and Summary says it counts twice. Money put on Revolut with
-the card is a transfer only when the same amount came in there by card (`TopUps`), as it can be a friend's account.
+a card without a statement. The card's statement names no agreement: repayments of two agreements are never added up, and where two could
+be the one, neither is taken. It never pairs: its other side is the payments themselves (`LedgerRow.RepaysCard`). One that doesn't
+add up needs review, also when a rule filed it. What the user filed as spending by hand stays too, and Summary says it counts twice. Money put on Revolut with
+the card is a transfer only when the same amount came in there by card within a day, and as many times as it left (`TopUps`), as it can
+be a friend's account. Rows imported before the app knew cards are put right as they are read (`SebCsvParser.AsCard`), and a card's row
+keeps the id it had then (`Before`).
 
 **Only `Transfer` rows are eligible to pair, and that restriction is load-bearing:**
 a single month can hold two unrelated payments of the same round amount (e.g. a

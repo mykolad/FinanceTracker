@@ -836,7 +836,7 @@ public sealed partial class Workspace : IDisposable
         {
             // Rows stored before the app kept the numbers still have the bank's own line.
             var (iban, other) = Iban is null && OtherIban is null && Bank == SebCsvParser.Name ? SebCsvParser.Ibans(Raw, Account, Reference ?? "") : (Iban ?? "", OtherIban ?? "");
-            return Plain(id, isBrief).WithIbans(iban, other);
+            return SebCsvParser.AsCard(Plain(id, isBrief).WithIbans(iban, other));
         }
 
         private Transaction Plain(string id, bool isBrief) => new()

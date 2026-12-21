@@ -15,7 +15,8 @@ public sealed class Transaction
     public DateTime? BookedAt { get; init; }
 
     public required string Bank { get; init; }
-    public required string Account { get; init; }
+    public required string Account { get => _account; init => _account = value; }
+    private string _account = "";
     /// <summary>
     /// The account's number, and the one on the other side, where the statement gives them. "" otherwise. Where the account
     /// has no IBAN, its own one is the bank's name and the number there, which no other side is ever given as.
@@ -26,8 +27,10 @@ public sealed class Transaction
     private string _counterpartyIban = "";
 
     public required string Description { get; init; }
-    public string Counterparty { get; init; } = "";
-    public required decimal Amount { get; init; }
+    public string Counterparty { get => _counterparty; init => _counterparty = value; }
+    private string _counterparty = "";
+    public required decimal Amount { get => _amount; init => _amount = value; }
+    private decimal _amount;
     public string Currency { get; init; } = "EUR";
 
     /// <summary>Bank's own category, when it ships one (Revolut does, SEB does not).</summary>
@@ -59,7 +62,7 @@ public sealed class Transaction
     public bool IsXml => RawLine.StartsWith('<');
 
     /// <summary>From a credit card's own statement.</summary>
-    public bool IsCard => Bank == Parsing.SebCsvParser.Name && Parsing.SebCsvParser.IsCard(RawLine);
+    public bool IsCard => Bank == Parsing.SebCsvParser.Name && Parsing.SebCsvParser.IsCard(Account);
 
     // Filled in by the Categorizer.
     public string Category { get; set; } = "";
@@ -108,6 +111,13 @@ public sealed class Transaction
     {
         var copy = (Transaction)MemberwiseClone();
         copy._isDoubtful = true;
+        return copy;
+    }
+
+    internal Transaction With(string account, string counterparty, decimal amount)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        (copy._account, copy._counterparty, copy._amount) = (account, counterparty, amount);
         return copy;
     }
 
