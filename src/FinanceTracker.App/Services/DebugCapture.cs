@@ -94,7 +94,7 @@ internal static class DebugCapture
                 await Task.Delay(700);
                 break;
             case "throwqueue":
-                window.DispatcherQueue.TryEnqueue(() => throw new InvalidOperationException("QUIBBLE 12.34"));
+                window.DispatcherQueue.Later(() => throw new InvalidOperationException("QUIBBLE 12.34"));
                 await Task.Delay(700);
                 break;
             case "crash":

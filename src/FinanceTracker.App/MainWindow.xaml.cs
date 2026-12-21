@@ -380,11 +380,11 @@ public sealed partial class MainWindow : Window
         if (_returningTo?.Scrolled is { } scrolled && scrolled.Any(o => o > 0) && PageFrame.Content is Page opened)
         {
             // Once the list has its rows: until then there is nothing to scroll.
-            opened.Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+            opened.Loaded += (_, _) => DispatcherQueue.Later(() =>
             {
                 foreach (var (scroller, offset) in Scrollers(opened).Zip(scrolled))
                     scroller.ChangeView(null, offset, null, disableAnimation: true);
-            });
+            }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
         }
     }
 

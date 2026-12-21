@@ -94,12 +94,13 @@ jobs:
           reg query "HKCU\SOFTWARE\Microsoft\Windows\Windows Error Reporting"
           Get-Service WerSvc | Format-List Status, StartType
           "=== native crash after 65 seconds"
+          "watchers left from before:"; Get-CimInstance Win32_Process -Filter "Name='FinanceTracker.App.exe'" | Format-Table ProcessId, CommandLine -Wrap
           $env:FINANCETRACKER_CAPTURE = "wait 65000;crash"
           $p = Start-Process $exe -PassThru
           Remove-Item Env:FINANCETRACKER_CAPTURE
           Start-Sleep 90
           "first $($p.Id) exited: $($p.HasExited) code $($p.ExitCode)"
-          "running now:"; Get-CimInstance Win32_Process -Filter "Name='FinanceTracker.App.exe' or Name='WerFault.exe'" | Format-Table ProcessId, Name, CommandLine -Wrap
+          "running now:"; Get-CimInstance Win32_Process -Filter "Name='FinanceTracker.App.exe' or Name='WerFault.exe'" | Format-Table ProcessId, Name, CommandLine, @{n="MB";e={[int]($_.WorkingSetSize/1MB)}} -Wrap
           Show "$env:LOCALAPPDATA\Offworld Budget"
           Get-Process FinanceTracker.App -EA 0 | Stop-Process -Force; Start-Sleep 2
           "=== next start"

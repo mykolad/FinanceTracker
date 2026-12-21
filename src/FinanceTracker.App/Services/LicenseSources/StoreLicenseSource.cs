@@ -95,7 +95,7 @@ internal sealed class StoreLicenseSource : ILicenseSource
                 _context = StoreContext.GetDefault();
                 WinRT.Interop.InitializeWithWindow.Initialize(_context, App.MainWindow.Handle);
                 _context.OfflineLicensesChanged += (_, _) =>
-                    App.MainWindow.DispatcherQueue.TryEnqueue(() => _ = StoreLicense.RefreshAsync());
+                    App.MainWindow.DispatcherQueue.Later(() => _ = StoreLicense.RefreshAsync());
             }
             return _context;
         }

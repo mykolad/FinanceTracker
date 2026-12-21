@@ -25,8 +25,10 @@ public sealed class RunLogTests : IDisposable
     public void A_run_that_was_closed_did_not_crash_whatever_is_noted_after()
     {
         var log = Start();
+        Assert.True(RunLog.IsOpen(_folder));
         log.End();
         log.Note("Page review");
+        Assert.False(RunLog.IsOpen(_folder));
         Assert.False(Start().HasCrashed);
     }
 

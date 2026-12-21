@@ -18,8 +18,9 @@ internal static class ProblemDialogs
         var what = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, Height = 72 };
         var details = new TextBox
         {
-            Text = await Problems.ReportAsync(),
+            // Before the text: until then the box takes one line only.
             AcceptsReturn = true,
+            Text = await Problems.ReportAsync(),
             TextWrapping = TextWrapping.NoWrap,
             Height = 220,
             FontFamily = new FontFamily("Consolas"),

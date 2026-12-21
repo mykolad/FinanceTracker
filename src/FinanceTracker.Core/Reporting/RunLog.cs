@@ -19,6 +19,11 @@ public sealed class RunLog
 
     private const int FramesKept = 25;
 
+    private const string FileName = "run.log";
+
+    /// <summary>Whether a run is going on, or ended without <see cref="End"/>.</summary>
+    public static bool IsOpen(string folder) => File.Exists(Path.Combine(folder, FileName));
+
     private readonly Lock _lock = new();
     private readonly string _file;
     private readonly string _crashedFile;
@@ -34,7 +39,7 @@ public sealed class RunLog
     public RunLog(string folder, IEnumerable<string> about, DateTimeOffset pcStarted, Func<DateTimeOffset>? now = null)
     {
         _now = now ?? (() => DateTimeOffset.Now);
-        _file = Path.Combine(folder, "run.log");
+        _file = Path.Combine(folder, FileName);
         _crashedFile = Path.Combine(folder, "crashed-run.log");
         Try(() =>
         {

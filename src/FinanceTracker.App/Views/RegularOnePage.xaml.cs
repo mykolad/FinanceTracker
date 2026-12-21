@@ -91,7 +91,7 @@ public sealed partial class RegularOnePage : Page, IKeepsViewState
         if (Data.Rows.FirstOrDefault(r => r.Id == _rowId) is not { } row || Data.Repeats.Of(row) is not { } payment)
         {
             // Gone meanwhile: its import was undone, or another PC joined it to one that isn't found any more.
-            DispatcherQueue.TryEnqueue(() =>
+            DispatcherQueue.Later(() =>
             {
                 if (ReferenceEquals(App.MainWindow.CurrentPage, this))
                 {

@@ -12,8 +12,11 @@ namespace FinanceTracker.App;
 public static class Program
 {
     [STAThread]
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args is [CrashWatcher.Argument, var id])
+            return CrashWatcher.Run(int.Parse(id, System.Globalization.CultureInfo.InvariantCulture));
+
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
         var instance = AppInstance.FindOrRegisterForKey(InstanceKey());

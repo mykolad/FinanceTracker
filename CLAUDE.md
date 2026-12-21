@@ -289,7 +289,9 @@ knows what was imported. Only "Leave out events" takes rows out of it, and says 
 as it goes, as nothing can be written once native code has crashed; a run without `RunLog.End` counts as crashed. Note
 only words from the code: never an error's message, a control's text or a dialog's title, as each can hold a merchant.
 The user sees the whole report and sends it from their own email; the app sends nothing. An error nothing caught is shown
-and the app goes on (`App.UnhandledException`), which is safe because edits are stored as they are made.
+and the app goes on (`App.GoOnAfter`), which is safe because edits are stored as they are made. WinUI passes on only
+the errors in its own events, so use `DispatcherQueue.Later` and not `TryEnqueue`, and `Problems.Guard` in a timer.
+After a crash `CrashWatcher`, a second process, opens the app again.
 
 Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
 (use it whenever you try something out), `FINANCETRACKER_SIMULATE_TRIAL=1` acts

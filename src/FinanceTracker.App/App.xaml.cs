@@ -44,5 +44,5 @@ public partial class App : Application
     }
 
     // Called on a background thread when a second launch hands over to this one.
-    public static void BringToFront() => MainWindow?.DispatcherQueue.TryEnqueue(() => MainWindow.BringToFront());
+    public static void BringToFront() => MainWindow?.DispatcherQueue.Later(() => MainWindow.BringToFront());
 }

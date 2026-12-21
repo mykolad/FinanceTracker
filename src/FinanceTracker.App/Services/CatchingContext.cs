@@ -9,16 +9,7 @@ namespace FinanceTracker.App.Services;
 /// </summary>
 internal sealed class CatchingContext(DispatcherQueue queue) : SynchronizationContext
 {
-    public override void Post(SendOrPostCallback d, object? state) => queue.TryEnqueue(() =>
-    {
-        try
-        {
-            d(state);
-        }
-        catch (Exception ex) when (App.GoOnAfter(ex))
-        {
-        }
-    });
+    public override void Post(SendOrPostCallback d, object? state) => queue.Later(() => d(state));
 
     public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
 

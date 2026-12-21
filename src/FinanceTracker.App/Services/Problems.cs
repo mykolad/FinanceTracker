@@ -2,6 +2,7 @@ using System.Diagnostics.Eventing.Reader;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using FinanceTracker.Reporting;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -11,8 +12,8 @@ using Microsoft.Win32;
 namespace FinanceTracker.App.Services;
 
 /// <summary>
-/// What happens when something goes wrong: an ordinary error is shown and the app goes on, after a crash Windows opens
-/// it again, and either can be reported. The report is only text on this PC until the user sends it themselves.
+/// What happens when something goes wrong: an ordinary error is shown and the app goes on, after a crash it is opened
+/// again (<see cref="CrashWatcher"/>), and either can be reported. The report is only text on this PC until the user sends it themselves.
 /// </summary>
 internal static class Problems
 {
@@ -35,10 +36,7 @@ internal static class Problems
                 Log.Note(ex);
         };
         TaskScheduler.UnobservedTaskException += (_, e) => Log.Note(e.Exception);
-        // With something for the command line, as Windows takes none at all for not wanting to be restarted.
-        // Not with a throwaway data folder: opened again by Windows, the app would no longer know of it and use the real data.
-        if (Environment.GetEnvironmentVariable("FINANCETRACKER_DATA_FOLDER") is not { Length: > 0 })
-            _ = RegisterApplicationRestart("/restarted", NotAfterUpdate | NotAfterReboot);
+        CrashWatcher.Start();
     }
 
     /// <summary>Notes an error nothing caught, and says whether the app can go on.</summary>
@@ -50,6 +48,22 @@ internal static class Problems
             Errors.Dequeue();
         Errors.Enqueue(now);
         return Errors.Count <= ErrorsAllowed && error is not OutOfMemoryException;
+    }
+
+    /// <summary>Does something a moment later on the window's thread. An error in it is shown, where the queue's own TryEnqueue lets it close the app.</summary>
+    public static void Later(this DispatcherQueue queue, Action action, DispatcherQueuePriority priority = DispatcherQueuePriority.Normal) =>
+        queue.TryEnqueue(priority, () => Guard(action));
+
+    /// <summary>For what runs outside the events of controls, such as a timer's tick.</summary>
+    public static void Guard(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex) when (App.GoOnAfter(ex))
+        {
+        }
     }
 
     /// <summary>A window's message says that Windows is closing the app, to shut down or to update it.</summary>
@@ -144,13 +158,9 @@ internal static class Problems
         $"{AppServices.Name} couldn't start ({error.GetType().Name}). Your data is still in\n{AppServices.DataFolder}\n\nThe file run.log there says what went wrong. It holds none of your transactions.",
         AppServices.Name, ErrorIcon);
 
-    private const int NotAfterUpdate = 4, NotAfterReboot = 8;
     private const uint EndSession = 0x0016, ErrorIcon = 0x10;
 
     private delegate nint SubclassProc(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data);
-
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
-    private static extern int RegisterApplicationRestart(string commandLine, int flags);
 
     [DllImport("comctl32.dll")]
     private static extern bool SetWindowSubclass(nint window, SubclassProc proc, nuint id, nuint data);
