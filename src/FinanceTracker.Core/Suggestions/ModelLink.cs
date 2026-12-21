@@ -176,14 +176,11 @@ public sealed class ModelClient : IDisposable
         _waiting[request.Id] = (answer, progress);
         try
         {
-            await WriteAsync(request);
-            // The process can have ended before this one was among the waiting.
-            if (HasStopped)
-                throw Stopped();
             ModelReply reply;
             try
             {
-                reply = await answer.Task.WaitAsync(timeout, cancellation);
+                // Asking counts too: a process that hangs doesn't read either, and then there is no room for a question.
+                reply = await ExchangeAsync(request, answer.Task).WaitAsync(timeout, cancellation);
             }
             catch (TimeoutException)
             {
@@ -208,13 +205,21 @@ public sealed class ModelClient : IDisposable
         }
     }
 
+    private async Task<ModelReply> ExchangeAsync(ModelRequest request, Task<ModelReply> answer)
+    {
+        await WriteAsync(request);
+        // The process can have ended before this one was among the waiting.
+        if (HasStopped)
+            throw Stopped();
+        return await answer;
+    }
+
     // Native code doesn't always listen, and what comes next must not find it still busy.
-    private async Task CancelAsync(int id, Task answer)
+    private async Task CancelAsync(int id, Task<ModelReply> answer)
     {
         try
         {
-            await WriteAsync(new ModelRequest(id, ModelRequest.Cancel));
-            await answer.WaitAsync(_cancelTime);
+            await ExchangeAsync(new ModelRequest(id, ModelRequest.Cancel), answer).WaitAsync(_cancelTime);
         }
         catch (Exception ex) when (ex is TimeoutException or ModelStoppedException)
         {
@@ -231,6 +236,8 @@ public sealed class ModelClient : IDisposable
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
+            // At once, or whoever asks again would ask this one.
+            Dispose();
             throw Stopped();
         }
         finally
@@ -263,6 +270,8 @@ public sealed class ModelClient : IDisposable
         foreach (var (reply, _) in _waiting.Values)
             reply.TrySetException(Stopped());
         _reader.Dispose();
+        // What is being written fails now that nobody reads it.
+        await _writing.WaitAsync();
         try
         {
             await _writer.DisposeAsync();
@@ -270,6 +279,10 @@ public sealed class ModelClient : IDisposable
         catch (IOException)
         {
             // Nobody reads the other end any more.
+        }
+        finally
+        {
+            _writing.Release();
         }
     }
 

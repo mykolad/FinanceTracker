@@ -129,6 +129,61 @@ public sealed class ModelLinkTests : IDisposable
     }
 
     [Fact]
+    public async Task One_that_does_not_even_read_the_question_is_ended()
+    {
+        using var hung = new HungProcess();
+        var stop = await Assert.ThrowsAsync<ModelStoppedException>(() => hung.Client.AskAsync("", TooLongForAPipe, TimeSpan.FromMilliseconds(100), default).WaitAsync(Long));
+        Assert.True(stop.IsHang);
+        Assert.True(hung.Client.HasStopped);
+    }
+
+    [Fact]
+    public async Task Cancelling_works_when_the_question_is_not_read()
+    {
+        using var hung = new HungProcess();
+        using var stop = new CancellationTokenSource(100);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hung.Client.AskAsync("", TooLongForAPipe, Timeout.InfiniteTimeSpan, stop.Token).WaitAsync(Long));
+        Assert.True(hung.Client.HasStopped);
+    }
+
+    [Fact]
+    public async Task A_question_that_cannot_be_sent_stops_the_client_before_anybody_asks_again()
+    {
+        using var gone = new HungProcess();
+        gone.StopReading();
+        await Assert.ThrowsAsync<ModelStoppedException>(() => gone.Client.AskAsync("", "a", Long, default));
+        Assert.True(gone.Client.HasStopped);
+    }
+
+    private static readonly string TooLongForAPipe = new('a', 2_000_000);
+
+    /// <summary>A process that is there but does nothing.</summary>
+    private sealed class HungProcess : IDisposable
+    {
+        private readonly AnonymousPipeServerStream _requests = new(PipeDirection.Out);
+        private readonly AnonymousPipeServerStream _replies = new(PipeDirection.In);
+        private readonly AnonymousPipeClientStream _in;
+        private readonly AnonymousPipeClientStream _out;
+
+        public HungProcess()
+        {
+            _in = new AnonymousPipeClientStream(PipeDirection.In, _requests.ClientSafePipeHandle);
+            _out = new AnonymousPipeClientStream(PipeDirection.Out, _replies.ClientSafePipeHandle);
+            Client = new ModelClient(_requests, _replies, () =>
+            {
+                _in.Dispose();
+                _out.Dispose();
+            }, cancelTime: TimeSpan.FromMilliseconds(200));
+        }
+
+        public ModelClient Client { get; }
+
+        public void StopReading() => _in.Dispose();
+
+        public void Dispose() => Client.Dispose();
+    }
+
+    [Fact]
     public async Task The_process_ends_with_the_app()
     {
         _requests.Dispose();
