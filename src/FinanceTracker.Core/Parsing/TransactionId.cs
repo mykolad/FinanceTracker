@@ -70,14 +70,17 @@ public static class TransactionId
         // Each step for the whole file before the next, so that a renamed row never takes the id of one that is there under its own name.
         foreach (var (open, known, _) in groups)
             Assign(open, known, (row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
-        // Only one for one, and not where the balance came back that day, or for a single-account statement in the second the payment
-        // was booked in.
-        var all = rows.Concat((stored ?? []).Where(t => !t.IsXml && accounts.Contains(t.Account))).ToList();
-        var steps = RevolutAccounts.Steps(all);
+        // Only one for one, and where the balances say that it is the same one. A single-account statement also has the second a payment
+        // was booked in, so there only money back in that second counts, or at a time that isn't known.
+        var others = (stored ?? []).Where(t => !t.IsXml && accounts.Contains(t.Account)).ToList();
+        var (inFile, inStored) = (new BalanceTrail(rows.Where(t => t.BookedAt is null)), new BalanceTrail(others.Where(t => t.BookedAt is null)));
+        var timed = rows.Concat(others).Where(t => t.BookedAt is not null).ToLookup(t => t.BookedAt);
+        var inTimed = new BalanceTrail(timed.SelectMany(g => g));
         foreach (var same in groups.SelectMany(g => g.Open.Select(r => (g.Open, Row: r))).Where(r => RevolutAccounts.NamelessKey(r.Row.Tx) is not null).GroupBy(r => RenamedKey(r.Row.Tx)).ToList())
         {
             if (same.ToList() is [var (open, row)] && renamed[same.Key].Where(t => !corrected.Contains(t.Id)).ToList() is [var other]
-                && !RevolutAccounts.ComesBack(row.Tx, row.Tx.BookedAt is { } second ? RevolutAccounts.Steps(all.Where(t => t.BookedAt == second)) : steps))
+                && (row.Tx.BookedAt is { } second ? !BalanceTrail.ComesBack(row.Tx, inFile, inStored, new BalanceTrail(timed[second]))
+                    : inFile.OverlapsAt(row.Tx, inStored) && !BalanceTrail.ComesBack(row.Tx, inFile, inStored, inTimed)))
                 Give(open, row, other.Id);
         }
         foreach (var (open, known, hasWholeDay) in groups)
