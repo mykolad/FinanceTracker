@@ -37,28 +37,63 @@ public class ProblemEmailTests
         Assert.Contains("Click Button99", body);
     }
 
+    [Fact]
+    public void An_error_keeps_its_type_and_place_beside_a_long_description()
+    {
+        var body = Body(new string('a', 1400), $"== The run that closed unexpectedly ==\n{Top}\n{Steps(100)}\n{Error(20)}\n{Steps(3)}");
+
+        Assert.Contains($"\n{Top}\n", body);
+        Assert.Contains("Error System.InvalidOperationException 0x80131509\n    at Example.Page.Step0", body);
+        Assert.Contains("Click Button2\n", body);
+    }
+
+    [Fact]
+    public void An_error_with_long_names_loses_its_last_places_first()
+    {
+        var error = "10:10:00 Error System.InvalidOperationException 0x80131509\n"
+            + string.Join('\n', Enumerable.Range(0, 9).Select(i => $"    at {new string('N', 250)}.Step{i} +0x1F"));
+
+        var body = Body("", $"== This run ==\n{Top}\n{Steps(100)}\n{error}\n{Steps(100)}");
+
+        Assert.Contains("0x80131509\n    at N", body);
+        Assert.Contains(".Step0", body);
+        Assert.DoesNotContain(".Step4", body);
+        Assert.Contains("Click Button99\n", body);
+    }
+
     [Theory]
     [InlineData("x")]
     [InlineData("ä")]
     [InlineData("😀")]
     [InlineData("line\r")]
-    public void What_the_user_wrote_is_cut_last_and_never_in_the_middle_of_a_character(string word)
+    public void A_very_long_text_is_cut_between_characters_and_leaves_the_versions(string word)
     {
-        var what = string.Concat(Enumerable.Repeat(word, 3000));
+        var what = string.Concat(Enumerable.Repeat(word, 100_000));
 
         var body = Body(what, $"== This run ==\n{Top}\n{Steps(100)}");
 
         Assert.StartsWith(word.TrimEnd('\r'), body);
+        Assert.Contains($"…\n\n== This run ==\n{Top}\n", body);
         Assert.EndsWith(ProblemEmail.PasteLine, body);
         Assert.DoesNotContain('\uFFFD', body);
+    }
+
+    [Fact]
+    public void A_note_above_the_only_run_does_not_take_the_run_out()
+    {
+        var body = Body("", $"My note\n\n== This run ==\n{Top}\n{Steps(100)}");
+
+        Assert.StartsWith($"My note\n\n== This run ==\n{Top}\n…\n", body);
+        Assert.Contains("Click Button99", body);
     }
 
     [Fact]
     public void A_report_the_user_emptied_or_rewrote_still_makes_an_email()
     {
         Assert.Equal("", Body("", ""));
-        Assert.EndsWith(ProblemEmail.PasteLine, Body("", string.Join('\n', Enumerable.Repeat("my own words", 500))));
-        Assert.EndsWith(ProblemEmail.PasteLine, Body("", new string('a', 5000)));
+        Assert.StartsWith("my own words\nmy own words", Body("", string.Join('\n', Enumerable.Repeat("my own words", 500))));
+        Assert.StartsWith("aaa", Body("", new string('a', 5000)));
+        Assert.EndsWith(ProblemEmail.PasteLine, Body("", $"== {new string('a', 5000)}\nStarted\nStarted {new string('b', 5000)}"));
     }
 
     private static string Steps(int count) => string.Join('\n', Enumerable.Range(0, count).Select(i => $"10:00:{i % 60:00} Click Button{i}"));
