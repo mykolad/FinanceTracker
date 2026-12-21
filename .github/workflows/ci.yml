@@ -81,6 +81,8 @@ jobs:
         run: |
           # A small one, only to see that it runs.
           (Get-Content src/FinanceTracker.App/Services/ModelService.cs) -replace '"phi-3.5-mini"','"qwen2.5-0.5b"' | Set-Content src/FinanceTracker.App/Services/ModelService.cs
+          (Get-Content src/FinanceTracker.App/Services/ModelRunner.cs) -replace 'generic-gpu','generic-cpu' | Set-Content src/FinanceTracker.App/Services/ModelRunner.cs
+          (Get-Content src/FinanceTracker.App/Services/ModelService.cs) -replace 'return answer is null','Problems.Log.Note("TEMP answer " + answer); return answer is null' | Set-Content src/FinanceTracker.App/Services/ModelService.cs
           dotnet build src/FinanceTracker.App
           $exe = (Get-ChildItem src/FinanceTracker.App/bin -Recurse -Filter FinanceTracker.App.exe | Select-Object -First 1).FullName
           $data = "$env:TEMP\ai"; mkdir $data, "$env:TEMP\st" | Out-Null

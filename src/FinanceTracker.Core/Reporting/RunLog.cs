@@ -123,7 +123,8 @@ public sealed class RunLog
         for (Exception? e = error; e is not null; e = e.InnerException)
         {
             text.Append(e == error ? "" : "\n  caused by ").Append(CultureInfo.InvariantCulture, $"{e.GetType()} 0x{e.HResult:X8}");
-            foreach (var frame in new StackTrace(e, fNeedFileInfo: true).GetFrames().Take(FramesKept))
+            // Three or four frames of .NET's own for every await say nothing and push out those that do.
+            foreach (var frame in new StackTrace(e, fNeedFileInfo: true).GetFrames().Where(f => f.GetMethod()?.DeclaringType?.Namespace is not ("System.Runtime.CompilerServices" or "System.Runtime.ExceptionServices")).Take(FramesKept))
             {
                 var method = frame.GetMethod();
                 text.Append(CultureInfo.InvariantCulture, $"\n    at {method?.DeclaringType?.FullName}.{method?.Name} +0x{frame.GetILOffset():X}");

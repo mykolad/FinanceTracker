@@ -103,7 +103,8 @@ public sealed class ModelLinkTests : IDisposable
     public async Task One_that_hangs_is_ended()
     {
         _model.Answer = (_, _) => new TaskCompletionSource<string?>().Task;
-        await Assert.ThrowsAsync<ModelStoppedException>(() => _client.AskAsync("", "a", TimeSpan.FromMilliseconds(100), default));
+        var stop = await Assert.ThrowsAsync<ModelStoppedException>(() => _client.AskAsync("", "a", TimeSpan.FromMilliseconds(100), default));
+        Assert.True(stop.IsHang);
         Assert.True(_kills > 0);
         Assert.True(_client.HasStopped);
     }

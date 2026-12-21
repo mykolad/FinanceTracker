@@ -4,7 +4,11 @@ using System.Text.Json;
 namespace FinanceTracker.Suggestions;
 
 /// <summary>The process with the model ended or stopped answering. Another one can be started and asked again.</summary>
-public sealed class ModelStoppedException(string message) : Exception(message);
+public sealed class ModelStoppedException(string message, bool isHang = false) : Exception(message)
+{
+    /// <summary>It was still there but didn't answer in time.</summary>
+    public bool IsHang => isHang;
+}
 
 /// <summary>The model said no: a download that failed, or one that won't load.</summary>
 public sealed class ModelFailedException(string message) : Exception(message);
@@ -184,7 +188,7 @@ public sealed class ModelClient : IDisposable
             catch (TimeoutException)
             {
                 Dispose();
-                throw new ModelStoppedException("The AI model stopped answering.");
+                throw new ModelStoppedException("The AI model stopped answering.", isHang: true);
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {

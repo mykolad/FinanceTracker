@@ -440,7 +440,8 @@ internal sealed class ModelService : ITransactionClassifier
             if (_prompt?.Tree != tree)
                 _prompt = (tree, ModelPrompt.System(tree));
             var (system, user) = (_prompt!.Value.Text, ModelPrompt.User(tx, tree, examples));
-            var answer = await _retry.AskAsync(async () => await (await LoadNowAsync(cancellation)).AskAsync(system, user, AnswerTime, cancellation), Problems.Log.Note);
+            var answer = await _retry.AskAsync(async () => await (await LoadNowAsync(cancellation)).AskAsync(system, user, AnswerTime, cancellation),
+                stop => Problems.Log.Note($"AI model gave no answer: {(stop.IsHang ? "it hung" : "its process ended")}"));
             return answer is null ? null : ModelPrompt.Parse(answer, tx, tree);
         }
         finally
