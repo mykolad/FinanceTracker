@@ -553,7 +553,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         InvestingSince.Text = $"{Money.Base(progress.Total)} since {progress.Months[0].Month.Name}";
         GoalPanel.Visibility = Ui.Show(progress.Set is not null);
         GoalBar.Visibility = GoalPercent.Visibility = GoalHint.Visibility = Ui.Show(progress.Goal is not null);
-        GoalText.Text = progress.Set is not { } set ? "" : $"Goal: {InvestingGoals.Text(set)}" + (set.Percent is null ? "" : progress.Goal is { } goal ? $", {Money.Base(goal)}" : ". No income this month.");
+        GoalText.Text = progress.Set is not { } set ? "" : $"Goal: {InvestingGoals.Text(set)}" + (set.Percent is null ? progress.Goal is null ? $". {InvestingGoals.NotCounted}" : "" : progress.Goal is { } goal ? $", {Money.Base(goal)}" : ". No income this month.");
         // Rounded down, so it says 100% only once it is reached.
         GoalPercent.Text = $"{Math.Floor(progress.Reached * 100)}% there";
         GoalBar.Value = (double)progress.Reached * 100;
@@ -584,6 +584,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         ShowGoal(progress.Set);
 
         OutsideText.Text = progress.Outside > 0 ? $"{Money.Base(progress.Invested - progress.Outside)} through your bank accounts and {Money.Base(progress.Outside)} outside them, as you entered."
+            : Data.InvestedOutside[^1] is { Amount: > 0 } typed && typed.Currency != Data.BaseCurrency ? $"Only what went through your bank accounts. You entered {Money.Format(typed.Amount, typed.Currency)} a month outside them. {InvestingGoals.NotCounted}"
             : "Only what went through your bank accounts. Pension taken from your salary isn't here.";
         OutsideLink.Content = Data.InvestedOutside.Any(o => o.Amount > 0) ? "Change what you invest outside them…" : "Add what you invest outside them…";
 
@@ -622,7 +623,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             ((RadioButton)Goals.Children[i]).IsChecked = goals[i] == goal;
         var own = (RadioButton)Goals.Children[goals.Count];
         own.IsChecked = !goals.Contains(goal);
-        own.Content = own.IsChecked == false ? "Other…" : goal!.Percent is { } percent ? $"{percent}%…" : $"{Money.Whole(goal.Amount!.Value)}…";
+        own.Content = own.IsChecked == false ? "Other…" : goal!.Percent is { } percent ? $"{percent}%…" : goal.Currency == Data.BaseCurrency ? $"{Money.Whole(goal.Amount!.Value)}…" : $"{Money.Format(goal.Amount!.Value, goal.Currency!)}…";
         AutomationProperties.SetName(own, own.IsChecked == false ? "Another investing goal" : $"Invest {InvestingGoals.Text(goal!)}. Change it");
     }
 

@@ -11,7 +11,7 @@ namespace FinanceTracker.Matching;
 /// </summary>
 public sealed partial class OwnName(string? name)
 {
-    private readonly string _key = Words(name ?? "") is { Length: > 1 } words ? string.Join(' ', words) : "";
+    private readonly string _key = Parts(name ?? "") > 1 && Words(name ?? "") is var words ? string.Join(' ', words) : "";
 
     /// <summary>Whether it can be told from other names. A first name alone can't.</summary>
     public bool IsUsable => _key != "";
@@ -26,6 +26,9 @@ public sealed partial class OwnName(string? name)
     }
 
     private bool IsSame(string text) => string.Join(' ', Words(text)) == _key;
+
+    // By spaces and commas only: "Anne-Marie" and "O'Connor" are one part of a name, though two words below.
+    private static int Parts(string name) => name.Split([.. " ,;\t"]).Count(p => p.Any(char.IsLetter));
 
     // Without accents, as many banks leave them out.
     private static string[] Words(string text) =>

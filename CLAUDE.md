@@ -270,7 +270,8 @@ condition this version doesn't know finds nothing, as without it it would find t
 **What the user invests outside the imported accounts is what they typed in** (`Workspace.InvestedOutside`, an amount a month
 from a month on). It counts only in the Investing card and toward the goal (`InvestingProgress`), never in Income, Invested, Net,
 History or the report: it never came into the accounts, so those would no longer add up. The goal is a share of income or an
-amount (`InvestingGoal`), in one setting, so two PCs can't each set another half of it.
+amount (`InvestingGoal`), in one setting, so two PCs can't each set another half of it. Both
+keep the currency they were typed in (`Typed`) and count only while the totals are in it.
 
 **The calendar's shades go by the month's own quartiles and the flow's blocks share one
 scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the

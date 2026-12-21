@@ -18,13 +18,16 @@ internal static class InvestingGoals
     private static Workspace Data => AppServices.Workspace;
 
     /// <summary>"15% of income", or "€600.00 a month".</summary>
-    public static string Text(InvestingGoal goal) => goal.Percent is { } percent ? $"{percent}% of income" : $"{Money.Base(goal.Amount!.Value)} a month";
+    public static string Text(InvestingGoal goal) => goal.Percent is { } percent ? $"{percent}% of income" : $"{Money.Format(goal.Amount!.Value, goal.Currency!)} a month";
+
+    /// <summary>Said of an amount that was typed when the totals were in another currency.</summary>
+    public static string NotCounted => $"It isn't counted, as your totals are in {Data.BaseCurrency}.";
 
     /// <summary>Asks for a goal of the user's own.</summary>
     public static async Task AskAsync()
     {
         var now = Data.InvestingGoal;
-        var number = new TextBox { Text = now is null ? "" : now.Percent?.ToString() ?? Money.ForBox(now.Amount!.Value) };
+        var number = new TextBox { Text = now?.Percent is { } percent ? percent.ToString() : now?.Currency == Data.BaseCurrency ? Money.ForBox(now.Amount!.Value) : "" };
         var unit = new ComboBox { ItemsSource = new[] { $"{Data.BaseCurrency} a month", "% of income" }, SelectedIndex = now?.Percent is null ? 0 : 1, HorizontalAlignment = HorizontalAlignment.Stretch };
         var problem = Ui.Text("", "MutedCaptionStyle");
         var dialog = Ui.Dialog("Your investing goal", new StackPanel
@@ -34,7 +37,7 @@ internal static class InvestingGoals
             Children = { SharingDialogs.Side(Ui.Labelled("Goal", number), Ui.Labelled("Counted as", unit)), problem },
         }, "Save");
         InvestingGoal? Read() => !Money.TryParse(number.Text, out var value) || value <= 0 ? null
-            : unit.SelectedIndex == 0 ? decimal.Round(value, 2) is > 0 and <= Most and var amount ? InvestingGoal.Of(amount) : null
+            : unit.SelectedIndex == 0 ? decimal.Round(value, 2) is > 0 and <= Most and var amount ? InvestingGoal.Of(amount, Data.BaseCurrency) : null
             : value <= 100 && value == decimal.Truncate(value) ? InvestingGoal.OfIncome((int)value) : null;
         void Check()
         {
@@ -52,7 +55,7 @@ internal static class InvestingGoals
     public static async Task AskOutsideAsync()
     {
         var known = Data.InvestedOutside;
-        var now = known[^1].Amount;
+        var now = known[^1].Currency == Data.BaseCurrency ? known[^1].Amount : 0;
         var hasOne = known.Any(s => s.Amount > 0);
         var amount = new TextBox { Text = now == 0 ? "" : Money.ForBox(now), PlaceholderText = Money.ForBox(0) };
         // A change of the amount leaves the months before it alone, unless it was a mistake.

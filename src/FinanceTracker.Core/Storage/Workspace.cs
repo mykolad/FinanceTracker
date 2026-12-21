@@ -356,23 +356,26 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>What the user invests each month without it going through the imported accounts, by the month it counts from. The
     /// first has no month: it counts from the beginning.</summary>
-    public IReadOnlyList<(YearMonth? From, decimal Amount)> InvestedOutside
+    public IReadOnlyList<(YearMonth? From, decimal Amount, string Currency)> InvestedOutside
     {
         get
         {
             var later = _store.Ids(Setting).Where(id => id.StartsWith(OutsideFrom, StringComparison.Ordinal) && IsDay(id[OutsideFrom.Length..] + "-01"))
-                .Select(id => (From: (YearMonth?)YearMonth.Parse(id[OutsideFrom.Length..]), Amount: Amount(GetSetting(id))))
-                .Where(s => s.Amount is >= 0).OrderBy(s => s.From).Select(s => (s.From, s.Amount!.Value));
-            return [(null, Amount(GetSetting(Outside)) is > 0 and var first ? first : 0), .. later];
+                .Select(id => (From: (YearMonth?)YearMonth.Parse(id[OutsideFrom.Length..]), Typed: Typed.Parse(GetSetting(id))))
+                .Where(s => s.Typed is { Amount: >= 0 }).OrderBy(s => s.From).Select(s => (s.From, s.Typed!.Amount, s.Typed.Currency));
+            var first = Typed.Parse(GetSetting(Outside)) is { Amount: > 0 } typed ? typed : new Typed(0, BaseCurrency);
+            return [(null, first.Amount, first.Currency), .. later];
         }
     }
 
-    public decimal InvestedOutsideIn(YearMonth month) => InvestedOutside.Last(s => s.From is not { } from || from.CompareTo(month) <= 0).Amount;
+    /// <summary>What counts in a month. Nothing when it was typed in another currency than the totals are in.</summary>
+    public decimal InvestedOutsideIn(YearMonth month) =>
+        InvestedOutside.Last(s => s.From is not { } from || from.CompareTo(month) <= 0) is var said && said.Currency == BaseCurrency ? said.Amount : 0;
 
     /// <param name="from">The first month it counts for, with what was before left as it is. Null for every month.</param>
     public UndoStep SetInvestedOutside(decimal amount, YearMonth? from)
     {
-        static (Entry, string?) Write(string id, decimal? value) => Set(Setting, id, "value", value?.ToString(CultureInfo.InvariantCulture));
+        (Entry, string?) Write(string id, decimal? value) => Set(Setting, id, "value", value is { } typed ? new Typed(typed, BaseCurrency).ToString() : null);
         // Later ones go: the user says how it is from here on.
         var replaced = InvestedOutside.Where(s => s.From is { } at && (from is not { } start || at.CompareTo(start) > 0)).Select(s => Write(OutsideFrom + s.From, null));
         return Commit([.. replaced, from is null ? Write(Outside, amount == 0 ? null : amount) : Write(OutsideFrom + from, amount)]);

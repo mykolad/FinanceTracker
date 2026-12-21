@@ -262,6 +262,8 @@ public sealed partial class ImportPage : Page
         var problem = model is { IsDownloading: false, IsWanted: true, IsInstalled: false } ? model.DownloadProblem : null;
         DownloadCard.Visibility = Ui.Show(model.IsDownloading || problem is not null);
         DownloadBar.Visibility = Ui.Show(model.IsDownloading);
+        // Cancel always works. Trying again has to wait until models are deleted.
+        DownloadButton.IsEnabled = model.IsDownloading || !model.IsBusy;
         if (!model.IsDownloading)
         {
             (DownloadTitle.Text, DownloadText.Text, DownloadButton.Content) = ("The AI model isn't downloaded", problem ?? "", "Try again");

@@ -88,8 +88,8 @@ public class TeachingTests
         Assert.Equal(0.724m, Math.Round(progress.Reached, 3));
 
         // An amount needs no income to count from.
-        w.InvestingGoal = InvestingGoal.Of(612.5m);
-        Assert.Equal(InvestingGoal.Of(612.5m), w.InvestingGoal);
+        w.InvestingGoal = InvestingGoal.Of(612.5m, "EUR");
+        Assert.Equal(InvestingGoal.Of(612.5m, "EUR"), w.InvestingGoal);
         Assert.Equal((612.5m, 212.5m), (InvestingProgress.For(w, month).Goal, InvestingProgress.For(w, month).Missing));
         Assert.Equal(612.5m, InvestingProgress.For(w, MonthSummary.For(w, new YearMonth(2026, 9))).Goal);
         w.InvestingGoal = null;
@@ -101,7 +101,7 @@ public class TeachingTests
     {
         using var w = TestWorkspace.With(On(11, 5, -400m, "FUND"), On(9, 5, -300m, "FUND"));
         w.SetCategoryAndTag(["r0", "r1"], CategoryTree.SeedId("Investments", "Investments", "Pension"), Tags.Private);
-        w.InvestingGoal = InvestingGoal.Of(600);
+        w.InvestingGoal = InvestingGoal.Of(600, "EUR");
         YearMonth september = new(2026, 9), october = new(2026, 10), november = new(2026, 11);
         InvestingProgress In(YearMonth month) => InvestingProgress.For(w, MonthSummary.For(w, month));
 
@@ -123,6 +123,38 @@ public class TeachingTests
         Assert.Equal((200m, 260m, 0m), (w.InvestedOutsideIn(september), w.InvestedOutsideIn(october), w.InvestedOutsideIn(november)));
         Assert.NotNull(more);
     }
+
+    [Fact]
+    public void Amounts_typed_in_one_currency_never_count_as_another()
+    {
+        YearMonth november = new(2026, 11);
+        using var w = TestWorkspace.With(On(11, 5, -400m, "FUND"));
+        w.InvestingGoal = InvestingGoal.Of(600, "EUR");
+        w.SetInvestedOutside(200, null);
+        Assert.Equal((600m, 200m), (InvestingProgress.For(w, MonthSummary.For(w, november)).Goal, w.InvestedOutsideIn(november)));
+
+        static Transaction Dollars(int day, string merchant) => new()
+            { Date = new DateOnly(2026, 11, day), Bank = "Revolut", Account = "Dollars", Description = merchant, Amount = -10m, Currency = "USD", SourceFile = "t.csv" };
+
+        // Most statements are in dollars from now on.
+        ImportLater(w, Dollars(6, "A"), Dollars(7, "B"));
+        Assert.Equal("USD", w.BaseCurrency);
+        var progress = InvestingProgress.For(w, MonthSummary.For(w, november));
+        Assert.Equal((InvestingGoal.Of(600, "EUR"), null, 0m), (progress.Set, progress.Goal, progress.Outside));
+
+        // Before that month it stays what it was.
+        w.SetInvestedOutside(250, november);
+        Assert.Equal([(null, 200m, "EUR"), (november, 250m, "USD")], w.InvestedOutside);
+        Assert.Equal((0m, 250m), (w.InvestedOutsideIn(new(2026, 10)), w.InvestedOutsideIn(november)));
+    }
+
+    [Theory]
+    [InlineData("Ann", false)]
+    [InlineData("Anne-Marie", false)]
+    [InlineData("O'Connor", false)]
+    [InlineData("Anne-Marie Example", true)]
+    [InlineData("Example, Ann", true)]
+    public void A_name_needs_two_parts(string name, bool isUsable) => Assert.Equal(isUsable, new FinanceTracker.Matching.OwnName(name).IsUsable);
 
     [Theory]
     [InlineData("", "ANN EXAMPLE", true)]

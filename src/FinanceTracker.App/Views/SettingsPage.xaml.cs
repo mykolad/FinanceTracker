@@ -275,7 +275,7 @@ public sealed partial class SettingsPage : Page
         var outside = Data.InvestedOutside;
         var now = outside[^1];
         OutsideText.Text = outside.All(o => o.Amount == 0) ? "A fixed amount each month that your statements don't show, such as pension taken from your salary. It counts toward your goal."
-            : $"{Money.Base(now.Amount)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. It counts toward your goal.";
+            : $"{Money.Format(now.Amount, now.Currency)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. {(now.Amount == 0 || now.Currency == Data.BaseCurrency ? "It counts toward your goal." : InvestingGoals.NotCounted)}";
         OutsideButton.Content = outside.All(o => o.Amount == 0) ? "Add…" : "Change…";
         _isFilling = wasFilling;
     }
