@@ -3,6 +3,8 @@ using FinanceTracker.App.Views;
 using FinanceTracker.Ledger;
 using FinanceTracker.Storage;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Controls;
@@ -32,6 +34,7 @@ internal static class InvestingGoals
         var number = new TextBox { Text = now?.Percent is { } percent ? percent.ToString() : now?.Currency == currency ? Money.ForBox(now.Amount!.Value) : "" };
         var unit = new ComboBox { ItemsSource = new[] { $"{currency} a month", "% of income" }, SelectedIndex = now?.Percent is null ? 0 : 1, HorizontalAlignment = HorizontalAlignment.Stretch };
         var problem = Ui.Text("", "MutedCaptionStyle");
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
         var dialog = Ui.Dialog("Your investing goal", new StackPanel
         {
             Spacing = 12,
@@ -70,6 +73,7 @@ internal static class InvestingGoals
             months.Insert(0, month);
         var from = new ComboBox { ItemsSource = months.Select(m => m?.Label ?? "Every month").ToList(), SelectedIndex = hasOne ? 0 : months.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch };
         var problem = Ui.Text("", "MutedCaptionStyle");
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
         var dialog = Ui.Dialog("Invested outside your bank accounts", new StackPanel
         {
             Spacing = 12,

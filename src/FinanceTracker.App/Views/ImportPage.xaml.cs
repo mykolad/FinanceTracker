@@ -286,9 +286,14 @@ public sealed partial class ImportPage : Page
         ShowDownload();
     }
 
-    // Asked with the first files, as only then there is something it changes.
-    private void ShowName(bool hasRows) =>
-        NameCard.Visibility = Ui.Show(hasRows && AppServices.Workspace.OwnName is null && AppServices.Workspace.GetLocal("ownNameAsked") is null);
+    // Asked with the first files, as only then there is something it changes. Also when setup got a first name alone, which isn't used.
+    private void ShowName(bool hasRows)
+    {
+        var name = AppServices.Workspace.OwnName;
+        NameCard.Visibility = Ui.Show(hasRows && !new Matching.OwnName(name).IsUsable && AppServices.Workspace.GetLocal("ownNameAsked") is null);
+        if (NameBox.Text == "")
+            NameBox.Text = name ?? "";
+    }
 
     private void OnNameChanged(object sender, TextChangedEventArgs e) => NameButton.IsEnabled = new Matching.OwnName(NameBox.Text).IsUsable;
 

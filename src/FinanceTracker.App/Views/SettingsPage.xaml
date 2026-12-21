@@ -181,7 +181,7 @@
                     <FontIcon Glyph="&#xE77B;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Your name on bank statements" />
-                        <TextBlock Text="First and last name. A payment to or from this name is a transfer between your own accounts, not spending or income." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <TextBlock x:Name="OwnNameText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <TextBox x:Name="OwnNameBox" Grid.Column="2" Width="240" VerticalAlignment="Center" LostFocus="OnOwnNameChanged" AutomationProperties.Name="Your name on bank statements" />
                 </Grid>

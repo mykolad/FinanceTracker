@@ -80,6 +80,7 @@ public sealed partial class SettingsPage : Page
         ShowQuestions();
         ShowSentences();
         OwnNameBox.Text = Data.OwnName ?? "";
+        ShowOwnName();
         var added = Data.Formats.Count;
         var builtIn = string.Join(", ", Importing.SupportedBank.All([]).Select(b => b.Name));
         FormatsText.Text = added == 0 ? builtIn : $"{builtIn}, and {(added == 1 ? "1 format" : $"{added} formats")} you added";
@@ -382,7 +383,15 @@ public sealed partial class SettingsPage : Page
         FillModel();
     }
 
-    private void OnOwnNameChanged(object sender, RoutedEventArgs e) => Data.OwnName = OwnNameBox.Text;
+    private void OnOwnNameChanged(object sender, RoutedEventArgs e)
+    {
+        Data.OwnName = OwnNameBox.Text;
+        ShowOwnName();
+    }
+
+    private void ShowOwnName() => OwnNameText.Text = Data.OwnName is null || new Matching.OwnName(Data.OwnName).IsUsable
+        ? "First and last name. A payment to or from this name is a transfer between your own accounts, not spending or income."
+        : "Not used yet. Type both your first and last name, as one alone can be somebody else's.";
 
     private async void OnImportRules(object sender, RoutedEventArgs e)
     {
