@@ -47,7 +47,7 @@ internal static class InvestingGoals
         void Check()
         {
             dialog.IsPrimaryButtonEnabled = Read() is not null;
-            problem.Text = number.Text.Trim() == "" || Read() is not null ? "" : unit.SelectedIndex == 0 ? "Type an amount, such as 600." : "Type a whole number from 1 to 100.";
+            SharingDialogs.Say(problem, number.Text.Trim() == "" || Read() is not null ? "" : unit.SelectedIndex == 0 ? "Type an amount, such as 600." : "Type a whole number from 1 to 100.");
         }
         number.TextChanged += (_, _) => Check();
         unit.SelectionChanged += (_, _) => Check();
@@ -89,8 +89,8 @@ internal static class InvestingGoals
         void Check()
         {
             dialog.IsPrimaryButtonEnabled = Read() is { } value && (value > 0 || hasOne);
-            problem.Text = Read() is null ? "Type an amount, such as 200." : from.SelectedIndex == months.Count - 1 ? hasOne ? "Replaces what you entered before, for every month." : ""
-                : hasOne ? "Months before that keep what you entered before." : "Months before that count nothing.";
+            SharingDialogs.Say(problem, Read() is null ? "Type an amount, such as 200." : from.SelectedIndex == months.Count - 1 ? hasOne ? "Replaces what you entered before, for every month." : ""
+                : hasOne ? "Months before that keep what you entered before." : "Months before that count nothing.");
         }
         amount.TextChanged += (_, _) => Check();
         from.SelectionChanged += (_, _) => Check();

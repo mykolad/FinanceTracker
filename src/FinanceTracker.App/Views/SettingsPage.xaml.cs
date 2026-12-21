@@ -389,9 +389,9 @@ public sealed partial class SettingsPage : Page
         ShowOwnName();
     }
 
-    private void ShowOwnName() => OwnNameText.Text = Data.OwnName is null || new Matching.OwnName(Data.OwnName).IsUsable
+    private void ShowOwnName() => SharingDialogs.Say(OwnNameText, Data.OwnName is null || new Matching.OwnName(Data.OwnName).IsUsable
         ? "First and last name. A payment to or from this name is a transfer between your own accounts, not spending or income."
-        : "Not used yet. Type both your first and last name, as one alone can be somebody else's.";
+        : "Not used yet. Type both your first and last name, as one alone can be somebody else's.");
 
     private async void OnImportRules(object sender, RoutedEventArgs e)
     {

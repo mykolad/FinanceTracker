@@ -251,7 +251,7 @@ public sealed partial class ImportPage : Page
         if (e.Parameter is not SetUpRequest { IsDone: false } request)
             return;
         request.IsDone = true;
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = AddFormatAsync());
+        DispatcherQueue.Later(async () => await AddFormatAsync(), Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
     }
 
     private void OnDownloadChanged(object? sender, EventArgs e) => ShowDownload();
@@ -266,14 +266,15 @@ public sealed partial class ImportPage : Page
         DownloadButton.IsEnabled = model.IsDownloading || !model.IsBusy;
         if (!model.IsDownloading)
         {
-            (DownloadTitle.Text, DownloadText.Text, DownloadButton.Content) = ("The AI model isn't downloaded", problem ?? "", "Try again");
+            (DownloadTitle.Text, DownloadButton.Content) = ("The AI model isn't downloaded", "Try again");
+            SharingDialogs.Say(DownloadText, problem ?? "");
             return;
         }
         // Nothing has come in yet while the version for this PC is looked up.
         DownloadBar.IsIndeterminate = model.DownloadPercent <= 0;
         DownloadBar.Value = model.DownloadPercent;
         DownloadTitle.Text = model.DownloadPercent <= 0 ? "Starting the AI model download…" : $"Downloading the AI model: {model.DownloadPercent:0}% of {model.Chosen.DownloadSize}";
-        DownloadText.Text = "You can import and keep working. Your rules sort payments already, and the AI looks at the rest once it is here.";
+        SharingDialogs.Say(DownloadText, "You can import and keep working. Your rules sort payments already, and the AI looks at the rest once it is here.");
         DownloadButton.Content = "Cancel";
     }
 
