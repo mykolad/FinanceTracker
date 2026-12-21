@@ -584,7 +584,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         ShowGoal(progress.Set);
 
         OutsideText.Text = progress.Outside > 0 ? $"{Money.Base(progress.Invested - progress.Outside)} through your bank accounts and {Money.Base(progress.Outside)} outside them, as you entered."
-            : Data.InvestedOutside[^1] is { Amount: > 0 } typed && typed.Currency != Data.BaseCurrency ? $"Only what went through your bank accounts. You entered {Money.Format(typed.Amount, typed.Currency)} a month outside them. {InvestingGoals.NotCounted}"
+            : Data.InvestedOutsideAsTyped(s.Month) is { Amount: > 0 } typed && typed.Currency != Data.BaseCurrency ? $"Only what went through your bank accounts. You entered {Money.Format(typed.Amount, typed.Currency)} a month outside them. {InvestingGoals.NotCounted}"
             : "Only what went through your bank accounts. Pension taken from your salary isn't here.";
         OutsideLink.Content = Data.InvestedOutside.Any(o => o.Amount > 0) ? "Change what you invest outside them…" : "Add what you invest outside them…";
 

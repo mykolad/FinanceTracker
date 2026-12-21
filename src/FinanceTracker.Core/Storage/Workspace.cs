@@ -369,13 +369,19 @@ public sealed partial class Workspace : IDisposable
     }
 
     /// <summary>What counts in a month. Nothing when it was typed in another currency than the totals are in.</summary>
-    public decimal InvestedOutsideIn(YearMonth month) =>
-        InvestedOutside.Last(s => s.From is not { } from || from.CompareTo(month) <= 0) is var said && said.Currency == BaseCurrency ? said.Amount : 0;
+    public decimal InvestedOutsideIn(YearMonth month) => InvestedOutsideAsTyped(month) is var typed && typed.Currency == BaseCurrency ? typed.Amount : 0;
+
+    public Typed InvestedOutsideAsTyped(YearMonth month)
+    {
+        var (_, amount, currency) = InvestedOutside.Last(s => s.From is not { } from || from.CompareTo(month) <= 0);
+        return new Typed(amount, currency);
+    }
 
     /// <param name="from">The first month it counts for, with what was before left as it is. Null for every month.</param>
-    public UndoStep SetInvestedOutside(decimal amount, YearMonth? from)
+    /// <param name="currency">The one it was typed in, or null for that of the totals.</param>
+    public UndoStep SetInvestedOutside(decimal amount, YearMonth? from, string? currency = null)
     {
-        (Entry, string?) Write(string id, decimal? value) => Set(Setting, id, "value", value is { } typed ? new Typed(typed, BaseCurrency).ToString() : null);
+        (Entry, string?) Write(string id, decimal? value) => Set(Setting, id, "value", value is { } typed ? new Typed(typed, currency ?? BaseCurrency).ToString() : null);
         // Later ones go: the user says how it is from here on.
         var replaced = InvestedOutside.Where(s => s.From is { } at && (from is not { } start || at.CompareTo(start) > 0)).Select(s => Write(OutsideFrom + s.From, null));
         return Commit([.. replaced, from is null ? Write(Outside, amount == 0 ? null : amount) : Write(OutsideFrom + from, amount)]);

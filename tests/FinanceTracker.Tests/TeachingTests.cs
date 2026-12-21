@@ -146,6 +146,11 @@ public class TeachingTests
         w.SetInvestedOutside(250, november);
         Assert.Equal([(null, 200m, "EUR"), (november, 250m, "USD")], w.InvestedOutside);
         Assert.Equal((0m, 250m), (w.InvestedOutsideIn(new(2026, 10)), w.InvestedOutsideIn(november)));
+        Assert.Equal((new Typed(200, "EUR"), new Typed(250, "USD")), (w.InvestedOutsideAsTyped(new(2026, 10)), w.InvestedOutsideAsTyped(november)));
+
+        // Typed while the question still said euros.
+        w.SetInvestedOutside(300, november, "EUR");
+        Assert.Equal(0m, w.InvestedOutsideIn(november));
     }
 
     [Theory]

@@ -27,8 +27,10 @@ internal static class InvestingGoals
     public static async Task AskAsync()
     {
         var now = Data.InvestingGoal;
-        var number = new TextBox { Text = now?.Percent is { } percent ? percent.ToString() : now?.Currency == Data.BaseCurrency ? Money.ForBox(now.Amount!.Value) : "" };
-        var unit = new ComboBox { ItemsSource = new[] { $"{Data.BaseCurrency} a month", "% of income" }, SelectedIndex = now?.Percent is null ? 0 : 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+        // What the question says, even if a sync changes the currency of the totals while it is open.
+        var currency = Data.BaseCurrency;
+        var number = new TextBox { Text = now?.Percent is { } percent ? percent.ToString() : now?.Currency == currency ? Money.ForBox(now.Amount!.Value) : "" };
+        var unit = new ComboBox { ItemsSource = new[] { $"{currency} a month", "% of income" }, SelectedIndex = now?.Percent is null ? 0 : 1, HorizontalAlignment = HorizontalAlignment.Stretch };
         var problem = Ui.Text("", "MutedCaptionStyle");
         var dialog = Ui.Dialog("Your investing goal", new StackPanel
         {
@@ -37,7 +39,7 @@ internal static class InvestingGoals
             Children = { SharingDialogs.Side(Ui.Labelled("Goal", number), Ui.Labelled("Counted as", unit)), problem },
         }, "Save");
         InvestingGoal? Read() => !Money.TryParse(number.Text, out var value) || value <= 0 ? null
-            : unit.SelectedIndex == 0 ? decimal.Round(value, 2) is > 0 and <= Most and var amount ? InvestingGoal.Of(amount, Data.BaseCurrency) : null
+            : unit.SelectedIndex == 0 ? decimal.Round(value, 2) is > 0 and <= Most and var amount ? InvestingGoal.Of(amount, currency) : null
             : value <= 100 && value == decimal.Truncate(value) ? InvestingGoal.OfIncome((int)value) : null;
         void Check()
         {
@@ -55,7 +57,8 @@ internal static class InvestingGoals
     public static async Task AskOutsideAsync()
     {
         var known = Data.InvestedOutside;
-        var now = known[^1].Currency == Data.BaseCurrency ? known[^1].Amount : 0;
+        var currency = Data.BaseCurrency;
+        var now = known[^1].Currency == currency ? known[^1].Amount : 0;
         var hasOne = known.Any(s => s.Amount > 0);
         var amount = new TextBox { Text = now == 0 ? "" : Money.ForBox(now), PlaceholderText = Money.ForBox(0) };
         // A change of the amount leaves the months before it alone, unless it was a mistake.
@@ -74,7 +77,7 @@ internal static class InvestingGoals
             Children =
             {
                 Ui.Text("A fixed amount you invest every month that your statements don't show, such as pension taken from your salary."),
-                SharingDialogs.Side(Ui.Labelled($"Each month, in {Data.BaseCurrency}", amount), Ui.Labelled("Counts from", from)), problem,
+                SharingDialogs.Side(Ui.Labelled($"Each month, in {currency}", amount), Ui.Labelled("Counts from", from)), problem,
                 Ui.Text("It counts toward your goal and in the Investing card on Summary. Income, spending and what is left over stay as your statements have them, and so do History and the Excel report.", "MutedCaptionStyle"),
             },
         }, "Save");
@@ -90,6 +93,6 @@ internal static class InvestingGoals
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Read() is not { } chosen)
             return;
-        Data.Describe(Data.SetInvestedOutside(chosen, months[from.SelectedIndex]), $"Invested outside your bank accounts: {Money.Base(chosen)} a month");
+        Data.Describe(Data.SetInvestedOutside(chosen, months[from.SelectedIndex], currency), $"Invested outside your bank accounts: {Money.Format(chosen, currency)} a month");
     }
 }
