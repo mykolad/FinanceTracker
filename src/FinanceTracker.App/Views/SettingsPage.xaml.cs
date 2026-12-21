@@ -476,7 +476,7 @@ public sealed partial class SettingsPage : Page
         var dialog = Ui.Dialog("Bank formats", new ScrollViewer { Content = list }, "Add a format…", "Done");
         dialog.DefaultButton = ContentDialogButton.Close;
         if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
-            App.MainWindow.Go("import", ImportPage.SetUpBank);
+            App.MainWindow.Go("import", new ImportPage.SetUpRequest());
         else
             Refresh();
     }

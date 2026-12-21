@@ -57,7 +57,11 @@ internal static class InvestingGoals
         var amount = new TextBox { Text = now == 0 ? "" : Money.ForBox(now), PlaceholderText = Money.ForBox(0) };
         // A change of the amount leaves the months before it alone, unless it was a mistake.
         var thisMonth = YearMonth.Of(DateOnly.FromDateTime(DateTime.Today));
-        List<YearMonth?> months = [.. Enumerable.Range(0, 12).Select(i => (YearMonth?)thisMonth.Add(-i)), null];
+        // As far back as there are statements or an amount, and a year in any case.
+        var first = AppServices.Workspace.Months.Append(thisMonth.Add(-11)).Concat(known.Select(k => k.From).OfType<YearMonth>()).Min();
+        List<YearMonth?> months = [null];
+        for (var month = first; month.CompareTo(thisMonth) <= 0; month = month.Add(1))
+            months.Insert(0, month);
         var from = new ComboBox { ItemsSource = months.Select(m => m?.Label ?? "Every month").ToList(), SelectedIndex = hasOne ? 0 : months.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch };
         var problem = Ui.Text("", "MutedCaptionStyle");
         var dialog = Ui.Dialog("Invested outside your bank accounts", new StackPanel

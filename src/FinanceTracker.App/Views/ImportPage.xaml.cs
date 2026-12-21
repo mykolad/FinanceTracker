@@ -239,15 +239,19 @@ public sealed partial class ImportPage : Page
         };
     }
 
-    /// <summary>Opens the page with the question for a file of a bank to set up.</summary>
-    internal const string SetUpBank = "set up a bank";
+    /// <summary>Opens the page with the question for a file of a bank to set up. Only once: going back to the page brings the same request again.</summary>
+    internal sealed class SetUpRequest
+    {
+        public bool IsDone { get; set; }
+    }
 
     protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
-        // Not again when the user comes back to the page.
-        if (e.Parameter is SetUpBank && e.NavigationMode == Microsoft.UI.Xaml.Navigation.NavigationMode.New)
-            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = AddFormatAsync());
+        if (e.Parameter is not SetUpRequest { IsDone: false } request)
+            return;
+        request.IsDone = true;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = AddFormatAsync());
     }
 
     private void OnDownloadChanged(object? sender, EventArgs e) => ShowDownload();

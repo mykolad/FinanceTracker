@@ -148,6 +148,24 @@ public class TeachingTests
     }
 
     [Fact]
+    public void What_was_approved_stays_when_the_name_is_entered_or_changed()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -50m, "", "ANN EXAMPLE"), On(1, 2, -60m, "", "EXAMPLE ANN"));
+        w.SetSuggestions([("r0", new Suggestion(Takeaway, Confidence.High, "", []))]);
+        w.MarkReviewed(["r0"]);
+        w.OwnName = "Ann Example";
+        Assert.Equal([Takeaway, CategoryTree.OwnAccounts], Rows(w, 0, 1).Select(r => r.CategoryId));
+
+        // Approved by the user as a transfer: another name doesn't take it back.
+        var approved = w.MarkReviewed(["r1"]);
+        Assert.Equal((CategoryTree.OwnAccounts, false), (w.Row(1).CategoryId, w.Row(1).NeedsReview));
+        w.OwnName = null;
+        Assert.Equal((CategoryTree.OwnAccounts, false), (w.Row(1).CategoryId, w.Row(1).NeedsReview));
+        w.Undo(approved);
+        Assert.Null(w.Row(1).CategoryId);
+    }
+
+    [Fact]
     public void A_rule_and_what_the_user_said_come_before_their_name()
     {
         var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
