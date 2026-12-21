@@ -43,6 +43,9 @@ public sealed class ImportedFile
     /// <summary>Set once the rows are in: takes the import back.</summary>
     public UndoStep? Undo { get; internal set; }
 
+    /// <summary>Says which of two imports came later. "Import anyway" can come long after the file was added.</summary>
+    internal int ImportNumber { get; set; }
+
     /// <summary>Set when the same payments came in before from another kind of statement.</summary>
     public RepeatedStatement? Repeats { get; init; }
 
@@ -117,7 +120,7 @@ public sealed class StatementImporter(Workspace workspace)
     public void UndoImports(IReadOnlyList<ImportedFile> files)
     {
         // From the last to the first, each back to what it found. None hands its rows on, as all of them go.
-        var left = files.Where(f => f.Undo is not null).ToList();
+        var left = files.Where(f => f.Undo is not null).OrderBy(f => f.ImportNumber).ToList();
         while (left.Count > 0)
         {
             var file = left[^1];
@@ -195,6 +198,8 @@ public sealed class StatementImporter(Workspace workspace)
         };
     }
 
+    private static int _imports;
+
     private List<Transaction> WithIds(IReadOnlyList<Transaction> rows)
     {
         var ids = TransactionId.ForFile(rows, workspace.Transactions);
@@ -227,6 +232,7 @@ public sealed class StatementImporter(Workspace workspace)
         var completedIds = (completed = completed.ToList()).Select(r => r.Id).ToHashSet();
         var numbered = file.Rows.Where(r => !completedIds.Contains(r.Id)).Select(r => (Row: r, Known: workspace.Transaction(r.Id)))
             .Where(r => r.Known is { AccountIban: "", CounterpartyIban: "" } && (r.Row.AccountIban != "" || r.Row.CounterpartyIban != "")).Select(r => r.Known!.WithIbans(r.Row.AccountIban, r.Row.CounterpartyIban));
+        file.ImportNumber = Interlocked.Increment(ref _imports);
         file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
     }
 }

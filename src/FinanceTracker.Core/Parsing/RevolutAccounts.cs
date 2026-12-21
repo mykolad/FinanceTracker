@@ -55,7 +55,8 @@ public static partial class RevolutAccounts
         var fullByBalance = renamed[false].ToLookup(NamelessKey);
         // Money back in between can leave two payments with the same balance. With a partner for only some of them nothing says
         // whose it is, and twice on screen is better than a payment of another merchant gone unseen.
-        pairs.AddRange(Match(renamed[true].GroupBy(NamelessKey).Where(g => g.Count() == fullByBalance[g.Key].Count()), fullByBalance));
+        var (inBrief, inFull) = (Balances(revolut.Where(t => t.IsBrief)), Balances(revolut.Where(t => !t.IsBrief)));
+        pairs.AddRange(Match(renamed[true].GroupBy(NamelessKey).Where(g => g.Count() == fullByBalance[g.Key].Count() && HasSameBefore(g.First(), inBrief, inFull)), fullByBalance));
         return pairs;
     }
 
@@ -114,6 +115,20 @@ public static partial class RevolutAccounts
     /// </summary>
     internal static (DateOnly, decimal, string, string, decimal)? NamelessKey(Transaction t) =>
         t is { Bank: Bank, IsXml: false, IsDoubtful: false, BalanceAfter: { } balance } && !IsPocket(t) ? (t.Date, t.Amount, t.Currency, t.Account, balance) : null;
+
+    /// <summary>The amounts that brought an account to a balance on a day.</summary>
+    internal static ILookup<(string, string, DateOnly, decimal), decimal> Balances(IEnumerable<Transaction> rows) =>
+        rows.Where(t => t.BalanceAfter is not null).ToLookup(t => (t.Account, t.Currency, t.Date, t.BalanceAfter!.Value), t => t.Amount);
+
+    /// <summary>
+    /// Whether two sets of rows say the same about how the account came to the balance it had before a payment. When only one of them has
+    /// the money that brought it back there, they can hold different parts of the day, and the payment in each is another one.
+    /// </summary>
+    internal static bool HasSameBefore(Transaction t, ILookup<(string, string, DateOnly, decimal), decimal> one, ILookup<(string, string, DateOnly, decimal), decimal> other)
+    {
+        var before = (t.Account, t.Currency, t.Date, t.BalanceAfter!.Value - t.Amount);
+        return one[before].Order().SequenceEqual(other[before].Order());
+    }
 
     /// <summary>Whether a row is from a pocket. Every name but the bank's own two is one, as the user can call pockets anything.</summary>
     public static bool IsPocket(Transaction t) => !OwnAccounts.Any(a => t.Account == Name(a, t.Currency));

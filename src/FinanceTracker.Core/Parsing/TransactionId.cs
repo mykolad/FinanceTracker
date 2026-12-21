@@ -71,11 +71,12 @@ public static class TransactionId
         foreach (var (open, known, _) in groups)
             Assign(open, known, (row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
         // Only when there are as many on both sides, as RevolutAccounts.Pair does: otherwise one is another merchant's payment, and
-        // nothing says which.
+        // nothing says which. A single-account statement has the second it was booked in, which is proof enough.
+        var (inFile, inStored) = (RevolutAccounts.Balances(rows), RevolutAccounts.Balances((stored ?? []).Where(t => !t.IsBrief && !t.IsXml && accounts.Contains(t.Account))));
         foreach (var same in groups.SelectMany(g => g.Open.Select(r => (g.Open, Row: r))).Where(r => RevolutAccounts.NamelessKey(r.Row.Tx) is not null).GroupBy(r => RenamedKey(r.Row.Tx)).ToList())
         {
             var others = renamed[same.Key].Where(t => !corrected.Contains(t.Id)).ToList();
-            if (others.Count == same.Count())
+            if (others.Count == same.Count() && (same.First().Row.Tx is { BookedAt: not null } || RevolutAccounts.HasSameBefore(same.First().Row.Tx, inFile, inStored)))
                 foreach (var (row, other) in same.Zip(others))
                     Give(row.Open, row.Row, other.Id);
         }

@@ -859,6 +859,48 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Empty(_workspace.Imports);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Payments_in_exports_of_different_parts_of_a_day_stay_two(bool isOtherLayout)
+    {
+        // The money that came in between is in one of the files only.
+        static Transaction Row(string id, string name, decimal amount, decimal balance, bool isBrief = false) => new()
+        {
+            Id = id, Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = name, Counterparty = name,
+            Amount = amount, Currency = "EUR", BalanceAfter = balance, IsBrief = isBrief,
+        };
+        var (shop, back, other) = (Row("f1", "SHOP", -5m, 995m), Row("f2", "FRIEND EXAMPLE", 5m, 1000m), Row("f3", "BOOKNOOK", -5m, 995m));
+        foreach (var (morning, afternoon) in new[] { (new[] { shop }, new[] { back, other }), ([shop, back], [other]) })
+        {
+            if (isOtherLayout)
+                Assert.Empty(RevolutAccounts.Pair([.. morning.Select(t => Row("b" + t.Id, t.Description, t.Amount, t.BalanceAfter!.Value, true)), .. afternoon]));
+            else
+            {
+                var stored = morning.Zip(TransactionId.ForFile(morning), (t, id) => t.WithId(id)).ToList();
+                Assert.Empty(TransactionId.ForFile(afternoon, stored).Intersect(stored.Select(t => t.Id)));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Files_imported_in_another_order_than_they_are_listed_all_go(bool rightIsLast)
+    {
+        var importer = new StatementImporter(_workspace);
+        var text = File.ReadAllText(RevolutSample);
+        // Both held back: one for a balance, the other for the total of another account. Each has the balance of Spotify differently.
+        var wrong = Import(Write("wrong.csv", text.Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"")));
+        var right = Import(Write("right.csv", text.Replace("$35.00", "$36.00")));
+        Assert.All([wrong, right], f => Assert.Equal(ImportStatus.Blocked, f.Status));
+        foreach (var file in rightIsLast ? new[] { wrong, right } : [right, wrong])
+            importer.ImportAnyway(file);
+        importer.UndoImports([right, wrong]);
+        Assert.Empty(_workspace.Transactions);
+        Assert.Empty(_workspace.Imports);
+    }
+
     [Fact]
     public void A_file_without_one_readable_row_stays_blocked()
     {
