@@ -56,15 +56,18 @@ public static class ProblemEmail
     {
         // There can be one gap before the error and one after it.
         room -= 2 * Length(Gap + "\n");
+        if (room <= 0)
+            return [];
         var kept = new SortedDictionary<int, string>();
 
-        var error = steps.FindLastIndex(s => s.Contains("\n" + RunLog.Frame, StringComparison.Ordinal));
+        var error = steps.FindLastIndex(IsError);
         if (error >= 0)
         {
-            // The place of the error is the first frame, so the others go before it. Some room is for the steps.
-            var text = Enumerable.Range(1, FramesKept).Reverse().Select(n => WithFrames(steps[error], n))
-                .FirstOrDefault(t => Length(t + "\n") <= room * 2 / 3) ?? WithFrames(steps[error], 1);
-            Keep(error, text);
+            // The place of the error is the first frame, so the others go before it, and what kind of error it was says
+            // something even without a place. Some room is for the steps.
+            var most = room * 2 / 3;
+            Keep(error, Enumerable.Range(0, FramesKept + 1).Reverse().Select(n => WithFrames(steps[error], n)).FirstOrDefault(t => Length(t + "\n") <= most)
+                ?? Cut(steps[error].Split('\n')[0], most));
         }
         for (var i = steps.Count - 1; i >= 0; i--)
         {
@@ -109,6 +112,9 @@ public static class ProblemEmail
         }
         return steps.ConvertAll(s => s.ToString());
     }
+
+    // As RunLog writes it, after the time. Not every error has places in the code.
+    private static bool IsError(string step) => (step.Length > 8 && step.AsSpan(8).StartsWith(" Error ", StringComparison.Ordinal)) || step.Contains("\n" + RunLog.Frame, StringComparison.Ordinal);
 
     /// <summary>An error with only the first places in the code, for each error that led to it too.</summary>
     private static string WithFrames(string step, int count)

@@ -61,6 +61,46 @@ public class ProblemEmailTests
         Assert.Contains("Click Button99\n", body);
     }
 
+    [Fact]
+    public void The_last_error_stays_also_without_places_in_the_code()
+    {
+        var body = Body("", $"== This run ==\n{Top}\n{Error(9)}\n{Steps(50)}\n10:20:00 Error System.TimeoutException 0x80131505\n{Steps(100)}");
+
+        Assert.Contains("Error System.TimeoutException 0x80131505", body);
+        Assert.DoesNotContain("InvalidOperationException", body);
+    }
+
+    [Fact]
+    public void An_error_whose_first_place_is_too_long_keeps_its_type()
+    {
+        var body = Body("", $"== This run ==\n{Top}\n{Steps(50)}\n10:20:00 Error System.TimeoutException 0x80131505\n    at {new string('N', 1500)}\n{Steps(3)}");
+
+        Assert.Contains("Error System.TimeoutException 0x80131505\n", body);
+        Assert.DoesNotContain("NNN", body);
+    }
+
+    [Fact]
+    public void Whatever_the_report_is_the_link_is_never_too_long()
+    {
+        var random = new Random(1);
+        for (var i = 0; i < 2000; i++)
+        {
+            var lines = Enumerable.Range(0, random.Next(60)).Select(_ => random.Next(9) switch
+            {
+                0 => "== This run ==",
+                1 => "== The run that closed unexpectedly ==",
+                2 => "Started " + Word(),
+                3 => "",
+                4 => $"10:00:00 Error {Word()}",
+                5 or 6 => $"    at {Word()}",
+                _ => $"10:00:00 {Word()}",
+            });
+            Body(random.Next(2) == 0 ? "" : Word(), string.Join('\n', lines));
+        }
+
+        string Word() => new(random.Next(3) == 0 ? 'ä' : 'a', random.Next(12) == 0 ? random.Next(3000) : random.Next(40));
+    }
+
     [Theory]
     [InlineData("x")]
     [InlineData("ä")]
