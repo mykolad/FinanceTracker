@@ -52,7 +52,10 @@ public static partial class RevolutAccounts
         pairs.AddRange(Match(revolut.Where(t => t.IsBrief && !IsPocket(t) && !paired.Contains(t.Id)).GroupBy(LooseKey), noBalance));
         paired = pairs.SelectMany(p => new[] { p.Brief.Id, p.Full.Id }).ToHashSet();
         var renamed = revolut.Where(t => !paired.Contains(t.Id) && NamelessKey(t) is not null).ToLookup(t => t.IsBrief);
-        pairs.AddRange(Match(renamed[true].GroupBy(NamelessKey), renamed[false].ToLookup(NamelessKey)));
+        var fullByBalance = renamed[false].ToLookup(NamelessKey);
+        // Money back in between can leave two payments with the same balance. With a partner for only some of them nothing says
+        // whose it is, and twice on screen is better than a payment of another merchant gone unseen.
+        pairs.AddRange(Match(renamed[true].GroupBy(NamelessKey).Where(g => g.Count() == fullByBalance[g.Key].Count()), fullByBalance));
         return pairs;
     }
 

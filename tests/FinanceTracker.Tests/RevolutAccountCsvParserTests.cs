@@ -770,8 +770,39 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Empty(RevolutAccounts.Pair([brief, Named("f1", "Shop", "Personal Account", false, null)]));
         Assert.Empty(RevolutAccounts.Pair([brief, Named("f1", "Shop", "Joint Account", false, 90m)]));
         Assert.Empty(RevolutAccounts.Pair([brief, full.AsDoubtful()]));
+        // One partner for two that leave the same balance: it can't be told whose it is, so neither goes.
+        var other = Named("b2", "Booknook", "Personal Account", true, 90m);
+        Assert.Empty(RevolutAccounts.Pair([brief, other, full]));
+        Assert.Equal(2, RevolutAccounts.Pair([brief, other, full, Named("f2", "The Booknook", "Personal Account", false, 90m)]).Count);
         // A pocket's balance is of all pockets together in the other layout.
         Assert.Empty(RevolutAccounts.Pair([Named("b1", "The Shop", "Pockets", true, 90m), Named("f1", "Shop", "Holiday", false, 90m)]));
+    }
+
+    [Fact]
+    public void A_renamed_payment_never_shares_an_id_with_another_one_of_its_file()
+    {
+        static Transaction Row(int day, string name, decimal amount, decimal balance, DateTime? bookedAt = null) => new()
+        {
+            Date = new DateOnly(2026, 1, day), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = name, Counterparty = name,
+            Amount = amount, Currency = "EUR", BalanceAfter = balance, BookedAt = bookedAt, IsBrief = bookedAt is not null,
+        };
+        static List<Transaction> Stored(params Transaction[] rows) => rows.Zip(TransactionId.ForFile(rows), (t, id) => t.WithId(id)).ToList();
+
+        // In the middle of the file, where a stored one with another balance counts as the same.
+        var one = Stored(Row(5, "SHOP", -5m, 995m));
+        var ids = TransactionId.ForFile([Row(4, "A", -1m, 1000m), Row(5, "The Shop", -5m, 995m), Row(5, "SHOP", -5m, 990m), Row(6, "B", -1m, 989m)], one);
+        Assert.Equal((one[0].Id, 4), (ids[1], ids.Distinct().Count()));
+
+        // Two of one name that leave the same balance, and only one of them renamed.
+        Transaction[] twice = [Row(5, "SHOP", -5m, 995m), Row(5, "FRIEND EXAMPLE", 5m, 1000m), Row(5, "SHOP", -5m, 995m)];
+        var two = Stored(twice);
+        Assert.Equal(two.Select(t => t.Id).Order(), TransactionId.ForFile([Row(5, "The Shop", -5m, 995m), twice[1], twice[2]], two).Order());
+
+        // The new one has the old name of the renamed one, at another time.
+        var (morning, noon) = (new DateTime(2026, 1, 5, 8, 0, 0), new DateTime(2026, 1, 5, 10, 0, 0));
+        var brief = Stored(Row(5, "SHOP", -5m, 995m, morning));
+        var later = TransactionId.ForFile([Row(5, "The Shop", -5m, 995m, morning), Row(5, "FRIEND EXAMPLE", 5m, 1000m, noon), Row(5, "SHOP", -5m, 995m, noon)], brief);
+        Assert.Equal((brief[0].Id, 3), (later[0], later.Distinct().Count()));
     }
 
     [Fact]
