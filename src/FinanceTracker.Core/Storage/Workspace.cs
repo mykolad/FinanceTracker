@@ -118,7 +118,7 @@ public sealed partial class Workspace : IDisposable
 
     public LedgerInput Input => _input ??= new LedgerInput(
         Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing };
+        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnName = OwnName };
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
@@ -344,11 +344,47 @@ public sealed partial class Workspace : IDisposable
     /// <summary>Whether the user, on this PC or another, has said if they share costs.</summary>
     public bool HasSaidSharesCosts => GetSetting("sharesCosts") is not null;
 
-    /// <summary>The percentage of income the user wants to invest each month, or null for no goal, as it is to begin with.</summary>
-    public int? InvestingGoal
+    /// <summary>What the user wants to invest each month, or null for no goal, as it is to begin with.</summary>
+    public InvestingGoal? InvestingGoal
     {
-        get => int.TryParse(GetSetting("investingGoal"), CultureInfo.InvariantCulture, out var goal) && goal is > 0 and <= 100 ? goal : null;
-        set => SetSetting("investingGoal", value?.ToString(CultureInfo.InvariantCulture));
+        get => Ledger.InvestingGoal.Parse(GetSetting("investingGoal"));
+        set => SetSetting("investingGoal", value?.ToString());
+    }
+
+    // The first one has no month and counts for every month before the next. Each is a setting of its own.
+    private const string Outside = "investedOutside", OutsideFrom = Outside + ":";
+
+    /// <summary>What the user invests each month without it going through the imported accounts, by the month it counts from. The
+    /// first has no month: it counts from the beginning.</summary>
+    public IReadOnlyList<(YearMonth? From, decimal Amount, string Currency)> InvestedOutside
+    {
+        get
+        {
+            var later = _store.Ids(Setting).Where(id => id.StartsWith(OutsideFrom, StringComparison.Ordinal) && IsDay(id[OutsideFrom.Length..] + "-01"))
+                .Select(id => (From: (YearMonth?)YearMonth.Parse(id[OutsideFrom.Length..]), Typed: Typed.Parse(GetSetting(id))))
+                .Where(s => s.Typed is { Amount: >= 0 }).OrderBy(s => s.From).Select(s => (s.From, s.Typed!.Amount, s.Typed.Currency));
+            var first = Typed.Parse(GetSetting(Outside)) is { Amount: > 0 } typed ? typed : new Typed(0, BaseCurrency);
+            return [(null, first.Amount, first.Currency), .. later];
+        }
+    }
+
+    /// <summary>What counts in a month. Nothing when it was typed in another currency than the totals are in.</summary>
+    public decimal InvestedOutsideIn(YearMonth month) => InvestedOutsideAsTyped(month) is var typed && typed.Currency == BaseCurrency ? typed.Amount : 0;
+
+    public Typed InvestedOutsideAsTyped(YearMonth month)
+    {
+        var (_, amount, currency) = InvestedOutside.Last(s => s.From is not { } from || from.CompareTo(month) <= 0);
+        return new Typed(amount, currency);
+    }
+
+    /// <param name="from">The first month it counts for, with what was before left as it is. Null for every month.</param>
+    /// <param name="currency">The one it was typed in, or null for that of the totals.</param>
+    public UndoStep SetInvestedOutside(decimal amount, YearMonth? from, string? currency = null)
+    {
+        (Entry, string?) Write(string id, decimal? value) => Set(Setting, id, "value", value is { } typed ? new Typed(typed, currency ?? BaseCurrency).ToString() : null);
+        // Later ones go: the user says how it is from here on.
+        var replaced = InvestedOutside.Where(s => s.From is { } at && (from is not { } start || at.CompareTo(start) > 0)).Select(s => Write(OutsideFrom + s.From, null));
+        return Commit([.. replaced, from is null ? Write(Outside, amount == 0 ? null : amount) : Write(OutsideFrom + from, amount)]);
     }
 
     /// <summary>The questions the user chose not to see again. Each is a setting of its own, so two PCs can each add one.</summary>
