@@ -193,14 +193,16 @@ public class TeachingTests
         string?[] Categories() => w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId).ToArray();
         // A first name alone and the same name the other way round add nothing.
         w.OwnNames = FinanceTracker.Matching.OwnName.Lines("Ann Example\r Anna Maria Sample \r\n\rexample ann\rAnn\r-");
-        Assert.Equal(["Ann Example", "Ann", "Anna Maria Sample"], w.OwnNames);
+        Assert.Equal(["Ann", "Ann Example", "Anna Maria Sample"], w.OwnNames);
         Assert.Equal([CategoryTree.OwnAccounts, CategoryTree.OwnAccounts, null], Categories());
 
-        // The first one goes, and the next takes its place.
         w.OwnNames = ["Anna Maria Sample"];
         Assert.Equal(["Anna Maria Sample"], w.OwnNames);
         Assert.Equal([null, CategoryTree.OwnAccounts, null], Categories());
         Assert.Equal(["Ann Example", "Example Ann", "Anna Maria Sample", "Sample Anna Maria"], RuleAnalysis.OwnNameCondition(["Ann Example", "Anna Maria Sample", "ANN EXAMPLE"]).Values);
+        // Of two spellings of one name, the one that can be used.
+        w.OwnNames = ["A.Example", "A. Example"];
+        Assert.Equal(["A. Example"], w.OwnNames);
         w.OwnNames = [];
         Assert.Empty(w.OwnNames);
         Assert.Equal([null, null, null], Categories());

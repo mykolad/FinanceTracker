@@ -459,6 +459,24 @@ public class SyncTests : IDisposable
         Sync(b);
         Sync(a);
         Assert.Equal(["Ann Example", "Ann Sample"], a.OwnNames);
+
+        // Each takes another one away, also the one that was kept without a key.
+        a.SetSetting("ownName", "Old Example");
+        Sync(a);
+        Sync(b);
+        clock = clock.AddMinutes(1);
+        a.OwnNames = ["Ann Example", "Ann Sample"];
+        b.OwnNames = ["Old Example", "Ann Example"];
+        foreach (var w in new[] { a, b, a })
+            Sync(w);
+        Assert.Equal(["Ann Example"], a.OwnNames);
+        Assert.Equal(["Ann Example"], b.OwnNames);
+
+        // What another PC did while the names were on screen stays.
+        a.ChangeOwnNames(["Ann Example", "Gone Example"], ["Ann Example", "Gone Example", "New Example"]);
+        Assert.Equal(["Ann Example", "New Example"], a.OwnNames);
+        a.ChangeOwnNames(["Ann Example"], ["Ann B Example"]);
+        Assert.Equal(["Ann B Example", "New Example"], a.OwnNames.Order());
     }
 
     [Fact]

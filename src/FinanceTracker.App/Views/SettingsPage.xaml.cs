@@ -385,11 +385,10 @@ public sealed partial class SettingsPage : Page
 
     private void OnOwnNameChanged(object sender, RoutedEventArgs e)
     {
-        // Left as it was: another PC can have added one since the page was opened.
         if (OwnNameBox.Text == _shownNames)
             return;
-        Data.OwnNames = Matching.OwnName.Lines(OwnNameBox.Text);
-        _shownNames = OwnNameBox.Text;
+        Data.ChangeOwnNames(Matching.OwnName.Lines(_shownNames), Matching.OwnName.Lines(OwnNameBox.Text));
+        OwnNameBox.Text = _shownNames = string.Join("\r", Data.OwnNames);
         ShowOwnName();
     }
 

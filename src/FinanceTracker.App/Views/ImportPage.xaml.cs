@@ -302,7 +302,8 @@ public sealed partial class ImportPage : Page
     {
         static HashSet<string> Own() => AppServices.Workspace.Rows.Where(r => r.Source == RowSource.OwnAccount).Select(r => r.Id).ToHashSet();
         var before = Own();
-        AppServices.Workspace.OwnNames = [NameBox.Text];
+        // In place of what can't be used, such as a first name alone.
+        AppServices.Workspace.ChangeOwnNames(AppServices.Workspace.OwnNames.Where(n => !new Matching.OwnName(n).IsUsable).ToList(), [NameBox.Text]);
         var found = Own().Except(before).Count();
         NameBar.Title = "Name saved.";
         NameBar.Message = found == 0 ? "No payment here needed it. It is used for the next files too."

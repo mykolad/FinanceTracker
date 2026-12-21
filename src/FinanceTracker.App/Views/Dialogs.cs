@@ -354,7 +354,8 @@ internal static class RowDialogs
         box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = new Matching.OwnName(box.Text).IsUsable;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
-        AppServices.Workspace.OwnNames = [box.Text];
+        // In place of what can't be used, such as a first name alone.
+        AppServices.Workspace.ChangeOwnNames(AppServices.Workspace.OwnNames.Where(n => !new Matching.OwnName(n).IsUsable).ToList(), [box.Text]);
         return Usable();
     }
 }

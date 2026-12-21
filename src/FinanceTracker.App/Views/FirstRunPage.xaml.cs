@@ -106,12 +106,14 @@ public sealed partial class FirstRunPage : Page
         NextButton.IsEnabled = true;
     }
 
+    private string _shownNames = "";
+
     // After the folder: another PC may already have answered this, and its answer comes first.
     private void FillSharing()
     {
         var data = AppServices.Workspace;
         if (OwnNameBox.Text == "")
-            OwnNameBox.Text = string.Join("\r", data.OwnNames);
+            OwnNameBox.Text = _shownNames = string.Join("\r", data.OwnNames);
         if (_usual.Count > 0 && _filledFrom == Stored())
             return;
         // "No" said a moment ago, in this setup, leaves the categories still to be answered.
@@ -203,7 +205,8 @@ public sealed partial class FirstRunPage : Page
                     FillSharing();
                 break;
             case 2:
-                AppServices.Workspace.OwnNames = Matching.OwnName.Lines(OwnNameBox.Text);
+                AppServices.Workspace.ChangeOwnNames(Matching.OwnName.Lines(_shownNames), Matching.OwnName.Lines(OwnNameBox.Text));
+                _shownNames = OwnNameBox.Text;
                 SaveSharing();
                 break;
             case 3:
