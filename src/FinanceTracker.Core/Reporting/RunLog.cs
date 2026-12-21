@@ -17,6 +17,11 @@ public sealed class RunLog
     /// <summary>How many of the last lines go into a report.</summary>
     internal const int LinesKept = 120;
 
+    internal const string CrashedHeading = "== The run that closed unexpectedly ==";
+    internal const string CurrentHeading = "== This run ==";
+    internal const string Frame = "    at ";
+    internal const string Cause = "  caused by ";
+
     private const int FramesKept = 25;
 
     private const string FileName = "run.log";
@@ -102,9 +107,9 @@ public sealed class RunLog
         {
             var report = new StringBuilder();
             if (Read(_crashedFile) is { } crashed)
-                report.AppendLine("== The run that closed unexpectedly ==").AppendLine(Shorten(crashed)).AppendLine();
+                report.AppendLine(CrashedHeading).AppendLine(Shorten(crashed)).AppendLine();
             if (Read(_file) is { } current)
-                report.AppendLine("== This run ==").AppendLine(Shorten(current));
+                report.AppendLine(CurrentHeading).AppendLine(Shorten(current));
             return report.ToString().TrimEnd();
         }
     }
@@ -122,11 +127,11 @@ public sealed class RunLog
         var text = new StringBuilder();
         for (Exception? e = error; e is not null; e = e.InnerException)
         {
-            text.Append(e == error ? "" : "\n  caused by ").Append(CultureInfo.InvariantCulture, $"{e.GetType()} 0x{e.HResult:X8}");
+            text.Append(e == error ? "" : $"\n{Cause}").Append(CultureInfo.InvariantCulture, $"{e.GetType()} 0x{e.HResult:X8}");
             foreach (var frame in new StackTrace(e, fNeedFileInfo: true).GetFrames().Take(FramesKept))
             {
                 var method = frame.GetMethod();
-                text.Append(CultureInfo.InvariantCulture, $"\n    at {method?.DeclaringType?.FullName}.{method?.Name} +0x{frame.GetILOffset():X}");
+                text.Append(CultureInfo.InvariantCulture, $"\n{Frame}{method?.DeclaringType?.FullName}.{method?.Name} +0x{frame.GetILOffset():X}");
                 // The name only: the folders are those of whoever built it.
                 if (frame.GetFileName() is { } file)
                     text.Append(CultureInfo.InvariantCulture, $" {file[(file.LastIndexOfAny(['/', '\\']) + 1)..]}:{frame.GetFileLineNumber()}");

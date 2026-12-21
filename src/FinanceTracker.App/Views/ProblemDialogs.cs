@@ -1,5 +1,6 @@
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
+using FinanceTracker.Reporting;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -29,7 +30,7 @@ internal static class ProblemDialogs
         };
         ScrollViewer.SetVerticalScrollBarVisibility(details, ScrollBarVisibility.Auto);
         ScrollViewer.SetHorizontalScrollBarVisibility(details, ScrollBarVisibility.Auto);
-        var next = $"The report is copied and an email to {Problems.Address} opens. Paste the report there and send it. Nothing is sent by itself.";
+        var next = $"An email to {Problems.Address} opens with this in it, for you to send. If it is too long for that, the email has the main part, and you can paste the rest, as all of it is copied too. Nothing is sent by itself.";
         var dialog = Ui.Dialog("Report a problem", new StackPanel
         {
             Spacing = 12,
@@ -57,8 +58,8 @@ internal static class ProblemDialogs
         // Stays when the app is closed.
         Clipboard.Flush();
         Problems.Log.Forget();
-        var body = Uri.EscapeDataString("Press Ctrl+V here to paste the report.\r\n");
-        if (!await Launcher.LaunchUriAsync(new Uri($"mailto:{Problems.Address}?subject={Uri.EscapeDataString($"{AppServices.Name}: a problem")}&body={body}")))
+        var email = ProblemEmail.Link(Problems.Address, $"{AppServices.Name}: a problem", what.Text, details.Text);
+        if (!await Launcher.LaunchUriAsync(new Uri(email)))
             await Ui.MessageAsync("No email app opened", $"The report is copied. Paste it into an email to {Problems.Address}.");
         return true;
     }
