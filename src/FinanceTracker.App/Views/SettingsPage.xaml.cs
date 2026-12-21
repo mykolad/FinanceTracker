@@ -46,8 +46,8 @@ public sealed partial class SettingsPage : Page
     {
         base.OnNavigatedTo(e);
         if (e.Parameter is SharingRequest)
-            Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
-                () => SharingTitle.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false }));
+            Loaded += (_, _) => DispatcherQueue.Later(
+                () => SharingTitle.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false }), Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
     }
 
     private static Workspace Data => AppServices.Workspace;
@@ -437,6 +437,8 @@ public sealed partial class SettingsPage : Page
         await Ui.ShowAsync(Ui.Dialog("Bank formats you added", list, close: "Done"));
         Refresh();
     }
+
+    private async void OnReport(object sender, RoutedEventArgs e) => await ProblemDialogs.ReportAsync();
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
     {

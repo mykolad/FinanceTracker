@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using FinanceTracker.App.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -53,16 +54,21 @@ internal static class Ui
     public static bool IsDialogOpen => _open is not null;
 
     /// <summary>Shows a dialog, or returns None when one is already open: WinUI can show only one.</summary>
-    public static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
+    /// <param name="file">With the next one, what a report about a problem calls it. Its title can have names in it.</param>
+    public static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog, [CallerFilePath] string file = "", [CallerMemberName] string member = "")
     {
         if (_open is not null)
             return ContentDialogResult.None;
         _open = dialog;
         dialog.XamlRoot = App.MainWindow.Root.XamlRoot;
         dialog.RequestedTheme = App.MainWindow.Root.ActualTheme;
+        var name = $"{Path.GetFileNameWithoutExtension(file)}.{member}";
+        Problems.Log.Note($"Dialog {name}");
         try
         {
-            return await dialog.ShowAsync();
+            var result = await dialog.ShowAsync();
+            Problems.Log.Note($"Dialog {name} closed: {result}");
+            return result;
         }
         finally
         {

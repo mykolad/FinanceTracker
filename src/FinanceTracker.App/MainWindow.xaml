@@ -12,6 +12,7 @@
     <Grid x:Name="RootGrid">
         <Grid.RowDefinitions>
             <RowDefinition Height="40" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -45,9 +46,16 @@
             </Grid>
         </Grid>
 
+        <!-- Above everything, as it can be during the first start too. -->
+        <InfoBar x:Name="ProblemBar" Grid.Row="1" Margin="12,4,12,8" IsOpen="False" Visibility="Collapsed" Severity="Warning">
+            <InfoBar.ActionButton>
+                <Button x:Name="ReportButton" Content="Report a problem…" Click="OnReport" />
+            </InfoBar.ActionButton>
+        </InfoBar>
+
         <NavigationView
             x:Name="Nav"
-            Grid.Row="1"
+            Grid.Row="2"
             PaneDisplayMode="Auto"
             OpenPaneLength="220"
             CompactModeThresholdWidth="0"
@@ -123,6 +131,6 @@
             </Grid>
         </NavigationView>
 
-        <Frame x:Name="FirstRunFrame" Grid.Row="1" Visibility="Collapsed" />
+        <Frame x:Name="FirstRunFrame" Grid.Row="2" Visibility="Collapsed" />
     </Grid>
 </Window>

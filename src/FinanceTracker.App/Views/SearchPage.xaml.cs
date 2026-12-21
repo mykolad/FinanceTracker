@@ -80,7 +80,7 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         // Once the typing pauses.
         _soon = DispatcherQueue.CreateTimer();
         (_soon.Interval, _soon.IsRepeating) = (TimeSpan.FromMilliseconds(150), false);
-        _soon.Tick += (_, _) => Run();
+        _soon.Tick += (_, _) => Problems.Guard(Run);
         foreach (var box in new[] { _amountFrom, _amountTo })
             box.TextChanged += (_, _) => Soon();
         foreach (var date in new[] { _from, _to })
