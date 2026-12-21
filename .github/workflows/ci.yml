@@ -86,10 +86,10 @@ jobs:
           $data = "$env:TEMP\ai"; mkdir $data, "$env:TEMP\st" | Out-Null
           Copy-Item tests/FinanceTracker.Tests/Fixtures/seb-sample.csv "$env:TEMP\st"
           $head = '"Account";"Document No.";"Date";"Beneficiary''s account";"Beneficiary''s name";"Beneficiary''s bank code";"Type";"(D/C)";"Amount";"Reference number";"Archive ID";"Description";"Fee";"Currency";"Personal code or register code"'
-          $rows = 1..25 | % { '"EE000000000000000001";"{0}";"05.03.2026";"";"SHOP{1} EXAMPLE";"";"MK";"D";"12,50";"";"M{0}";"SHOP{1} bakery";"0,00";"EUR";""' -f $_, [char](64+$_) }
+          $rows = 1..8 | % { '"EE000000000000000001";"{0}";"05.03.2026";"";"SHOP{1} EXAMPLE";"";"MK";"D";"12,50";"";"M{0}";"SHOP{1} bakery";"0,00";"EUR";""' -f $_, [char](64+$_) }
           [IO.File]::WriteAllText("$env:TEMP\st\m.csv", ((@($head)+$rows) -join "`r`n") + "`r`n")
           $env:FINANCETRACKER_DATA_FOLDER = $data
-          $env:FINANCETRACKER_CAPTURE = "wait 1000;finish;go settings;do download;wait 240000;go import;do add $env:TEMP\st;wait 170000;quit"
+          $env:FINANCETRACKER_CAPTURE = "wait 1000;finish;go settings;do download;wait 100000;go import;do add $env:TEMP\st;wait 130000;quit"
           $p = Start-Process $exe -PassThru; $null = $p.Handle
           function AI { Get-CimInstance Win32_Process -Filter "Name='FinanceTracker.App.exe'" | ? CommandLine -like '*--model*' }
           $kills = 0
@@ -100,8 +100,10 @@ jobs:
             $log = Get-Content "$data\run.log" -EA 0
             $ready = @($log -match 'AI model ready').Count
             if ($a -and $ready -gt $kills -and $kills -lt 2) { Start-Sleep 3; "$(Get-Date -f T) ending it, $([int]($a.WorkingSetSize/1MB)) MB, app $([int]($p.WorkingSet64/1MB)) MB"; Stop-Process -Id $a.ProcessId -Force; $kills++ }
+            if ($log) { $kept = $log }
             Start-Sleep 1
           }
+          $kept; Start-Sleep 5
           "app exited: $($p.HasExited) $($p.ExitCode); AI left: $(AI)"
           Get-Content "$data\*.log", "$data\capture-error.txt" -EA 0
           python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('select kind,field,count(*) from state where value is not null group by 1,2').fetchall()); print(c.execute('select value from state where field like ? and value is not null limit 4',('%uggest%',)).fetchall())" "$data\data.db"
