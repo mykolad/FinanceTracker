@@ -22,7 +22,9 @@ public partial class App : Application
     {
         if (!Problems.CanGoOn(error) || MainWindow is not { } window)
             return false;
-        window.ShowError();
+        // What was still under way when the window closed finds its page gone. There is nobody left to tell.
+        if (!window.IsClosed)
+            window.ShowError();
         return true;
     }
 
