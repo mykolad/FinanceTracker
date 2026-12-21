@@ -1,0 +1,36 @@
+using System.Text.RegularExpressions;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Suggestions;
+
+namespace FinanceTracker.Matching;
+
+/// <summary>
+/// The user's name as banks write it. Money to or from that name stayed with the user. The whole name has to be there and
+/// nothing else, in any order: "ANN" alone would also be somebody else, and "ANN EXAMPLE LTD" is a company.
+/// </summary>
+public sealed partial class OwnName(string? name)
+{
+    private readonly string _key = Words(name ?? "") is { Length: > 1 } words ? string.Join(' ', words) : "";
+
+    /// <summary>Whether it can be told from other names. A first name alone can't.</summary>
+    public bool IsUsable => _key != "";
+
+    public bool IsOtherSide(Transaction tx)
+    {
+        if (!IsUsable)
+            return false;
+        var text = Merchant.Text(tx);
+        // Revolut writes "Payment from" and "To" in front of the name.
+        return IsSame(text) || IsSame(Lead().Replace(text, ""));
+    }
+
+    private bool IsSame(string text) => string.Join(' ', Words(text)) == _key;
+
+    // Without accents, as many banks leave them out.
+    private static string[] Words(string text) =>
+        string.Concat(RowSearch.Fold(text).Select(c => char.IsLetterOrDigit(c) ? c : ' ')).Split(' ', StringSplitOptions.RemoveEmptyEntries).Order(StringComparer.Ordinal).ToArray();
+
+    [GeneratedRegex(@"^\s*((payment|transfer|money)\s+)?(from|to)\s+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Lead();
+}

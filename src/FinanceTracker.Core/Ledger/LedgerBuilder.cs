@@ -16,6 +16,9 @@ public sealed record LedgerInput(
 {
     public EventBook Events { get; init; } = EventBook.Empty;
     public Sharing Sharing { get; init; } = Sharing.None;
+
+    /// <summary>The user's name as the bank writes it, or null.</summary>
+    public string? OwnName { get; init; }
 }
 
 /// <summary>
@@ -40,6 +43,7 @@ public static class LedgerBuilder
         MarkPayingBack(rows, input);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
+        FileOwnName(rows, input);
         PairTransfers(rows, own);
         FindLikelyTransfers(rows, input, own);
         return rows;
@@ -278,6 +282,21 @@ public static class LedgerBuilder
         {
             if (rows[index[other]] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false } row)
                 rows[index[other]] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);
+        }
+    }
+
+    // Only what nothing else files. A rule or an earlier choice can say that money to the user's own name is an investment.
+    private static void FileOwnName(List<LedgerRow> rows, LedgerInput input)
+    {
+        var name = new OwnName(input.OwnName);
+        if (!name.IsUsable || !HasOwnAccounts(input.Tree))
+            return;
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false } row
+                && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
+                && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && name.IsOtherSide(row.Tx))
+                rows[i] = AsTransfer(row, "The statement has your own name on the other side.", input);
         }
     }
 

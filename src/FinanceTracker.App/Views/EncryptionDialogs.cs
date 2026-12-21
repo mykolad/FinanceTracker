@@ -216,11 +216,50 @@ internal static class EncryptionDialogs
 
     public static async Task TurnOffAsync()
     {
-        var dialog = Ui.Dialog("Stop encrypting the sync folder?", Ui.Text("The files are written again so that anybody who can open the sync folder can read them. Your other PCs go along without being asked."), "Stop encrypting");
-        dialog.DefaultButton = ContentDialogButton.Close;
-        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+        if (Sync.InUse is not { } seal)
             return;
         var folder = Sync.Path;
+        var box = Passphrase("Passphrase");
+        var problem = Ui.Text("", "BadTextStyle");
+        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
+        var dialog = Ui.Dialog("Stop encrypting the sync folder?", new StackPanel
+        {
+            Spacing = 12,
+            Width = 420,
+            Children =
+            {
+                Ui.Text("The files are written again so that anybody who can open the sync folder can read them. Your other PCs go along without being asked."),
+                Ui.Labelled("Enter the passphrase to confirm", box), problem,
+                Ui.Text("Don't know it any more? Choose a new one first under Change passphrase.", "MutedCaptionStyle"),
+            },
+        }, "Stop encrypting");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        dialog.IsPrimaryButtonEnabled = false;
+        box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
+        dialog.PrimaryButtonClick += async (_, e) =>
+        {
+            // The dialog stays while the passphrase is tried, and when it is wrong.
+            var deferral = e.GetDeferral();
+            (dialog.IsPrimaryButtonEnabled, box.IsEnabled) = (false, false);
+            var passphrase = box.Password;
+            e.Cancel = !await Task.Run(() => SyncEncryption.Open(seal, passphrase) is not null);
+            box.IsEnabled = true;
+            if (e.Cancel)
+            {
+                (problem.Text, dialog.IsPrimaryButtonEnabled) = ("That isn't the passphrase.", true);
+                box.Focus(FocusState.Programmatic);
+                box.SelectAll();
+            }
+            deferral.Complete();
+        };
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
+            return;
+        // Encrypted anew while the question was open: that passphrase wasn't asked for.
+        if (Sync.Path != folder || Sync.InUse != seal)
+        {
+            await AnotherPcAsync();
+            return;
+        }
         try
         {
             await AppServices.Sync.SyncNowAsync();

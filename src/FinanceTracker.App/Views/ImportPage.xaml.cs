@@ -227,8 +227,82 @@ public sealed partial class ImportPage : Page
         InitializeComponent();
         Banks.SetUp += (_, _) => _ = AddFormatAsync();
         Refresh();
+        ShowDownload();
         AppServices.Sorting.Changed += OnSortingChanged;
-        Unloaded += (_, _) => AppServices.Sorting.Changed -= OnSortingChanged;
+        AppServices.Model.DownloadChanged += OnDownloadChanged;
+        AppServices.Model.ModelsChanged += OnDownloadChanged;
+        Unloaded += (_, _) =>
+        {
+            AppServices.Sorting.Changed -= OnSortingChanged;
+            AppServices.Model.DownloadChanged -= OnDownloadChanged;
+            AppServices.Model.ModelsChanged -= OnDownloadChanged;
+        };
+    }
+
+    /// <summary>Opens the page with the question for a file of a bank to set up.</summary>
+    internal const string SetUpBank = "set up a bank";
+
+    protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
+    {
+        base.OnNavigatedTo(e);
+        // Not again when the user comes back to the page.
+        if (e.Parameter is SetUpBank && e.NavigationMode == Microsoft.UI.Xaml.Navigation.NavigationMode.New)
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => _ = AddFormatAsync());
+    }
+
+    private void OnDownloadChanged(object? sender, EventArgs e) => ShowDownload();
+
+    private void ShowDownload()
+    {
+        var model = AppServices.Model;
+        var problem = model is { IsDownloading: false, IsWanted: true, IsInstalled: false } ? model.DownloadProblem : null;
+        DownloadCard.Visibility = Ui.Show(model.IsDownloading || problem is not null);
+        DownloadBar.Visibility = Ui.Show(model.IsDownloading);
+        if (!model.IsDownloading)
+        {
+            (DownloadTitle.Text, DownloadText.Text, DownloadButton.Content) = ("The AI model isn't downloaded", problem ?? "", "Try again");
+            return;
+        }
+        // Nothing has come in yet while the version for this PC is looked up.
+        DownloadBar.IsIndeterminate = model.DownloadPercent <= 0;
+        DownloadBar.Value = model.DownloadPercent;
+        DownloadTitle.Text = model.DownloadPercent <= 0 ? "Starting the AI model download…" : $"Downloading the AI model: {model.DownloadPercent:0}% of {model.Chosen.DownloadSize}";
+        DownloadText.Text = "You can import and keep working. Your rules sort payments already, and the AI looks at the rest once it is here.";
+        DownloadButton.Content = "Cancel";
+    }
+
+    private void OnDownload(object sender, RoutedEventArgs e)
+    {
+        if (AppServices.Model.IsDownloading)
+            AppServices.Model.CancelDownload();
+        else
+            _ = AppServices.Model.DownloadAsync();
+        ShowDownload();
+    }
+
+    // Asked with the first files, as only then there is something it changes.
+    private void ShowName(bool hasRows) =>
+        NameCard.Visibility = Ui.Show(hasRows && AppServices.Workspace.OwnName is null && AppServices.Workspace.GetLocal("ownNameAsked") is null);
+
+    private void OnNameChanged(object sender, TextChangedEventArgs e) => NameButton.IsEnabled = new Matching.OwnName(NameBox.Text).IsUsable;
+
+    private void OnSaveName(object sender, RoutedEventArgs e)
+    {
+        static HashSet<string> Own() => AppServices.Workspace.Rows.Where(r => r.Source == RowSource.OwnAccount).Select(r => r.Id).ToHashSet();
+        var before = Own();
+        AppServices.Workspace.OwnName = NameBox.Text;
+        var found = Own().Except(before).Count();
+        NameBar.Title = "Name saved.";
+        NameBar.Message = found == 0 ? "No payment here needed it. It is used for the next files too."
+            : $"{(found == 1 ? "1 payment is" : $"{found:N0} payments are")} now sorted as between your own accounts.";
+        NameBar.IsOpen = true;
+        ShowProgress();
+    }
+
+    private void OnNoName(object sender, RoutedEventArgs e)
+    {
+        AppServices.Workspace.SetLocal("ownNameAsked", "no");
+        ShowProgress();
     }
 
     internal void Refresh()
@@ -356,6 +430,7 @@ public sealed partial class ImportPage : Page
 
         // Not while a file waits for an answer and nothing else came in: its card says what to do.
         var hasAnswer = AppServices.ImportSession.Any(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
+        ShowName(hasAnswer);
         ResultBar.IsOpen = hasAnswer && !isRunning;
         ResultBar.Visibility = Ui.Show(ResultBar.IsOpen);
         var review = rows.Count(r => r.NeedsReview);
@@ -391,6 +466,13 @@ public sealed partial class ImportPage : Page
     {
         if (step.StartsWith("add ", StringComparison.Ordinal))
             Add(Directory.GetFiles(step[4..]).Order());
+        else if (step.StartsWith("name ", StringComparison.Ordinal))
+        {
+            NameBox.Text = step[5..];
+            OnSaveName(this, new RoutedEventArgs());
+        }
+        else if (step == "download")
+            OnDownload(this, new RoutedEventArgs());
         else if (step == "rows")
             foreach (var card in (IEnumerable<ImportCard>)Files.ItemsSource)
                 card.ToggleRows();

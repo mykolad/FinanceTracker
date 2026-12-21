@@ -220,6 +220,19 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void The_passphrase_in_use_can_be_checked_before_it_is_switched_off()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Assert.Null(a.Sync.InUse);
+        Encrypt(a);
+        Assert.Null(SyncEncryption.Open(a.Sync.InUse!, "something else"));
+        Assert.NotNull(SyncEncryption.Open(a.Sync.InUse!, Passphrase));
+        Encrypt(a, "a brand new passphrase");
+        Assert.Null(SyncEncryption.Open(a.Sync.InUse!, Passphrase));
+        Assert.NotNull(SyncEncryption.Open(a.Sync.InUse!, "a brand new passphrase"));
+    }
+
+    [Fact]
     public void Nobody_without_the_key_can_make_the_PCs_write_readable_files()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));

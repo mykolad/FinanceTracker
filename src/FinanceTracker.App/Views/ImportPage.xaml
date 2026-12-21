@@ -155,6 +155,24 @@
                 </StackPanel>
             </Grid>
 
+            <!-- Also without a file: after the first start the model is still on its way. -->
+            <Border x:Name="DownloadCard" Style="{StaticResource CardStyle}" Padding="16,14" Visibility="Collapsed">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE896;" FontSize="18" VerticalAlignment="Top" Margin="0,2,0,0" />
+                    <StackPanel Grid.Column="1" Spacing="8">
+                        <TextBlock x:Name="DownloadTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <ProgressBar x:Name="DownloadBar" AutomationProperties.Name="AI model download" />
+                        <TextBlock x:Name="DownloadText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button x:Name="DownloadButton" Grid.Column="2" VerticalAlignment="Center" Click="OnDownload" />
+                </Grid>
+            </Border>
+
             <StackPanel x:Name="SessionPanel" Spacing="10">
                 <Grid>
                     <TextBlock x:Name="SessionTitle" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
@@ -186,6 +204,19 @@
                         <Button x:Name="OpenReviewButton" Content="Open Review" Style="{StaticResource AccentButtonStyle}" Click="OnOpenReview" />
                     </InfoBar.ActionButton>
                 </InfoBar>
+
+                <Border x:Name="NameCard" Style="{StaticResource CardStyle}" Padding="16,14">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="What is your name on bank statements?" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="Money you move between your own accounts then isn't counted as spending or income. You can change the name in Settings." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox x:Name="NameBox" Width="260" PlaceholderText="First and last name" TextChanged="OnNameChanged" AutomationProperties.Name="Your name on bank statements" />
+                            <Button x:Name="NameButton" Content="Save" IsEnabled="False" Click="OnSaveName" />
+                            <HyperlinkButton Content="Not now" Click="OnNoName" Style="{StaticResource LinkStyle}" ToolTipService.ToolTip="Doesn't ask again on this PC. Settings has it too." />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <InfoBar x:Name="NameBar" Severity="Success" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
 
             <views:BankTable x:Name="Banks" Margin="0,8,0,0" />

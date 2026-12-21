@@ -551,9 +551,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     {
         var progress = InvestingProgress.For(Data, s);
         InvestingSince.Text = $"{Money.Base(progress.Total)} since {progress.Months[0].Month.Name}";
-        GoalPanel.Visibility = Ui.Show(progress.Percent is not null);
+        GoalPanel.Visibility = Ui.Show(progress.Set is not null);
         GoalBar.Visibility = GoalPercent.Visibility = GoalHint.Visibility = Ui.Show(progress.Goal is not null);
-        GoalText.Text = progress.Goal is { } goal ? $"Goal: {progress.Percent}% of income, {Money.Base(goal)}" : $"Goal: {progress.Percent}% of income. No income this month.";
+        GoalText.Text = progress.Set is not { } set ? "" : $"Goal: {InvestingGoals.Text(set)}" + (set.Percent is null ? "" : progress.Goal is { } goal ? $", {Money.Base(goal)}" : ". No income this month.");
         // Rounded down, so it says 100% only once it is reached.
         GoalPercent.Text = $"{Math.Floor(progress.Reached * 100)}% there";
         GoalBar.Value = (double)progress.Reached * 100;
@@ -562,16 +562,30 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             : $"{Money.Base(progress.Missing)} more would reach it.";
 
         // Made once: choosing one refreshes the page, and the keyboard's place has to stay on it.
-        int?[] goals = [null, .. InvestingGoals.Choices];
-        foreach (var percent in Goals.Children.Count == 0 ? goals : [])
+        var goals = InvestingGoals.Choices;
+        foreach (var offered in Goals.Children.Count == 0 ? goals : [])
         {
-            var choice = new RadioButton { Content = percent is null ? "None" : $"{percent}%", Style = Ui.Style("SegmentStyle"), GroupName = "goal" };
-            AutomationProperties.SetName(choice, percent is null ? "No investing goal" : $"Invest {percent}% of income");
-            choice.Click += (_, _) => Data.InvestingGoal = percent;
+            var choice = new RadioButton { Content = offered is null ? "None" : $"{offered.Percent}%", Style = Ui.Style("SegmentStyle"), GroupName = "goal" };
+            AutomationProperties.SetName(choice, offered is null ? "No investing goal" : $"Invest {InvestingGoals.Text(offered)}");
+            choice.Click += (_, _) => Data.InvestingGoal = offered;
             Goals.Children.Add(choice);
         }
-        for (var i = 0; i < goals.Length; i++)
-            ((RadioButton)Goals.Children[i]).IsChecked = goals[i] == progress.Percent;
+        if (Goals.Children.Count == goals.Count)
+        {
+            var own = new RadioButton { Style = Ui.Style("SegmentStyle"), GroupName = "goal" };
+            own.Click += async (_, _) =>
+            {
+                await InvestingGoals.AskAsync();
+                // Cancelled: the goal there was is the one that is chosen.
+                ShowGoal(Data.InvestingGoal);
+            };
+            Goals.Children.Add(own);
+        }
+        ShowGoal(progress.Set);
+
+        OutsideText.Text = progress.Outside > 0 ? $"{Money.Base(progress.Invested - progress.Outside)} through your bank accounts and {Money.Base(progress.Outside)} outside them, as you entered."
+            : "Only what went through your bank accounts. Pension taken from your salary isn't here.";
+        OutsideLink.Content = Data.InvestedOutside.Any(o => o.Amount > 0) ? "Change what you invest outside them…" : "Add what you invest outside them…";
 
         InvestingMonths.Children.Clear();
         InvestingMonths.ColumnDefinitions.Clear();
@@ -600,6 +614,19 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         }
         AutomationProperties.SetName(InvestingMonths, "Invested per month: " + string.Join(", ", progress.Months.Select(m => $"{m.Month.Name} {(m.Invested is { } v ? Money.Base(v) : "no data")}")));
     }
+
+    private void ShowGoal(InvestingGoal? goal)
+    {
+        var goals = InvestingGoals.Choices;
+        for (var i = 0; i < goals.Count; i++)
+            ((RadioButton)Goals.Children[i]).IsChecked = goals[i] == goal;
+        var own = (RadioButton)Goals.Children[goals.Count];
+        own.IsChecked = !goals.Contains(goal);
+        own.Content = own.IsChecked == false ? "Other…" : goal!.Percent is { } percent ? $"{percent}%…" : $"{Money.Whole(goal.Amount!.Value)}…";
+        AutomationProperties.SetName(own, own.IsChecked == false ? "Another investing goal" : $"Invest {InvestingGoals.Text(goal!)}. Change it");
+    }
+
+    private async void OnInvestedOutside(object sender, RoutedEventArgs e) => await InvestingGoals.AskOutsideAsync();
 
     private void ShowSplit(SpendingLine spending)
     {
@@ -724,8 +751,14 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             Body.ChangeView(null, double.Parse(step[3..]), null, true);
         else if (step.StartsWith("goal ", StringComparison.Ordinal))
         {
-            Data.InvestingGoal = int.Parse(step[5..]);
+            Data.InvestingGoal = InvestingGoal.Parse(step[5..]);
         }
+        else if (step.StartsWith("outside ", StringComparison.Ordinal))
+            Data.SetInvestedOutside(decimal.Parse(step[8..], System.Globalization.CultureInfo.InvariantCulture), null);
+        else if (step == "askgoal")
+            _ = InvestingGoals.AskAsync();
+        else if (step == "askoutside")
+            _ = InvestingGoals.AskOutsideAsync();
         else if (step == "bottom")
         {
             Body.ChangeView(null, 10000, null, true);

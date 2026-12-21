@@ -181,7 +181,7 @@
                     <FontIcon Glyph="&#xE77B;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Your name on bank statements" />
-                        <TextBlock Text="Tells transfers to yourself from payments to other people" Style="{StaticResource MutedCaptionStyle}" />
+                        <TextBlock Text="First and last name. A payment to or from this name is a transfer between your own accounts, not spending or income." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <TextBox x:Name="OwnNameBox" Grid.Column="2" Width="240" VerticalAlignment="Center" LostFocus="OnOwnNameChanged" AutomationProperties.Name="Your name on bank statements" />
                 </Grid>
@@ -254,9 +254,24 @@
                     <FontIcon Glyph="&#xE9D2;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="Investing goal" />
-                        <TextBlock Text="Share of income to invest each month. Summary shows how close you are. It counts only what goes through your bank accounts, so pension taken from your salary isn't in it." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="A share of your income, or an amount of your own, to invest each month. Summary shows how close you are." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <ComboBox x:Name="GoalBox" Grid.Column="2" MinWidth="160" VerticalAlignment="Center" SelectionChanged="OnGoalChosen" AutomationProperties.Name="Investing goal" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE710;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Invested outside your bank accounts" />
+                        <TextBlock x:Name="OutsideText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button x:Name="OutsideButton" Grid.Column="2" Click="OnInvestedOutside" VerticalAlignment="Center" AutomationProperties.Name="Invested outside your bank accounts" />
                 </Grid>
             </Border>
 

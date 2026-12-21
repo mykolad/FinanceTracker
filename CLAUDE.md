@@ -167,6 +167,10 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
 unnoticed.
 
+**The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
+past choice covers the row, and the other side is the whole name and nothing else, in any order. A relative, a company with the
+name in it or a first name alone never counts. Setup asks for the name, and Import does while there is none.
+
 **Money back from a shop goes into the shop's spending category**, not Income
 (`CompiledRule.MatchesRefund`). Only where no rule matches the incoming row itself,
 only for rules into Spending, and never for a rule on bank wording such as
@@ -262,6 +266,11 @@ with two files.
 uses the same words (`RowSearch.HasWords`). What is asked of a category, a tag and an event has to be true of the same line
 of a split payment, and only the lines that fit are added up. A saved search is a setting (`Workspace.SavedSearches`). One with a
 condition this version doesn't know finds nothing, as without it it would find too much.
+
+**What the user invests outside the imported accounts is what they typed in** (`Workspace.InvestedOutside`, an amount a month
+from a month on). It counts only in the Investing card and toward the goal (`InvestingProgress`), never in Income, Invested, Net,
+History or the report: it never came into the accounts, so those would no longer add up. The goal is a share of income or an
+amount (`InvestingGoal`), in one setting, so two PCs can't each set another half of it.
 
 **The calendar's shades go by the month's own quartiles and the flow's blocks share one
 scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the

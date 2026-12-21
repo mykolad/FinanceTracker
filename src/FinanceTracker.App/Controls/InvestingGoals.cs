@@ -1,7 +1,88 @@
+using FinanceTracker.App.Services;
+using FinanceTracker.App.Views;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+
 namespace FinanceTracker.App.Controls;
 
-/// <summary>The shares of income Summary and Settings offer as a goal.</summary>
+/// <summary>The goals Summary and Settings offer, and the questions about investing.</summary>
 internal static class InvestingGoals
 {
-    public static readonly IReadOnlyList<int?> Choices = [10, 15, 20];
+    private const decimal Most = 10_000_000;
+
+    /// <summary>None, and the usual shares of income. Any other is the user's own.</summary>
+    public static readonly IReadOnlyList<InvestingGoal?> Choices = [null, InvestingGoal.OfIncome(10), InvestingGoal.OfIncome(15), InvestingGoal.OfIncome(20)];
+
+    private static Workspace Data => AppServices.Workspace;
+
+    /// <summary>"15% of income", or "€600.00 a month".</summary>
+    public static string Text(InvestingGoal goal) => goal.Percent is { } percent ? $"{percent}% of income" : $"{Money.Base(goal.Amount!.Value)} a month";
+
+    /// <summary>Asks for a goal of the user's own.</summary>
+    public static async Task AskAsync()
+    {
+        var now = Data.InvestingGoal;
+        var number = new TextBox { Text = now is null ? "" : now.Percent?.ToString() ?? Money.ForBox(now.Amount!.Value) };
+        var unit = new ComboBox { ItemsSource = new[] { $"{Data.BaseCurrency} a month", "% of income" }, SelectedIndex = now?.Percent is null ? 0 : 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var problem = Ui.Text("", "MutedCaptionStyle");
+        var dialog = Ui.Dialog("Your investing goal", new StackPanel
+        {
+            Spacing = 12,
+            Width = 380,
+            Children = { SharingDialogs.Side(Ui.Labelled("Goal", number), Ui.Labelled("Counted as", unit)), problem },
+        }, "Save");
+        InvestingGoal? Read() => !Money.TryParse(number.Text, out var value) || value <= 0 ? null
+            : unit.SelectedIndex == 0 ? decimal.Round(value, 2) is > 0 and <= Most and var amount ? InvestingGoal.Of(amount) : null
+            : value <= 100 && value == decimal.Truncate(value) ? InvestingGoal.OfIncome((int)value) : null;
+        void Check()
+        {
+            dialog.IsPrimaryButtonEnabled = Read() is not null;
+            problem.Text = number.Text.Trim() == "" || Read() is not null ? "" : unit.SelectedIndex == 0 ? "Type an amount, such as 600." : "Type a whole number from 1 to 100.";
+        }
+        number.TextChanged += (_, _) => Check();
+        unit.SelectionChanged += (_, _) => Check();
+        Check();
+        if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary && Read() is { } goal)
+            Data.InvestingGoal = goal;
+    }
+
+    /// <summary>Asks what is invested each month without going through the imported accounts.</summary>
+    public static async Task AskOutsideAsync()
+    {
+        var known = Data.InvestedOutside;
+        var now = known[^1].Amount;
+        var hasOne = known.Any(s => s.Amount > 0);
+        var amount = new TextBox { Text = now == 0 ? "" : Money.ForBox(now), PlaceholderText = Money.ForBox(0) };
+        // A change of the amount leaves the months before it alone, unless it was a mistake.
+        var thisMonth = YearMonth.Of(DateOnly.FromDateTime(DateTime.Today));
+        List<YearMonth?> months = [.. Enumerable.Range(0, 12).Select(i => (YearMonth?)thisMonth.Add(-i)), null];
+        var from = new ComboBox { ItemsSource = months.Select(m => m?.Label ?? "Every month").ToList(), SelectedIndex = hasOne ? 0 : months.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var problem = Ui.Text("", "MutedCaptionStyle");
+        var dialog = Ui.Dialog("Invested outside your bank accounts", new StackPanel
+        {
+            Spacing = 12,
+            Width = 420,
+            Children =
+            {
+                Ui.Text("A fixed amount you invest every month that your statements don't show, such as pension taken from your salary."),
+                SharingDialogs.Side(Ui.Labelled($"Each month, in {Data.BaseCurrency}", amount), Ui.Labelled("Counts from", from)), problem,
+                Ui.Text("It counts toward your goal and in the Investing card on Summary. Income, spending and what is left over stay as your statements have them, and so do History and the Excel report.", "MutedCaptionStyle"),
+            },
+        }, "Save");
+        decimal? Read() => amount.Text.Trim() == "" ? 0 : Money.TryParse(amount.Text, out var value) && decimal.Round(value, 2) is >= 0 and <= Most and var rounded ? rounded : null;
+        void Check()
+        {
+            dialog.IsPrimaryButtonEnabled = Read() is { } value && (value > 0 || hasOne);
+            problem.Text = Read() is null ? "Type an amount, such as 200." : from.SelectedIndex == months.Count - 1 ? hasOne ? "Replaces what you entered before, for every month." : ""
+                : hasOne ? "Months before that keep what you entered before." : "Months before that count nothing.";
+        }
+        amount.TextChanged += (_, _) => Check();
+        from.SelectionChanged += (_, _) => Check();
+        Check();
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Read() is not { } chosen)
+            return;
+        Data.Describe(Data.SetInvestedOutside(chosen, months[from.SelectedIndex]), $"Invested outside your bank accounts: {Money.Base(chosen)} a month");
+    }
 }

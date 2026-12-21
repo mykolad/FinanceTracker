@@ -78,14 +78,87 @@ public class TeachingTests
         Assert.Equal((-25m, 85m), (line.Total, line.Refunded));
 
         var none = InvestingProgress.For(w, month);
-        Assert.Equal((null, null, 700m), (none.Percent, none.Goal, none.Total));
+        Assert.Equal((null, null, 700m), (none.Set, none.Goal, none.Total));
         // September, a month without any rows, and November.
         Assert.Equal([300m, null, 400m], none.Months.TakeLast(3).Select(m => m.Invested));
 
-        w.InvestingGoal = 15;
+        w.InvestingGoal = InvestingGoal.OfIncome(15);
         var progress = InvestingProgress.For(w, month);
         Assert.Equal((552.36m, 152.36m), (progress.Goal, progress.Missing));
         Assert.Equal(0.724m, Math.Round(progress.Reached, 3));
+
+        // An amount needs no income to count from.
+        w.InvestingGoal = InvestingGoal.Of(612.5m);
+        Assert.Equal(InvestingGoal.Of(612.5m), w.InvestingGoal);
+        Assert.Equal((612.5m, 212.5m), (InvestingProgress.For(w, month).Goal, InvestingProgress.For(w, month).Missing));
+        Assert.Equal(612.5m, InvestingProgress.For(w, MonthSummary.For(w, new YearMonth(2026, 9))).Goal);
+        w.InvestingGoal = null;
+        Assert.Null(w.InvestingGoal);
+    }
+
+    [Fact]
+    public void What_is_invested_outside_the_accounts_counts_toward_the_goal_and_nowhere_else()
+    {
+        using var w = TestWorkspace.With(On(11, 5, -400m, "FUND"), On(9, 5, -300m, "FUND"));
+        w.SetCategoryAndTag(["r0", "r1"], CategoryTree.SeedId("Investments", "Investments", "Pension"), Tags.Private);
+        w.InvestingGoal = InvestingGoal.Of(600);
+        YearMonth september = new(2026, 9), october = new(2026, 10), november = new(2026, 11);
+        InvestingProgress In(YearMonth month) => InvestingProgress.For(w, MonthSummary.For(w, month));
+
+        w.SetInvestedOutside(200, null);
+        // A month without rows still has no data.
+        Assert.Equal([500m, null, 600m], In(november).Months.TakeLast(3).Select(m => m.Invested));
+        Assert.Equal((200m, 0m), (In(november).Outside, In(november).Missing));
+        Assert.Equal((400m, 0m, -400m), (MonthSummary.For(w, november).Invested, MonthSummary.For(w, november).Income, MonthSummary.For(w, november).Net));
+
+        // More from a month on leaves the ones before it alone.
+        var more = w.SetInvestedOutside(250, october);
+        Assert.Equal((200m, 250m, 250m), (w.InvestedOutsideIn(september), w.InvestedOutsideIn(october), w.InvestedOutsideIn(november)));
+        w.SetInvestedOutside(260, october);
+        w.SetInvestedOutside(0, november);
+        Assert.Equal((200m, 260m, 0m), (w.InvestedOutsideIn(september), w.InvestedOutsideIn(october), w.InvestedOutsideIn(november)));
+        var all = w.SetInvestedOutside(300, null);
+        Assert.Equal((300m, 300m), (w.InvestedOutsideIn(september), w.InvestedOutsideIn(november)));
+        w.Undo(all);
+        Assert.Equal((200m, 260m, 0m), (w.InvestedOutsideIn(september), w.InvestedOutsideIn(october), w.InvestedOutsideIn(november)));
+        Assert.NotNull(more);
+    }
+
+    [Theory]
+    [InlineData("", "ANN EXAMPLE", true)]
+    [InlineData("", "Example, Ann", true)]
+    [InlineData("", "ÄNN EXAMPLE", true)]
+    [InlineData("Payment from Ann Example", "", true)]
+    [InlineData("To ANN EXAMPLE", "", true)]
+    // A company, a relative, and part of the name.
+    [InlineData("", "ANN EXAMPLE LTD", false)]
+    [InlineData("", "TOM EXAMPLE", false)]
+    [InlineData("", "ANN", false)]
+    public void Only_the_user_s_whole_name_makes_a_transfer(string description, string counterparty, bool isOwn)
+    {
+        using var w = TestWorkspace.With(On(1, 1, -50m, description, counterparty));
+        w.OwnName = "Ann";
+        Assert.Null(w.Row(0).CategoryId);
+        w.OwnName = "Ann Example";
+        Assert.Equal(isOwn ? (CategoryTree.OwnAccounts, RowSource.OwnAccount) : (null, RowSource.None), (w.Row(0).CategoryId, w.Row(0).Source));
+        // Its other side was never imported, which is for the user to look at.
+        Assert.True(w.Row(0).NeedsReview);
+        w.OwnName = null;
+        Assert.Null(w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void A_rule_and_what_the_user_said_come_before_their_name()
+    {
+        var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
+        using var w = TestWorkspace.With(On(1, 1, -50m, "SAVINGS", "ANN EXAMPLE"), On(1, 2, -60m, "", "ANN EXAMPLE"), On(1, 3, -70m, "", "ANN EXAMPLE"));
+        w.OwnName = "Ann Example";
+        w.SetNotTransfer("r2");
+        Assert.Equal([CategoryTree.OwnAccounts, null], Rows(w, 1, 2).Select(r => r.CategoryId));
+        w.SetCategoryAndTag(["r1"], pension, Tags.Private);
+        w.SaveRules([TestWorkspace.Rule("ANN EXAMPLE", pension, -10)]);
+        Assert.Equal(pension, w.Row(0).CategoryId);
+        Assert.Equal(pension, w.Row(1).CategoryId);
     }
 
     [Fact]

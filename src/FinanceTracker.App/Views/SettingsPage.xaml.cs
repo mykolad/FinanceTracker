@@ -1,5 +1,6 @@
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
+using FinanceTracker.Ledger;
 using FinanceTracker.Rules;
 using FinanceTracker.Storage;
 using Microsoft.UI.Xaml;
@@ -75,15 +76,13 @@ public sealed partial class SettingsPage : Page
         SplitSwitch.IsOn = Data.SplitsLikeBefore;
         SharesSwitch.IsOn = Data.SharesCosts;
         OnSharesToggled(this, new RoutedEventArgs());
-        GoalBox.ItemsSource = Goals.Select(g => g is null ? "No goal" : $"{g}% of income").ToList();
-        GoalBox.SelectedIndex = Goals.ToList().IndexOf(Data.InvestingGoal);
+        ShowInvesting();
         ShowQuestions();
         ShowSentences();
         OwnNameBox.Text = Data.OwnName ?? "";
         var added = Data.Formats.Count;
         var builtIn = string.Join(", ", Importing.SupportedBank.All([]).Select(b => b.Name));
         FormatsText.Text = added == 0 ? builtIn : $"{builtIn}, and {(added == 1 ? "1 format" : $"{added} formats")} you added";
-        FormatsButton.IsEnabled = added > 0;
         ThemeBox.SelectedItem = ThemeBox.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == (Data.GetLocal("theme") ?? "windows"));
         VersionText.Text = $"Version {typeof(SettingsPage).Assembly.GetName().Version!.ToString(2)}";
         _isFilling = false;
@@ -262,12 +261,42 @@ public sealed partial class SettingsPage : Page
             Data.SplitsLikeBefore = SplitSwitch.IsOn;
     }
 
-    private static IEnumerable<int?> Goals => [null, .. InvestingGoals.Choices];
+    private List<InvestingGoal?> _goals = [];
 
-    private void OnGoalChosen(object sender, SelectionChangedEventArgs e)
+    private void ShowInvesting()
     {
-        if (!_isFilling && GoalBox.SelectedIndex >= 0)
-            Data.InvestingGoal = Goals.ElementAt(GoalBox.SelectedIndex);
+        var wasFilling = _isFilling;
+        _isFilling = true;
+        var goal = Data.InvestingGoal;
+        // The user's own goal is in the list too, or nothing would be chosen.
+        _goals = InvestingGoals.Choices.Contains(goal) ? [.. InvestingGoals.Choices] : [.. InvestingGoals.Choices, goal];
+        GoalBox.ItemsSource = _goals.Select(g => g is null ? "No goal" : InvestingGoals.Text(g)).Append("Another goal…").ToList();
+        GoalBox.SelectedIndex = _goals.IndexOf(goal);
+        var outside = Data.InvestedOutside;
+        var now = outside[^1];
+        OutsideText.Text = outside.All(o => o.Amount == 0) ? "A fixed amount each month that your statements don't show, such as pension taken from your salary. It counts toward your goal."
+            : $"{Money.Base(now.Amount)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. It counts toward your goal.";
+        OutsideButton.Content = outside.All(o => o.Amount == 0) ? "Add…" : "Change…";
+        _isFilling = wasFilling;
+    }
+
+    private async void OnGoalChosen(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isFilling || GoalBox.SelectedIndex < 0)
+            return;
+        if (GoalBox.SelectedIndex < _goals.Count)
+            Data.InvestingGoal = _goals[GoalBox.SelectedIndex];
+        else
+        {
+            await InvestingGoals.AskAsync();
+            ShowInvesting();
+        }
+    }
+
+    private async void OnInvestedOutside(object sender, RoutedEventArgs e)
+    {
+        await InvestingGoals.AskOutsideAsync();
+        ShowInvesting();
     }
 
     private static List<Question> TurnedOff => Question.All.Where(q => !Data.IsAsked(q.Key)).ToList();
@@ -418,7 +447,15 @@ public sealed partial class SettingsPage : Page
 
     private async void OnFormats(object sender, RoutedEventArgs e)
     {
-        var list = new StackPanel { Spacing = 8, Width = 400 };
+        var list = new StackPanel { Spacing = 10, Width = 400 };
+        list.Children.Add(Ui.Text("Built in", "BodyStrongTextBlockStyle"));
+        foreach (var bank in Importing.SupportedBank.All([]))
+            list.Children.Add(new StackPanel { Children = { Ui.Text(bank.Name), Ui.Text($"{bank.Statements} · {bank.FileFormat}", "MutedCaptionStyle") } });
+        list.Children.Add(Ui.Text("CAMT.053 XML statements of any other bank work as they are.", "MutedCaptionStyle"));
+        list.Children.Add(Ui.Text("Added by you", "BodyStrongTextBlockStyle"));
+        var none = Ui.Text("None. For the CSV file of another bank, you show once which columns hold the date, amount and description.", "MutedCaptionStyle");
+        none.Visibility = Ui.Show(Data.Formats.Count == 0);
+        list.Children.Add(none);
         foreach (var (id, format) in Data.Formats)
         {
             var row = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
@@ -428,14 +465,20 @@ public sealed partial class SettingsPage : Page
             {
                 Data.Describe(Data.DeleteFormat(id), $"Removed the format of {format.Bank}");
                 list.Children.Remove(row);
+                none.Visibility = Ui.Show(Data.Formats.Count == 0);
             };
             row.Children.Add(new StackPanel { Children = { Ui.Text(format.Bank), Ui.Text(format.Account, "MutedCaptionStyle") } });
             row.Children.Add(remove);
             list.Children.Add(row);
         }
-        list.Children.Add(Ui.Text("Rows already imported stay when a format is removed.", "MutedCaptionStyle"));
-        await Ui.ShowAsync(Ui.Dialog("Bank formats you added", list, close: "Done"));
-        Refresh();
+        if (Data.Formats.Count > 0)
+            list.Children.Add(Ui.Text("Rows already imported stay when a format is removed.", "MutedCaptionStyle"));
+        var dialog = Ui.Dialog("Bank formats", new ScrollViewer { Content = list }, "Add a format…", "Done");
+        dialog.DefaultButton = ContentDialogButton.Close;
+        if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
+            App.MainWindow.Go("import", ImportPage.SetUpBank);
+        else
+            Refresh();
     }
 
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
@@ -479,6 +522,18 @@ public sealed partial class SettingsPage : Page
         {
             await SharingPart.DebugStepAsync(step[6..]);
             SharingTitle.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0, AnimationDesired = false });
+            return;
+        }
+        else if (step == "formats")
+        {
+            OnFormats(this, new RoutedEventArgs());
+            return;
+        }
+        else if (step == "askoff")
+            _ = EncryptionDialogs.TurnOffAsync();
+        else if (step == "budget")
+        {
+            OutsideButton.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5, AnimationDesired = false });
             return;
         }
         else if (step == "alone")
