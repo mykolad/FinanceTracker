@@ -220,6 +220,19 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void The_passphrase_in_use_can_be_checked_before_it_is_switched_off()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Assert.Null(a.Sync.InUse);
+        Encrypt(a);
+        Assert.Null(SyncEncryption.Open(a.Sync.InUse!, "something else"));
+        Assert.NotNull(SyncEncryption.Open(a.Sync.InUse!, Passphrase));
+        Encrypt(a, "a brand new passphrase");
+        Assert.Null(SyncEncryption.Open(a.Sync.InUse!, Passphrase));
+        Assert.NotNull(SyncEncryption.Open(a.Sync.InUse!, "a brand new passphrase"));
+    }
+
+    [Fact]
     public void Nobody_without_the_key_can_make_the_PCs_write_readable_files()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));
@@ -975,6 +988,39 @@ public sealed class SyncEncryptionTests : IDisposable
         a.Sync.Connect(_folder);
         Assert.False(a.Sync.IsHeld);
         Assert.Null(Sync(a));
+    }
+
+    [Fact]
+    public void Somebody_who_forgot_the_passphrase_starts_over_in_an_empty_folder_and_loses_nothing()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Encrypt(a);
+        Sync(a, b);
+        Unlock(b);
+        Sync(b, a);
+        a.SetCategory(["r0"], TestWorkspace.Takeaway);
+        // Not sent anywhere before the folder is left.
+        b.SetTag(["r0"], Tags.Private);
+
+        var empty = Path.Combine(_folder, "empty");
+        a.Sync.Connect(empty, asks: true);
+        Encrypt(a, "a brand new passphrase");
+        Assert.Null(Sync(a));
+        b.Sync.Connect(empty, asks: true);
+        Sync(b);
+        Assert.False(Unlock(b));
+        Assert.True(Unlock(b, "a brand new passphrase"));
+        Sync(b, a);
+        Assert.All([a, b], w => Assert.Equal((TestWorkspace.Takeaway, Tags.Private), (w.Row(0).CategoryId, w.Row(0).Tag)));
+
+        // A PC with nothing of it needs the new one only.
+        using var c = Pc();
+        c.Sync.Connect(empty, asks: true);
+        Sync(c);
+        Assert.True(Unlock(c, "a brand new passphrase"));
+        Sync(c);
+        Assert.Equal((TestWorkspace.Takeaway, Tags.Private), (c.Row(0).CategoryId, c.Row(0).Tag));
     }
 
     [Fact]
