@@ -10,34 +10,39 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
-        UnhandledException += (_, e) => LogCrash(e.Exception);
+        Problems.Start();
+        UnhandledException += (_, e) => e.Handled = GoOnAfter(e.Exception);
+    }
+
+    /// <summary>
+    /// Says that something went wrong instead of closing: what was done before is stored already. False when there are
+    /// too many errors, or no window to say it in.
+    /// </summary>
+    internal static bool GoOnAfter(Exception error)
+    {
+        if (!Problems.CanGoOn(error) || MainWindow is not { } window)
+            return false;
+        window.ShowError();
+        return true;
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        MainWindow = new MainWindow();
+        try
+        {
+            MainWindow = new MainWindow();
+        }
+        catch (Exception ex)
+        {
+            Problems.Log.Note(ex);
+            Problems.ShowCannotStart(ex);
+            Environment.Exit(1);
+        }
         MainWindow.Activate();
         _ = StoreLicense.RefreshAsync();
         AppServices.Sync.Start();
     }
 
     // Called on a background thread when a second launch hands over to this one.
-    public static void BringToFront() => MainWindow?.DispatcherQueue.TryEnqueue(() => MainWindow.BringToFront());
-
-    // Kept on this PC, for the user to send if they want to. The type and place only: an
-    // exception's message can quote a bank row.
-    private static void LogCrash(Exception exception)
-    {
-        try
-        {
-            File.AppendAllText(Path.Combine(AppServices.DataFolder, "crash.log"),
-                $"{DateTimeOffset.Now:O} {exception.GetType()} 0x{exception.HResult:X8}{Environment.NewLine}{exception.StackTrace}{Environment.NewLine}{Environment.NewLine}");
-#if DEBUG
-            File.AppendAllText(Path.Combine(AppServices.DataFolder, "crash.log"), exception + Environment.NewLine);
-#endif
-        }
-        catch (IOException)
-        {
-        }
-    }
+    public static void BringToFront() => MainWindow?.DispatcherQueue.Later(() => MainWindow.BringToFront());
 }

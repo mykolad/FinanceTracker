@@ -178,8 +178,9 @@ internal sealed class ModelService : ITransactionClassifier
         catch (OperationCanceledException)
         {
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Problems.Log.Note(ex);
             DownloadProblem = "The download didn't finish. Check your connection and try again.";
         }
         finally
@@ -376,10 +377,12 @@ internal sealed class ModelService : ITransactionClassifier
         {
             var model = _found!.Value.Model;
             _isInMemory = true;
+            Problems.Log.Note($"AI model loading: {choice.Alias}");
             await model.LoadAsync(cancellation);
             var chat = await model.GetChatClientAsync(cancellation);
             chat.Settings.Temperature = 0;
             chat.Settings.MaxTokens = 80;
+            Problems.Log.Note("AI model ready");
             return _chat = chat;
         }, cancellation);
     }
@@ -403,7 +406,9 @@ internal sealed class ModelService : ITransactionClassifier
         _chat = null;
         if (!_isInMemory || _found is not { Model: var model })
             return;
+        Problems.Log.Note("AI model unloading");
         await Task.Run(() => model.UnloadAsync());
+        Problems.Log.Note("AI model unloaded");
         _isInMemory = false;
     }
 

@@ -141,6 +141,7 @@ internal sealed class BackgroundSorter
         catch (Exception ex)
         {
             // The model not starting must never stand between the user and their rows.
+            Problems.Log.Note(ex);
             Problem = ex.Message;
             // Not tried again by itself.
             _wanted.Clear();
@@ -155,6 +156,7 @@ internal sealed class BackgroundSorter
             }
             catch (Exception ex)
             {
+                Problems.Log.Note(ex);
                 Problem ??= ex.Message;
             }
             _stop = null;

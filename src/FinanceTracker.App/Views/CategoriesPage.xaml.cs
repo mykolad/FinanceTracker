@@ -397,7 +397,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
                 Done(parent.Id != item.Node.ParentId ? $"Moved '{item.Name}' to {tree.Path(parent.Id)}." : $"Moved '{item.Name}' within {tree.Path(parent.Id)}.", undo);
         }
         // Once the drag is over: the tree can't be refilled from inside its own event.
-        DispatcherQueue.TryEnqueue(() => Refresh());
+        DispatcherQueue.Later(() => Refresh());
     }
 
 #if DEBUG

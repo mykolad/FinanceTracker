@@ -788,11 +788,11 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void OnBackToReview(object sender, RoutedEventArgs e) => App.MainWindow.Go("review");
 
-    private void ScrollTo(string key) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+    private void ScrollTo(string key) => DispatcherQueue.Later(() =>
     {
         if (Groups.Children.OfType<Border>().FirstOrDefault(b => b.Tag as string == key) is { } card)
             GroupsView.ChangeView(null, Math.Max(0, card.TransformToVisual(Groups).TransformPoint(default).Y - 40), null, disableAnimation: true);
-    });
+    }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
 
     // ----------------------------------------------------------------------- order
 
@@ -840,7 +840,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         // Taken now: an update that is waiting already would fill the list again in the old order.
         var ids = _ordered.Select(o => o.Rule.Id).ToList();
         // Once the drag is over: the list can't be filled again from inside its own event.
-        DispatcherQueue.TryEnqueue(() => SaveOrder(ids));
+        DispatcherQueue.Later(() => SaveOrder(ids));
     }
 
     private void OnMoveAbove(object sender, RoutedEventArgs e)

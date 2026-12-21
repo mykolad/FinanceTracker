@@ -143,9 +143,9 @@ internal sealed class SyncService
         {
             var queue = DispatcherQueue.GetForCurrentThread();
             _watcher = new FileSystemWatcher(folder) { Filters = { "*.jsonl", "*.json" }, IncludeSubdirectories = true };
-            _watcher.Created += (_, _) => queue.TryEnqueue(Soon);
-            _watcher.Changed += (_, _) => queue.TryEnqueue(Soon);
-            _watcher.Renamed += (_, _) => queue.TryEnqueue(Soon);
+            _watcher.Created += (_, _) => queue.Later(Soon);
+            _watcher.Changed += (_, _) => queue.Later(Soon);
+            _watcher.Renamed += (_, _) => queue.Later(Soon);
             _watcher.EnableRaisingEvents = true;
         }
         _ = SyncAsync();
