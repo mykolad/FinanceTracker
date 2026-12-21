@@ -32,13 +32,14 @@ internal static class ModelProcess
         // This side's copies of the other ends: with them open, nothing would tell that the process is gone.
         requests.DisposeLocalCopyOfClientHandle();
         replies.DisposeLocalCopyOfClientHandle();
-        process.EnableRaisingEvents = true;
         var wasEnded = false;
         process.Exited += (_, _) =>
         {
             if (!wasEnded)
                 Problems.Log.Note($"AI process ended by itself, code 0x{process.ExitCode:X8}");
         };
+        // After the handler, as it can be over already.
+        process.EnableRaisingEvents = true;
         return new ModelClient(requests, replies, () =>
         {
             // Its pipe closes a moment before a process that crashed is gone, and how it ended is worth knowing.
