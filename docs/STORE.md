@@ -15,7 +15,9 @@ keeps working; a Store build adds `-p:FinanceTrackerPackage=true`.
    `53119mykolad.OffworldBudget_brc5zbkqaxtwe`.
 3. **Price and trial:** a paid app (about €9.99) with an unlimited free trial.
 4. **Privacy policy page.** The Store listing needs one.
-5. **Test the AI model in the installed package.** Foundry Local has only been run unpackaged.
+5. **An address for problem reports** in `Problems.Address`. Without one a report can only be copied. The
+   privacy policy says how reports are handled.
+6. **Test the AI model in the installed package.** Foundry Local has only been run unpackaged.
 
 ## Paid, with a free trial
 

@@ -323,7 +323,10 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="Your data never leaves this PC and your sync folder. No account, no tracking." TextWrapping="Wrap" />
-                    <TextBlock x:Name="VersionText" Grid.Column="1" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                        <TextBlock x:Name="VersionText" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                        <Button x:Name="ReportButton" Content="Report a problem…" Click="OnReport" />
+                    </StackPanel>
                 </Grid>
             </Border>
         </StackPanel>

@@ -10,12 +10,30 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
-        UnhandledException += (_, e) => LogCrash(e.Exception);
+        Problems.Start();
+        // What was done before the error is stored already, so there is no need to close.
+        UnhandledException += (_, e) =>
+        {
+            if (Problems.CanGoOn(e.Exception) && MainWindow is { } window)
+            {
+                e.Handled = true;
+                window.ShowError();
+            }
+        };
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        MainWindow = new MainWindow();
+        try
+        {
+            MainWindow = new MainWindow();
+        }
+        catch (Exception ex)
+        {
+            Problems.Log.Note(ex);
+            Problems.ShowCannotStart(ex);
+            Environment.Exit(1);
+        }
         MainWindow.Activate();
         _ = StoreLicense.RefreshAsync();
         AppServices.Sync.Start();
@@ -23,21 +41,4 @@ public partial class App : Application
 
     // Called on a background thread when a second launch hands over to this one.
     public static void BringToFront() => MainWindow?.DispatcherQueue.TryEnqueue(() => MainWindow.BringToFront());
-
-    // Kept on this PC, for the user to send if they want to. The type and place only: an
-    // exception's message can quote a bank row.
-    private static void LogCrash(Exception exception)
-    {
-        try
-        {
-            File.AppendAllText(Path.Combine(AppServices.DataFolder, "crash.log"),
-                $"{DateTimeOffset.Now:O} {exception.GetType()} 0x{exception.HResult:X8}{Environment.NewLine}{exception.StackTrace}{Environment.NewLine}{Environment.NewLine}");
-#if DEBUG
-            File.AppendAllText(Path.Combine(AppServices.DataFolder, "crash.log"), exception + Environment.NewLine);
-#endif
-        }
-        catch (IOException)
-        {
-        }
-    }
 }

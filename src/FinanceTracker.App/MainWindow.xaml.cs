@@ -56,6 +56,10 @@ public sealed partial class MainWindow : Window
         ShowOwes();
         AppServices.Workspace.LastChangeChanged += (_, _) => ShowUndo();
         UndoneBar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => UndoneBar.Visibility = Ui.Show(UndoneBar.IsOpen));
+        ProblemBar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => ProblemBar.Visibility = Ui.Show(ProblemBar.IsOpen));
+        AppServices.Workspace.Changed += (_, _) => Problems.Log.Note("Data changed");
+        RootGrid.AddHandler(UIElement.TappedEvent, new Microsoft.UI.Xaml.Input.TappedEventHandler((_, e) => Problems.NoteClick(e.OriginalSource, CurrentPage, this)), handledEventsToo: true);
+        Problems.WatchForShutdown(Handle);
         // Also when the user turns to another app: a shutdown or an update doesn't always let this one close by itself.
         Activated += (_, e) =>
         {
@@ -67,6 +71,7 @@ public sealed partial class MainWindow : Window
         {
             _isClosed = true;
             AppServices.Sync.Finish();
+            Problems.Log.End();
         };
 
         if (AppServices.Workspace.GetLocal("setupDone") is null)
@@ -85,6 +90,8 @@ public sealed partial class MainWindow : Window
         AddUndoKey();
         AddKey(Windows.System.VirtualKey.F, OnSearchKey, Windows.System.VirtualKeyModifiers.Control);
         ShowUndo();
+        if (Problems.Log.HasCrashed)
+            ShowProblem("Offworld Budget closed unexpectedly last time.", "Your changes up to then are saved.");
 #if DEBUG
         DebugCapture.Start(this, RootGrid);
 #endif
@@ -95,6 +102,21 @@ public sealed partial class MainWindow : Window
     public FrameworkElement Root => RootGrid;
 
     public Page? CurrentPage => (Nav.Visibility == Visibility.Visible ? PageFrame : FirstRunFrame).Content as Page;
+
+    /// <summary>Something went wrong that nothing expected, and the app goes on.</summary>
+    public void ShowError() => ShowProblem("Something went wrong.", "Your last action may not have been done. What you did before it is saved. If this page looks wrong, open another one and come back.");
+
+    private void ShowProblem(string title, string message)
+    {
+        (ProblemBar.Title, ProblemBar.Message) = (title, message);
+        ProblemBar.IsOpen = true;
+    }
+
+    private async void OnReport(object sender, RoutedEventArgs e)
+    {
+        if (await ProblemDialogs.ReportAsync())
+            ProblemBar.IsOpen = false;
+    }
 
     public void FinishFirstRun()
     {
@@ -336,6 +358,7 @@ public sealed partial class MainWindow : Window
             "search" => typeof(SearchPage),
             _ => typeof(SettingsPage),
         };
+        Problems.Log.Note($"Page {page}");
         // It stays when the page only went because of what was undone.
         if (!_isForgotten)
             UndoneBar.IsOpen = false;

@@ -438,6 +438,8 @@ public sealed partial class SettingsPage : Page
         Refresh();
     }
 
+    private async void OnReport(object sender, RoutedEventArgs e) => await ProblemDialogs.ReportAsync();
+
     private void OnThemeChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isFilling || ThemeBox.SelectedItem is not ComboBoxItem { Tag: string theme })

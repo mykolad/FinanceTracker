@@ -77,6 +77,28 @@ internal static class DebugCapture
                 window.GoForward();
                 await Task.Delay(700);
                 break;
+            case "throw":
+                // As a click that fails: outside this method, which would catch it.
+                window.DispatcherQueue.TryEnqueue(async () =>
+                {
+                    await Task.Yield();
+                    throw new InvalidOperationException("QUIBBLE 12.34");
+                });
+                await Task.Delay(700);
+                break;
+            case "crash":
+                // In native code, where nothing can catch it: the same memory is freed twice.
+                unsafe
+                {
+                    var memory = System.Runtime.InteropServices.NativeMemory.Alloc(64);
+                    System.Runtime.InteropServices.NativeMemory.Free(memory);
+                    System.Runtime.InteropServices.NativeMemory.Free(memory);
+                }
+                break;
+            case "report":
+                _ = Views.ProblemDialogs.ReportAsync();
+                await Task.Delay(1500);
+                break;
             case "quit":
                 // As the user closes it: Close alone doesn't say that the window is closing.
                 SendMessage(window.Handle, 0x0010, 0, 0);
