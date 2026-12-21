@@ -54,8 +54,9 @@ public static class ModelServer
     public static async Task RunAsync(Stream requests, Stream replies, IModelRunner runner)
     {
         using var reader = new StreamReader(requests);
-        await using var writer = new StreamWriter(replies) { AutoFlush = true };
-        using var writing = new SemaphoreSlim(1);
+        // Left open, both: what still runs at the end can have something to say, and disposing fails when nobody reads any more.
+        var writer = new StreamWriter(replies) { AutoFlush = true };
+        var writing = new SemaphoreSlim(1);
         var running = new ConcurrentDictionary<int, CancellationTokenSource>();
 
         while (await reader.ReadLineAsync() is { } line)
@@ -135,7 +136,7 @@ public static class ModelServer
             {
                 await writer.WriteLineAsync(JsonSerializer.Serialize(reply));
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
                 // The other side is gone, and so is the reason to answer.
             }
