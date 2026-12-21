@@ -104,5 +104,6 @@ jobs:
           }
           "app exited: $($p.HasExited) $($p.ExitCode); AI left: $(AI)"
           Get-Content "$data\*.log", "$data\capture-error.txt" -EA 0
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute('select kind,field,count(*) from state where value is not null group by 1,2').fetchall()); print(c.execute('select value from state where field like ? and value is not null limit 4',('%uggest%',)).fetchall())" "$data\data.db"
           Get-ChildItem "$data\model" -Recurse -EA 0 | Measure-Object Length -Sum | % { "model MB $($_.Sum/1MB)" }
           Get-ChildItem "$data\model\logs" -EA 0 | Get-Content -Tail 15
