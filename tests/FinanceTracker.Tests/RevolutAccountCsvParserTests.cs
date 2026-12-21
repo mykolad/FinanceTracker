@@ -798,6 +798,10 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         var two = Stored(twice);
         Assert.Equal(two.Select(t => t.Id).Order(), TransactionId.ForFile([Row(5, "The Shop", -5m, 995m), twice[1], twice[2]], two).Order());
 
+        // More of them on one side than on the other: which is the renamed one can't be told, so all stay.
+        Assert.DoesNotContain(one[0].Id, TransactionId.ForFile([Row(5, "BOOKNOOK", -5m, 995m), Row(5, "FRIEND EXAMPLE", 5m, 1000m), Row(5, "The Shop", -5m, 995m)], one));
+        Assert.DoesNotContain(TransactionId.ForFile([Row(5, "The Shop", -5m, 995m)], two)[0], two.Select(t => t.Id));
+
         // The new one has the old name of the renamed one, at another time.
         var (morning, noon) = (new DateTime(2026, 1, 5, 8, 0, 0), new DateTime(2026, 1, 5, 10, 0, 0));
         var brief = Stored(Row(5, "SHOP", -5m, 995m, morning));
@@ -840,6 +844,19 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Equal(before, _workspace.Rows.Select(r => (r.Id, r.Tx.BalanceAfter)).Order());
         Assert.Equal(before.Count, _workspace.Transactions.Count);
         Assert.Equal("before.csv", Assert.Single(_workspace.Imports).FileName);
+    }
+
+    [Fact]
+    public void Taking_an_import_back_takes_a_row_that_a_later_file_added_the_account_number_to()
+    {
+        var text = File.ReadAllText(RevolutSample).ReplaceLineEndings("\n");
+        var numbered = text.Replace("Balance summary\n", "Current Accounts Summaries\n\nPersonal Account (EUR)\nAccount Number (IBAN),LT000000000000000000\n\nBalance summary\n");
+        ImportedFile[] files = [Import(RevolutSample), Import(Write("numbered.csv", numbered))];
+        Assert.Contains(_workspace.Transactions, t => t.AccountIban != "");
+        Assert.Empty(files[1].StoredRowIds);
+        new StatementImporter(_workspace).UndoImports(files);
+        Assert.Empty(_workspace.Transactions);
+        Assert.Empty(_workspace.Imports);
     }
 
     [Fact]

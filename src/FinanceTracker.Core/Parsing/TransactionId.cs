@@ -70,10 +70,15 @@ public static class TransactionId
         // Each step for the whole file before the next, so that a renamed row never takes the id of one that is there under its own name.
         foreach (var (open, known, _) in groups)
             Assign(open, known, (row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
-        foreach (var (open, _, _) in groups)
-            foreach (var row in open.Where(r => RevolutAccounts.NamelessKey(r.Tx) is not null).ToList())
-                if (renamed[RenamedKey(row.Tx)].FirstOrDefault(t => !corrected.Contains(t.Id)) is { } other)
-                    Give(open, row, other.Id);
+        // Only when there are as many on both sides, as RevolutAccounts.Pair does: otherwise one is another merchant's payment, and
+        // nothing says which.
+        foreach (var same in groups.SelectMany(g => g.Open.Select(r => (g.Open, Row: r))).Where(r => RevolutAccounts.NamelessKey(r.Row.Tx) is not null).GroupBy(r => RenamedKey(r.Row.Tx)).ToList())
+        {
+            var others = renamed[same.Key].Where(t => !corrected.Contains(t.Id)).ToList();
+            if (others.Count == same.Count())
+                foreach (var (row, other) in same.Zip(others))
+                    Give(row.Open, row.Row, other.Id);
+        }
         foreach (var (open, known, hasWholeDay) in groups)
         {
             Assign(open, known, (row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || other.IsDoubtful || row.IsDoubtful));

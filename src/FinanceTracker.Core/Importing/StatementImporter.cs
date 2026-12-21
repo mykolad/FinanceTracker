@@ -116,8 +116,15 @@ public sealed class StatementImporter(Workspace workspace)
     /// <summary>Takes back everything these files brought in. What was there before them stays.</summary>
     public void UndoImports(IReadOnlyList<ImportedFile> files)
     {
-        foreach (var file in files.Reverse().Where(f => f.Undo is not null))
-            UndoImportAnyway(file, files);
+        // From the last to the first, each back to what it found. None hands its rows on, as all of them go.
+        var left = files.Where(f => f.Undo is not null).ToList();
+        while (left.Count > 0)
+        {
+            var file = left[^1];
+            left.RemoveAt(left.Count - 1);
+            workspace.Undo(file.Undo!, earlier: left.Select(f => f.Undo!).ToList());
+            (file.Undo, file.WasForced, file.NewRowIds, file.StoredRowIds) = (null, false, [], []);
+        }
     }
 
     public ImportedFile Read(string path, string? account = null)
