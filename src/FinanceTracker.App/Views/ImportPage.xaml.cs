@@ -360,8 +360,9 @@ public sealed partial class ImportPage : Page
         var importer = new StatementImporter(AppServices.Workspace);
         foreach (var path in paths)
         {
-            // Dropped again, perhaps after a fix: the new reading replaces the old card.
-            AppServices.ImportSession.RemoveAll(f => f.Path == path && f.StoredRowIds.Count == 0);
+            // Dropped again, perhaps after a fix: the new reading replaces the old card. Not one that changed something, even if only
+            // rows of another file: without it they can't be taken out any more.
+            AppServices.ImportSession.RemoveAll(f => f.Path == path && f.Undo is null);
             AppServices.ImportSession.Add(importer.Import(path, account));
         }
         ShowNewestMonth();

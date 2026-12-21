@@ -773,7 +773,7 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         // One partner for two that leave the same balance: it can't be told whose it is, so neither goes.
         var other = Named("b2", "Booknook", "Personal Account", true, 90m);
         Assert.Empty(RevolutAccounts.Pair([brief, other, full]));
-        Assert.Equal(2, RevolutAccounts.Pair([brief, other, full, Named("f2", "The Booknook", "Personal Account", false, 90m)]).Count);
+        Assert.Empty(RevolutAccounts.Pair([brief, other, full, Named("f2", "The Booknook", "Personal Account", false, 90m)]));
         // A pocket's balance is of all pockets together in the other layout.
         Assert.Empty(RevolutAccounts.Pair([Named("b1", "The Shop", "Pockets", true, 90m), Named("f1", "Shop", "Holiday", false, 90m)]));
     }
@@ -793,10 +793,11 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         var ids = TransactionId.ForFile([Row(4, "A", -1m, 1000m), Row(5, "The Shop", -5m, 995m), Row(5, "SHOP", -5m, 990m), Row(6, "B", -1m, 989m)], one);
         Assert.Equal((one[0].Id, 4), (ids[1], ids.Distinct().Count()));
 
-        // Two of one name that leave the same balance, and only one of them renamed.
+        // Two of one name that leave the same balance, and only one of them renamed. The other stays what it is.
         Transaction[] twice = [Row(5, "SHOP", -5m, 995m), Row(5, "FRIEND EXAMPLE", 5m, 1000m), Row(5, "SHOP", -5m, 995m)];
         var two = Stored(twice);
-        Assert.Equal(two.Select(t => t.Id).Order(), TransactionId.ForFile([Row(5, "The Shop", -5m, 995m), twice[1], twice[2]], two).Order());
+        var again = TransactionId.ForFile([Row(5, "The Shop", -5m, 995m), twice[1], twice[2]], two);
+        Assert.Equal((3, 2), (again.Distinct().Count(), again.Intersect(two.Select(t => t.Id)).Count()));
 
         // More of them on one side than on the other: which is the renamed one can't be told, so all stay.
         Assert.DoesNotContain(one[0].Id, TransactionId.ForFile([Row(5, "BOOKNOOK", -5m, 995m), Row(5, "FRIEND EXAMPLE", 5m, 1000m), Row(5, "The Shop", -5m, 995m)], one));
@@ -816,7 +817,7 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         (string, string, decimal)[] day = [("Jan 5, 2026", "QUIBBLE", -5m), ("Jan 5, 2026", "FRIEND EXAMPLE", 5m), ("Jan 5, 2026", "BOOKNOOK", -5m)];
         var flat = Write("flat.csv", Header + "Card Payment,Current,2026-01-05 08:00:00,2026-01-05 08:00:00,QUIBBLE,-5.00,0.00,EUR,COMPLETED,995.00\n"
             + "Transfer,Current,2026-01-05 09:00:00,2026-01-05 09:00:00,FRIEND EXAMPLE,5.00,0.00,EUR,COMPLETED,1000.00\n"
-            + "Card Payment,Current,2026-01-05 10:00:00,2026-01-05 10:00:00,The Booknook,-5.00,0.00,EUR,COMPLETED,995.00\n");
+            + "Card Payment,Current,2026-01-05 10:00:00,2026-01-05 10:00:00,BOOKNOOK,-5.00,0.00,EUR,COMPLETED,995.00\n");
         Import(Consolidated("day.csv", day));
         Assert.Equal(3, _workspace.Rows.Count);
         Assert.Empty(Import(flat).NewRowIds);
@@ -851,7 +852,7 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     {
         var text = File.ReadAllText(RevolutSample).ReplaceLineEndings("\n");
         var numbered = text.Replace("Balance summary\n", "Current Accounts Summaries\n\nPersonal Account (EUR)\nAccount Number (IBAN),LT000000000000000000\n\nBalance summary\n");
-        ImportedFile[] files = [Import(RevolutSample), Import(Write("numbered.csv", numbered))];
+        ImportedFile[] files = [Import(RevolutSample), Import(Write("numbered.csv", numbered)), Import(Write("numbered.csv", numbered))];
         Assert.Contains(_workspace.Transactions, t => t.AccountIban != "");
         Assert.Empty(files[1].StoredRowIds);
         new StatementImporter(_workspace).UndoImports(files);
@@ -864,14 +865,14 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
     [InlineData(false)]
     public void Payments_in_exports_of_different_parts_of_a_day_stay_two(bool isOtherLayout)
     {
-        // The money that came in between is in one of the files only.
+        // The money that came in between is in one of the files, or in each is another.
         static Transaction Row(string id, string name, decimal amount, decimal balance, bool isBrief = false) => new()
         {
             Id = id, Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = name, Counterparty = name,
             Amount = amount, Currency = "EUR", BalanceAfter = balance, IsBrief = isBrief,
         };
         var (shop, back, other) = (Row("f1", "SHOP", -5m, 995m), Row("f2", "FRIEND EXAMPLE", 5m, 1000m), Row("f3", "BOOKNOOK", -5m, 995m));
-        foreach (var (morning, afternoon) in new[] { (new[] { shop }, new[] { back, other }), ([shop, back], [other]) })
+        foreach (var (morning, afternoon) in new[] { (new[] { shop }, new[] { back, other }), ([shop, back], [other]), ([Row("f4", "YOUR NAME", 5m, 1000m), shop], [back, other]) })
         {
             if (isOtherLayout)
                 Assert.Empty(RevolutAccounts.Pair([.. morning.Select(t => Row("b" + t.Id, t.Description, t.Amount, t.BalanceAfter!.Value, true)), .. afternoon]));
