@@ -212,8 +212,9 @@ public sealed class StatementImporter(Workspace workspace)
         file.Rows = WithIds(file.Rows);
         var fresh = file.Rows.Where(r => !workspace.HasTransaction(r.Id)).ToList();
         // All are stored, but a row the user already has from another statement isn't new to them.
-        file.NewRowIds = workspace.Added(fresh);
+        // Nor is one of another file that is shown again, because with these rows it can't be told any more which one it is.
         file.StoredRowIds = fresh.Select(r => r.Id).ToList();
+        file.NewRowIds = workspace.Added(fresh).Intersect(file.StoredRowIds).ToList();
         // Nothing to warn about: a statement of the whole year is imported again every month.
         file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count;
         if (file.Rows.Count == 0)

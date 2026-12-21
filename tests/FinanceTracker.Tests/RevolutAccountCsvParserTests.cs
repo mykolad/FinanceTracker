@@ -884,6 +884,35 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         }
     }
 
+    [Fact]
+    public void Money_back_within_a_second_or_in_the_other_layout_keeps_payments_apart()
+    {
+        static Transaction Row(string name, decimal amount, decimal balance, bool isBrief) => new()
+        {
+            Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = name, Counterparty = name,
+            Amount = amount, Currency = "EUR", BalanceAfter = balance, IsBrief = isBrief, BookedAt = isBrief ? new DateTime(2026, 1, 5, 10, 0, 0) : null,
+        };
+        static List<Transaction> Stored(params Transaction[] rows) => rows.Zip(TransactionId.ForFile(rows), (t, id) => t.WithId(id)).ToList();
+
+        var second = Stored(Row("SHOP", -5m, 995m, true));
+        Assert.DoesNotContain(second[0].Id, TransactionId.ForFile([Row("FRIEND EXAMPLE", 5m, 1000m, true), Row("BOOKNOOK", -5m, 995m, true)], second));
+
+        var both = Stored(Row("SHOP", -5m, 995m, false), Row("FRIEND EXAMPLE", 5m, 1000m, true));
+        Assert.DoesNotContain(both[0].Id, TransactionId.ForFile([Row("BOOKNOOK", -5m, 995m, false)], both));
+    }
+
+    [Fact]
+    public void A_row_that_is_shown_again_is_not_counted_as_new_in_the_file_that_did_it()
+    {
+        Import(Consolidated("shop.csv", ("Jan 5, 2026", "SHOP", -5m)));
+        Import(Write("flat.csv", Header + "Card Payment,Current,2026-01-05 08:00:00,2026-01-05 08:00:00,The Shop,-5.00,0.00,EUR,COMPLETED,995.00\n"));
+        Assert.Single(_workspace.Rows);
+        var day = Import(Consolidated("day.csv", ("Jan 5, 2026", "SHOP", -5m), ("Jan 5, 2026", "FRIEND EXAMPLE", 5m), ("Jan 5, 2026", "BOOKNOOK", -5m)));
+        Assert.Equal((2, 1), (day.NewRowIds.Count, day.DuplicateRows));
+        // Which of the two "The Shop" is can't be told, so it is there as well.
+        Assert.Equal(4, _workspace.Rows.Count);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
