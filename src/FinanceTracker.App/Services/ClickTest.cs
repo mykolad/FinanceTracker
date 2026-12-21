@@ -103,7 +103,9 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
     /// <summary>Among the clicks too, so that it shows which ones came before it.</summary>
     public static void NoteError(Exception error)
     {
-        File.AppendAllText(Path.Combine(AppServices.DataFolder, "errors.txt"), error + "\n\n");
+        // An error of a task that nobody waited for comes on another thread.
+        lock (LogFile)
+            File.AppendAllText(Path.Combine(AppServices.DataFolder, "errors.txt"), error + "\n\n");
         Log($"error {error.GetType().Name}");
     }
 
@@ -194,6 +196,10 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
 
     private T Pick<T>(IReadOnlyList<T> from) => from[_random.Next(from.Count)];
 
-    private static void Log(string text) => File.AppendAllText(LogFile, $"{DateTimeOffset.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)} {text}\n");
+    private static void Log(string text)
+    {
+        lock (LogFile)
+            File.AppendAllText(LogFile, $"{DateTimeOffset.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)} {text}\n");
+    }
 }
 #endif

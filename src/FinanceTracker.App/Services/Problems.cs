@@ -33,9 +33,9 @@ internal static class Problems
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {
             if (e.ExceptionObject is Exception ex)
-                Log.Note(ex);
+                Note(ex);
         };
-        TaskScheduler.UnobservedTaskException += (_, e) => Log.Note(e.Exception);
+        TaskScheduler.UnobservedTaskException += (_, e) => Note(e.Exception);
 #if DEBUG
         // It looks at how the app ended, and wants no other one.
         if (ClickTest.IsPlanned)
@@ -44,8 +44,7 @@ internal static class Problems
         CrashWatcher.Start();
     }
 
-    /// <summary>Notes an error nothing caught, and says whether the app can go on.</summary>
-    public static bool CanGoOn(Exception error)
+    private static void Note(Exception error)
     {
         Log.Note(error);
 #if DEBUG
@@ -53,6 +52,12 @@ internal static class Problems
         if (ClickTest.IsPlanned)
             ClickTest.NoteError(error);
 #endif
+    }
+
+    /// <summary>Notes an error nothing caught, and says whether the app can go on.</summary>
+    public static bool CanGoOn(Exception error)
+    {
+        Note(error);
         var now = DateTimeOffset.Now;
         while (Errors.TryPeek(out var first) && now - first > TimeSpan.FromMinutes(1))
             Errors.Dequeue();
