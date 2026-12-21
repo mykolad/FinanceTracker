@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using FinanceTracker.Suggestions;
 
 namespace FinanceTracker.Reporting;
 
@@ -132,6 +133,9 @@ public sealed class RunLog
                 if (frame.GetFileName() is { } file)
                     text.Append(CultureInfo.InvariantCulture, $" {file[(file.LastIndexOfAny(['/', '\\']) + 1)..]}:{frame.GetFileLineNumber()}");
             }
+            // The rest of it is from the process with the model.
+            if (e is ModelFailedException { Cause: { } cause })
+                text.Append("\n  caused by ").Append(cause);
         }
         return text.ToString();
     }

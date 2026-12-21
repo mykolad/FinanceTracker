@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using FinanceTracker.Reporting;
 using FinanceTracker.Suggestions;
 
 namespace FinanceTracker.Tests;
@@ -83,6 +84,11 @@ public sealed class ModelLinkTests : IDisposable
         _model.Answer = (_, _) => throw new InvalidOperationException("no memory left");
         var error = await Assert.ThrowsAsync<ModelFailedException>(() => _client.AskAsync("", "a", Long, default));
         Assert.Equal("no memory left", error.Message);
+        // A report says where it was in the other process, and as always not what the message is.
+        var report = RunLog.Describe(error);
+        Assert.Contains("caused by System.InvalidOperationException 0x", report);
+        Assert.Contains("ModelLinkTests", report);
+        Assert.DoesNotContain("no memory", report);
         Assert.False(_client.HasStopped);
     }
 
@@ -181,6 +187,30 @@ public sealed class ModelLinkTests : IDisposable
         public void StopReading() => _in.Dispose();
 
         public void Dispose() => Client.Dispose();
+    }
+
+    [Fact]
+    public async Task The_process_ends_with_the_app_while_a_cancellation_hangs()
+    {
+        using var hang = new ManualResetEventSlim();
+        _model.Answer = (_, cancellation) =>
+        {
+            cancellation.Register(hang.Wait);
+            return new TaskCompletionSource<string?>().Task;
+        };
+        using var stop = new CancellationTokenSource(100);
+        var asked = _client.AskAsync("", "a", Long, stop.Token);
+        await Task.Delay(150);
+        _requests.Dispose();
+        try
+        {
+            await _server.WaitAsync(Long);
+        }
+        finally
+        {
+            hang.Set();
+        }
+        await Assert.ThrowsAnyAsync<Exception>(() => asked);
     }
 
     [Fact]

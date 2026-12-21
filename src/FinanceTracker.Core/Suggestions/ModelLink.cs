@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using FinanceTracker.Reporting;
 
 namespace FinanceTracker.Suggestions;
 
@@ -11,7 +12,11 @@ public sealed class ModelStoppedException(string message, bool isHang = false) :
 }
 
 /// <summary>The model said no: a download that failed, or one that won't load.</summary>
-public sealed class ModelFailedException(string message) : Exception(message);
+public sealed class ModelFailedException(string message, string? cause = null) : Exception(message)
+{
+    /// <summary>What <see cref="RunLog"/> writes about the error in the other process, for a report.</summary>
+    public string? Cause => cause;
+}
 
 /// <summary>What the process with the model can do.</summary>
 public interface IModelRunner
@@ -34,7 +39,7 @@ internal sealed record ModelRequest(int Id, string What, string? Model = null, s
 }
 
 /// <summary>One line back. A request gets any number of <see cref="Progress"/> and then one of the others.</summary>
-internal sealed record ModelReply(int Id, string What, double Percent = 0, string? Text = null, bool IsUsable = true)
+internal sealed record ModelReply(int Id, string What, double Percent = 0, string? Text = null, bool IsUsable = true, string? Cause = null)
 {
     public const string Progress = "progress", Done = "done", Failed = "failed", Cancelled = "cancelled";
 }
@@ -59,7 +64,7 @@ public static class ModelServer
             if (request.What == ModelRequest.Cancel)
             {
                 if (running.TryGetValue(request.Id, out var stop))
-                    await stop.CancelAsync();
+                    _ = StopAsync(stop);
                 continue;
             }
             var cancellation = running[request.Id] = new CancellationTokenSource();
@@ -69,6 +74,19 @@ public static class ModelServer
                 running.TryRemove(request.Id, out _);
                 await SendAsync(reply);
             });
+        }
+
+        // Not waited for: native code that hangs on it would keep this side from seeing that the app is gone.
+        static async Task StopAsync(CancellationTokenSource stop)
+        {
+            try
+            {
+                await stop.CancelAsync();
+            }
+            catch (AggregateException)
+            {
+                // Whether it stopped shows in the answer.
+            }
         }
 
         async Task<ModelReply> AnswerAsync(ModelRequest request, CancellationToken cancellation)
@@ -106,7 +124,7 @@ public static class ModelServer
             }
             catch (Exception ex)
             {
-                return new ModelReply(request.Id, ModelReply.Failed, Text: ex.Message);
+                return new ModelReply(request.Id, ModelReply.Failed, Text: ex.Message, Cause: RunLog.Describe(ex));
             }
         }
 
@@ -196,7 +214,7 @@ public sealed class ModelClient : IDisposable
             {
                 ModelReply.Done => reply,
                 ModelReply.Cancelled => throw new OperationCanceledException(cancellation),
-                _ => throw new ModelFailedException(reply.Text ?? "The AI model failed."),
+                _ => throw new ModelFailedException(reply.Text ?? "The AI model failed.", reply.Cause),
             };
         }
         finally
