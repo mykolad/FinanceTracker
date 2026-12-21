@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Resolve-Path "$PSScriptRoot\..\.."
 $exe = (Get-ChildItem "$root\src\FinanceTracker.App\bin\Debug" -Recurse -Filter FinanceTracker.App.exe | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName
-$work = Join-Path ([IO.Path]::GetTempPath()) "offworld-clicks-$PID"
+$work = Join-Path ([IO.Path]::GetTempPath()) "offworld-clicks-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
 $statements = (New-Item -ItemType Directory "$work\statements").FullName
 
 # Two years of an account at SEB, in the layout of its export, next to the short ones the tests use.
@@ -33,15 +33,22 @@ for ($month = -24; $month -lt 0; $month++) {
 }
 [IO.File]::WriteAllText("$statements\clicks.csv", ($lines -join "`r`n") + "`r`n")
 
+# The app suggests OneDrive for its sync folder, and a trial exports to Documents: neither may be the real one.
+$changed = 'FINANCETRACKER_DATA_FOLDER', 'FINANCETRACKER_CAPTURE', 'FINANCETRACKER_SIMULATE_TRIAL', 'OneDrive', 'OneDriveConsumer', 'OneDriveCommercial'
+$before = @{}
+foreach ($name in $changed) { $before[$name] = [Environment]::GetEnvironmentVariable($name) }
+Remove-Item Env:FINANCETRACKER_SIMULATE_TRIAL, Env:OneDriveConsumer, Env:OneDriveCommercial -ErrorAction SilentlyContinue
+
 $runs = foreach ($seed in $Seeds) {
     $data = (New-Item -ItemType Directory "$work\$seed").FullName
     $env:FINANCETRACKER_DATA_FOLDER = $data
+    $env:OneDrive = (New-Item -ItemType Directory "$data\OneDrive").FullName
     $env:FINANCETRACKER_CAPTURE = "wait 2000;click $seed $Seconds $statements;quit"
     $app = Start-Process $exe -PassThru
     $null = $app.Handle   # Or there is no exit code later.
     [pscustomobject]@{ Seed = $seed; Data = $data; App = $app }
 }
-Remove-Item Env:FINANCETRACKER_DATA_FOLDER, Env:FINANCETRACKER_CAPTURE
+foreach ($name in $changed) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
 
 $until = (Get-Date).AddSeconds($Seconds + 60)
 $hasFailed = $false

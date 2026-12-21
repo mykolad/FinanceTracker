@@ -36,6 +36,11 @@ internal static class Problems
                 Log.Note(ex);
         };
         TaskScheduler.UnobservedTaskException += (_, e) => Log.Note(e.Exception);
+#if DEBUG
+        // It looks at how the app ended, and wants no other one.
+        if (ClickTest.IsPlanned)
+            return;
+#endif
         CrashWatcher.Start();
     }
 
@@ -45,7 +50,7 @@ internal static class Problems
         Log.Note(error);
 #if DEBUG
         // Run.log goes when the app is closed, and the click test wants to know.
-        if (ClickTest.IsRunning)
+        if (ClickTest.IsPlanned)
             File.AppendAllText(Path.Combine(AppServices.DataFolder, "errors.txt"), error + "\n\n");
 #endif
         var now = DateTimeOffset.Now;

@@ -160,9 +160,10 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
-        DropPreview();
         // Unloaded comes a moment later, and until then a page that was left would be filled again out of sight, which fails.
+        // Before the preview, as dropping it can take back a category.
         StopListening();
+        DropPreview();
     }
 
     // The bank's wording is all there is to go by: still worth a start, with the warning showing.
