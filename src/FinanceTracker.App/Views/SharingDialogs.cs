@@ -347,7 +347,7 @@ internal static class SharingDialogs
     public static async Task<EventDone?> AddKindAsync()
     {
         var isSecond = !Data.Sharing.HasKinds;
-        var name = new TextBox { PlaceholderText = "Holidays", MaxLength = 30 };
+        var name = new TextBox { PlaceholderText = "Such as Holidays", MaxLength = 30 };
         // As it is now: another PC can turn sharing off while this is open.
         if (Data.Sharing.Usual is not { } usual)
             return null;
@@ -367,9 +367,17 @@ internal static class SharingDialogs
         first.TextChanged += (_, _) => Check();
         ratio.Changed += (_, _) => Check();
         Check();
-        var content = new StackPanel { Spacing = 14, Width = 420, Children = { Ui.Labelled("Name", name), Ui.Labelled("Your share", ratio) } };
+        var content = new StackPanel { Spacing = 14, Width = 420 };
         if (isSecond)
-            content.Children.Add(Ui.Labelled("Name for what you share now", first));
+            content.Children.Add(Ui.Text($"So far everything you share is of one kind, at {SharingText.Pair(usual.Now.Mine)}. Add another for costs you divide differently, such as holidays."));
+        content.Children.Add(Ui.Labelled(isSecond ? "Name of the new kind" : "Name", name));
+        content.Children.Add(Ui.Labelled(isSecond ? "Your share of the new kind" : "Your share", ratio));
+        if (isSecond)
+        {
+            content.Children.Add(new Border { Height = 1, Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
+            content.Children.Add(Ui.Labelled($"Name of the kind you have already ({SharingText.Pair(usual.Now.Mine)})", first));
+            content.Children.Add(Ui.Text("With two kinds, each needs a name to tell them apart. This one stays the usual one.", "MutedCaptionStyle"));
+        }
         content.Children.Add(problem);
         content.Children.Add(Ui.Text(isSecond ? "Your shared payments stay as they are. Choose the new kind in Review, or make it the usual one of a category or an event."
             : "Choose it in Review, or make it the usual one of a category or an event.", "MutedCaptionStyle"));

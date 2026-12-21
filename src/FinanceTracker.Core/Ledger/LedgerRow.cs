@@ -150,6 +150,9 @@ public sealed class LedgerRow
 
     public bool IsSplit => Split.Count > 0;
 
+    /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
+    public bool IsFromOwnName { get; init; }
+
     /// <summary>The category the user chose no longer exists, such as one deleted on another PC.</summary>
     public bool LostCategory { get; init; }
 

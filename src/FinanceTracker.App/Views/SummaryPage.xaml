@@ -250,12 +250,15 @@
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <TextBlock Text="Goal" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
-                                <Border Style="{StaticResource SegmentTrackStyle}" ToolTipService.ToolTip="The share of your income you want to invest each month. It is in Settings too.">
+                                <Border Style="{StaticResource SegmentTrackStyle}" ToolTipService.ToolTip="What you want to invest each month: a share of your income, or an amount of your own. It is in Settings too.">
                                     <StackPanel x:Name="Goals" Orientation="Horizontal" />
                                 </Border>
                             </StackPanel>
                             <Grid x:Name="InvestingMonths" ColumnSpacing="8" Height="92" />
-                            <TextBlock Text="Only what went through your bank accounts. Pension taken from your salary isn't here." Style="{StaticResource MutedCaptionStyle}" />
+                            <StackPanel>
+                                <TextBlock x:Name="OutsideText" Style="{StaticResource MutedCaptionStyle}" />
+                                <HyperlinkButton x:Name="OutsideLink" FontSize="12" Style="{StaticResource LinkStyle}" Padding="0,2" Click="OnInvestedOutside" />
+                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </Grid>

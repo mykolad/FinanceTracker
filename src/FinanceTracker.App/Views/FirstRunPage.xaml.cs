@@ -29,10 +29,10 @@ public sealed partial class FirstRunPage : Page
     , IDebugSteps
 #endif
 {
-    private static readonly string[] StepNames = ["Data", "Sharing", "AI model"];
+    private static readonly string[] StepNames = ["Data", "About you", "AI model"];
 
     // Ticked to begin with, until the user has said otherwise on this PC or another.
-    private static readonly string[] LikelyShared = [CategoryTree.SeedId("Spending", "Groceries"), CategoryTree.SeedId("Spending", "Home"), CategoryTree.SeedId("Spending", "Kids")];
+    private static readonly string[] LikelyShared = [.. new[] { "Groceries", "Home", "Kids", "Eating out", "Transport", "Travel", "Subscriptions" }.Select(c => CategoryTree.SeedId("Spending", c))];
 
     // Up to here the list of banks is all in view, and there is nothing to search.
     private const int BanksInView = 5;
@@ -110,6 +110,8 @@ public sealed partial class FirstRunPage : Page
     private void FillSharing()
     {
         var data = AppServices.Workspace;
+        if (OwnNameBox.Text == "")
+            OwnNameBox.Text = data.OwnName ?? "";
         if (_usual.Count > 0 && _filledFrom == Stored())
             return;
         // "No" said a moment ago, in this setup, leaves the categories still to be answered.
@@ -201,6 +203,7 @@ public sealed partial class FirstRunPage : Page
                     FillSharing();
                 break;
             case 2:
+                AppServices.Workspace.OwnName = OwnNameBox.Text;
                 SaveSharing();
                 break;
             case 3:
@@ -252,7 +255,7 @@ public sealed partial class FirstRunPage : Page
 
     private void Finish()
     {
-        // It carries on while the app is used; Settings shows how far it is.
+        // It carries on while the app is used; Import and Settings show how far it is.
         if (!AppServices.Model.IsInstalled && DownloadNow.IsChecked == true)
             _ = AppServices.Model.DownloadAsync();
         App.MainWindow.FinishFirstRun();
@@ -265,6 +268,8 @@ public sealed partial class FirstRunPage : Page
             UseThisPc.IsChecked = true;
         else if (step.StartsWith("folder ", StringComparison.Ordinal))
             _folder = step[7..];
+        else if (step.StartsWith("name ", StringComparison.Ordinal))
+            OwnNameBox.Text = step[5..];
         else if (step == "next")
             OnNext(this, new RoutedEventArgs());
         else if (step == "back")

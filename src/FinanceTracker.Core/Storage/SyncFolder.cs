@@ -170,6 +170,9 @@ public sealed class SyncFolder(StateStore store)
 
     // ------------------------------------------------------------------ encryption
 
+    /// <summary>What a passphrase can be checked against with <see cref="SyncEncryption.Open"/>, or null while the folder isn't encrypted.</summary>
+    public SyncSeal? InUse => Seal is { Key: not null } seal ? seal : null;
+
     /// <summary>The number for a new note in the folder: above all there are.</summary>
     public int NextNumber() => Directory.EnumerateFiles(Path!, SyncSeal.Pattern).Select(SyncSeal.Expected).Append(Seal).Append(Ahead).Append(Next).Max(s => s?.Number ?? 0) + 1;
 
