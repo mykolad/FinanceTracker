@@ -44,6 +44,11 @@ internal static class ProblemDialogs
         }, "Copy and open email");
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return false;
+#if DEBUG
+        // The clipboard and the email app are the user's.
+        if (ClickTest.IsRunning)
+            return true;
+#endif
 
         var copy = new DataPackage();
         // A text box ends its lines with a carriage return alone.

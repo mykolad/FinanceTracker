@@ -26,16 +26,22 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
 
     private static string? _statements;
 
+    // Of its own, as when a file dialog answers depends on more than the clicks.
+    private static Random _answers = new();
+
+    /// <summary>Whether the app was started for the test, so from its first moment on.</summary>
+    public static bool IsPlanned { get; } = Environment.GetEnvironmentVariable("FINANCETRACKER_CAPTURE")?.Contains("click ") == true;
+
     /// <summary>Set while the test runs: nothing outside the app is opened, bought or downloaded.</summary>
     public static bool IsRunning => _statements is not null;
 
     private readonly Random _random = new(seed);
-    private readonly string _log = Path.Combine(AppServices.DataFolder, "clicks.txt");
+    private static readonly string LogFile = Path.Combine(AppServices.DataFolder, "clicks.txt");
     private int _clicks;
 
     public async Task RunAsync(TimeSpan time)
     {
-        _statements = statements;
+        (_statements, _answers) = (statements, new Random(seed));
         var end = DateTimeOffset.Now + time;
         var firstRunEnds = DateTimeOffset.Now + time / 10;
         Log($"seed {seed}");
@@ -70,13 +76,29 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
     }
 
     /// <summary>What a file dialog would have returned.</summary>
-    public static IReadOnlyList<string> Files(string[] extensions) =>
-        Directory.GetFiles(_statements!).Where(f => extensions.Contains(Path.GetExtension(f))).OrderBy(_ => Random.Shared.Next()).Take(Random.Shared.Next(3)).ToList();
+    public static IReadOnlyList<string> Files(string[] extensions)
+    {
+        var files = Directory.GetFiles(_statements!).Where(f => extensions.Contains(Path.GetExtension(f))).Order().ToArray();
+        _answers.Shuffle(files);
+        files = files[..Math.Min(files.Length, _answers.Next(3))];
+        Log($"picked {files.Length} files {string.Join(", ", files.Select(Path.GetFileName))}");
+        return files;
+    }
 
-    public static string? Folder() => Random.Shared.Next(3) == 0 ? null : Directory.CreateDirectory(Path.Combine(AppServices.DataFolder, "picked", $"{Random.Shared.Next(3)}")).FullName;
+    public static string? Folder() => Picked("picked", $"{_answers.Next(3)}") is { } folder ? Directory.CreateDirectory(folder).FullName : null;
 
-    public static string? NewFile(string name, string extension) =>
-        Random.Shared.Next(3) == 0 ? null : Path.Combine(Directory.CreateDirectory(Path.Combine(AppServices.DataFolder, "saved")).FullName, Path.ChangeExtension(name, extension));
+    public static string? NewFile(string name, string extension)
+    {
+        Directory.CreateDirectory(Path.Combine(AppServices.DataFolder, "saved"));
+        return Picked("saved", Path.ChangeExtension(name, extension));
+    }
+
+    private static string? Picked(string under, string name)
+    {
+        var path = _answers.Next(3) == 0 ? null : Path.Combine(AppServices.DataFolder, under, name);
+        Log($"picked {path ?? "nothing"}");
+        return path;
+    }
 
     private void Open(string page)
     {
@@ -102,7 +124,8 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
 
     private static IEnumerable<Control> Under(DependencyObject at)
     {
-        if (at is UIElement { Visibility: Visibility.Collapsed } or Control { IsEnabled: false })
+        // A link leads out of the app.
+        if (at is UIElement { Visibility: Visibility.Collapsed } or Control { IsEnabled: false } or HyperlinkButton { NavigateUri: not null })
             yield break;
         if (at is Control { ActualWidth: > 0 } control && control is ButtonBase or ToggleSwitch or ComboBox or TextBox or PasswordBox or SelectorItem or TreeViewItem or NavigationViewItem or MenuFlyoutItem or CalendarDatePicker)
             yield return control;
@@ -164,6 +187,6 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
 
     private T Pick<T>(IReadOnlyList<T> from) => from[_random.Next(from.Count)];
 
-    private void Log(string text) => File.AppendAllText(_log, $"{DateTimeOffset.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)} {text}\n");
+    private static void Log(string text) => File.AppendAllText(LogFile, $"{DateTimeOffset.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)} {text}\n");
 }
 #endif
