@@ -180,7 +180,7 @@ public sealed class ModelClient : IDisposable
             try
             {
                 // Asking counts too: a process that hangs doesn't read either, and then there is no room for a question.
-                reply = await ExchangeAsync(request, answer.Task).WaitAsync(timeout, cancellation);
+                reply = await MayBeLeft(ExchangeAsync(request, MayBeLeft(answer.Task))).WaitAsync(timeout, cancellation);
             }
             catch (TimeoutException)
             {
@@ -205,6 +205,13 @@ public sealed class ModelClient : IDisposable
         }
     }
 
+    // Nobody waits for it any more once the time is up. That it fails after that is no error to report.
+    private static Task<ModelReply> MayBeLeft(Task<ModelReply> task)
+    {
+        _ = task.ContinueWith(static t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        return task;
+    }
+
     private async Task<ModelReply> ExchangeAsync(ModelRequest request, Task<ModelReply> answer)
     {
         await WriteAsync(request);
@@ -219,7 +226,7 @@ public sealed class ModelClient : IDisposable
     {
         try
         {
-            await ExchangeAsync(new ModelRequest(id, ModelRequest.Cancel), answer).WaitAsync(_cancelTime);
+            await MayBeLeft(ExchangeAsync(new ModelRequest(id, ModelRequest.Cancel), answer)).WaitAsync(_cancelTime);
         }
         catch (Exception ex) when (ex is TimeoutException or ModelStoppedException)
         {
