@@ -5,11 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:FinanceTracker.App.Controls">
     <ScrollViewer>
-        <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MaxWidth="1048" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Padding="24,20">
+        <!-- In the middle of a wide window: wider cards would have their buttons far from the text. -->
+        <StackPanel Padding="24,20" MaxWidth="1048">
             <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
 
             <StackPanel x:Name="LicensePanel">
@@ -345,6 +342,5 @@
                 </Grid>
             </Border>
         </StackPanel>
-        </Grid>
     </ScrollViewer>
 </Page>
