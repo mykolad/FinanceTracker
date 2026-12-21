@@ -17,8 +17,8 @@ namespace FinanceTracker.App.Services;
 /// </summary>
 internal static class Problems
 {
-    /// <summary>Where reports go. Null until there is an address: the report can then only be copied.</summary>
-    public static readonly string? Address = null;
+    /// <summary>Where the user sends a report. The privacy policy names it too.</summary>
+    public const string Address = "offworldbudget@outlook.com";
 
     // More errors than this in a minute, and going on makes no sense.
     private const int ErrorsAllowed = 5;

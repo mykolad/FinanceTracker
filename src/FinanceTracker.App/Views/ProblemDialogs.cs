@@ -29,8 +29,7 @@ internal static class ProblemDialogs
         };
         ScrollViewer.SetVerticalScrollBarVisibility(details, ScrollBarVisibility.Auto);
         ScrollViewer.SetHorizontalScrollBarVisibility(details, ScrollBarVisibility.Auto);
-        var next = Problems.Address is null ? "The report is copied, for you to paste where you want it."
-            : $"The report is copied and an email to {Problems.Address} opens. Paste the report there and send it. Nothing is sent by itself.";
+        var next = $"The report is copied and an email to {Problems.Address} opens. Paste the report there and send it. Nothing is sent by itself.";
         var dialog = Ui.Dialog("Report a problem", new StackPanel
         {
             Spacing = 12,
@@ -42,7 +41,7 @@ internal static class ProblemDialogs
                 Ui.Text("That is all of it, and you can change it. It has the versions, your graphics card, the pages and buttons used and where in the app an error was. It has no transactions, names or amounts.", "MutedCaptionStyle"),
                 Ui.Text(next, "MutedCaptionStyle"),
             },
-        }, Problems.Address is null ? "Copy report" : "Copy and open email");
+        }, "Copy and open email");
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return false;
 
@@ -53,12 +52,9 @@ internal static class ProblemDialogs
         // Stays when the app is closed.
         Clipboard.Flush();
         Problems.Log.Forget();
-        if (Problems.Address is { } address)
-        {
-            var body = Uri.EscapeDataString("Press Ctrl+V here to paste the report.\r\n");
-            if (!await Launcher.LaunchUriAsync(new Uri($"mailto:{address}?subject={Uri.EscapeDataString($"{AppServices.Name}: a problem")}&body={body}")))
-                await Ui.MessageAsync("No email app opened", $"The report is copied. Paste it into an email to {address}.");
-        }
+        var body = Uri.EscapeDataString("Press Ctrl+V here to paste the report.\r\n");
+        if (!await Launcher.LaunchUriAsync(new Uri($"mailto:{Problems.Address}?subject={Uri.EscapeDataString($"{AppServices.Name}: a problem")}&body={body}")))
+            await Ui.MessageAsync("No email app opened", $"The report is copied. Paste it into an email to {Problems.Address}.");
         return true;
     }
 }
