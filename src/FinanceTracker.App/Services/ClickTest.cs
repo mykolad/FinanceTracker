@@ -54,7 +54,16 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
                 }
             }
             if (Controls() is { Count: > 0 } controls)
-                Use(Pick(controls));
+            {
+                try
+                {
+                    Use(Pick(controls));
+                }
+                catch (Exception ex) when (App.GoOnAfter(ex))
+                {
+                    // Clicked from code, a button passes its error on to that code.
+                }
+            }
             await Task.Delay(_random.Next(10, 120));
         }
         Log($"done after {_clicks} clicks");

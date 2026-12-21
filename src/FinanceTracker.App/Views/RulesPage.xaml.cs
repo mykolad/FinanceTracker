@@ -129,12 +129,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         Data.Changed += OnDataChanged;
         Data.Undone += OnUndone;
         Data.Expired += OnUndone;
-        Unloaded += (_, _) =>
-        {
-            Data.Changed -= OnDataChanged;
-            Data.Undone -= OnUndone;
-            Data.Expired -= OnUndone;
-        };
+        Unloaded += (_, _) => StopListening();
     }
 
     private static Workspace Data => AppServices.Workspace;
@@ -163,7 +158,12 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             Loaded += (_, _) => ScrollTo(asked);
     }
 
-    protected override void OnNavigatedFrom(NavigationEventArgs e) => DropPreview();
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        DropPreview();
+        // Unloaded comes a moment later, and until then a page that was left would be filled again out of sight, which fails.
+        StopListening();
+    }
 
     // The bank's wording is all there is to go by: still worth a start, with the warning showing.
     private static AppRule GenericFromRow(LedgerRow row) => new()
@@ -649,6 +649,13 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     {
         if (_undo is { } undo)
             App.MainWindow.TakeBack(undo);
+    }
+
+    private void StopListening()
+    {
+        Data.Changed -= OnDataChanged;
+        Data.Undone -= OnUndone;
+        Data.Expired -= OnUndone;
     }
 
     // By the button here or the one at the top of the window.

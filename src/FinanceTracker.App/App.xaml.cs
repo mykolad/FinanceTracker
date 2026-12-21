@@ -20,11 +20,12 @@ public partial class App : Application
     /// </summary>
     internal static bool GoOnAfter(Exception error)
     {
+        // What was still under way when the window closed finds its page gone. There is nobody left to tell.
+        if (MainWindow is { IsClosed: true })
+            return true;
         if (!Problems.CanGoOn(error) || MainWindow is not { } window)
             return false;
-        // What was still under way when the window closed finds its page gone. There is nobody left to tell.
-        if (!window.IsClosed)
-            window.ShowError();
+        window.ShowError();
         return true;
     }
 
