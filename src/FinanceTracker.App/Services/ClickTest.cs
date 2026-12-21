@@ -109,6 +109,9 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
         Log($"error {error.GetType().Name}");
     }
 
+    /// <summary>After the window closed. Expected, so it fails nothing, but it can explain what comes next.</summary>
+    public static void NoteLate(Exception error) => Log($"after closing: {error}");
+
     private void Open(string page)
     {
         Log($"open {page}");
