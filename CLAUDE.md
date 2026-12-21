@@ -406,7 +406,8 @@ covers, and only the consolidated one counts. Anything that adds up stored rows
 must leave the covered ones out, as `Workspace.Input` does. Revolut names a merchant differently from one export
 to the next ("Shop", "The Shop"), so a row whose name finds no partner goes by date, amount and the
 balance after it (`NamelessKey`), and so does a later export of the same layout (`TransactionId`). Never by the
-name being alike, and never where there is no balance to prove it. Don't merge them at
+name being alike, and only where both statements have the payment before or after it too and the balance didn't come
+back that day (`BalanceTrail`): a double on screen is better than a payment gone unseen. Don't merge them at
 import: two PCs can each import another layout while offline.
 
 ## Transfers

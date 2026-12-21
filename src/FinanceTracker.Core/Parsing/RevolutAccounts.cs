@@ -53,8 +53,10 @@ public static partial class RevolutAccounts
         paired = pairs.SelectMany(p => new[] { p.Brief.Id, p.Full.Id }).ToHashSet();
         var renamed = revolut.Where(t => !paired.Contains(t.Id) && NamelessKey(t) is not null).ToLookup(t => t.IsBrief);
         var fullByBalance = renamed[false].ToLookup(NamelessKey);
-        var steps = Steps(revolut);
-        pairs.AddRange(Match(renamed[true].GroupBy(NamelessKey).Where(g => g.Count() == 1 && fullByBalance[g.Key].Count() == 1 && !ComesBack(g.First(), steps)), fullByBalance));
+        // Where it isn't certain both stay: twice on screen is better than a payment gone unseen.
+        var (inBrief, inFull) = (new BalanceTrail(revolut.Where(t => t.IsBrief)), new BalanceTrail(revolut.Where(t => !t.IsBrief)));
+        pairs.AddRange(Match(renamed[true].GroupBy(NamelessKey).Where(g => g.Count() == 1 && fullByBalance[g.Key].Count() == 1
+            && inBrief.OverlapsAt(g.First(), inFull) && !BalanceTrail.ComesBack(g.First(), inBrief, inFull)), fullByBalance));
         return pairs;
     }
 
@@ -113,29 +115,6 @@ public static partial class RevolutAccounts
     /// </summary>
     internal static (DateOnly, decimal, string, string, decimal)? NamelessKey(Transaction t) =>
         t is { Bank: Bank, IsXml: false, IsDoubtful: false, BalanceAfter: { } balance } && !IsPocket(t) ? (t.Date, t.Amount, t.Currency, t.Account, balance) : null;
-
-    /// <summary>How an account's balance went from one to the next on a day.</summary>
-    internal static ILookup<(string, string, DateOnly, decimal), decimal> Steps(IEnumerable<Transaction> rows) =>
-        rows.Where(t => t.BalanceAfter is not null).ToLookup(t => (t.Account, t.Currency, t.Date, t.BalanceAfter!.Value - t.Amount), t => t.BalanceAfter!.Value);
-
-    /// <summary>
-    /// Whether the balance came back that day to what it was before a payment, such as by a refund. Then another payment of the amount can have
-    /// left the same balance, and two exports can each hold one of them. Twice on screen is better than a payment gone unseen.
-    /// </summary>
-    internal static bool ComesBack(Transaction t, ILookup<(string, string, DateOnly, decimal), decimal> steps)
-    {
-        var before = t.BalanceAfter!.Value - t.Amount;
-        var (seen, next) = (new HashSet<decimal>(), new Stack<decimal>([t.BalanceAfter.Value]));
-        while (next.TryPop(out var balance))
-        {
-            if (balance == before)
-                return true;
-            if (seen.Add(balance))
-                foreach (var after in steps[(t.Account, t.Currency, t.Date, balance)])
-                    next.Push(after);
-        }
-        return false;
-    }
 
     /// <summary>Whether a row is from a pocket. Every name but the bank's own two is one, as the user can call pockets anything.</summary>
     public static bool IsPocket(Transaction t) => !OwnAccounts.Any(a => t.Account == Name(a, t.Currency));
