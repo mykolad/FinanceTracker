@@ -100,6 +100,13 @@ internal sealed class ClickTest(MainWindow window, int seed, string statements)
         return path;
     }
 
+    /// <summary>Among the clicks too, so that it shows which ones came before it.</summary>
+    public static void NoteError(Exception error)
+    {
+        File.AppendAllText(Path.Combine(AppServices.DataFolder, "errors.txt"), error + "\n\n");
+        Log($"error {error.GetType().Name}");
+    }
+
     private void Open(string page)
     {
         Log($"open {page}");

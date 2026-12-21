@@ -51,7 +51,7 @@ internal static class Problems
 #if DEBUG
         // Run.log goes when the app is closed, and the click test wants to know.
         if (ClickTest.IsPlanned)
-            File.AppendAllText(Path.Combine(AppServices.DataFolder, "errors.txt"), error + "\n\n");
+            ClickTest.NoteError(error);
 #endif
         var now = DateTimeOffset.Now;
         while (Errors.TryPeek(out var first) && now - first > TimeSpan.FromMinutes(1))

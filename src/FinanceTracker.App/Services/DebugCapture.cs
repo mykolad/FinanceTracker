@@ -62,6 +62,11 @@ internal static class DebugCapture
                     await page.DebugStepAsync(step[1]);
                 await Task.Delay(600);
                 break;
+            case "type":
+                // In the page's search box, and on with the next step at once.
+                if (Search(root) is { } search)
+                    search.Text = step[1];
+                break;
             case "png":
                 await SaveAsync(root, step[1]);
                 break;
@@ -124,6 +129,9 @@ internal static class DebugCapture
                 break;
         }
     }
+
+    private static Microsoft.UI.Xaml.Controls.AutoSuggestBox? Search(DependencyObject at) => at as Microsoft.UI.Xaml.Controls.AutoSuggestBox
+        ?? Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(at)).Select(i => Search(VisualTreeHelper.GetChild(at, i))).FirstOrDefault(b => b is not null);
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern nint SendMessage(IntPtr window, uint message, nint wParam, nint lParam);

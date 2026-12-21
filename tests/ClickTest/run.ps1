@@ -65,6 +65,8 @@ foreach ($run in $runs) {
         $hasFailed = $true
         "Seed $($run.Seed) failed: $problem. The last of what it did:"
         $clicks | Select-Object -Last 25
+        # What came before each error, when that was earlier.
+        $clicks | Select-Object -SkipLast 25 | Select-String '^\S+ error ' -Context 12, 0 | Select-Object -First 3 | ForEach-Object { '...'; $_.Context.PreContext; $_.Line }
         $errors
         Get-Content "$($run.Data)\capture-error.txt" -ErrorAction SilentlyContinue
     }
