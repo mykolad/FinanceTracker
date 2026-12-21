@@ -43,6 +43,11 @@ internal static class Problems
     public static bool CanGoOn(Exception error)
     {
         Log.Note(error);
+#if DEBUG
+        // Run.log goes when the app is closed, and the click test wants to know.
+        if (ClickTest.IsRunning)
+            File.AppendAllText(Path.Combine(AppServices.DataFolder, "errors.txt"), error + "\n\n");
+#endif
         var now = DateTimeOffset.Now;
         while (Errors.TryPeek(out var first) && now - first > TimeSpan.FromMinutes(1))
             Errors.Dequeue();

@@ -77,6 +77,11 @@ internal static class DebugCapture
                 window.GoForward();
                 await Task.Delay(700);
                 break;
+            case "click":
+                // The seed, for how many seconds, and the folder with statements to import.
+                var click = step[1].Split(' ', 3);
+                await new ClickTest(window, int.Parse(click[0]), click[2]).RunAsync(TimeSpan.FromSeconds(int.Parse(click[1])));
+                break;
             case "throw":
                 // As a click that fails: outside this method, which would catch it.
                 window.DispatcherQueue.TryEnqueue(async () =>

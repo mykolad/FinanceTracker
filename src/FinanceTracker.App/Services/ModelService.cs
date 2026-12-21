@@ -153,6 +153,10 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>Starts downloading the chosen model, or joins the download that is going on. Never throws.</summary>
     public Task DownloadAsync()
     {
+#if DEBUG
+        if (ClickTest.IsRunning)
+            return Task.CompletedTask;
+#endif
         if (_download is { } running)
             return running;
         _downloading = new CancellationTokenSource();
