@@ -24,7 +24,7 @@ internal static class CrashWatcher
     {
         try
         {
-            using var _ = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, [Argument, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)]) { UseShellExecute = false });
+            using var started = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, [Argument, Environment.ProcessId.ToString(CultureInfo.InvariantCulture)]) { UseShellExecute = false });
         }
         catch (Win32Exception ex)
         {
@@ -49,7 +49,7 @@ internal static class CrashWatcher
             var again = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
             // A developer's list of steps, which may well be what made it crash.
             again.Environment.Remove("FINANCETRACKER_CAPTURE");
-            using var _ = Process.Start(again);
+            using var next = Process.Start(again);
             return 0;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
