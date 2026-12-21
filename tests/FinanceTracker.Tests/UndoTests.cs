@@ -20,7 +20,7 @@ public class UndoTests
         .. w.Events.All.Select(e => $"{e.Id} {e.Name} {e.Kind}"),
         .. w.Sharing.Kinds.Select(k => $"{k.Id} {k.Name} {string.Join(",", k.Steps)}"),
         .. w.PartnerPayments.Select(p => p.ToString()), .. w.SettleMarks.Select(m => m.ToString()),
-        $"{w.Sharing.Partner} {w.Sharing.Payee} {w.Sharing.Start} {w.Sharing.Usual?.Id}",
+        $"{w.Sharing.Partner} {w.Sharing.Payee} {w.Sharing.Start} {w.Sharing.Usual?.Id} {string.Join(",", w.InvestedOutside)}",
     ]);
 
     [Fact]
@@ -703,7 +703,7 @@ public class UndoTests
         string Some() => $"r{random.Next(12)}";
         string Leaf() => w.Tree.LeavesUnder(CategoryTree.Spending).ElementAt(random.Next(w.Tree.LeavesUnder(CategoryTree.Spending).Count())).Id;
         string Category() => w.Tree.Children(CategoryTree.Spending).ElementAt(random.Next(w.Tree.Children(CategoryTree.Spending).Count())).Id;
-        switch (random.Next(24))
+        switch (random.Next(25))
         {
             case 0: w.SetCategory([Some(), Some()], Leaf()); break;
             case 1: w.SetTag([Some(), Some(), Some()], random.Next(2) == 0 ? Tags.Shared : Tags.Private); break;
@@ -728,6 +728,7 @@ public class UndoTests
             case 21: w.SetRatio(w.Sharing.Kinds[random.Next(w.Sharing.Kinds.Count)].Id, new(2026, 1, 1 + random.Next(20)), new Ratio(1, 2 + random.Next(4))); break;
             case 22 when w.Tree.Children(CategoryTree.Spending).Count() > 3: w.DeleteNode(Category(), null, keepRules: false); break;
             case 23: w.AddNode(Category(), $"Under {i}"); break;
+            case 24: w.SetInvestedOutside(random.Next(4) * 100, random.Next(3) == 0 ? null : new YearMonth(2026, 1 + random.Next(4))); break;
             case 20: w.SetUsualTag(EatingOut, random.Next(2) == 0 ? Tags.Shared : Tags.Private, alsoExisting: true); break;
         }
     }
