@@ -43,10 +43,10 @@ internal sealed partial class UnlockWindow : Window
         };
         var content = new StackPanel
         {
-            Spacing = 12, MaxWidth = 380, Padding = new(24), VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 12, MaxWidth = 428, Padding = new(24), VerticalAlignment = VerticalAlignment.Center,
             Children = { Ui.Text("Your data is encrypted", "SubtitleTextBlockStyle"), Ui.Text("Enter your passphrase to open it."), _box, _problem, _button, _forgotten },
         };
-        _root = new Grid { Children = { new ScrollViewer { Content = content } } };
+        _root = new Grid { Children = { new ScrollViewer { Content = new Grid { Children = { content } } } } };
         Content = _root;
         _root.Loaded += (_, _) =>
         {
