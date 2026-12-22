@@ -699,6 +699,8 @@ public sealed partial class Workspace : IDisposable
             .Concat(m.Kind == ByHand && step.Previous.Contains((new Entry(ByHand, m.Id, Doc), null)) ? _store.Fields(Assign, m.Id).Where(f => f != "suggestion").Select(f => new Entry(Assign, m.Id, f)) : []);
         var changedSince = made.Where(m => PartsOf(m)
             .Any(e => _store.Get(e) is var now && (step.Values.TryGetValue(e, out var ours) ? now != ours : now is not null && !step.Previous.Any(p => p.Entry == e) && IsNewerThanStep(e)))).ToHashSet();
+        // Nor does one go that has a file by now: nothing would show that any more.
+        changedSince.UnionWith(made.Where(m => m.Kind == ByHand && step.Previous.Contains((new Entry(ByHand, m.Id, Doc), null)) && FilesOf(m.Id).Count > 0));
         // What a rule says goes together with when that was decided: one that another PC changed would lose to a choice it outranks.
         var rules = step.Previous.Where(p => p.Entry is { Kind: RuleEntry, Field: Doc or ChangedAt } && !IsStillThere(p.Entry)).Select(p => p.Entry.Id).ToHashSet();
         // Settings that belong together go back together or not at all.

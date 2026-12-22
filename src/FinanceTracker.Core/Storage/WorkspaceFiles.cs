@@ -118,6 +118,14 @@ public sealed partial class Workspace
     {
         var before = _store.Now - KeptFor;
         bool IsLongAgo(Entry entry) => _store.StampOf(entry) is { } stamp && DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(stamp.AsSpan(0, 15), CultureInfo.InvariantCulture)) < before;
+        // Another PC can add a file to a transaction typed in that was deleted here. It is taken out later, and emptied a week after that.
+        bool IsOfDeleted(RowFile file) => Read<bool?>(ByHand, file.RowId, Deleted) == true ? IsLongAgo(new Entry(ByHand, file.RowId, Deleted))
+            : _store.Get(new Entry(ByHand, file.RowId, Doc)) is null && IsLongAgo(new Entry(ByHand, file.RowId, Doc));
+        if (_files.Values.Where(IsOfDeleted).Select(f => f.Id).ToList() is { Count: > 0 } left)
+        {
+            _store.Write(left.Select(id => Set<bool?>(FileEntry, id, Deleted, true)));
+            left.ForEach(id => ReloadFile(id, isDeleted: true));
+        }
         var gone = _store.Ids(StateStore.Content).Where(id => !_files.ContainsKey(id)
             && (Read<bool?>(FileEntry, id, Deleted) == true ? IsLongAgo(new Entry(FileEntry, id, Deleted)) : _store.Get(new Entry(FileEntry, id, Doc)) is null && IsLongAgo(new Entry(FileEntry, id, Doc)))
             && HasFile(id)).Union(Unfinished().Where(HasFile)).ToList();

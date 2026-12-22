@@ -120,6 +120,51 @@ public sealed class NoteTests : IDisposable
     }
 
     [Fact]
+    public void A_file_from_another_PC_keeps_its_transaction_or_goes_with_it()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var a = new Workspace(new StateStore(":memory:", () => now));
+        using var b = new Workspace(new StateStore(":memory:", () => now));
+        a.Sync.Connect(_folder);
+        b.Sync.Connect(_folder);
+        var added = a.AddByHand(new TransactionByHand("cash", new(2026, 1, 5), "Flea market", -12.5m, "EUR"), null);
+        SyncAll();
+        Put(b, "cash", null, ("lamp.pdf", [1, 2]));
+        SyncAll();
+
+        // The file came after it was added, so taking that back leaves both.
+        a.Undo(added);
+        Assert.Single(a.Rows);
+        Assert.Single(a.FilesOf("cash"));
+
+        // Deleted here while the other PC adds one more.
+        a.DeleteByHand("cash");
+        Put(b, "cash", null, ("bill.pdf", [3]));
+        var late = b.FilesOf("cash").Single(f => f.Name == "bill.pdf").Id;
+        SyncAll();
+        Assert.Empty(a.Rows);
+        for (var i = 0; i < 2; i++)
+        {
+            now += TimeSpan.FromDays(8);
+            a.EmptyRemovedFiles();
+            SyncAll();
+        }
+        foreach (var pc in new[] { a, b })
+            Assert.Equal((0, false), (pc.FilesOf("cash").Count, pc.HasFile(late)));
+
+        void SyncAll()
+        {
+            for (var i = 0; i < 2; i++)
+                foreach (var pc in new[] { a, b })
+                {
+                    var job = pc.Sync.Prepare()!;
+                    job.Run();
+                    pc.FinishSync(job);
+                }
+        }
+    }
+
+    [Fact]
     public void Files_sync_in_files_of_their_own_and_encrypted()
     {
         using var other = new Workspace(new StateStore(":memory:"));
