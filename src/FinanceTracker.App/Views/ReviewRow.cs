@@ -66,6 +66,8 @@ public sealed class GroupHeader
     public string EventLabel { get; init; } = "";
     public string EventTip { get; init; } = "";
 
+    public string LeaveOutTip { get; init; } = "";
+
     public Visibility HasMore => Ui.Show(More != "");
     public Visibility CanClear => Ui.Show(HasTicks);
     public Visibility HasActions => Ui.Show(!IsTransfer);
@@ -173,7 +175,7 @@ public sealed partial class ReviewRow : ObservableObject
     {
         var counterparty = Row.Tx.Counterparty == Row.Tx.Description ? Row.Tx.BankCategory : Row.Tx.Counterparty;
         var joint = AppServices.Workspace.Sharing.IsJoint(Row.Tx) ? "joint account" : "";
-        return string.Join(" · ", new[] { counterparty, isNarrow ? Account : "", joint }.Where(t => t != ""));
+        return string.Join(" · ", new[] { counterparty, isNarrow ? Account : "", joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
     }
 
     // -------------------------------------------------------------------- events
@@ -182,6 +184,17 @@ public sealed partial class ReviewRow : ObservableObject
     public string EventName => EventDialogs.Names(Row);
     public Visibility HasEvent => Ui.Show(Row.EventIds.Count > 0);
     public string EventTip => Row.EventIds.Count == 0 ? "" : Row.EventIds.Count == 1 ? $"Part of the event {EventName}. Open the event." : $"Parts of it are in {EventName}. Open the first.";
+
+    // ------------------------------------------------------------ note and files
+
+    private string Note => AppServices.Workspace.NoteOf(Id) ?? "";
+    private string Files => AppServices.Workspace.FilesOf(Id) is not { Count: > 0 } files ? "" : files.Count == 1 ? files[0].Name : $"{files.Count} files";
+    public Visibility HasNote => Ui.Show(NoteText != "");
+    public string NoteGlyph => Files != "" ? NoteDialogs.FileGlyph : NoteDialogs.Glyph;
+    public string NoteText => string.Join(" · ", new[] { Files, Note.ReplaceLineEndings(" ") }.Where(t => t != ""));
+    /// <summary>Room for it, less the icon in front.</summary>
+    public double NoteWidth(double width) => Math.Max(0, width - 20);
+    public string NoteTip => string.Join(Environment.NewLine, new[] { Note, string.Join(", ", AppServices.Workspace.FilesOf(Id).Select(f => f.Name)) }.Where(t => t != ""));
 
     // ------------------------------------------------------------ classification
 

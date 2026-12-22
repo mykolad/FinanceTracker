@@ -17,8 +17,11 @@ public sealed record LedgerInput(
     public EventBook Events { get; init; } = EventBook.Empty;
     public Sharing Sharing { get; init; } = Sharing.None;
 
-    /// <summary>The user's name as the bank writes it, or null.</summary>
+    /// <summary>The user's names as the banks write them.</summary>
     public IReadOnlyList<string> OwnNames { get; init; } = [];
+
+    /// <summary>What the user left out. It gets no row, but its account is still the user's own.</summary>
+    public IReadOnlyList<Transaction> LeftOut { get; init; } = [];
 }
 
 /// <summary>
@@ -34,7 +37,7 @@ public static class LedgerBuilder
         var matcher = new RuleMatcher();
         var categoryRules = Compile(input.Rules, RuleKind.Category);
         var tagRules = Compile(input.Rules, RuleKind.Tag);
-        var own = new OwnAccounts(input.Transactions);
+        var own = new OwnAccounts(input.Transactions.Concat(input.LeftOut));
         var repayments = CreditCards.Repayments(input.Transactions);
         var repaid = repayments.Select(r => r.Payment).ToHashSet();
         var rows = input.Transactions
@@ -153,14 +156,15 @@ public static class LedgerBuilder
     {
         var tree = input.Tree;
         var assignment = input.Assignments.GetValueOrDefault(tx.Id, Assignment.None);
-        var categoryId = tree.Leaf(assignment.Category)?.Id;
+        var hasLostSplit = tx.IsByHand && assignment.Split is { Count: > 1 } apart && apart.Sum(l => l.Amount) != tx.Amount;
+        var categoryId = hasLostSplit ? null : tree.Leaf(assignment.Category)?.Id;
         var userChose = categoryId is not null;
         // A choice still stands when its category is gone, or when it was to leave the row
         // Uncategorized: a rule filling in would replace the user's decision without a word.
-        var isLeftOpen = assignment.Category is not null && !userChose;
-        var isLost = isLeftOpen && assignment.Category != Assignment.Uncategorized;
+        var isLeftOpen = hasLostSplit || (assignment.Category is not null && !userChose);
+        var isLost = isLeftOpen && !hasLostSplit && assignment.Category != Assignment.Uncategorized;
         var source = userChose ? RowSource.You : RowSource.None;
-        var reason = userChose ? "You chose this category." : isLost ? "The category you chose was deleted." : "";
+        var reason = userChose ? "You chose this category." : hasLostSplit ? "It was split on one PC while its amount was changed on another. Split it again or choose a category." : isLost ? "The category you chose was deleted." : "";
         var ruleName = "";
         var (ruleId, ruleChangedAt) = ("", "");
         var isRefundByRule = false;
@@ -219,7 +223,7 @@ public static class LedgerBuilder
             DecidedAt = assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
-            IsReviewed = assignment.Reviewed,
+            IsReviewed = assignment.Reviewed && !hasLostSplit,
             Suggestion = assignment.Suggestion,
             Split = split,
             Events = assignment.Events,
@@ -228,6 +232,7 @@ public static class LedgerBuilder
             RepeatKind = assignment.RepeatKind,
             LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
+            HasLostSplit = hasLostSplit,
         };
         Fill(row, input);
         return row;

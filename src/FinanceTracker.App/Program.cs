@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using FinanceTracker.App.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -40,6 +38,5 @@ public static class Program
     }
 
     // One instance per data folder, so a throwaway folder can be used next to the real one.
-    private static string InstanceKey() =>
-        "OffworldBudget-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(AppServices.DataFolder.ToUpperInvariant())))[..16];
+    private static string InstanceKey() => "OffworldBudget-" + AppServices.FolderKey;
 }

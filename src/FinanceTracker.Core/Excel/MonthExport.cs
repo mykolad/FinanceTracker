@@ -11,9 +11,9 @@ public static class MonthExport
     public static string FileName(YearMonth month) => $"Offworld Budget {month.Label}.xlsx";
 
     /// <param name="currency">What the totals are in. Payments in another one that have no rate are then in the workbook, but not in its totals.</param>
-    public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month, EventBook? events = null, Sharing? sharing = null, bool mine = false, string? currency = null) =>
+    public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month, EventBook? events = null, Sharing? sharing = null, bool mine = false, string? currency = null, IReadOnlyDictionary<string, string>? notes = null) =>
         new ReportWriter(WithPayingBack(tree), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost) { BaseCurrency = currency }
-            .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing, currency));
+            .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing, currency, notes));
 
     // As the app would share it: at the kind of its event, else of its category, else the usual one.
     private static string RatioIfShared(LedgerPart part, CategoryTree tree, EventBook? events, Sharing? sharing)
@@ -40,19 +40,19 @@ public static class MonthExport
         return config;
     }
 
-    private static Transaction PaidBack(LedgerRow row, string category, string ratio) => new()
+    private static Transaction PaidBack(LedgerRow row, string category, string ratio, string note) => new()
     {
         Date = row.Tx.Date, Bank = row.Tx.Bank, Account = row.Tx.Account, Description = row.Tx.Description, Counterparty = row.Tx.Counterparty, Amount = row.Tx.Amount, Currency = row.Tx.Currency,
-        Category = category, Subcategory = category, Tag = Tags.Private, Transfer = TransferMatcher.Unmatched, MatchedRule = "Paying back", RatioIfShared = ratio,
+        Category = category, Subcategory = category, Tag = Tags.Private, Transfer = TransferMatcher.Unmatched, MatchedRule = "Paying back", RatioIfShared = ratio, Notes = note,
     };
 
     /// <summary>One transaction per row, or per line of a split one, with the classification filled in.</summary>
-    public static List<Transaction> ToTransactions(IReadOnlyList<LedgerRow> rows, CategoryTree tree, EventBook? events = null, Sharing? sharing = null, string? currency = null)
+    public static List<Transaction> ToTransactions(IReadOnlyList<LedgerRow> rows, CategoryTree tree, EventBook? events = null, Sharing? sharing = null, string? currency = null, IReadOnlyDictionary<string, string>? notes = null)
     {
         // By id: rows with only the user's share are copies, and their other side is the row itself.
         var exported = rows.Select(r => r.Id).ToHashSet();
         var payingBack = PayingBack(tree);
-        return rows.SelectMany(row => row.IsPayingBack ? [PaidBack(row, payingBack, sharing?.Usual?.On(row.Tx.Date).Mine.ToString() ?? "")] : row.Parts.Select(part =>
+        return rows.SelectMany(row => row.IsPayingBack ? [PaidBack(row, payingBack, sharing?.Usual?.On(row.Tx.Date).Mine.ToString() ?? "", notes?.GetValueOrDefault(row.Id) ?? "")] : row.Parts.Select(part =>
         {
             var leaf = tree.Leaf(part.CategoryId);
             var isTransfer = part.SectionId == CategoryTree.Transfers;
@@ -77,6 +77,7 @@ public static class MonthExport
                 Transfer = isTransfer ? pair : "",
                 MatchedRule = row.Source is RowSource.Rule or RowSource.Learned ? row.RuleName : row.Source == RowSource.None ? "" : row.Source.ToString(),
                 MatchedTagRule = row.TagRuleName,
+                Notes = notes?.GetValueOrDefault(row.Id) ?? "",
                 Event = events?.Find(part.EventId)?.Name ?? "",
                 Ratio = sharing?.Find(part.KindId)?.On(row.Tx.Date).Mine.ToString() ?? "",
                 RatioIfShared = RatioIfShared(part, tree, events, sharing),

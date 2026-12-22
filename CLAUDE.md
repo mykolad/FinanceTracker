@@ -139,6 +139,11 @@ is this same program started with `--model`, and all of Foundry Local stays in i
 starts another process when it stops or hangs, and leaves a merchant that stopped it twice (`ModelRetry`). Unloading the
 model ends the process. Nothing in it may touch the database or `Problems.Log`, which are the app's.
 
+**A payment the user left out gets no row at all** (`Workspace.SetLeftOut`), so no total, export or list has to know about it. It
+stays stored, or importing its statement again would bring it back, and what is said of it holds for both of Revolut's layouts.
+Only what the statements cover (`Workspace.Imported`: how far they go, which accounts are the user's) still counts it. History's
+Accounts view says how many are left out, as an account's change then differs from the bank's.
+
 **Every edit goes through `Workspace.Commit`**, which makes it undoable and
 synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
 from another PC can be applied in any order, any number of times.
@@ -266,6 +271,14 @@ and no text may suggest importing the partner's. A joint account's payments stay
 in Summary, but nobody owes anything for them. Other currencies and payments without a tag are left
 out, and the page says so.
 
+**Notes and files say nothing about how a row counts** (`WorkspaceFiles`). A note is a field of its own beside the choices about a row, and a file a
+record that names its row, so two PCs can each add one. What is in a file is in the database (`StateStore.Content`), so it is encrypted, synced and undone
+like the rest, but it is never kept in memory: read it with `ReadFile`. It is written before the record, and not as a part of the change that Undo keeps.
+A file taken out is emptied a week later, and one whose record never arrived isn't touched. A PC that has the file back sends its contents again when another PC emptied it (`StateStore.Apply`). Only kinds that Windows doesn't run
+are taken or opened (`RowFile.Kinds`), as one can come from the sync folder. To open one the app makes a read-only copy in the folder for temporary files
+(`FileCopies`), which goes when the app closes. The month's report has the note in `Notes`; the shared export has neither.
+What goes to the sync folder is cut into files of about 8 MB, and about that much is taken in at once (`SyncResult.IsMore`), so sync until there is no more.
+
 **Paying back is not a category.** The row gets no parts (`LedgerRow.IsPayingBack`), so every total
 leaves it out by itself; code that reads `Parts[0]` has to allow for that. It beats every rule and
 category. The partner's name at the bank is enough only once the user said "Always", as that takes
@@ -274,6 +287,16 @@ money out of income unseen. In the report it is in Transfers, as every row there
 **What the partner paid is in no statement**, so it is not in `Workspace.Rows` but only in
 `RowsAs`, which the totals use (`LedgerRow.Added`). It is left out of accounts, Review and the
 count of transactions.
+
+**What the user adds by hand, such as cash, is a record of its own** (`TransactionByHand`, kind `byHand`), always in the
+account "Cash". Its category, tag, event and split are stored as for any row, and it counts everywhere a row does. An import never
+looks at it (`_byHand`, not `_transactions`), so it is neither taken for a payment in a statement nor for a
+duplicate of one. It says nothing about how far the statements go (`StatementCoverage`), or one cash payment would make a
+month look complete and a regular payment look missing. Only these rows can be changed or deleted. A split one becomes whole when its amount changes, as the
+lines wouldn't add up. Undo keeps the two together as well (`KeepWhatWouldNotFit`), and
+where two PCs changed one each, the row waits for review (`LedgerRow.HasLostSplit`). A suggestion for one counts only while it says what
+it said then (`Suggestion.For`). Cash from an ATM that is spent and typed in counts twice unless the withdrawal is a transfer, and
+the dialog says so.
 
 **The export of shared spending is for two people to put together in Excel** (`SharedExport`): both export the same
 workbook, and one pastes the other's payments into its empty sheet. The app never reads the partner's file. What the user
@@ -343,8 +366,12 @@ and the app goes on (`App.GoOnAfter`), which is safe because edits are stored as
 the errors in its own events, so use `DispatcherQueue.Later` and not `TryEnqueue`, and `Problems.Guard` in a timer.
 After a crash `CrashWatcher`, a second process, opens the app again.
 
+**Closing the window ends the process at once** (`Problems.EndProcess`), after the last sync and `RunLog.End`. When Windows takes the
+interface apart first, .NET crashes if it happens to clean up a control after that. So nothing can run after the window's `Closed`.
+
 **The click test** (`ClickTest`, `tests/ClickTest/run.ps1`) uses the real app at random with invented statements, in CI and on
-a PC. A run it fails says which seed and what was clicked last. Whatever opens something outside the app, such as a file
+a PC. A run it fails says which seed and what was clicked last. When the app crashed on GitHub, the step after it
+prints the code of every thread at that moment (`crash-details.ps1`, never for a PC, where a memory dump holds real payments). Whatever opens something outside the app, such as a file
 dialog, has to answer by itself while it runs (`ClickTest.IsRunning`), or the test stops there.
 
 Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database

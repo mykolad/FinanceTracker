@@ -6,7 +6,8 @@ namespace FinanceTracker.Storage;
 
 /// <param name="Received">Changes from other PCs that made a difference here.</param>
 /// <param name="Waiting">Why not everything came across yet, or null.</param>
-public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting);
+/// <param name="IsMore">There was too much for one go, to send or to take in. Sync again right away for the rest.</param>
+public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting, bool IsMore = false);
 
 /// <summary>
 /// Shares data between the user's PCs through a folder OneDrive keeps in step.
@@ -27,6 +28,9 @@ public sealed class SyncFolder(StateStore store)
 
     /// <summary>How long the new files are there before the old ones go, so that OneDrive has had time to send them.</summary>
     public static readonly TimeSpan CleanupDelay = TimeSpan.FromMinutes(10);
+
+    /// <summary>About how many characters go in one file, and are taken in at once.</summary>
+    internal long FileLimit { get; set; } = 8_000_000;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -322,13 +326,19 @@ public sealed class SyncFolder(StateStore store)
 
     // ------------------------------------------------------------------ syncing
 
-    /// <summary>All three steps at once, for callers that don't mind waiting on the folder.</summary>
+    /// <summary>All three steps at once, until everything is sent, for callers that don't mind waiting on the folder.</summary>
     public SyncResult Sync()
     {
-        if (Prepare() is not { } job)
-            return new SyncResult([], null);
-        job.Run();
-        return Finish(job);
+        var received = new List<Change>();
+        while (Prepare() is { } job)
+        {
+            job.Run();
+            var result = Finish(job);
+            received.AddRange(result.Received);
+            if (!result.IsMore)
+                return result with { Received = received };
+        }
+        return new SyncResult(received, null);
     }
 
     /// <summary>What to look for and what to send; null when sync is off.</summary>
@@ -336,9 +346,9 @@ public sealed class SyncFolder(StateStore store)
     {
         if (Path is not { } folder)
             return null;
-        var (last, changes) = store.ReadOutbox();
+        var (last, changes) = store.ReadOutbox(FileLimit);
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
-        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown };
+        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, Limit = FileLimit };
     }
 
     /// <summary>Takes in what the job read, once it has run.</summary>
@@ -415,9 +425,9 @@ public sealed class SyncFolder(StateStore store)
         else if (isStillSo && job.HasCleaned && !job.IsNewFileGone)
             // Something is left that can't be read here. Another look in a while.
             store.SetMeta(CleanupMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
-        else if (store.GetMeta(CleanupMeta) == "" && job.IsSent && store.ReadOutbox().Changes.Count == 0)
+        else if (store.GetMeta(CleanupMeta) == "" && job.IsSent && !store.HasOutbox)
             store.SetMeta(CleanupMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
-        return new SyncResult(received, job.Waiting);
+        return new SyncResult(received, job.Waiting, (files.Count > 0 && job.IsMore) || (job.IsSent && store.HasOutbox));
     }
 }
 
@@ -444,16 +454,17 @@ public sealed class SealJob(string folder, SyncSeal? seal, SyncSeal? ahead, IRea
     {
         // The notes come last, as OneDrive may have to fetch the files first.
         var files = SyncJob.DataFiles(folder).ToList();
-        var lines = files.ConvertAll(f => File.ReadLines(f).FirstOrDefault());
+        // Of each only what it says about itself: the line can be a whole receipt.
+        var lines = files.ConvertAll(f => File.ReadLines(f).FirstOrDefault() is var line ? (Head: SyncEncryption.HeadOf(line), IsUnclear: SyncEncryption.IsUnclear(line)) : default);
         var (seals, coming) = SyncJob.Notes(folder);
         if (ahead is { IsExpected: true })
             coming.Add(ahead);
         var last = SyncSeal.Last(seals.Append(seal).Append(ahead is { IsExpected: true } ? null : ahead));
         var isKnown = (last is null || (!last.NeedsNewerApp && (last.Key is null || (keys.ContainsKey(last.Key) && !last.IsExpected))))
             // One can have arrived since this one got its number.
-            && next.IsAfter(last) && !coming.Concat(lines.Select(SyncEncryption.HeadOf).OfType<SyncEncryption.Head>().Select(h => SyncSeal.Expected(h.Number, h.Key))).Any(s => s.IsAfter(last) && !s.IsSameKey(next));
+            && next.IsAfter(last) && !coming.Concat(lines.Select(l => l.Head).OfType<SyncEncryption.Head>().Select(h => SyncSeal.Expected(h.Number, h.Key))).Any(s => s.IsAfter(last) && !s.IsSameKey(next));
         // Here in part, or seen in part earlier and gone for now.
-        IsWaitingForFiles = isKnown && unclear is not null && (lines.Any(SyncEncryption.IsUnclear) || unclear.Except(files.Select(f => SyncJob.NameOf(folder, f))).Any());
+        IsWaitingForFiles = isKnown && unclear is not null && (lines.Any(l => l.IsUnclear) || unclear.Except(files.Select(f => SyncJob.NameOf(folder, f))).Any());
         return isKnown && !IsWaitingForFiles;
     }
 }
@@ -516,6 +527,12 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     /// <summary>For tests: what happens in the folder while this one is at work.</summary>
     internal Action? Received { get; set; }
+
+    /// <summary>About how many characters to read before the rest is left for the next run. Receipts are too large to have them all in memory.</summary>
+    internal long Limit { get; init; } = long.MaxValue;
+
+    /// <summary>Files are left that weren't read, which counts as if they hadn't arrived yet.</summary>
+    internal bool IsMore { get; private set; }
 
     /// <summary>The whole folder was looked at.</summary>
     internal bool IsRead { get; private set; }
@@ -707,6 +724,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         _seen.UnionWith(files);
         // OneDrive can bring one long after the rest was cleaned up.
         HasOldFiles = Seal is not null && HalfWritten().Any(IsAbandoned);
+        var read = 0L;
         foreach (var file in files)
         {
             var name = NameOf(file);
@@ -722,6 +740,19 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
                 }
                 continue;
             }
+            if (read >= Limit)
+            {
+                IsMore = true;
+                // What it says about the encryption counts already.
+                if (!TryHeadOf(name, file, out var later))
+                    WaitForWhatItNeeds(name, FirstLine(file));
+                else if (later is not null)
+                {
+                    Unclear.Remove(name);
+                    WaitFor(SyncSeal.Expected(later.Number, later.Key));
+                }
+                continue;
+            }
             // A file still on its way (OneDrive paused, or offline) fails to read or is cut short.
             // It's tried again next time, and since order doesn't matter the files after it needn't wait.
             var changes = TryRead(file, out var head);
@@ -733,6 +764,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             if (changes is not null)
             {
                 Files.Add((name, changes, head?.Key));
+                read += changes.Sum(c => (long)(c.Value?.Length ?? 0));
             }
             else if (head is not null && !keys.ContainsKey(head.Key))
             {

@@ -118,10 +118,11 @@ internal static class ExportDialog
     {
         var mine = CountChoice.IsMine;
         var (rows, tree, events, sharing) = (AppServices.Workspace.RowsAs(mine), AppServices.Workspace.Tree, AppServices.Workspace.Events, AppServices.Workspace.Sharing);
+        var notes = AppServices.Workspace.NotesOf(rows.Where(r => r.Month == month));
         var currency = AppServices.Workspace.BaseCurrency;
         try
         {
-            await Task.Run(() => MonthExport.Write(path, rows, tree, month, events, sharing, mine, currency));
+            await Task.Run(() => MonthExport.Write(path, rows, tree, month, events, sharing, mine, currency, notes));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

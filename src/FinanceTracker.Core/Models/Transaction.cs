@@ -57,6 +57,9 @@ public sealed class Transaction
     /// </summary>
     public bool IsBrief { get; init; }
 
+    /// <summary>Typed in by the user, such as cash. It is in no statement, so it says nothing about how far those go.</summary>
+    public bool IsByHand { get; init; }
+
     /// <summary>Where the row came from: shown by "Show original CSV line".</summary>
     public string SourceFile { get; init; } = "";
     public int SourceLine { get; init; }
@@ -115,6 +118,9 @@ public sealed class Transaction
     /// <summary>What the bank has, where <see cref="Amount"/> was converted into the currency of the totals. Only the Windows app converts.</summary>
     public decimal? OriginalAmount { get; init; }
     public string OriginalCurrency { get; init; } = "";
+
+    /// <summary>What the user wrote about it.</summary>
+    public string Notes { get; init; } = "";
 
     /// <summary>Text the rules match against.</summary>
     public string MatchText => _matchText ??= $"{Description} {Counterparty} {BankCategory}";

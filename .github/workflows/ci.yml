@@ -62,7 +62,14 @@ jobs:
         shell: pwsh
         run: |
           dotnet build src/FinanceTracker.App
+          tests/ClickTest/crash-details.ps1 -Start
           tests/ClickTest/run.ps1 -Seconds 120
+
+      - name: Say where it crashed
+        if: failure()
+        timeout-minutes: 6
+        shell: pwsh
+        run: tests/ClickTest/crash-details.ps1
 
       # The Store package takes its Windows App SDK parts differently, so it can break on its own.
       - name: Build the Store package

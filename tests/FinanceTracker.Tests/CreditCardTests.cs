@@ -308,6 +308,11 @@ public sealed class CreditCardTests : IDisposable
             // First without a sign of it.
             Import("part.csv", others);
             Assert.True(IsProven(72m));
+            // One that was left out isn't in the total, so the repayment that has it stays open.
+            var step = _workspace.SetLeftOut([_workspace.Rows.First(r => r.Tx.IsCard && r.Tx.Amount < 0).Id], true);
+            Assert.False(IsProven(72m));
+            _workspace.Undo(step);
+            Assert.True(IsProven(72m));
             Import("broken.csv", lines.Select((l, i) => i == 3 ? l.Replace("50,00;", "?;") : l));
             Assert.False(IsProven(72m));
             // One that has all the others, and not this one.
