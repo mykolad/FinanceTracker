@@ -92,7 +92,7 @@ public sealed partial class RegularPage : Page, IKeepsViewState
         var isEmpty = found.All.Count == 0 && found.TurnedDown.Count == 0 && found.Waiting.Count == 0;
         Listed.Visibility = SearchBox.Visibility = Ui.Show(!isEmpty);
         Empty.Visibility = Ui.Show(isEmpty);
-        Subtitle.Text = "Payments that repeat: the same merchant, at a regular interval, for a similar amount." + (isEmpty ? "" : $" Found in your statements up to {EventText.LongDate(found.End)}.");
+        Subtitle.Text = "Payments that repeat: the same merchant, at a regular interval, for a similar amount." + (isEmpty || Data.Coverage.IsEmpty ? "" : $" Found in your statements up to {EventText.LongDate(found.End)}.");
         if (isEmpty)
         {
             var months = Data.Months.OrderBy(m => m).ToList();

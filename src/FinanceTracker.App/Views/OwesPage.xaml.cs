@@ -102,7 +102,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Empty.Visibility = Ui.Show(owed is null);
         Title.Text = OwesText.Page;
         Subtitle.Text = owed is null ? "Shared costs and paying back"
-            : $"Shared costs and paying back, counted from {EventText.LongDate(owed.Start.From)}" + (Data.Rows is [var newest, ..] ? $" · statements up to {EventText.LongDate(newest.Tx.Date)}" : "");
+            : $"Shared costs and paying back, counted from {EventText.LongDate(owed.Start.From)}" + (Data.Coverage.IsEmpty ? "" : $" · statements up to {EventText.LongDate(Data.Coverage.End)}");
         ShowKept(owed);
         if (owed is null)
             return;
