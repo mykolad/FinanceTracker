@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using FinanceTracker.Suggestions;
 
 namespace FinanceTracker.Reporting;
 
@@ -128,7 +129,8 @@ public sealed class RunLog
         for (Exception? e = error; e is not null; e = e.InnerException)
         {
             text.Append(e == error ? "" : $"\n{Cause}").Append(CultureInfo.InvariantCulture, $"{e.GetType()} 0x{e.HResult:X8}");
-            foreach (var frame in new StackTrace(e, fNeedFileInfo: true).GetFrames().Take(FramesKept))
+            // Three or four frames of .NET's own for every await say nothing and push out those that do.
+            foreach (var frame in new StackTrace(e, fNeedFileInfo: true).GetFrames().Where(f => f.GetMethod()?.DeclaringType?.Namespace is not ("System.Runtime.CompilerServices" or "System.Runtime.ExceptionServices")).Take(FramesKept))
             {
                 var method = frame.GetMethod();
                 text.Append(CultureInfo.InvariantCulture, $"\n{Frame}{method?.DeclaringType?.FullName}.{method?.Name} +0x{frame.GetILOffset():X}");
@@ -136,6 +138,9 @@ public sealed class RunLog
                 if (frame.GetFileName() is { } file)
                     text.Append(CultureInfo.InvariantCulture, $" {file[(file.LastIndexOfAny(['/', '\\']) + 1)..]}:{frame.GetFileLineNumber()}");
             }
+            // The rest of it is from the process with the model.
+            if (e is ModelFailedException { Cause: { } cause })
+                text.Append($"\n{Cause}").Append(cause);
         }
         return text.ToString();
     }

@@ -113,6 +113,7 @@ internal sealed class SyncService
     private DispatcherQueueTimer? _regular;
     private FileSystemWatcher? _watcher;
     private bool _isRunning;
+    private bool _hasFinished;
     private Task _running = Task.CompletedTask;
 
     /// <summary>Why changes aren't getting across, or null when all is well.</summary>
@@ -208,6 +209,8 @@ internal sealed class SyncService
 
     public Task SyncAsync()
     {
+        if (_hasFinished)
+            return Task.CompletedTask;
         if (!_isRunning)
             return _running = RunAsync();
         _soon?.Start();
@@ -229,6 +232,9 @@ internal sealed class SyncService
             for (var isMore = true; isMore;)
             {
                 await Task.Run(job.Run);
+                // The app was closed meanwhile, and what shows the result is gone. It is taken in at the next start.
+                if (_hasFinished)
+                    return;
                 (Waiting, isMore) = AppServices.Workspace.FinishSync(job) is var result ? (result.Waiting, result.IsMore) : default;
                 if (isMore && AppServices.Workspace.Sync.Prepare() is { } next)
                     (job = next).IsReadOnly = IsReadOnly;
@@ -248,6 +254,7 @@ internal sealed class SyncService
     /// <summary>Sends the last edits before the app closes, so they are on their way to the user's other PC.</summary>
     public void Finish()
     {
+        _hasFinished = true;
         if (_isRunning || AppServices.Workspace.Sync.Prepare() is not { } job)
             return;
         job.IsReadOnly = IsReadOnly;

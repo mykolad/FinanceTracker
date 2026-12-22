@@ -41,7 +41,7 @@ public sealed partial class MainWindow : Window
     private readonly Stack<Visit> _back = new(), _forward = new();
     private Visit? _current;
     private Visit? _returningTo;
-    private bool _isClosed;
+    public bool IsClosed { get; private set; }
 
     public MainWindow()
     {
@@ -63,13 +63,13 @@ public sealed partial class MainWindow : Window
         // Also when the user turns to another app: a shutdown or an update doesn't always let this one close by itself.
         Activated += (_, e) =>
         {
-            if (e.WindowActivationState == WindowActivationState.Deactivated && !_isClosed)
+            if (e.WindowActivationState == WindowActivationState.Deactivated && !IsClosed)
                 SaveSession();
         };
         AppWindow.Closing += (_, _) => SaveSession();
         Closed += (_, _) =>
         {
-            _isClosed = true;
+            IsClosed = true;
             FileCopies.Remove();
             AppServices.Sync.Finish();
             Problems.Log.End();
