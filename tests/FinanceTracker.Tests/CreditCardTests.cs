@@ -277,6 +277,8 @@ public sealed class CreditCardTests : IDisposable
         Assert.True(IsProven(lines, 122m));
         Assert.False(IsProven(broken, 72m));
         Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "?") : l), 72m));
+        // Nor without the number of a card.
+        Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("**** **** **00 0002", "") : l), 72m));
         // Without anything that tells which payment it is, also not when it looks like a line of an account's balance.
         Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "").Replace("\"9000000003\";\"(50", "\"\";\"(50") : l), 72m));
         // Only its own month.
@@ -550,6 +552,24 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void A_payment_missing_in_the_next_month_can_be_the_one_that_arrived()
+    {
+        Transaction Out(int month, int day, decimal amount, string unread = "") => Tx(-amount, counterparty: "Revolut**0000*", account: "SEB card …000001", date: new DateOnly(2026, month, day)).WithUnread(unread);
+        var arrived = Tx(50m, "Apple Pay top-up by *0000", account: "Personal Account (EUR)", bank: "Revolut", date: new DateOnly(2026, 2, 1));
+        Assert.Single(CreditCards.TopUps([Out(1, 31, 50m), arrived]));
+        Assert.Empty(CreditCards.TopUps([Out(1, 31, 50m), Out(2, 20, 7m, "2026-02|1"), arrived]));
+        Assert.Single(CreditCards.TopUps([Out(1, 31, 50m), Out(3, 20, 7m, "2026-03|1"), arrived]));
+    }
+
+    [Fact]
+    public void Two_transfers_of_different_cards_are_no_pair()
+    {
+        var card = Tx(-50m, counterparty: "Revolut**0000*", account: "SEB card …001111", date: new DateOnly(2026, 1, 12));
+        Assert.Empty(new TransferMatcher().Pair([card, TopUp(12, "Top-up by *2222")]));
+        Assert.Single(new TransferMatcher().Pair([card, TopUp(12, "Top-up by *1111")]));
+    }
+
+    [Fact]
     public void Equal_top_ups_of_a_day_go_by_the_card_they_name()
     {
         Transaction Out(string account) => Tx(-50m, counterparty: "Revolut**0000*", account: account, date: new DateOnly(2026, 1, 12));
@@ -583,9 +603,9 @@ public sealed class CreditCardTests : IDisposable
             Assert.True(IsProven());
             File.WriteAllLines(path, [lines[0], lines[3].Replace("50,00;", "?;")]);
             var file = importer.Import(path);
-            Assert.Equal((0, false), (file.Rows.Count, IsProven()));
+            Assert.Equal((0, false, true), (file.Rows.Count, IsProven(), file.HasCardGaps));
             importer.UndoImports([file]);
-            Assert.True(IsProven());
+            Assert.Equal((true, false), (IsProven(), file.HasCardGaps));
             // Without a month nothing is known of any.
             File.WriteAllLines(path, [lines[0], lines[3].Replace("12.01.2026", "?")]);
             importer.Import(path);

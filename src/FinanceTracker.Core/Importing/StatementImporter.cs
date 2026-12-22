@@ -38,6 +38,9 @@ public sealed class ImportedFile
     public int DuplicateRows { get; internal set; }
     public IReadOnlyList<string> NewRowIds { get; internal set; } = [];
 
+    /// <summary>The app keeps in mind that card payments in it couldn't be read, also when it brought in nothing new.</summary>
+    public bool HasCardGaps { get; internal set; }
+
     /// <summary>The rows this file brought in, also those another statement had already.</summary>
     public IReadOnlyList<string> StoredRowIds { get; internal set; } = [];
 
@@ -134,7 +137,7 @@ public sealed class StatementImporter(Workspace workspace)
             var file = left[^1];
             left.RemoveAt(left.Count - 1);
             workspace.Undo(file.Undo!, earlier: left.Select(f => f.Undo!).ToList());
-            (file.Undo, file.WasForced, file.NewRowIds, file.StoredRowIds) = (null, false, [], []);
+            (file.Undo, file.WasForced, file.NewRowIds, file.StoredRowIds, file.HasCardGaps) = (null, false, [], [], false);
         }
     }
 
@@ -228,6 +231,7 @@ public sealed class StatementImporter(Workspace workspace)
         var unread = CardGaps.WithMonths(file.Rows, file.Result.Unread);
         if (file.Rows.Count == 0 && unread.Count == 0)
             return;
+        file.HasCardGaps = unread.Count > 0;
         var record = new ImportRecord(
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),

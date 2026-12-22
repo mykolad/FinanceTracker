@@ -404,6 +404,16 @@ public sealed partial class ImportPage : Page
             if (answer == ContentDialogResult.Secondary)
                 new StatementImporter(AppServices.Workspace).UndoImports(AppServices.ImportSession);
         }
+        else if (AppServices.ImportSession.Any(f => f.HasCardGaps))
+        {
+            var dialog = Ui.Dialog("Keep in mind what couldn't be read?", Ui.Text("Some card payments couldn't be read, so the app leaves the card repayments of those months for you to file. Clearing the list doesn't change that."), "Keep and clear list");
+            dialog.SecondaryButtonText = "Forget and clear list";
+            var answer = await Ui.ShowAsync(dialog);
+            if (answer == ContentDialogResult.None)
+                return;
+            if (answer == ContentDialogResult.Secondary)
+                new StatementImporter(AppServices.Workspace).UndoImports(AppServices.ImportSession);
+        }
         AppServices.ImportSession.Clear();
         Refresh();
     }

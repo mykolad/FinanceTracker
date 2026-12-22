@@ -97,7 +97,11 @@ public sealed class TransferMatcher
         a.Amount == -b.Amount && a.Currency == b.Currency && AreTwoAccounts(a, b)
         && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays && !_own.Contradict(a, b)
         // What was sent to an account by its number doesn't arrive by card.
-        && !(CreditCards.IsArrived(a) && b.CounterpartyIban != "") && !(CreditCards.IsArrived(b) && a.CounterpartyIban != "");
+        && !IsOfAnotherCard(a, b) && !IsOfAnotherCard(b, a);
+
+    // Nor from a credit card other than the one it names.
+    private static bool IsOfAnotherCard(Transaction arrived, Transaction other) =>
+        CreditCards.IsArrived(arrived) && (other.CounterpartyIban != "" || (other.IsCard && !CreditCards.CanBeTopUp(other, arrived)));
 
     // By name, as Revolut's pockets have the number of the account they are in, or by number, as two names can be the same.
     private static bool AreTwoAccounts(Transaction a, Transaction b) =>

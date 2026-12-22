@@ -112,7 +112,7 @@ public static partial class CreditCards
         void Take(List<Transaction> near)
         {
             // Nor where a statement had gaps: the row it lacks could be one of these.
-            if (PairAll(near.Where(t => t.Amount < 0).ToList(), near.Where(t => t.Amount > 0).ToList()) is { } pairs && !near.Any(t => t.IsDoubtful || (t.IsCard && gaps.Contains(YearMonth.Of(t.Date))) || canBe?.Invoke(t) == false))
+            if (PairAll(near.Where(t => t.Amount < 0).ToList(), near.Where(t => t.Amount > 0).ToList()) is { } pairs && !near.Any(t => t.IsDoubtful || (t.IsCard ? gaps.Contains(YearMonth.Of(t.Date)) : new[] { -1, 0, 1 }.Any(d => gaps.Contains(YearMonth.Of(t.Date.AddDays(d))))) || canBe?.Invoke(t) == false))
                 found.AddRange(pairs);
             near.Clear();
         }

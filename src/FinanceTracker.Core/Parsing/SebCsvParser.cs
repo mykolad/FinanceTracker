@@ -64,22 +64,22 @@ public sealed partial class SebCsvParser : IStatementParser
 
         // Payments of cards that couldn't be read, each with its month when that could.
         var gaps = new List<(YearMonth? Month, string Reference)>();
-        var (isOfCard, alone) = (false, "");
+        var alone = "";
+        var isOfCard = records.Skip(1).Any(r => IsCardNumber(r.At(iAccount)));
 
         foreach (var row in records.Skip(1))
         {
             void Skip(RowProblem problem, YearMonth? month)
             {
                 problems.Add(problem);
-                if (row.At(iAccount) is var account && (account == "" || IsCardNumber(account)))
+                if (isOfCard && row.At(iAccount) is var account && (account == "" || IsCardNumber(account)))
                     gaps.Add((month, row.At(iArchive)));
-                isOfCard |= IsCardNumber(row.At(iAccount));
             }
             var rawDate = row.At(iDate);
             var rawAmount = row.At(iAmount);
 
             // Blank lines, and the opening/closing balance lines some exports carry. A card's statement has none of those.
-            if (string.IsNullOrWhiteSpace(rawDate) && string.IsNullOrWhiteSpace(row.At(iArchive)) && !IsCardNumber(row.At(iAccount)))
+            if (string.IsNullOrWhiteSpace(rawDate) && string.IsNullOrWhiteSpace(row.At(iArchive)) && (!isOfCard || row.Fields.All(string.IsNullOrWhiteSpace)))
                 continue;
 
             if (!DateOnly.TryParseExact(rawDate, "dd.MM.yyyy", CultureInfo.InvariantCulture,
@@ -100,6 +100,11 @@ public sealed partial class SebCsvParser : IStatementParser
             if (dc is not ("D" or "C"))
             {
                 Skip(new RowProblem(row.Line, "debit/credit mark", row.At(iDc), row.Raw, "Expected D or C."), YearMonth.Of(date));
+                continue;
+            }
+            if (isOfCard && row.At(iAccount) == "")
+            {
+                Skip(new RowProblem(row.Line, "account", "", row.Raw, "Expected the number of a card."), YearMonth.Of(date));
                 continue;
             }
             // Money back on a card is a debit with a minus. On an account the mark alone says which way it went.
