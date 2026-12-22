@@ -109,11 +109,14 @@ public static class TransactionId
 
     private static string Key(Transaction row)
     {
+        // Two cards can have had the same name then, and only the bank's reference tells their payments apart. Without one the card
+        // is in it too, and a row stored before that is found by its card, as it is read like any other.
+        var card = row is { IsCard: true, Reference: "" } ? "|" + row.Account : "";
         if (row.IsCard)
             row = SebCsvParser.Before(row);
         var key = string.Join('|', row.Bank, row.Account, row.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             row.Amount.ToString("0.00####", CultureInfo.InvariantCulture), row.Currency, row.Reference,
-            row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}");
+            row.Reference != "" ? "" : row.Counterparty == row.Description ? row.Description : $"{row.Description}|{row.Counterparty}") + card;
         // The account's name has only the end of its number, which two accounts can share, and a bank can number the payments
         // of each from one. LHV's long references are the bank's only ones, and then the number stays out: a row from
         // a file the user described doesn't have it, and has to get the same id on every PC. Rows of SEB and Revolut had ids

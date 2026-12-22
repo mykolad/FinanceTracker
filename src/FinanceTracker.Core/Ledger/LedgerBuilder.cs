@@ -35,14 +35,16 @@ public static class LedgerBuilder
         var categoryRules = Compile(input.Rules, RuleKind.Category);
         var tagRules = Compile(input.Rules, RuleKind.Tag);
         var own = new OwnAccounts(input.Transactions);
+        var repayments = CreditCards.Repayments(input.Transactions);
+        var repaid = repayments.Select(r => r.Payment).ToHashSet();
         var rows = input.Transactions
-            .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own))
+            .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid))
             .ToList();
         // First, as paying back is never a side of a transfer, and what the two pay each other says nothing about how else money from that name is filed.
         MarkPayingBack(rows, input);
-        var topUps = FileCards(rows, input);
+        var topUps = FileCards(rows, input, repayments);
         FileOtherSides(rows, input, own);
-        ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own),
+        ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
         FileOwnName(rows, input);
         PairTransfers(rows, own, topUps);
@@ -147,7 +149,7 @@ public static class LedgerBuilder
         rules.Where(r => r.Kind == kind).OrderBy(r => r.Order).ThenBy(r => r.Id, StringComparer.Ordinal);
 
     private static LedgerRow Classify(Transaction tx, LedgerInput input, RuleMatcher matcher,
-        List<CompiledRule> categoryRules, List<CompiledRule> tagRules, OwnAccounts own)
+        List<CompiledRule> categoryRules, List<CompiledRule> tagRules, OwnAccounts own, HashSet<Transaction> repaid)
     {
         var tree = input.Tree;
         var assignment = input.Assignments.GetValueOrDefault(tx.Id, Assignment.None);
@@ -182,7 +184,8 @@ public static class LedgerBuilder
                     source = rule.Learned ? RowSource.Learned : RowSource.Rule;
             }
             // The bank says whose account it is. Rules come first all the same: a move to savings can be an investment.
-            else if (!assignment.NotTransfer && own.OtherSide(tx) is { } account && HasOwnAccounts(tree))
+            // A card's repayment has more to prove (FileCards).
+            else if (!assignment.NotTransfer && !repaid.Contains(tx) && own.OtherSide(tx) is { } account && HasOwnAccounts(tree))
             {
                 (categoryId, source, reason) = (CategoryTree.OwnAccounts, RowSource.OwnAccount, $"The statement names {account} on the other side, which is your account too.");
             }
@@ -285,12 +288,12 @@ public static class LedgerBuilder
     /// user said of the row stays, and Summary warns when that counts twice.
     /// </summary>
     /// <returns>What was put on Revolut with a card, with its other side.</returns>
-    private static List<(Transaction Out, Transaction In)> FileCards(List<LedgerRow> rows, LedgerInput input)
+    private static List<(Transaction Out, Transaction In)> FileCards(List<LedgerRow> rows, LedgerInput input, IReadOnlyList<CardRepayment> repayments)
     {
         var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
         bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || row.IsPayingBack || row.IsLeftOpen || row.IsSplit || (row.IsUserCategory && !row.IsTransfer);
         var category = IsTransferLeaf(input.Tree, CategoryTree.CardPayment) ? CategoryTree.CardPayment : HasOwnAccounts(input.Tree) ? CategoryTree.OwnAccounts : null;
-        foreach (var repayment in CreditCards.Repayments(input.Transactions))
+        foreach (var repayment in repayments)
         {
             var row = rows[index[repayment.Payment]];
             if (repayment.IsProven && category is not null && !row.IsTransfer && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
@@ -335,7 +338,7 @@ public static class LedgerBuilder
             return;
         bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || row.IsPayingBack || (row.IsUserCategory && !row.IsTransfer);
         var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
-        foreach (var (leg, other) in OtherSides.Find(rows.Where(r => r.IsTransfer).Select(r => r.Tx).ToList(), rows.Where(r => !IsRuledOut(r)).Select(r => r.Tx).ToList(), own))
+        foreach (var (leg, other) in OtherSides.Find(rows.Where(r => r.IsTransfer && r.RepaysCard is null).Select(r => r.Tx).ToList(), rows.Where(r => !IsRuledOut(r) && r.RepaysCard is null).Select(r => r.Tx).ToList(), own))
         {
             if (rows[index[other]] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false } row)
                 rows[index[other]] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);

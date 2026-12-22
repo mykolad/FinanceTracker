@@ -53,8 +53,8 @@ public sealed class CreditCardTests : IDisposable
     public void The_repayment_is_a_transfer_when_it_is_what_the_card_adds_up_to()
     {
         Add(Repayment(122m), Repayment(122.01m, month: 3), Repayment(2m, day: 6));
-        // Two repayments in February: 122.00 isn't one card's total, nor are both together all of it. The fee's card alone is.
-        Assert.Equal((false, true), (_workspace.Row(6).IsTransfer, _workspace.Row(8).IsTransfer));
+        // Two repayments in February: both together aren't all of it, and the first can be for the card that the second is the total of.
+        Assert.Equal((false, false), (_workspace.Row(6).IsTransfer, _workspace.Row(8).IsTransfer));
         using var other = TestWorkspace.With([.. Card, Repayment(122m), Repayment(122m, month: 3)]);
         var row = other.Row(6);
         // Also with the rule that leaves repayments for the user, and without asking for a missing statement.
@@ -232,7 +232,6 @@ public sealed class CreditCardTests : IDisposable
         };
         var (before, now) = (Row(SebCsvParser.LabelBefore(card.Account), fields[4]), Row(card.Account, "QUIBBLE TOURS"));
         var id = Assert.Single(TransactionId.ForFile([before]));
-        Assert.Equal(id, Assert.Single(TransactionId.ForFile([now])));
         var stored = Workspace.StoredTransaction.From(before).ToTransaction(id, false);
         Assert.Equal(("QUIBBLE TOURS", "QUIBBLE TOURS"), (stored.Description, stored.Counterparty));
         Assert.Equal(id, Assert.Single(TransactionId.ForFile([now], [stored])));
@@ -319,6 +318,8 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal([false, false], Proven(Repayment(220m), Repayment(100m, agreement: "0001")));
         Assert.Equal([false, false, false], Proven(Repayment(220m), Repayment(50m, agreement: "0001"), Repayment(70.0m, agreement: "0001")));
         Assert.Equal([true, false], Proven(Repayment(220m), Repayment(55m, agreement: "0001")));
+        Assert.Equal([false, false], Proven(Repayment(30m), Repayment(100m, agreement: "0001")));
+        Assert.Equal([true, true, true], Proven(Repayment(30m), Repayment(70m, agreement: "0001"), Repayment(120m, agreement: "0002")));
         // One card's total, which two others add up to as well.
         Assert.Equal([false, false, false], Proven(Repayment(120m), Repayment(80m, agreement: "0001"), Repayment(40m, agreement: "0001")));
     }
@@ -400,6 +401,26 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void Equal_payments_of_two_cards_that_end_the_same_are_two()
+    {
+        var ids = TransactionId.ForFile([Paid(30m, "000001"), Paid(30m, "010001")]);
+        Assert.Equal(2, ids.Distinct().Count());
+        // Also in separate files.
+        Assert.Equal(ids[1], Assert.Single(TransactionId.ForFile([Paid(30m, "010001")], [Paid(30m, "000001").WithId(ids[0])])));
+    }
+
+    [Fact]
+    public void An_unproven_repayment_is_no_side_of_a_move_between_accounts()
+    {
+        const string One = "EE000000000000000001", Two = "EE000000000000000002";
+        var repayment = Repayment(100m).WithIbans(One, Two);
+        var back = Tx(100m, "Move", account: "SEB …0002", date: new DateOnly(2026, 2, 6)).WithIbans(Two, One);
+        Add(repayment, back);
+        _workspace.SetCategory(["r7"], CategoryTree.OwnAccounts);
+        Assert.Equal((false, true, true), (_workspace.Row(6).IsTransfer, _workspace.Row(6).NeedsReview, _workspace.Row(6).IsDoubtfulRepayment));
+    }
+
+    [Fact]
     public void A_card_that_was_joint_before_the_app_knew_cards_still_is()
     {
         TestWorkspace.Add(_workspace, Paid(30m, "000001"), Paid(70m, "010001"), Paid(20m, "000002"));
@@ -409,6 +430,10 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal([true, true, false], Joint());
         var undo = _workspace.SetJoint("SEB", "SEB card …000001", false);
         Assert.Equal([false, true, false], Joint());
+        // Each card is said for itself, so that two PCs can each change one.
+        var both = _workspace.SetJoint("SEB", "SEB card …010001", false);
+        Assert.Equal([false, false, false], Joint());
+        _workspace.Undo(both);
         _workspace.Undo(undo);
         Assert.Equal([true, true, false], Joint());
         // Not when there is an account of that name, which it is about.

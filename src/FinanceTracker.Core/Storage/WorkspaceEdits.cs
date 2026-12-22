@@ -306,12 +306,10 @@ public sealed partial class Workspace
 
     public UndoStep SetJoint(string bank, string account, bool isJoint)
     {
-        (Entry, string?) One(string name, bool joint) => Set(Setting, $"{Joint}{bank}|{name}", "value", joint ? "yes" : null);
-        // Said under the name the card had before: now it is said of each card by itself.
+        // What was said under the name the card had before stays, as it is about other cards too, and another PC can be changing one of those.
         var before = SebCsvParser.LabelBefore(account);
-        if (GetSetting($"{Joint}{bank}|{before}") is null || CardsCalled(bank, before) is not { Count: > 0 } cards || !cards.Contains(account))
-            return Commit([One(account, isJoint)]);
-        return Commit([One(before, false), .. cards.Select(c => One(c, c == account ? isJoint : true))]);
+        var isByOldName = CardsCalled(bank, before).Contains(account) && GetSetting($"{Joint}{bank}|{before}") is not null;
+        return Commit([Set(Setting, $"{Joint}{bank}|{account}", "value", isJoint ? "yes" : isByOldName ? NotJoint : null)]);
     }
 
     /// <summary>Adds something the partner paid, or changes it when there is one with its id.</summary>

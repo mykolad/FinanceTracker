@@ -192,10 +192,10 @@ if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, ou
         if (tx.Category == Categorizer.UncategorizedCategory && !tx.HasMatchedRule)
             (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Own account");
     }
-    foreach (var tx in ordered.Where(t => own.OtherSide(t) is not null))
+    foreach (var tx in ordered.Where(t => !settled.Contains(t) && own.OtherSide(t) is not null))
         File(tx);
     // And its other side, in a statement that names no accounts, where only one row can be it.
-    foreach (var (_, other) in OtherSides.Find(ordered.Where(t => t.Category == Categorizer.TransferCategory).ToList(), ordered, own))
+    foreach (var (_, other) in OtherSides.Find(ordered.Where(t => t.Category == Categorizer.TransferCategory && !settled.Contains(t)).ToList(), ordered.Where(t => !settled.Contains(t)).ToList(), own))
         File(other);
 }
 

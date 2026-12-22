@@ -39,9 +39,10 @@ public static partial class CreditCards
             var all = agreements.Where(a => a.Sum(p => -p.Amount) == cards.Sum(c => c.Total)).ToList();
             var some = Sums(cards.Select(c => c.Total));
             bool CanBeSome(IEnumerable<Transaction> others) => some is null || Sums(others.Select(p => -p.Amount)) is not { } sums || sums.Keys.Any(some.ContainsKey);
-            // Not when several others together are that card's total too.
+            // Not when others can be for that card too: several that are its total together, or some that are what it and more cards add up to.
             bool IsOneCard(Transaction p) => cards.Count(c => c.Total == -p.Amount) is > 0 and var count && payments.Count(o => o.Amount == p.Amount) <= count
-                && Sums(payments.Where(o => o != p).Select(o => -o.Amount)) is { } others && others.GetValueOrDefault(-p.Amount) < 2;
+                && Sums(payments.Where(o => o != p).Select(o => -o.Amount)) is { } others && others.GetValueOrDefault(-p.Amount) < 2
+                && Sums(cards.Except(cards.Where(c => c.Total == -p.Amount).Take(1)).Select(c => c.Total)) is { } rest && !rest.Keys.Any(s => others.ContainsKey(s - p.Amount));
             var proven = (all.Count switch
             {
                 0 => payments.Where(IsOneCard),
