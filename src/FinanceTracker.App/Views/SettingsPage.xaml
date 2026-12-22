@@ -5,11 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:FinanceTracker.App.Controls">
     <ScrollViewer>
-        <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MaxWidth="1048" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Padding="24,20">
+        <!-- In the middle of a wide window: wider cards would have their buttons far from the text. -->
+        <StackPanel Padding="24,20" MaxWidth="1048">
             <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
 
             <StackPanel x:Name="LicensePanel">
@@ -86,6 +83,41 @@
                         <Button x:Name="EncryptionOffButton" Content="Turn off…" Click="OnEncryptionOff" />
                         <Button x:Name="EncryptionButton" Click="OnEncryption" />
                     </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock Text="Data on this PC" Style="{StaticResource SettingGroupStyle}" />
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE72E;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Encrypt the data" />
+                        <TextBlock x:Name="DataEncryptionText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                        <Button x:Name="DataEncryptionOffButton" Content="Turn off…" Click="OnDataEncryptionOff" AutomationProperties.Name="Turn off encrypting the data on this PC" />
+                        <Button x:Name="DataEncryptionButton" Click="OnDataEncryption" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <Border x:Name="AsksCard" Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8D7;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Ask for the passphrase when the app starts" />
+                        <TextBlock Text="Keeps out somebody who uses this PC while you are signed in to Windows." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ToggleSwitch x:Name="AsksSwitch" Grid.Column="2" VerticalAlignment="Center" OnContent="On" OffContent="Off" Toggled="OnAsksToggled" AutomationProperties.Name="Ask for the passphrase when the app starts" />
                 </Grid>
             </Border>
 
@@ -183,7 +215,7 @@
                         <TextBlock Text="Your name on bank statements" />
                         <TextBlock x:Name="OwnNameText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <TextBox x:Name="OwnNameBox" Grid.Column="2" Width="240" VerticalAlignment="Center" LostFocus="OnOwnNameChanged" AutomationProperties.Name="Your name on bank statements" />
+                    <TextBox x:Name="OwnNameBox" AcceptsReturn="True" MaxHeight="140" PlaceholderText="First and last name" Grid.Column="2" Width="240" VerticalAlignment="Center" LostFocus="OnOwnNameChanged" AutomationProperties.Name="Your name on bank statements" />
                 </Grid>
             </Border>
             <Border Style="{StaticResource SettingCardStyle}">
@@ -345,6 +377,5 @@
                 </Grid>
             </Border>
         </StackPanel>
-        </Grid>
     </ScrollViewer>
 </Page>

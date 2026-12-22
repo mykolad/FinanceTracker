@@ -306,7 +306,7 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     private void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         // The box says so a moment after the typing, when the page can have been left already.
-        if (IsLoaded)
+        if (this.IsStillShown())
             Soon();
     }
 
@@ -524,7 +524,7 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         ReviewButton.Visibility = Ui.Show(_hits.Any(h => h.Row.Added is null));
         // Finding it goes through every transaction, so once rather than for each row.
         var currency = Data.BaseCurrency;
-        Lines.ItemsSource = _hits.Select(h => new SearchLine(h, currency)).ToList();
+        Lines.SetItems(_hits.Select(h => new SearchLine(h, currency)).ToList());
     }
 
     private static bool IsWholeMonths(RowSearch search) => search is { Text: "", CategoryId: null, Tag: null, EventId: null, Account: null, AmountFrom: null, AmountTo: null, From: { Day: 1 }, To: { } to }

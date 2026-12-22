@@ -186,6 +186,18 @@ public static class SyncEncryption
         }
     }
 
+    /// <summary>A key, encrypted with one made from the passphrase. Takes a moment.</summary>
+    internal static (int Iterations, string Salt, string Nonce, string Wrapped) Wrap(string passphrase, byte[] key, byte[] about)
+    {
+        var (salt, nonce) = (RandomNumberGenerator.GetBytes(SaltSize), RandomNumberGenerator.GetBytes(NonceSize));
+        return (Iterations, Convert.ToBase64String(salt), Convert.ToBase64String(nonce), Convert.ToBase64String(Seal(FromPassphrase(passphrase, salt, Iterations), nonce, key, about)));
+    }
+
+    /// <exception cref="CryptographicException">The passphrase is another one, or something of it was changed.</exception>
+    internal static byte[] Unwrap(string passphrase, int iterations, string salt, string nonce, string wrapped, byte[] about) =>
+        iterations is < FewestIterations or > MostIterations ? throw new CryptographicException()
+            : Unseal(FromPassphrase(passphrase, Convert.FromBase64String(salt), iterations), Convert.FromBase64String(nonce), Convert.FromBase64String(wrapped), about);
+
     // What belongs to it without being secret. Changed, it doesn't open any more.
     private static byte[] About(string keyId, int number) => Encoding.UTF8.GetBytes($"offworld budget sync key|{keyId}|{number}");
     private static byte[] Content(string keyId, int number) => Encoding.UTF8.GetBytes($"offworld budget sync file|{keyId}|{number}");

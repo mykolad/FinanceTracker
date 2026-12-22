@@ -93,7 +93,7 @@ public sealed partial class FirstRunPage : Page
     private void OnBankSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         // The box says so a moment after the typing, when the page can have been left already.
-        if (!IsLoaded)
+        if (!this.IsStillShown())
             return;
         var text = sender.Text.Trim();
         var found = _banks.Where(b => b.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();
@@ -109,12 +109,14 @@ public sealed partial class FirstRunPage : Page
         NextButton.IsEnabled = true;
     }
 
+    private string _shownNames = "";
+
     // After the folder: another PC may already have answered this, and its answer comes first.
     private void FillSharing()
     {
         var data = AppServices.Workspace;
         if (OwnNameBox.Text == "")
-            OwnNameBox.Text = data.OwnName ?? "";
+            OwnNameBox.Text = _shownNames = string.Join("\r", data.OwnNames);
         if (_usual.Count > 0 && _filledFrom == Stored())
             return;
         // "No" said a moment ago, in this setup, leaves the categories still to be answered.
@@ -206,7 +208,9 @@ public sealed partial class FirstRunPage : Page
                     FillSharing();
                 break;
             case 2:
-                AppServices.Workspace.OwnName = OwnNameBox.Text;
+                AppServices.Workspace.ChangeOwnNames(Matching.OwnName.Lines(_shownNames), Matching.OwnName.Lines(OwnNameBox.Text));
+                // As they were stored: two ways to write one name become one.
+                OwnNameBox.Text = _shownNames = string.Join("\r", AppServices.Workspace.OwnNames);
                 SaveSharing();
                 break;
             case 3:
@@ -272,7 +276,7 @@ public sealed partial class FirstRunPage : Page
         else if (step.StartsWith("folder ", StringComparison.Ordinal))
             _folder = step[7..];
         else if (step.StartsWith("name ", StringComparison.Ordinal))
-            OwnNameBox.Text = step[5..];
+            OwnNameBox.Text = step[5..].Replace('|', '\r');
         else if (step == "next")
             OnNext(this, new RoutedEventArgs());
         else if (step == "back")

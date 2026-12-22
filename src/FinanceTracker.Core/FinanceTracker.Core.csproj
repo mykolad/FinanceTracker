@@ -11,7 +11,9 @@
 
   <ItemGroup>
     <PackageReference Include="ClosedXML" Version="0.104.2" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <!-- SQLite with encryption (MIT). Core, as the full package brings a SQLite of its own that has none. -->
+    <PackageReference Include="Microsoft.Data.Sqlite.Core" Version="10.0.15" />
+    <PackageReference Include="SQLite3MC.PCLRaw.bundle" Version="2.8.0" />
   </ItemGroup>
 
   <ItemGroup>

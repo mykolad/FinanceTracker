@@ -352,9 +352,9 @@ public sealed partial class RuleEditor : UserControl
 
     private async void OnAddName(object sender, RoutedEventArgs e)
     {
-        if (await RowDialogs.OwnNameAsync() is not { } name)
+        if (await RowDialogs.OwnNamesAsync() is not { } names)
             return;
-        AddConditionRow(RuleAnalysis.OwnNameCondition(name));
+        AddConditionRow(RuleAnalysis.OwnNameCondition(names));
         Edited();
     }
 
