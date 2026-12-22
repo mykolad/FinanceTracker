@@ -162,7 +162,9 @@ it names (`data-*.db`) is the data; without it, `data.db` is. Whichever way it i
 the note changes in one step, so a stop halfway leaves one that counts, and `Open` removes the other. An encrypted database without its note is an
 error, never an empty start. The key is random and the passphrase only opens it, so a new passphrase rewrites the note alone. Windows keeps the key too,
 unless the app is to ask at every start (`Kept` is null then). There is one passphrase for the data and the sync folder: whichever is entered
-for the folder opens the data from then on (`DataEncryptionDialogs.FollowAsync`). Nothing of the user's may be written to the app's folder outside the database, or it would be
+for the folder opens the data from then on (`DataEncryptionDialogs.FollowAsync`). The note says which of the
+folder's keys that was for (`SyncKey`), as the two can still come apart. `data.switch` is there only while the database is switched: without it, a readable
+database next to an encrypted one is an old copy that couldn't be removed, and never the data. Nothing of the user's may be written to the app's folder outside the database, or it would be
 readable there. Use `Microsoft.Data.Sqlite.Core` only: the full package brings a SQLite without encryption.
 
 **Changing the passphrase or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`). Somebody who forgot it

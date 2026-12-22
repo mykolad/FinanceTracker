@@ -91,6 +91,7 @@ internal static class EncryptionDialogs
         SealJob? Prepare(SyncSeal seal, SyncKey key, string folder, bool isAnyway) =>
             Sync.Path == folder && (confirmed is null || Sync.InUse == confirmed) ? Sync.PrepareEncrypting(seal, key, isAnyway) : null;
         var folder = Sync.Path;
+        string? syncKey;
         try
         {
             // What the folder holds now first, so that nothing another PC has just done is missed. What waits here goes out under the new key.
@@ -100,6 +101,7 @@ internal static class EncryptionDialogs
                 return;
             var number = Sync.NextNumber();
             var (seal, key) = await Task.Run(() => SyncEncryption.Create(passphrase, number));
+            syncKey = seal.Key;
             // Another folder was chosen meanwhile: the question wasn't about that one.
             if (Sync.Path != folder)
                 return;
@@ -125,7 +127,7 @@ internal static class EncryptionDialogs
             AppServices.Sync.IsReadOnly = false;
             AppServices.Sync.Soon();
         }
-        await DataEncryptionDialogs.FollowAsync(passphrase);
+        await DataEncryptionDialogs.FollowAsync(passphrase, syncKey);
         await AppServices.Sync.SyncNowAsync();
         // Something of the old kind came in with it, which goes out in a new file.
         if (Sync.IsSwitching && AppServices.Sync.Waiting is null)
@@ -198,7 +200,10 @@ internal static class EncryptionDialogs
         if (isOpen is null)
             await Ui.MessageAsync("The folder has changed", "The folder was encrypted anew while you typed, or another one was chosen. If it still needs a passphrase, enter it again.");
         if (isOpen == true)
+        {
+            await DataEncryptionDialogs.FollowAsync(box.Password, seal.Key);
             await AppServices.Sync.SyncNowAsync();
+        }
         return isOpen == true;
     }
 
@@ -251,7 +256,6 @@ internal static class EncryptionDialogs
         if (Sync.Locked != seal)
             return null;
         Sync.Unlock(seal, key);
-        await DataEncryptionDialogs.FollowAsync(passphrase);
         return true;
     }
 

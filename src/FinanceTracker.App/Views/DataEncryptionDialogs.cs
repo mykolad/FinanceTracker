@@ -19,12 +19,17 @@ internal static class DataEncryptionDialogs
     private static DataFile File => AppServices.DataFile;
     private static SyncFolder Sync => AppServices.Workspace.Sync;
 
+    private static SyncSeal? Seal => Sync.Locked is null ? Sync.InUse : null;
+
     /// <summary>The passphrase is the sync folder's, so it is changed there.</summary>
-    public static bool IsSyncs => Sync.InUse is not null && Sync.Locked is null;
+    public static bool IsSyncs => Seal is { } seal && File.Note?.SyncKey == seal.Key;
+
+    /// <summary>It was changed while another folder or none was in use, or the change couldn't be written.</summary>
+    public static bool IsAnother => File.IsEncrypted && Seal is not null && !IsSyncs;
 
     public static string Status() => !File.IsEncrypted ? "Off. Your Windows account protects the data, but a copy of the app's folder can be read."
         : (File.AsksAtStart ? "On. The app asks for the passphrase at every start." : "On. Windows keeps the key, so the app opens without asking. A copy of the data can't be read elsewhere.")
-            + (IsSyncs ? " The passphrase is that of the sync folder." : "")
+            + (IsSyncs ? " The passphrase is that of the sync folder." : IsAnother ? " It still has a passphrase of its own, and not that of the sync folder." : "")
             + (File.HasReadableCopy ? " The readable data from before is still there, as another program has it open. The app removes it at the next start." : "");
 
     public static async Task TurnOnAsync()
@@ -69,14 +74,14 @@ internal static class DataEncryptionDialogs
         if (seal is not null)
             EncryptionDialogs.Confirm(dialog, p => SyncEncryption.Open(seal, p) is not null, first, problem, "That isn't the passphrase of the sync folder.");
         if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
-            await EncryptAsync(first.Password, asks.IsChecked == true);
+            await EncryptAsync(first.Password, asks.IsChecked == true, seal?.Key);
     }
 
-    internal static async Task EncryptAsync(string passphrase, bool asks)
+    internal static async Task EncryptAsync(string passphrase, bool asks, string? syncKey = null)
     {
         var made = await Task.Run(() => DataFile.Create(passphrase));
         if (!File.IsEncrypted)
-            await DoAsync(() => File.Encrypt(made, asks));
+            await DoAsync(() => File.Encrypt(made, asks, syncKey));
     }
 
     public static async Task TurnOffAsync()
@@ -110,6 +115,11 @@ internal static class DataEncryptionDialogs
     {
         if (File.Note is not { } note)
             return;
+        if (IsAnother)
+        {
+            await UseSyncsAsync(Seal!);
+            return;
+        }
         var (current, first, second) = (EncryptionDialogs.Passphrase("Current passphrase"), EncryptionDialogs.Passphrase("New passphrase"), EncryptionDialogs.Passphrase("New passphrase again"));
         var problem = Problem();
         var dialog = Ui.Dialog("Change the passphrase", new StackPanel
@@ -135,16 +145,34 @@ internal static class DataEncryptionDialogs
         Check();
         EncryptionDialogs.Confirm(dialog, p => DataFile.Try(note, p) is not null, current, problem, "That isn't the current passphrase.", first, second);
         if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
-            await FollowAsync(first.Password);
+            await FollowAsync(first.Password, null);
     }
 
-    /// <summary>The passphrase was chosen or entered for the sync folder: it opens the data on this PC too, if that is encrypted.</summary>
-    internal static async Task FollowAsync(string passphrase)
+    private static async Task UseSyncsAsync(SyncSeal seal)
+    {
+        var box = EncryptionDialogs.Passphrase("Passphrase of the sync folder");
+        var problem = Problem();
+        var dialog = Ui.Dialog("Use the sync folder's passphrase?", new StackPanel
+        {
+            Spacing = 12, Width = 420,
+            Children = { Ui.Text("The data on this PC still opens with another passphrase. After this, one passphrase opens both."), Ui.Labelled("Passphrase of the sync folder", box), problem },
+        }, "Use it");
+        dialog.IsPrimaryButtonEnabled = false;
+        box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
+        EncryptionDialogs.Confirm(dialog, p => SyncEncryption.Open(seal, p) is not null, box, problem, "That isn't the passphrase of the sync folder.");
+        if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
+            await FollowAsync(box.Password, seal.Key);
+    }
+
+    /// <summary>The passphrase was chosen or entered for the sync folder: it opens the data on this PC too, if that is encrypted.
+    /// Not while a dialog is open, as it can have something to say.</summary>
+    /// <param name="syncKey">The folder's key, or null when it was chosen for the data alone.</param>
+    internal static async Task FollowAsync(string passphrase, string? syncKey)
     {
         if (!File.IsEncrypted)
             return;
         var note = await Task.Run(() => File.WithPassphrase(passphrase));
-        await DoAsync(() => File.Use(note), "The data on this PC still has its old passphrase");
+        await DoAsync(() => File.Use(note, syncKey), "The data on this PC still has its old passphrase");
     }
 
     private static string Forgotten => File.AsksAtStart

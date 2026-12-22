@@ -155,6 +155,7 @@ public sealed class DataFileTests : IDisposable
         File.WriteAllBytes(Path.Combine(_folder, "data-0011aabb.db"), new byte[5000]);
         File.WriteAllText(Path.Combine(_folder, "data-0011aabb.db-wal"), "x");
         File.WriteAllText(Path.Combine(_folder, DataFile.NoteFile + ".tmp"), "{");
+        File.WriteAllText(Path.Combine(_folder, "data.switch"), "");
         using (var store = Files().Open())
             Assert.Single(store.Ids("tx"));
         Assert.DoesNotContain(Names, n => n.StartsWith("data-", StringComparison.Ordinal));
@@ -212,6 +213,68 @@ public sealed class DataFileTests : IDisposable
         File.WriteAllText(note, text);
         using var opened = Files().Open();
         Assert.Equal(50, opened.Ids("tx").Count());
+    }
+
+    [Fact]
+    public void An_old_readable_copy_does_not_count_when_the_note_goes_missing()
+    {
+        using (var store = Files().Open())
+            Put(store, "r0");
+        var (old, note) = (File.ReadAllBytes(Path.Combine(_folder, DataFile.Readable)), Path.Combine(_folder, DataFile.NoteFile));
+        var files = Files();
+        using (var store = files.Open())
+        {
+            files.Encrypt(DataFile.Create(Passphrase), asks: false);
+            Put(store, "r1");
+        }
+        File.WriteAllBytes(Path.Combine(_folder, DataFile.Readable), old);
+        File.Move(note, note + ".away");
+        Assert.Throws<DataNoteException>(() => Files());
+        Assert.Contains(Names, n => n.StartsWith("data-", StringComparison.Ordinal));
+        File.Move(note + ".away", note);
+        using var again = Files().Open();
+        Assert.Equal(2, again.Ids("tx").Count());
+    }
+
+    [Fact]
+    public void What_is_left_next_to_the_readable_one_is_still_a_readable_copy()
+    {
+        var (files, store) = Encrypted();
+        using var _ = store;
+        Assert.False(files.HasReadableCopy);
+        File.WriteAllText(Path.Combine(_folder, DataFile.Readable + "-wal"), "x");
+        Assert.True(files.HasReadableCopy);
+    }
+
+    [Fact]
+    public void A_note_that_could_not_be_written_leaves_no_key()
+    {
+        var (files, store) = Encrypted(asks: true);
+        using var _ = store;
+        var (note, draft) = (Path.Combine(_folder, DataFile.NoteFile), Path.Combine(_folder, DataFile.NoteFile + ".tmp"));
+        using (File.Open(note, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            // Only Windows refuses to replace a file that is open.
+            if (OperatingSystem.IsWindows())
+                Assert.ThrowsAny<Exception>(() => files.SetAsks(false));
+        }
+        Assert.False(File.Exists(draft));
+        File.WriteAllText(draft, "stopped halfway");
+        Files();
+        Assert.False(File.Exists(draft));
+    }
+
+    [Fact]
+    public void It_is_known_whether_the_passphrase_is_the_sync_folders()
+    {
+        var files = Files();
+        using var store = files.Open();
+        files.Encrypt(DataFile.Create(Passphrase), asks: false, "key-a");
+        Assert.Equal("key-a", Files().Note!.SyncKey);
+        files.SetAsks(true);
+        Assert.Equal("key-a", files.Note!.SyncKey);
+        files.Use(files.WithPassphrase("chosen while disconnected"));
+        Assert.Null(Files().Note!.SyncKey);
     }
 
     [Fact]
