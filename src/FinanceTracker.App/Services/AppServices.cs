@@ -18,6 +18,9 @@ internal static class AppServices
         Environment.GetEnvironmentVariable("FINANCETRACKER_DATA_FOLDER") is { Length: > 0 } folder ? folder
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name))).FullName;
 
+    /// <summary>What is of one data folder only, such as the running app, goes by this.</summary>
+    public static string FolderKey { get; } = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(DataFolder.ToUpperInvariant())))[..16];
+
     // Opened on first use, not with this class: a second launch reads DataFolder to find the running
     // app, and must not touch its database.
     private static readonly Lazy<DataFile> OpenDataFile = new(() => new DataFile(DataFolder)
@@ -255,12 +258,16 @@ internal sealed class SyncService
     public void Finish()
     {
         _hasFinished = true;
-        if (_isRunning || AppServices.Workspace.Sync.Prepare() is not { } job)
+        if (_isRunning)
             return;
-        job.IsReadOnly = IsReadOnly;
-        // Not for long: whatever doesn't make it goes out at the next start.
-        if (Task.Run(job.Run).Wait(TimeSpan.FromSeconds(3)))
-            AppServices.Workspace.FinishSync(job);
+        // Not for long: whatever doesn't make it goes out at the next start. A receipt can take more than one file.
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        while (TimeSpan.FromSeconds(3) - time.Elapsed is var left && left > TimeSpan.Zero && AppServices.Workspace.Sync.Prepare() is { } job)
+        {
+            job.IsReadOnly = IsReadOnly;
+            if (!Task.Run(job.Run).Wait(left) || !AppServices.Workspace.FinishSync(job).IsMore)
+                return;
+        }
     }
 
     /// <summary>OneDrive\Apps\Offworld Budget, or null when OneDrive isn't set up on this PC.</summary>

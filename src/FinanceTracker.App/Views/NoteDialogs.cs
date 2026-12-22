@@ -133,7 +133,8 @@ internal static class NoteDialogs
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
         var text = note.Text.ReplaceLineEndings("\n").Trim();
-        var step = data.SetNoteAndFiles(row.Id, text, fresh, removed, DateOnly.FromDateTime(DateTime.Today));
+        // One from another PC meanwhile stays, unless the user changed the note here.
+        var step = data.SetNoteAndFiles(row.Id, text == stored ? data.NoteOf(row.Id) : text, fresh, removed, DateOnly.FromDateTime(DateTime.Today));
         if (step.IsEmpty)
             return null;
         var did = new[]
@@ -154,16 +155,16 @@ internal static class NoteDialogs
 /// </summary>
 internal static class FileCopies
 {
-    // In the Store version the app's own folder for this, as other programs don't see what it writes to the usual one.
+    // One for each data folder, as each can have the app open. In the Store version the app's own folder for this, as other programs don't see what it writes to the usual one.
     private static readonly Lazy<string> Folder = new(() =>
     {
         try
         {
-            return Path.Combine(Windows.Storage.ApplicationData.Current.TemporaryFolder.Path, "Files");
+            return Path.Combine(Windows.Storage.ApplicationData.Current.TemporaryFolder.Path, "Files", AppServices.FolderKey);
         }
         catch (InvalidOperationException)
         {
-            return Path.Combine(Path.GetTempPath(), AppServices.Name, "Files");
+            return Path.Combine(Path.GetTempPath(), AppServices.Name, "Files", AppServices.FolderKey);
         }
     });
 
