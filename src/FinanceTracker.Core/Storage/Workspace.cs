@@ -664,7 +664,8 @@ public sealed partial class Workspace : IDisposable
         writes.AddRange(LeftOutToKeep(writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet()));
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
         // it only arrives later. Not where the change made something new, as half of that could come back.
-        bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id)) && step.Previous.Any(p => p.Entry == entry);
+        var ofStep = step.Previous.Select(p => p.Entry).ToHashSet();
+        bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id)) && ofStep.Contains(entry);
         var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(e => IsBehind(e) || IsFromThen(e))).ToHashSet(), isUndo: true);
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
         {
