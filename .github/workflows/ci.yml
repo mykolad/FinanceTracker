@@ -63,7 +63,10 @@ jobs:
         run: |
           dotnet build src/FinanceTracker.App
           tests/ClickTest/crash-details.ps1 -Start
-          tests/ClickTest/run.ps1 -Seconds 120
+          $env:FINANCETRACKER_DATA_FOLDER = "$env:RUNNER_TEMP\try"; mkdir $env:FINANCETRACKER_DATA_FOLDER | Out-Null
+          $env:FINANCETRACKER_CAPTURE = 'wait 3000;finish;go review;crash'
+          $app = Start-Process (Get-ChildItem src/FinanceTracker.App/bin/Debug -Recurse -Filter FinanceTracker.App.exe)[0].FullName -PassThru; $null = $app.Handle
+          $app.WaitForExit(60000); 'exit 0x{0:X8}' -f $app.ExitCode; exit 1
 
       - name: Say where it crashed
         if: failure()
