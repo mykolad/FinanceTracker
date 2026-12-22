@@ -370,7 +370,8 @@ After a crash `CrashWatcher`, a second process, opens the app again.
 interface apart first, .NET crashes if it happens to clean up a control after that. So nothing can run after the window's `Closed`.
 
 **The click test** (`ClickTest`, `tests/ClickTest/run.ps1`) uses the real app at random with invented statements, in CI and on
-a PC. A run it fails says which seed and what was clicked last. Whatever opens something outside the app, such as a file
+a PC. A run it fails says which seed and what was clicked last. When the app crashed on GitHub, the step after it
+prints the code of every thread at that moment (`crash-details.ps1`, never for a PC, where a memory dump holds real payments). Whatever opens something outside the app, such as a file
 dialog, has to answer by itself while it runs (`ClickTest.IsRunning`), or the test stops there.
 
 Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
