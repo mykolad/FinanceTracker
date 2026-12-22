@@ -315,6 +315,19 @@ public class CurrencyTests
         Assert.DoesNotContain(rows, t => t.Transfer == "" && t.Currency != "EUR" && t.Amount != 0);
     }
 
+    [Fact]
+    public void One_without_a_rate_keeps_the_banks_amount_and_counts_nothing_as_your_share()
+    {
+        using var w = With(On(9, -24m, "ORCHARD", "PLN"));
+        w.SharesCosts = true;
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetCategoryAndTag(["r5"], TestWorkspace.Supermarket, Tags.Shared);
+        w.UseRates(Rates("Date,USD,\n2026-01-09,1.2,"));
+        var row = MonthExport.ToTransactions(w.RowsAs(true), w.Tree, w.Events, w.Sharing, w.BaseCurrency).Single(t => t.Description == "ORCHARD");
+        // The report works the share out from the whole amount.
+        Assert.Equal((0m, 0m, -24m, "1/2"), (row.Amount, row.WholeAmount, row.OriginalAmount, row.Ratio));
+    }
+
     [Theory]
     [InlineData(-4.05, -3.38)]
     [InlineData(4.05, 3.38)]

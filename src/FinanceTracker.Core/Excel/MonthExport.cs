@@ -69,7 +69,7 @@ public static class MonthExport
                 Counterparty = row.Tx.Counterparty,
                 Amount = hasNoRate ? 0 : part.Amount,
                 Currency = part.Currency,
-                OriginalAmount = hasNoRate ? part.Amount : part.Converted is null ? null : part.Original,
+                OriginalAmount = hasNoRate || part.Converted is not null ? part.Original : null,
                 OriginalCurrency = part.Converted is null && !hasNoRate ? "" : row.Tx.Currency,
                 Category = leaf is null ? Categorizer.UncategorizedCategory : tree.Find(leaf.ParentId)!.Name,
                 Subcategory = leaf?.Name ?? Categorizer.UncategorizedSubcategory,
@@ -80,7 +80,7 @@ public static class MonthExport
                 Event = events?.Find(part.EventId)?.Name ?? "",
                 Ratio = sharing?.Find(part.KindId)?.On(row.Tx.Date).Mine.ToString() ?? "",
                 RatioIfShared = RatioIfShared(part, tree, events, sharing),
-                WholeAmount = part.KindId is null ? null : part.Whole,
+                WholeAmount = part.KindId is null ? null : hasNoRate ? 0 : part.Whole,
             };
         })).ToList();
     }
