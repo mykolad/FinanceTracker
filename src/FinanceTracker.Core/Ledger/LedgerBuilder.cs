@@ -95,8 +95,9 @@ public static class LedgerBuilder
     private static void ApplyPastChoices(List<LedgerRow> rows, LedgerInput input,
         Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule)
     {
-        static RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
-            ? new RuleChoice(new PastChoice(row.CategoryId, row.Tag, [], 0), row.RuleId, row.RuleChangedAt) : null;
+        var learned = input.Rules.Where(r => r.Learned).Select(r => r.Id).ToHashSet();
+        RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
+            ? new RuleChoice(new PastChoice(row.CategoryId, row.Tag, [], 0), row.RuleId, row.RuleChangedAt) { IsLearned = learned.Contains(row.RuleId) } : null;
 
         var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tagRule);
         for (var i = 0; i < rows.Count; i++)

@@ -268,6 +268,11 @@ investing have no tag: `MonthSummary.Spending` stays that of everything, and
 **A rule that files payments goes by the words, not by the bank**, so the templates and built-in rules name none. Something more
 specific goes above it instead, as a car loan does above the home loan. Only the parsers, and what depends on a bank's format, know banks.
 
+**Where a merchant goes different ways, the very same amount goes the way it went in an earlier month** (`Habits.SameEveryMonth`), after
+being filed once: one insurer can have the car and the home. Only for an amount that comes once a month at most, and never against a rule
+the user wrote. A new amount between two known ones that are close waits for review. The template's insurance rules need a word that says what
+is insured, as an insurer's name doesn't.
+
 **No default group under Spending should normally take more than about 30% of it**, so that the shares in Summary say something. That is why
 "Home loan & rent", "Utilities" and "Home" are three. It is a guide for the defaults only: the app shows each group's share and judges nothing.
 

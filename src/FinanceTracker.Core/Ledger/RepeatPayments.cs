@@ -193,13 +193,13 @@ public sealed class RepeatPayments
         CategoryTree.SeedId("Spending", "Transport", "Fuel"), CategoryTree.SeedId("Spending", "Transport", "Parking"), CategoryTree.SeedId("Spending", "Transport", "Public transport")];
 
     private static readonly HashSet<string> Bills = [CategoryTree.SeedId("Spending", "Home loan & rent"), CategoryTree.SeedId("Spending", "Utilities"), CategoryTree.SeedId("Spending", "Home", "Security"), CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Taxes"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Transport", "Car lease"),
-        .. new[] { "Insurance", "Loan principal", "Loan interest" }.Select(c => CategoryTree.SeedId("Spending", "Financial", c))];
+        .. new[] { "Insurance", "Loan principal", "Loan interest" }.Select(c => CategoryTree.SeedId("Spending", "Financial", c)), CategoryTree.SeedId("Spending", "Home", "Home insurance")];
 
     // What isn't cancelled with a click. Anything else is a subscription, also what isn't sorted yet.
     private static readonly HashSet<string> Commitments = [.. new[] { "Home loan & rent", "Utilities", "Home", "Transport", "Financial", "Taxes", "Kids", "Private debt" }.Select(c => CategoryTree.SeedId("Spending", c))];
 
     // Paid once a year often enough to ask after the first time.
-    private static readonly HashSet<string> Yearly = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Financial", "Insurance"),
+    private static readonly HashSet<string> Yearly = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Financial", "Insurance"), CategoryTree.SeedId("Spending", "Home", "Home insurance"),
         CategoryTree.SeedId("Spending", "Taxes", "Property tax"), CategoryTree.SeedId("Spending", "Taxes", "Road tax")];
 
     private readonly CategoryTree _tree;

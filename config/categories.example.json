@@ -27,7 +27,7 @@
     "Spending": {
       "Home loan & rent": [ "Home loan", "Rent" ],
       "Utilities": [ "Electricity", "Heating", "Gas", "Water", "Waste", "Internet & TV" ],
-      "Home": [ "Maintenance", "Security", "Furniture & DIY", "Garden" ],
+      "Home": [ "Maintenance", "Security", "Furniture & DIY", "Garden", "Home insurance" ],
       "Transport": [ "Fuel", "Parking", "Car lease", "Car insurance", "Car maintenance", "Public transport" ],
       "Groceries": [ "Supermarket", "Convenience" ],
       "Eating out": [ "Restaurant", "Canteen", "Takeaway" ],

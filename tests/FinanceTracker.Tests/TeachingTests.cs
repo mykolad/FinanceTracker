@@ -147,6 +147,44 @@ public class TeachingTests
         Assert.Equal((Fuel, Fuel, null), (w.Rules.Single(r => r.Learned).CategoryId, w.Row(0).CategoryId, w.Tree.Leaf(id)));
     }
 
+    [Fact]
+    public void One_insurer_for_the_car_and_the_home_is_told_apart_by_the_amount_after_filing_each_once()
+    {
+        var car = CategoryTree.SeedId("Spending", "Transport", "Car insurance");
+        var home = CategoryTree.SeedId("Spending", "Home", "Home insurance");
+        using var w = TestWorkspace.With(On(1, 6, -31.62m, "QUIBBLE"), On(1, 14, -21.89m, "Quibble"), On(1, 22, -28.91m, "Quibble"));
+        foreach (var (id, category) in new[] { ("r0", car), ("r1", home), ("r2", home) })
+            Assert.Null(w.Remember(id, w.SetCategory([id], category, onlyThese: true)).RuleId);
+        ImportLater(w, On(2, 6, -31.62m, "QUIBBLE"), On(2, 14, -21.89m, "Quibble"), On(2, 22, -28.91m, "Quibble"), On(2, 25, -30.10m, "Quibble"));
+        var later = w.Rows.Where(r => r.Id.StartsWith("later")).OrderBy(r => r.Id).ToList();
+        Assert.Equal([car, home, home], later.Take(3).Select(r => r.CategoryId));
+        Assert.All(later.Take(3), r => Assert.False(r.NeedsReview));
+        Assert.True(later[3].NeedsReview);
+    }
+
+    [Fact]
+    public void A_new_price_close_to_both_waits_however_often_each_was_filed()
+    {
+        var home = CategoryTree.SeedId("Spending", "Home", "Home insurance");
+        var car = CategoryTree.SeedId("Spending", "Transport", "Car insurance");
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 5).SelectMany(m => new[] { On(m, 6, -31.62m, "QUIBBLE"), On(m, 22, -28.91m, "QUIBBLE") }), On(6, 6, -30.10m, "QUIBBLE"), On(6, 22, -28.91m, "QUIBBLE")]);
+        w.SetCategory(["r0", "r2", "r4", "r6", "r8"], car);
+        w.SetCategory(["r1", "r3", "r5", "r7", "r9"], home);
+        Assert.Equal((true, false, home), (w.Row(10).NeedsReview, w.Row(11).NeedsReview, w.Row(11).CategoryId));
+    }
+
+    [Fact]
+    public void The_same_amount_goes_against_a_learned_rule_once_the_user_did_but_not_when_it_comes_all_the_time()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -21.89m, "QUIBBLE"), On(2, 1, -21.89m, "QUIBBLE"), On(2, 5, -40m, "QUIBBLE"), On(1, 3, -4m, "ZORBLE"), On(1, 4, -60m, "ZORBLE"), On(2, 3, -4m, "ZORBLE"), On(2, 4, -4m, "ZORBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, 1) with { Learned = true }]);
+        w.SetCategory(["r0"], Takeaway, onlyThese: true);
+        Assert.Equal([Takeaway, Fuel], Rows(w, 1, 2).Select(r => r.CategoryId));
+        w.SetCategory(["r3"], Takeaway, onlyThese: true);
+        w.SetCategory(["r4"], Fuel, onlyThese: true);
+        Assert.All(Rows(w, 5, 6), r => Assert.True(r.NeedsReview));
+    }
+
     [Theory]
     [InlineData("investments/investments/securities")]
     [InlineData("transfers/transfer/between own accounts")]
