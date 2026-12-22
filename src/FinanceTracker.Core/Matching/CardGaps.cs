@@ -30,5 +30,12 @@ internal sealed class CardGaps
     /// <param name="reference">Empty when it has none that tells it from others. Then it stays missing.</param>
     public static string Line(YearMonth? month, string reference) => $"{month}|{reference}";
 
+    /// <summary>The same lines for a place where the rows aren't at hand to tell which months the statement had.</summary>
+    public static List<string> WithMonths(IReadOnlyCollection<Transaction> file)
+    {
+        var cards = file.Where(t => t.IsCard).ToList();
+        return cards.SelectMany(t => t.Unread.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l[0] == '|' ? YearMonth.Of(t.Date) + l : l)).Distinct().Order(StringComparer.Ordinal).ToList();
+    }
+
     public bool Contains(YearMonth month) => _months.Contains(month);
 }

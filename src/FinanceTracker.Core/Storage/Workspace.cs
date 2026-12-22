@@ -117,7 +117,7 @@ public sealed partial class Workspace : IDisposable
     public IReadOnlyDictionary<string, CsvFormat> Formats => _formats;
 
     public LedgerInput Input => _input ??= new LedgerInput(
-        Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
+        WithGaps(Shown()).OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
         Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames };
 
     /// <summary>Every transaction, newest first.</summary>
@@ -284,6 +284,16 @@ public sealed partial class Workspace : IDisposable
     {
         var covered = Pairs.Select(p => p.Brief.Id).ToHashSet();
         return _transactions.Values.Where(t => !covered.Contains(t.Id));
+    }
+
+    // What the imports say is missing goes with one of the card's rows. It counts for all of them.
+    private IEnumerable<Transaction> WithGaps(IEnumerable<Transaction> shown)
+    {
+        var unread = string.Join('\n', _imports.Values.SelectMany(i => i.Unread ?? []));
+        var transactions = shown.ToList();
+        if (unread != "" && transactions.FindIndex(t => t.IsCard) is >= 0 and var at)
+            transactions[at] = transactions[at].WithUnread(unread);
+        return transactions;
     }
 
     // What the user said about either of the two counts for the one shown.

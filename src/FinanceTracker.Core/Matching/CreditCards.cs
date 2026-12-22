@@ -43,7 +43,8 @@ public static partial class CreditCards
             bool CanBeSome(IEnumerable<Transaction> others) => some is null || Sums(others.Select(p => -p.Amount)) is not { } sums || sums.Keys.Any(some.ContainsKey);
             // Not when others under one agreement can be for that card too: several that are its total together, or some that are what it and more cards add up to.
             // Nor when it can be for other cards: what several of them add up to, or a part of what some do with others under its agreement.
-            bool IsOneCard(Transaction p) => cards.Count(c => c.Total == -p.Amount) is > 0 and var count && payments.Count(o => o.Amount == p.Amount) <= count
+            // Nor where a card got more back than was paid with it: that can have lowered what another one's repayment was, and nothing says whose.
+            bool IsOneCard(Transaction p) => cards.All(c => c.Total >= 0) && cards.Count(c => c.Total == -p.Amount) is > 0 and var count && payments.Count(o => o.Amount == p.Amount) <= count
                 && Sums(cards.Except(cards.Where(c => c.Total == -p.Amount).Take(1)).Select(c => c.Total).Where(t => t != 0)) is { } rest && rest.GetValueOrDefault(-p.Amount) < 2
                 && agreements.All(a => Sums(a.Where(o => o != p).Select(o => -o.Amount)) is { } others && others.GetValueOrDefault(-p.Amount) < 2
                     && !rest.Keys.Any(s => others.ContainsKey(s - p.Amount) || (a.Contains(p) && others.ContainsKey(s + p.Amount))));
@@ -86,9 +87,11 @@ public static partial class CreditCards
     {
         var found = new List<(Transaction Card, Transaction Arrived)>();
         var gaps = new CardGaps(transactions);
+        var accounts = transactions.Where(t => t.IsCard).Select(t => t.Account).ToHashSet();
+        // What names a card without a statement here can't have left any of those that have one.
         foreach (var equal in transactions.Where(t => t.Amount < 0
                      ? IsForRevolut(t)
-                     : IsArrived(t)).GroupBy(t => (Math.Abs(t.Amount), t.Currency)))
+                     : IsArrived(t) && accounts.Any(a => CanBeFrom(t, a))).GroupBy(t => (Math.Abs(t.Amount), t.Currency)))
         {
             var near = new List<Transaction>();
             foreach (var tx in equal.OrderBy(t => t.Date))
@@ -99,14 +102,18 @@ public static partial class CreditCards
             }
             Take(near);
         }
-        return found;
+        // A phone's number for a card isn't the card's own, but always of the same one. Where it would be of several, a single payment
+        // can be somebody else's top-up of the same amount.
+        var phones = found.Where(p => NumberOnPhone(p.Arrived) != "").GroupBy(p => NumberOnPhone(p.Arrived)).Where(g => g.Select(p => p.Card.Account).Distinct().Count() > 1);
+        var unclear = phones.SelectMany(g => g.GroupBy(p => p.Card.Account).Where(c => c.Count() == 1).SelectMany(c => c)).ToHashSet();
+        return found.Where(p => !unclear.Contains(p)).ToList();
 
         void Take(List<Transaction> near)
         {
             // In the order of their dates: the nearest one first could leave the last two too far apart.
             var pairs = near.Where(t => t.Amount < 0).Zip(near.Where(t => t.Amount > 0)).ToList();
             // Nor where a statement had gaps: the row it lacks could be one of these.
-            if (pairs.Count * 2 == near.Count && !near.Any(t => t.IsDoubtful || (t.IsCard && gaps.Contains(YearMonth.Of(t.Date))) || canBe?.Invoke(t) == false) && pairs.All(p => IsNextDay(p.First, p.Second)))
+            if (pairs.Count * 2 == near.Count && !near.Any(t => t.IsDoubtful || (t.IsCard && gaps.Contains(YearMonth.Of(t.Date))) || canBe?.Invoke(t) == false) && pairs.All(p => IsNextDay(p.First, p.Second) && CanBeFrom(p.Second, p.First.Account)))
                 found.AddRange(pairs);
             near.Clear();
         }
@@ -117,11 +124,17 @@ public static partial class CreditCards
 
     private static bool IsForRevolut(Transaction tx) => tx is { IsCard: true, Amount: < 0 } && RevolutOnCard().IsMatch(tx.Counterparty);
 
+    /// <summary>Whether what came in can be from that card: Revolut names the end of its number, except when it was paid with a phone.</summary>
+    private static bool CanBeFrom(Transaction arrived, string account) =>
+        CardTopUp().Match(arrived.Description) is var match && (match.Groups["phone"].Success || !match.Groups["end"].Success || account.EndsWith(match.Groups["end"].Value, StringComparison.Ordinal));
+
+    private static string NumberOnPhone(Transaction arrived) => CardTopUp().Match(arrived.Description) is { Success: true } match && match.Groups["phone"].Success ? match.Value : "";
+
     private static bool IsNextDay(Transaction a, Transaction b) => Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= 1;
 
     /// <summary>Whether the two could be one top-up. That is enough to ask, and not to file them.</summary>
     internal static bool CanBeTopUp(Transaction card, Transaction arrived) =>
-        IsForRevolut(card) && IsArrived(arrived) && card.Amount == -arrived.Amount && card.Currency == arrived.Currency && IsNextDay(card, arrived);
+        IsForRevolut(card) && IsArrived(arrived) && card.Amount == -arrived.Amount && card.Currency == arrived.Currency && IsNextDay(card, arrived) && CanBeFrom(arrived, card.Account);
 
     private static bool IsRepayment(Transaction tx) =>
         tx is { Bank: SebCsvParser.Name, IsCard: false, Amount: < 0 } && Principal().IsMatch(tx.Description);
@@ -138,7 +151,7 @@ public static partial class CreditCards
     [GeneratedRegex(@"^Revolut\*+\d{4}", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex RevolutOnCard();
 
-    // "Apple Pay top-up by *1234"
-    [GeneratedRegex(@"\btop-up by \*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // "Apple Pay top-up by *1234", or "Top-up by *1234" with the card itself.
+    [GeneratedRegex(@"(?<phone>\bPay )?\btop-up by \*(?<end>\d{4}\b)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CardTopUp();
 }

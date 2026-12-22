@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using FinanceTracker.Matching;
 using FinanceTracker.Models;
 using FinanceTracker.Parsing;
 using FinanceTracker.Storage;
@@ -12,7 +13,14 @@ public sealed record AcceptedDifference(string Account, string Currency, decimal
 
 /// <summary>One imported file, kept for the Summary's sanity checks.</summary>
 public sealed record ImportRecord(string Id, string FileName, string Bank, string ImportedAt, string From, string To,
-    int Rows, int NewRows, int SkippedRows, List<AcceptedDifference> Differences);
+    int Rows, int NewRows, int SkippedRows, List<AcceptedDifference> Differences)
+{
+    /// <summary>
+    /// The card payments that couldn't be read in it (<see cref="CardGaps"/>). Also here, and not only with its rows: two PCs can each
+    /// have imported another file with the same rows, and of a row only what one of them wrote is kept.
+    /// </summary>
+    public List<string>? Unread { get; init; }
+}
 
 public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, NeedsAccount, Unrecognised, Unreadable, Repeated }
 
@@ -224,7 +232,10 @@ public sealed class StatementImporter(Workspace workspace)
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
             file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
-            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList());
+            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList())
+        {
+            Unread = CardGaps.WithMonths(file.Rows) is { Count: > 0 } unread ? unread : null,
+        };
         // The balance is what tells a row from others. When this file's own balances add up, one worked out since
         // the row first came in is added to it, and one that was wrong is replaced.
         var completed = file.Rows.Where(r => r is { BalanceAfter: not null, IsDoubtful: false } && workspace.Transaction(r.Id) is { } known

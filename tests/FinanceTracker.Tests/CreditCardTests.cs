@@ -526,6 +526,69 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void A_top_up_that_names_another_card_is_not_from_this_one()
+    {
+        var card = Card.Where(t => t.Counterparty == "Revolut**0000*").Take(1).ToList();
+        var end = card[0].Account[^4..];
+        Assert.Single(CreditCards.TopUps([.. card, TopUp(12, $"Top-up by *{end}")]));
+        Assert.Empty(CreditCards.TopUps([.. card, TopUp(12, "Top-up by *9999")]));
+        Assert.False(CreditCards.CanBeTopUp(card[0], TopUp(12, "Top-up by *9999")));
+        // It isn't one of those that this payment could be either.
+        Assert.Single(CreditCards.TopUps([.. card, TopUp(12), TopUp(12, "Top-up by *9999")]));
+    }
+
+    [Fact]
+    public void A_phones_number_for_a_card_is_of_one_card()
+    {
+        Transaction Out(int day, decimal amount, string account) => Tx(-amount, counterparty: "Revolut**0000*", account: account, date: new DateOnly(2026, 1, day));
+        Transaction[] rows = [Out(2, 10m, "SEB card …000001"), TopUp(2, amount: 10m), Out(8, 20m, "SEB card …000001"), TopUp(8, amount: 20m), Out(15, 30m, "SEB card …000002"), TopUp(15, amount: 30m)];
+        Assert.Equal([10m, 20m], CreditCards.TopUps(rows).Select(p => p.Arrived.Amount).Order());
+        Assert.Equal(3, CreditCards.TopUps([.. rows[..5], TopUp(15, "Google Pay top-up by *1111", 30m)]).Count);
+        Assert.Empty(CreditCards.TopUps([.. rows[2..]]));
+    }
+
+    [Fact]
+    public void Money_back_on_one_card_leaves_the_repayment_of_another_open()
+    {
+        Transaction On(string account, decimal amount) => Tx(amount, "QUIBBLE", account: account, date: new DateOnly(2026, 1, 10));
+        bool IsProven(params Transaction[] cards) => Assert.Single(CreditCards.Repayments([.. cards, Repayment(50m)])).IsProven;
+        Assert.True(IsProven(On("SEB card …000001", -50m), On("SEB card …000002", -80m)));
+        Assert.False(IsProven(On("SEB card …000001", -50m), On("SEB card …000002", 80m)));
+        // Both together are what was repaid.
+        Assert.True(IsProven(On("SEB card …000001", -130m), On("SEB card …000002", 80m)));
+    }
+
+    [Fact]
+    public void What_two_PCs_could_not_read_is_missing_on_both()
+    {
+        var folder = Directory.CreateTempSubdirectory("card").FullName;
+        try
+        {
+            var lines = File.ReadLines(Fixture("seb-card-sample.csv")).Where(l => l != "").ToList();
+            string Without(string name, int row)
+            {
+                var path = Path.Combine(folder, name);
+                File.WriteAllLines(path, lines.Where((_, i) => i is not (3 or 4) || i == row).Select((l, i) => i == 3 ? l.Replace("50,00;", "?;") : l));
+                return path;
+            }
+            var (first, second) = (Without("a.csv", 3), Without("b.csv", 4));
+            using var other = new Workspace(new StateStore(":memory:"));
+            new StatementImporter(_workspace).Import(first);
+            new StatementImporter(other).Import(second);
+            // The rows are the same, so of those only what the second one wrote is left.
+            var rows = other.Rows.Select(r => other.Transaction(r.Id)!).ToList();
+            _workspace.AddImport(other.Imports.Single(), rows);
+            Assert.Equal(4, _workspace.Rows.Count);
+            var missing = _workspace.Rows.Select(r => r.Tx).Where(t => t.Unread != "").SelectMany(t => t.Unread.Split('\n')).Distinct();
+            Assert.Equal(["2026-01|9000000003", "2026-01|9000000004"], missing.Order());
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Only_a_card_payment_to_Revolut_can_be_the_other_side_of_a_filed_top_up()
     {
         var shop = Tx(-50m, "SHOP", account: "SEB …0002", date: new DateOnly(2026, 1, 12));
