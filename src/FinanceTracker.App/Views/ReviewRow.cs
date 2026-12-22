@@ -175,7 +175,7 @@ public sealed partial class ReviewRow : ObservableObject
     {
         var counterparty = Row.Tx.Counterparty == Row.Tx.Description ? Row.Tx.BankCategory : Row.Tx.Counterparty;
         var joint = AppServices.Workspace.Sharing.IsJoint(Row.Tx) ? "joint account" : "";
-        return string.Join(" · ", new[] { counterparty, isNarrow ? Account : "", joint }.Where(t => t != ""));
+        return string.Join(" · ", new[] { counterparty, isNarrow ? Account : "", joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
     }
 
     // -------------------------------------------------------------------- events

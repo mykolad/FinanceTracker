@@ -134,6 +134,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             _shown.Clear();
             return;
         }
+        EmptyBar.Close();
 
         var needReview = rows.Count(r => r.NeedsReview);
         Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}";
@@ -371,6 +372,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         foreach (var row in _shown.Where(r => r.InfoText != ""))
             row.ClearInfo();
         BulkBar.Close();
+        EmptyBar.Close();
         Refresh();
         if (_shown.Count > 0)
             List.ScrollIntoView(_shown[0]);
@@ -664,7 +666,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Refresh();
     }
 
-    private void TellAbove(string text, UndoStep undo, (string, Action)? next = null) => BulkBar.Say(text, undo, next);
+    private void TellAbove(string text, UndoStep undo, (string, Action)? next = null) => (RowsInView().Count == 0 ? EmptyBar : BulkBar).Say(text, undo, next);
 
     // -------------------------------------------------------------------- events
 
@@ -926,8 +928,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (row.Row.IsPayingBack)
         {
             Add("Not paying back", OwesText.Glyph, () => TellPayBack(OwesText.NotPayBack(row.Row)));
-            Add("Show the bank's own line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
-            Add("Leave out", LeftOutDialog.Glyph, () => LeaveOut([row.Row]));
+            AddOrigin();
+            // One typed in can be deleted instead.
+            if (!row.Row.Tx.IsByHand)
+                Add("Leave out", LeftOutDialog.Glyph, () => LeaveOut([row.Row]));
             return menu;
         }
         if (OwesText.CanPayBack(row.Row))
@@ -972,11 +976,63 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             _changed.Add(row.Id);
             row.Say("Marked as reviewed.", Data.MarkReviewed([row.Id]));
         }, row.Row.NeedsReview);
-        Add("Show the bank's own line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
-        Add("Leave out", LeftOutDialog.Glyph, () => LeaveOut([row.Row]));
+        AddOrigin();
+        // One typed in can be deleted instead.
+        if (!row.Row.Tx.IsByHand)
+            Add("Leave out", LeftOutDialog.Glyph, () => LeaveOut([row.Row]));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Make a rule from this", "", () => App.MainWindow.Go("rules", new RulesRequest(FromRow: row.Row)));
         return menu;
+
+        // What the bank says stays as it is. What the user typed in is theirs to change.
+        void AddOrigin()
+        {
+            if (!row.Row.Tx.IsByHand)
+            {
+                Add("Show the bank's own line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
+                return;
+            }
+            Add("Change transaction…", "\uE70F", () => _ = AskByHandAsync(row.Row));
+            Add("Delete transaction", "\uE74D", () => DeleteByHand(row.Row));
+        }
+    }
+
+    // -------------------------------------------------------------------- typed in
+
+    private void OnAddByHand(object sender, RoutedEventArgs e) => _ = AskByHandAsync(null);
+
+    private async Task AskByHandAsync(LedgerRow? row)
+    {
+        if (await ByHandDialogs.AskAsync(row) is { } answer)
+            TellByHand(answer.Done, answer.Typed);
+    }
+
+    private void TellByHand(EventDone done, TransactionByHand typed)
+    {
+        // It stays in view, also when it has a category and nothing is left to decide about it.
+        _changed.Add(typed.Id);
+        // The bar above the list isn't there in a month without rows, so that makes way for the one that has this.
+        if (RowsInView().Count == 0)
+        {
+            _request = null;
+            AppServices.Month = YearMonth.Of(typed.Date);
+        }
+        Refresh();
+        if (_shown.FirstOrDefault(r => r.Id == typed.Id) is { } shown)
+        {
+            shown.Say(done.Text, done.Undo);
+            List.ScrollIntoView(shown);
+        }
+        else
+        {
+            TellAbove(done.Text, done.Undo, ("Show it", () => App.MainWindow.Go("review", new ReviewRequest([typed.Id], typed.What, IsAnyMonth: true))));
+        }
+    }
+
+    private void DeleteByHand(LedgerRow row)
+    {
+        var done = ByHandDialogs.Delete(row);
+        TellAbove(done.Text, done.Undo);
     }
 
     private async Task SplitAsync(ReviewRow row)
@@ -1096,6 +1152,27 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "split":
                 _ = SplitAsync(_shown[0]);
+                break;
+            case "byhand":
+                _ = AskByHandAsync(null);
+                break;
+            case "addbyhand":
+                // "addbyhand 2026-11-20 -12.50 Flea market"
+                var parts = step.Split(' ', 4);
+                var typed = new TransactionByHand(AppRule.NewId(), DateOnly.ParseExact(parts[1], "yyyy-MM-dd"), parts[3], decimal.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture), Data.BaseCurrency);
+                TellByHand(ByHandDialogs.Add(typed, typed.Amount < 0 ? CategoryTree.SeedId("Spending", "Gifts", "Gifts") is var gifts && Data.Tree.Leaf(gifts) is not null ? gifts : null : null), typed);
+                break;
+            case "changebyhand":
+                _ = AskByHandAsync(_shown.First(r => r.Row.Tx.IsByHand).Row);
+                break;
+            case "deletebyhand":
+                DeleteByHand(_shown.First(r => r.Row.Tx.IsByHand).Row);
+                break;
+            case "savebyhand":
+                // "savebyhand 2026-11-20 -12.50 Flea market" changes the first one to that.
+                var to = step.Split(' ', 4);
+                var saved = new TransactionByHand(_shown.First(r => r.Row.Tx.IsByHand).Id, DateOnly.ParseExact(to[1], "yyyy-MM-dd"), to[3], decimal.Parse(to[2], System.Globalization.CultureInfo.InvariantCulture), Data.BaseCurrency);
+                TellByHand(ByHandDialogs.Change(saved), saved);
                 break;
             case "csv":
                 _ = RowDialogs.ShowCsvLineAsync(_shown[0].Row);

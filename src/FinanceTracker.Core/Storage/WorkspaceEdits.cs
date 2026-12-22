@@ -47,15 +47,25 @@ public sealed partial class Workspace
     private UndoStep Decide(IEnumerable<string> rowIds, Func<string, IEnumerable<(Entry, string?)>> writes)
     {
         var now = _store.NextStamp();
-        return Commit(rowIds.SelectMany(id => writes(id).Append(Set(Assign, id, DecidedAt, now))).ToList());
+        var lost = Rows.Where(r => r.HasLostSplit).ToDictionary(r => r.Id);
+        return Commit(rowIds.SelectMany(id => (lost.TryGetValue(id, out var row) ? WithoutLostSplit(row, writes(id)) : writes(id)).Append(Set(Assign, id, DecidedAt, now))).ToList());
+    }
+
+    // Whatever the user decides about it settles that its lines don't add up. Marked as reviewed it stays without a category, as it was shown.
+    private static IEnumerable<(Entry, string?)> WithoutLostSplit(LedgerRow row, IEnumerable<(Entry Entry, string? Value)> writes)
+    {
+        var all = writes.ToList();
+        bool Has(string field) => all.Any(w => w.Entry.Field == field);
+        return Has("split") ? all : [.. all, Set<List<SplitLine>>(Assign, row.Id, "split", null), .. KeptEvent(row),
+            .. Has("category") ? [] : new[] { Set(Assign, row.Id, "category", Assignment.Uncategorized) }];
     }
 
     public UndoStep MarkReviewed(IEnumerable<string> rowIds)
     {
         var ids = rowIds.ToHashSet();
         // What past choices say about a row changes as the user makes new ones, and what their name says goes with the name.
-        // Accepting it settles it.
-        var guessed = Rows.Where(r => ids.Contains(r.Id) && (r.IsFromPastChoices || r.IsFromOwnName)).ToDictionary(r => r.Id);
+        // A suggestion for one typed in goes once that is changed. Accepting it settles it.
+        var guessed = Rows.Where(r => ids.Contains(r.Id) && (r.IsFromPastChoices || r.IsFromOwnName || r is { Tx.IsByHand: true, Source: RowSource.Suggested })).ToDictionary(r => r.Id);
         return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? Writes(r, new PastChoice(r.CategoryId, r.Tag, r.Split, 1)) : [])
             .Append(Set<bool?>(Assign, id, "reviewed", true)));
     }
@@ -157,13 +167,50 @@ public sealed partial class Workspace
     /// </summary>
     public UndoStep Join(LedgerRow row)
     {
-        var line = row.Split.MaxBy(l => Math.Abs(l.Amount)) ?? throw new ArgumentException("The transaction isn't split.", nameof(row));
-        return Decide([row.Id], _ => [.. Writes(row, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)), Set(Assign, row.Id, "kind", line.Kind)]);
+        if (!row.IsSplit)
+            throw new ArgumentException("The transaction isn't split.", nameof(row));
+        return Decide([row.Id], _ => Joined(row));
     }
+
+    private static IEnumerable<(Entry, string?)> Joined(LedgerRow row)
+    {
+        var line = row.Split.MaxBy(l => Math.Abs(l.Amount))!;
+        return [.. Writes(row, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)), Set(Assign, row.Id, "kind", line.Kind)];
+    }
+
+    // ---------------------------------------------------------------- transactions typed in
+
+    /// <summary>Adds a transaction that is in no statement, such as cash.</summary>
+    /// <param name="categoryId">Null to leave it to the rules and to Review. <see cref="Assignment.Uncategorized"/> keeps the rules out.</param>
+    public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null) =>
+        Commit([.. Writes(typed), .. categoryId is null ? [] : new[] { Set(Assign, typed.Id, "category", categoryId), Set(Assign, typed.Id, DecidedAt, _store.NextStamp()) }]);
+
+    /// <summary>
+    /// Changes one that was typed in. What was said about it stays, except a split: its lines don't add up to another
+    /// amount, so it becomes whole again, as with <see cref="Join"/>.
+    /// </summary>
+    public UndoStep ChangeByHand(TransactionByHand typed)
+    {
+        var isSplitGone = Stored(typed.Id).Split is not null && Rows.FirstOrDefault(r => r.Id == typed.Id) is { IsSplit: true } row && row.Tx.Amount != typed.Amount ? row : null;
+        return Commit([.. Writes(typed), .. isSplitGone is null ? [] : Joined(isSplitGone).Append(Set(Assign, typed.Id, DecidedAt, _store.NextStamp()))]);
+    }
+
+    private IEnumerable<(Entry, string?)> Writes(TransactionByHand typed)
+    {
+        if (typed.Amount == 0)
+            throw new ArgumentException("The amount can't be zero.", nameof(typed));
+        return [Set(ByHand, typed.Id, Doc, new StoredByHand(Day(typed.Date), typed.What.Trim(), typed.Amount, typed.Currency) { Unknown = Read<StoredByHand>(ByHand, typed.Id, Doc)?.Unknown }),
+            // It can have been deleted on another PC while it was open here.
+            Set<bool?>(ByHand, typed.Id, Deleted, null)];
+    }
+
+    /// <summary>Deletes one that was typed in. What was said about it stays stored, so undoing this brings that back too.</summary>
+    public UndoStep DeleteByHand(string id) => Commit([Delete(ByHand, id)]);
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
     private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => !row.Events.IsPerLine ? []
-        : [Set(Assign, row.Id, "event", row.Parts.MaxBy(p => Math.Abs(p.Amount))!.StoredEventId)];
+        // Not by its parts: one that is paying back has none, also when another PC has split it.
+        : [Set(Assign, row.Id, "event", row.IsSplit ? row.Events.Of(Enumerable.Range(0, row.Split.Count).MaxBy(i => Math.Abs(row.Split[i].Amount)), row.Split.Count) : row.Events.Of(0, 1))];
 
     // One name when it is the same for every line.
     private static (Entry, string?) InEvents(LedgerRow row, IReadOnlyList<string?> events) =>

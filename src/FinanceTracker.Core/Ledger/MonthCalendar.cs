@@ -7,7 +7,11 @@ namespace FinanceTracker.Ledger;
 /// <param name="Spent">Positive. Negative when more came back than was spent.</param>
 /// <param name="Level">How much that is for this month: 0 for nothing, 1 to 4 by quarters of the days with spending.</param>
 public sealed record CalendarDay(DateOnly Date, bool IsKnown, decimal Spent, decimal Income, int Level,
-    IReadOnlyList<LedgerPart> Parts, IReadOnlyList<RepeatPayment> Regular, IReadOnlyList<ExpectedPayment> Expected);
+    IReadOnlyList<LedgerPart> Parts, IReadOnlyList<RepeatPayment> Regular, IReadOnlyList<ExpectedPayment> Expected)
+{
+    /// <summary>Whether there is something to say about it. Cash can be typed in for a day before its statement is there.</summary>
+    public bool IsShown => IsKnown || Parts.Count > 0;
+}
 
 /// <summary>
 /// A month day by day. The shades go by how its days compare with each other, so that a rent doesn't make the rest look empty.
@@ -32,7 +36,8 @@ public sealed class MonthCalendar
         // something still due aren't taken for quiet ones.
         var expectedThen = ExpectedPayment.In(workspace, month, summary.Tag, summary.IsWithoutEvents, summary.IsMine);
         var end = workspace.Coverage.End;
-        var last = YearMonth.Of(end) != month || MonthSentences.IsComplete(workspace, month) ? first.AddMonths(1).AddDays(-1) : end;
+        // In a month no statement has anything of, no day is known. Those with something typed in are shown all the same.
+        var last = !workspace.Coverage.Has(month) ? default : YearMonth.Of(end) != month || MonthSentences.IsComplete(workspace, month) ? first.AddMonths(1).AddDays(-1) : end;
         var parts = workspace.RowsAs(summary.IsMine).Where(r => r.Month == month && r.Currency == summary.Currency).SelectMany(r => r.Parts)
             .Where(p => (p.SectionId == CategoryTree.Spending && (summary.Tag is null || p.Tag == summary.Tag)) || (summary.Tag is null && p.SectionId is CategoryTree.Income or CategoryTree.Investments))
             .Where(p => !summary.IsWithoutEvents || p.EventId is null).ToLookup(p => p.Row.Tx.Date);
