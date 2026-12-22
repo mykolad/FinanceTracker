@@ -264,7 +264,13 @@ public class ByHandTests
             w.Undo(changed);
             Assert.Equal(Restaurant, Of(w).CategoryId);
         }
-        // What the user chose stays.
+        // What the user approved or chose stays.
+        var approved = w.MarkReviewed(["c1"]);
+        w.ChangeByHand(Cash(-90, what: "TRAIN"));
+        Assert.Equal((Restaurant, false, -90m), (Of(w).CategoryId, Of(w).NeedsReview, MonthSummary.For(w, January).Spending));
+        w.ChangeByHand(Cash(-10));
+        w.Undo(approved);
+        Assert.Equal((Restaurant, RowSource.Suggested), (Of(w).CategoryId, Of(w).Source));
         w.SetCategory(["c1"], Supermarket);
         w.ChangeByHand(Cash(-90, what: "TRAIN"));
         Assert.Equal(Supermarket, Of(w).CategoryId);
@@ -283,6 +289,18 @@ public class ByHandTests
         w.SetLeftOut(["c1"], false);
         Assert.Equal(-5, MonthSummary.For(w, March).Spending);
     }
+
+    [Fact]
+    public void One_approved_on_one_PC_while_it_changed_on_another_keeps_its_category() => OnTwoPCs((a, b, Sync) =>
+    {
+        a.AddByHand(Cash(-10));
+        a.SetSuggestions([("c1", new Suggestions.Suggestion(Restaurant, Suggestions.Confidence.High, "", []).MadeFor(Of(a).Tx))]);
+        Sync();
+        b.ChangeByHand(Cash(-12));
+        a.MarkReviewed(["c1"]);
+        Sync();
+        Assert.All([a, b], w => Assert.Equal((-12m, Restaurant, false), (Of(w).Tx.Amount, Of(w).CategoryId, Of(w).NeedsReview)));
+    });
 
     [Fact]
     public void In_another_currency_it_counts_at_the_rate_of_its_day()
