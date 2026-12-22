@@ -53,6 +53,9 @@ public sealed class Transaction
     /// </summary>
     public bool IsBrief { get; init; }
 
+    /// <summary>Typed in by the user, such as cash. It is in no statement, so it says nothing about how far those go.</summary>
+    public bool IsByHand { get; init; }
+
     /// <summary>Where the row came from: shown by "Show original CSV line".</summary>
     public string SourceFile { get; init; } = "";
     public int SourceLine { get; init; }

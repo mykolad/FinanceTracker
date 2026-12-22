@@ -72,7 +72,7 @@ public sealed partial class MonthGrid : UserControl
         if (day < 1)
             day = null;
         // The last day anything is known of, as that is what is new.
-        _chosen = day is { } asked ? Math.Min(asked, month.Days.Count) : (isSame && _chosen > 0 ? _chosen : Math.Max(1, month.Days.LastOrDefault(d => d.IsKnown && d.Parts.Count > 0)?.Date.Day ?? 1));
+        _chosen = day is { } asked ? Math.Min(asked, month.Days.Count) : (isSame && _chosen > 0 ? _chosen : Math.Max(1, month.Days.LastOrDefault(d => d.Parts.Count > 0)?.Date.Day ?? 1));
         Draw();
         if (takeFocus)
             Cell(_chosen)?.Focus(FocusState.Keyboard);
@@ -136,7 +136,7 @@ public sealed partial class MonthGrid : UserControl
             number.Children.Add(income);
         }
         var content = new StackPanel { Spacing = 1, Padding = new Thickness(7, 4, 7, 5), Children = { number } };
-        if (day.IsKnown)
+        if (day.IsShown)
         {
             var amount = Ui.Text(day.Spent == 0 ? "–" : Money.Spent(day.Spent), "BodyStrongTextBlockStyle");
             (amount.TextWrapping, amount.TextTrimming) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis);
@@ -158,12 +158,12 @@ public sealed partial class MonthGrid : UserControl
             content.Children.Add(Expected(day.Expected.Count > 1 ? $"{day.Expected.Count} expected" : day.Expected[0].IsIncome ? "+" + Short(day.Expected[0].Payment.Amount) : Short(-day.Expected[0].Payment.Amount)));
         }
         var layers = new Grid();
-        if (!day.IsKnown)
+        if (!day.IsShown)
             layers.Children.Add(new HatchedBar { IsEvent = false, Opacity = 0.25 });
         layers.Children.Add(content);
         layers.Children.Add(new Border { Style = Ui.Style("DayChosenStyle"), Visibility = Ui.Show(day.Date.Day == _chosen) });
-        var cell = new Button { Style = Ui.Style(day.IsKnown && day.Level > 0 ? $"Day{day.Level}Style" : "DayStyle"), Content = layers, IsTabStop = day.Date.Day == _chosen };
-        var spoken = Title(day) + ": " + (day.IsKnown ? $"spent {Money.Base(day.Spent)}" + (day.Income > 0 ? $", income {Money.Base(day.Income)}" : "") + (day.Regular.Count > 0 ? $", regular: {string.Join(", ", day.Regular.Select(p => p.Merchant))}" : "") : "not imported yet")
+        var cell = new Button { Style = Ui.Style(day.IsShown && day.Level > 0 ? $"Day{day.Level}Style" : "DayStyle"), Content = layers, IsTabStop = day.Date.Day == _chosen };
+        var spoken = Title(day) + ": " + (day.IsShown ? $"spent {Money.Base(day.Spent)}" + (day.Income > 0 ? $", income {Money.Base(day.Income)}" : "") + (day.Regular.Count > 0 ? $", regular: {string.Join(", ", day.Regular.Select(p => p.Merchant))}" : "") : "not imported yet")
             + string.Concat(day.Expected.Select(e => $", {e.Payment.Merchant} {RegularText.Amount(e.Payment)} expected"));
         AutomationProperties.SetName(cell, spoken);
         if (day.Expected.Count > 0)
@@ -241,7 +241,7 @@ public sealed partial class MonthGrid : UserControl
         var day = _month!.Days[_chosen - 1];
         _panel.Children.Clear();
         _panel.Children.Add(Ui.Text(Title(day), "BodyStrongTextBlockStyle"));
-        _panel.Children.Add(Ui.Text(day.IsKnown ? $"Spent {Money.Base(day.Spent)} · {Ui.Transactions(day.Parts.Count)}" : "Not imported yet" + (day.Expected.Count > 0 ? $" · {day.Expected.Count} expected" : ""), "MutedCaptionStyle"));
+        _panel.Children.Add(Ui.Text(day.IsShown ? $"Spent {Money.Base(day.Spent)} · {Ui.Transactions(day.Parts.Count)}" : "Not imported yet" + (day.Expected.Count > 0 ? $" · {day.Expected.Count} expected" : ""), "MutedCaptionStyle"));
         foreach (var part in day.Parts)
         {
             var regular = AppServices.Workspace.Repeats.Of(part.Row) is { } found && day.Regular.Contains(found) ? found : null;
@@ -256,13 +256,13 @@ public sealed partial class MonthGrid : UserControl
         }
         foreach (var expected in day.Expected)
             Add(expected.Payment.Merchant, $"Expected, not paid yet · {RegularText.When(expected.Payment).ToLowerInvariant()}", (expected.IsIncome ? "+" : "") + RegularText.Amount(expected.Payment), expected.IsIncome, expected.IsIncome ? null : expected.Payment, true, null);
-        if (day.IsKnown && day.Parts.Any(p => p.Row.Added is null))
+        if (day.Parts.Any(p => p.Row.Added is null))
         {
             var link = new HyperlinkButton { Content = "Show this day in Review", Style = Ui.Style("LinkStyle"), Margin = new Thickness(-4, 8, 0, 0) };
             link.Click += (_, _) => App.MainWindow.Go("review", new ReviewRequest(day.Parts.Where(p => p.Row.Added is null).Select(p => p.Row.Id).Distinct().ToList(), Title(day)));
             _panel.Children.Add(link);
         }
-        else if (!day.IsKnown)
+        else if (!day.IsShown)
         {
             var link = new HyperlinkButton { Content = "Open Regular payments", Style = Ui.Style("LinkStyle"), Margin = new Thickness(-4, 8, 0, 0) };
             link.Click += (_, _) => App.MainWindow.Go("regular");

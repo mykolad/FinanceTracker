@@ -100,12 +100,11 @@ public sealed class SharedExport
 
     private static string MissingIn(Workspace workspace, DateOnly first, DateOnly last)
     {
-        var known = workspace.Months.ToHashSet();
         var missing = new List<string>();
         foreach (var month in HistorySummary.MonthsBetween(YearMonth.Of(first), YearMonth.Of(last)))
         {
             var end = StatementCoverage.LastDay(month) is var day && day > last ? last : day;
-            if (!known.Contains(month))
+            if (!workspace.Coverage.Has(month))
                 missing.Add(month.Label);
             else if (workspace.Coverage.KnownUntil(month) is var until && until < end)
                 missing.Add($"after {until.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}");
