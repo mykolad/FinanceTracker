@@ -44,6 +44,9 @@
                             <TextBlock Text="These look like transfers to your own account." Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" />
                             <Button Content="{x:Bind Header.Confirm, Mode=OneWay}" FontSize="12" Padding="10,4" Style="{StaticResource AccentButtonStyle}" Click="OnGroupTransfer" Tag="{x:Bind}" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.ConfirmTip, Mode=OneWay}" />
                             <Button Content="Not transfers" FontSize="12" Padding="10,4" Click="OnGroupNotTransfer" Tag="{x:Bind}" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" ToolTipService.ToolTip="Treat them as ordinary payments. They stay in Needs review until you choose a category." />
+                            <Button Padding="8,4" Click="OnGroupLeaveOut" Tag="{x:Bind}" Visibility="{x:Bind Header.CanClear, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.LeaveOutTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.LeaveOutTip, Mode=OneWay}">
+                                <FontIcon Glyph="&#xED1A;" FontSize="14" />
+                            </Button>
                             <HyperlinkButton Content="Clear" FontSize="12" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnClearTicks" Tag="{x:Bind}" Visibility="{x:Bind Header.CanClear, Mode=OneWay}" ToolTipService.ToolTip="Untick these rows. Nothing is changed." />
                         </StackPanel>
                     </Grid>
@@ -67,9 +70,9 @@
 
                         <!-- The tick in front of the date, on the row's own line. -->
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <CheckBox IsChecked="{x:Bind IsTicked, Mode=TwoWay}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" Visibility="{x:Bind Layout.IsGrouped, Mode=OneWay}" AutomationProperties.Name="{x:Bind TickName}" />
+                            <CheckBox IsChecked="{x:Bind IsTicked, Mode=TwoWay}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" Visibility="{x:Bind Layout.IsGrouped, Mode=OneWay}" AutomationProperties.Name="{x:Bind TickName, Mode=OneWay}" />
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{x:Bind Date}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" />
+                                <TextBlock Text="{x:Bind Date, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" />
                                 <FontIcon Glyph="&#xE73E;" FontSize="11" HorizontalAlignment="Left" Foreground="{ThemeResource SystemFillColorSuccessBrush}"
                                           Visibility="{x:Bind IsDone, Mode=OneWay}" AutomationProperties.Name="Reviewed" />
                             </StackPanel>
@@ -82,8 +85,8 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Description}" MaxWidth="{x:Bind NameWidth(Layout.DescriptionWidth), Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Description}" />
+                                <TextBlock Text="{x:Bind Description, Mode=OneWay}" MaxWidth="{x:Bind NameWidth(Layout.DescriptionWidth), Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Description, Mode=OneWay}" />
                                 <Border Grid.Column="1" Style="{StaticResource PillStyle}" Padding="6,0" Visibility="{x:Bind HasPair, Mode=OneWay}">
                                     <StackPanel Orientation="Horizontal" Spacing="4">
                                         <FontIcon Glyph="&#xE71B;" FontSize="11" />
@@ -116,7 +119,7 @@
                         <TextBlock Grid.Column="2" Text="{x:Bind Account}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center"
                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Account}" />
                         <StackPanel Grid.Column="3" VerticalAlignment="Center">
-                            <TextBlock Text="{x:Bind Amount}" Style="{x:Bind AmountStyle}" />
+                            <TextBlock Text="{x:Bind Amount, Mode=OneWay}" Style="{x:Bind AmountStyle, Mode=OneWay}" />
                             <TextBlock Text="{x:Bind TheirShare, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" FontSize="11" HorizontalAlignment="Right" TextWrapping="NoWrap" Visibility="{x:Bind HasTheirShare, Mode=OneWay}" />
                         </StackPanel>
 
@@ -162,7 +165,7 @@
                             </StackPanel>
                         </Button>
 
-                        <Button Grid.Column="7" Style="{StaticResource IconButtonStyle}" Width="28" Click="OnMoreClick" Tag="{x:Bind}" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind MoreName}" ToolTipService.ToolTip="Split, make a rule, see the bank's own line">
+                        <Button Grid.Column="7" Style="{StaticResource IconButtonStyle}" Width="28" Click="OnMoreClick" Tag="{x:Bind}" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind MoreName, Mode=OneWay}" ToolTipService.ToolTip="Split, make a rule, see the bank's own line">
                             <FontIcon Glyph="&#xE712;" FontSize="14" />
                         </Button>
 
@@ -226,10 +229,13 @@
 
         <StackPanel Padding="24,12,24,12" Spacing="10">
             <controls:MonthPicker x:Name="Months" Changed="OnMonthChanged" />
-            <StackPanel Spacing="2">
-                <TextBlock Text="Review" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
-            </StackPanel>
+            <Grid>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Review" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
+                </StackPanel>
+                <Button Content="Add transaction…" Click="OnAddByHand" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTipService.ToolTip="Type in one that no bank statement has, such as cash" />
+            </Grid>
             <!-- What another page opened Review with. Closing it goes back to the month. -->
             <Button x:Name="RequestChip" Click="OnCloseRequest" CornerRadius="14" Padding="12,4" HorizontalAlignment="Left" ToolTipService.ToolTip="Stop showing only these">
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -256,6 +262,8 @@
                 </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, category, event" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
             </Grid>
+            <!-- Not with the list, which is hidden when its last row was left out. -->
+            <controls:DoneBar x:Name="BulkBar" />
             <InfoBar x:Name="PayBackBar" IsClosable="False" Severity="Informational">
                 <InfoBar.Content>
                     <StackPanel Spacing="4" Margin="0,0,0,12">
@@ -267,6 +275,8 @@
                     </StackPanel>
                 </InfoBar.Content>
             </InfoBar>
+            <!-- For when the last transaction there was is deleted, and the list with its own bar goes. -->
+            <controls:DoneBar x:Name="EmptyBar" />
         </StackPanel>
 
         <Border x:Name="ListCard" Grid.Row="1" Style="{StaticResource CardStyle}" Margin="24,0,24,12">
@@ -297,7 +307,6 @@
                         <TextBlock Grid.Column="6" Text="Source" Style="{StaticResource ColumnHeadStyle}" />
                     </Grid>
                 </Border>
-                <controls:DoneBar x:Name="BulkBar" Grid.Row="1" Margin="12,8" />
                 <ListView x:Name="List" Grid.Row="2" SelectionMode="None" ItemTemplate="{StaticResource RowTemplate}" ItemContainerStyle="{StaticResource PlainRowStyle}" AutomationProperties.Name="Transactions" />
                 <StackPanel x:Name="NothingLeft" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6" Padding="24">
                     <FontIcon Glyph="&#xE930;" FontSize="32" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
@@ -309,7 +318,10 @@
 
         <Border x:Name="Foot" Grid.Row="2" Style="{StaticResource PageFootStyle}">
             <Grid>
-                <TextBlock x:Name="FootText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock x:Name="FootText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                    <HyperlinkButton x:Name="LeftOutLink" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnLeftOut" ToolTipService.ToolTip="Payments you left out, of every month. You can bring them back." />
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                     <Button x:Name="ApproveButton" ToolTipService.ToolTip="Accept the suggestions the app is sure of. You can undo it." Click="OnApprove" />
                     <Button Content="See summary" Style="{StaticResource AccentButtonStyle}" Click="OnSeeSummary" />
@@ -319,11 +331,12 @@
 
         <StackPanel x:Name="Empty" Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14" Margin="0,0,0,80">
             <TextBlock x:Name="EmptyTitle" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
-            <TextBlock Text="Import a bank statement to start." Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Center" />
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+            <TextBlock x:Name="EmptyText" Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Center" />
+            <StackPanel x:Name="EmptyButtons" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
                 <Button Content="Import bank files" Style="{StaticResource AccentButtonStyle}" Click="OnImport" />
                 <Button Content="Set up rules first" Click="OnRules" />
             </StackPanel>
+            <HyperlinkButton x:Name="EmptyLeftOutLink" Style="{StaticResource LinkStyle}" HorizontalAlignment="Center" Click="OnLeftOut" />
         </StackPanel>
     </Grid>
 </Page>

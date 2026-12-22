@@ -121,7 +121,7 @@ internal sealed class BackgroundSorter
                 {
                     // Where the user's own rows point two ways, the model doesn't get to settle it.
                     if ((own is { Confidence: Confidence.High } or { Alternatives.Count: > 0 } ? own : answer ?? own) is { } suggestion)
-                        found.Add((row.Id, suggestion));
+                        found.Add((row.Id, suggestion.MadeFor(row.Tx)));
                 }
                 Done++;
                 _current = [];

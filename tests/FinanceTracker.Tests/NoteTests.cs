@@ -100,6 +100,26 @@ public sealed class NoteTests : IDisposable
     }
 
     [Fact]
+    public void The_files_of_a_deleted_transaction_go_with_it_and_come_back_with_it()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var w = new Workspace(new StateStore(":memory:", () => now));
+        w.AddByHand(new TransactionByHand("cash", new(2026, 1, 5), "Flea market", -12.5m, "EUR"), null);
+        Put(w, "cash", "Lamp", ("lamp.pdf", [1, 2]));
+        var file = Assert.Single(w.FilesOf("cash")).Id;
+
+        var step = w.DeleteByHand("cash");
+        Assert.Empty(w.FilesOf("cash"));
+        w.Undo(step);
+        Assert.Equal((file, "Lamp"), (Assert.Single(w.FilesOf("cash")).Id, w.NoteOf("cash")));
+
+        w.DeleteByHand("cash");
+        now += TimeSpan.FromDays(30);
+        Assert.Equal(1, w.EmptyRemovedFiles());
+        Assert.False(w.HasFile(file));
+    }
+
+    [Fact]
     public void Files_sync_in_files_of_their_own_and_encrypted()
     {
         using var other = new Workspace(new StateStore(":memory:"));

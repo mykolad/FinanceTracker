@@ -139,6 +139,11 @@ is this same program started with `--model`, and all of Foundry Local stays in i
 starts another process when it stops or hangs, and leaves a merchant that stopped it twice (`ModelRetry`). Unloading the
 model ends the process. Nothing in it may touch the database or `Problems.Log`, which are the app's.
 
+**A payment the user left out gets no row at all** (`Workspace.SetLeftOut`), so no total, export or list has to know about it. It
+stays stored, or importing its statement again would bring it back, and what is said of it holds for both of Revolut's layouts.
+Only what the statements cover (`Workspace.Imported`: how far they go, which accounts are the user's) still counts it. History's
+Accounts view says how many are left out, as an account's change then differs from the bank's.
+
 **Every edit goes through `Workspace.Commit`**, which makes it undoable and
 synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
 from another PC can be applied in any order, any number of times.
@@ -282,6 +287,16 @@ money out of income unseen. In the report it is in Transfers, as every row there
 **What the partner paid is in no statement**, so it is not in `Workspace.Rows` but only in
 `RowsAs`, which the totals use (`LedgerRow.Added`). It is left out of accounts, Review and the
 count of transactions.
+
+**What the user adds by hand, such as cash, is a record of its own** (`TransactionByHand`, kind `byHand`), always in the
+account "Cash". Its category, tag, event and split are stored as for any row, and it counts everywhere a row does. An import never
+looks at it (`_byHand`, not `_transactions`), so it is neither taken for a payment in a statement nor for a
+duplicate of one. It says nothing about how far the statements go (`StatementCoverage`), or one cash payment would make a
+month look complete and a regular payment look missing. Only these rows can be changed or deleted. A split one becomes whole when its amount changes, as the
+lines wouldn't add up. Undo keeps the two together as well (`KeepWhatWouldNotFit`), and
+where two PCs changed one each, the row waits for review (`LedgerRow.HasLostSplit`). A suggestion for one counts only while it says what
+it said then (`Suggestion.For`). Cash from an ATM that is spent and typed in counts twice unless the withdrawal is a transfer, and
+the dialog says so.
 
 **The export of shared spending is for two people to put together in Excel** (`SharedExport`): both export the same
 workbook, and one pastes the other's payments into its empty sheet. The app never reads the partner's file. What the user

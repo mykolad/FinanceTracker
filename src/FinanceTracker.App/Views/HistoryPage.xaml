@@ -241,7 +241,13 @@
                                 </Grid>
                             </Border>
                             <ItemsControl x:Name="AccountLines" ItemTemplate="{StaticResource AccountTemplate}" />
-                            <TextBlock x:Name="AccountNote" Style="{StaticResource MutedCaptionStyle}" Margin="16,8,16,12" TextWrapping="Wrap" />
+                            <StackPanel Margin="16,8,16,12" Spacing="4">
+                                <TextBlock x:Name="AccountNote" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                                <StackPanel x:Name="LeftOutNote" Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="LeftOutText" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                    <HyperlinkButton Content="Show left out" FontSize="12" Style="{StaticResource LinkStyle}" Click="OnLeftOut" />
+                                </StackPanel>
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel x:Name="TransactionTable">

@@ -66,6 +66,8 @@ public sealed class GroupHeader
     public string EventLabel { get; init; } = "";
     public string EventTip { get; init; } = "";
 
+    public string LeaveOutTip { get; init; } = "";
+
     public Visibility HasMore => Ui.Show(More != "");
     public Visibility CanClear => Ui.Show(HasTicks);
     public Visibility HasActions => Ui.Show(!IsTransfer);
@@ -173,7 +175,7 @@ public sealed partial class ReviewRow : ObservableObject
     {
         var counterparty = Row.Tx.Counterparty == Row.Tx.Description ? Row.Tx.BankCategory : Row.Tx.Counterparty;
         var joint = AppServices.Workspace.Sharing.IsJoint(Row.Tx) ? "joint account" : "";
-        return string.Join(" · ", new[] { counterparty, isNarrow ? Account : "", joint }.Where(t => t != ""));
+        return string.Join(" · ", new[] { counterparty, isNarrow ? Account : "", joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
     }
 
     // -------------------------------------------------------------------- events
