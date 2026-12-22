@@ -39,6 +39,28 @@ public partial class App : Application
     {
         try
         {
+            if (!AppServices.DataFile.IsOpen)
+            {
+                _unlock = new Views.UnlockWindow(Open);
+                _unlock.Activate();
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Problems.Log.Note(ex);
+            Problems.ShowCannotStart(ex);
+            Environment.Exit(1);
+        }
+        Open();
+    }
+
+    private Views.UnlockWindow? _unlock;
+
+    private void Open()
+    {
+        try
+        {
             MainWindow = new MainWindow();
         }
         catch (Exception ex)
@@ -47,11 +69,18 @@ public partial class App : Application
             Problems.ShowCannotStart(ex);
             Environment.Exit(1);
         }
+        _unlock = null;
         MainWindow.Activate();
         _ = StoreLicense.RefreshAsync();
         AppServices.Sync.Start();
     }
 
     // Called on a background thread when a second launch hands over to this one.
-    public static void BringToFront() => MainWindow?.DispatcherQueue.Later(() => MainWindow.BringToFront());
+    public static void BringToFront()
+    {
+        if (MainWindow is { } window)
+            window.DispatcherQueue.Later(window.BringToFront);
+        else if ((Current as App)?._unlock is { } unlock)
+            unlock.DispatcherQueue.Later(unlock.BringToFront);
+    }
 }
