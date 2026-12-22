@@ -46,10 +46,18 @@ internal static class DebugCapture
                     "wait" => Task.Delay(int.Parse(step[1])),
                     "png" => SaveAsync(root, step[1]),
                     "try" => open(step[1]),
+                    "size" => ResizeAsync(step[1]),
                     "forgotten" => Task.WhenAny(forgotten(), Task.Delay(800)),
                     _ => Task.Run(() => window.DispatcherQueue.TryEnqueue(window.Close)),
                 });
         };
+
+        async Task ResizeAsync(string size)
+        {
+            var (sides, scale) = (size.Split('x').Select(int.Parse).ToArray(), root.XamlRoot.RasterizationScale);
+            window.AppWindow.Resize(new((int)(sides[0] * scale), (int)(sides[1] * scale)));
+            await Task.Delay(500);
+        }
     }
 
     private static async Task RunAsync(MainWindow window, FrameworkElement root, string[] step)
