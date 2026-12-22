@@ -173,21 +173,25 @@ internal static class EncryptionDialogs
         dialog.IsPrimaryButtonEnabled = false;
         box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
         bool? isOpen = false;
+        // The one that was tried, whatever is in the box by then.
+        var passphrase = "";
         dialog.PrimaryButtonClick += async (_, e) =>
         {
             // The dialog stays while the passphrase is tried, and when it is wrong.
             var deferral = e.GetDeferral();
-            dialog.IsPrimaryButtonEnabled = false;
+            dialog.IsPrimaryButtonEnabled = box.IsEnabled = false;
+            passphrase = box.Password;
             var wrong = "That isn't the passphrase.";
             try
             {
-                isOpen = await TryAsync(seal, box.Password);
+                isOpen = await TryAsync(seal, passphrase);
             }
             catch (CryptographicException)
             {
                 wrong = "It is right, but Windows couldn't keep the key on this PC.";
             }
             e.Cancel = isOpen == false;
+            box.IsEnabled = true;
             if (isOpen == false)
             {
                 SharingDialogs.Say(problem, wrong);
@@ -201,7 +205,7 @@ internal static class EncryptionDialogs
             await Ui.MessageAsync("The folder has changed", "The folder was encrypted anew while you typed, or another one was chosen. If it still needs a passphrase, enter it again.");
         if (isOpen == true)
         {
-            await DataEncryptionDialogs.FollowAsync(box.Password, seal.Key);
+            await DataEncryptionDialogs.FollowAsync(passphrase, seal.Key);
             await AppServices.Sync.SyncNowAsync();
         }
         return isOpen == true;
