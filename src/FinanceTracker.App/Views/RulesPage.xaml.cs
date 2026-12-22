@@ -129,12 +129,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         Data.Changed += OnDataChanged;
         Data.Undone += OnUndone;
         Data.Expired += OnUndone;
-        Unloaded += (_, _) =>
-        {
-            Data.Changed -= OnDataChanged;
-            Data.Undone -= OnUndone;
-            Data.Expired -= OnUndone;
-        };
+        Unloaded += (_, _) => StopListening();
     }
 
     private static Workspace Data => AppServices.Workspace;
@@ -163,7 +158,13 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             Loaded += (_, _) => ScrollTo(asked);
     }
 
-    protected override void OnNavigatedFrom(NavigationEventArgs e) => DropPreview();
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        // Unloaded comes a moment later, and until then a page that was left would be filled again out of sight, which fails.
+        // Before the preview, as dropping it can take back a category.
+        StopListening();
+        DropPreview();
+    }
 
     // The bank's wording is all there is to go by: still worth a start, with the warning showing.
     private static AppRule GenericFromRow(LedgerRow row) => new()
@@ -651,6 +652,13 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             App.MainWindow.TakeBack(undo);
     }
 
+    private void StopListening()
+    {
+        Data.Changed -= OnDataChanged;
+        Data.Undone -= OnUndone;
+        Data.Expired -= OnUndone;
+    }
+
     // By the button here or the one at the top of the window.
     private void OnUndone(UndoStep step)
     {
@@ -754,7 +762,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (IsOrdering)
+        // The box says so a moment after the typing, when the page can have been left already.
+        if (IsOrdering || !IsLoaded)
             return;
         ShowGroups();
         ShowDone();

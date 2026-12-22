@@ -390,7 +390,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         StartOver();
     }
 
-    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => Refresh();
+    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        // The box says so a moment after the typing, when the page can have been left already.
+        if (IsLoaded)
+            Refresh();
+    }
 
     // -------------------------------------------------------------------- changes
 
