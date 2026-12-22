@@ -215,8 +215,34 @@ public class LeftOutTests
         w.SetLeftOut(["f1", "f2"], true);
         w.Undo(one);
         Assert.Equal((0, 2), (w.Rows.Count, w.LeftOut.Count));
-        w.SetLeftOut([w.LeftOut[0].Id], false);
-        Assert.Equal((1, 1), (w.Rows.Count, w.LeftOut.Count));
+        w.SetLeftOut(["f2"], false);
+        Assert.Equal(("f2", "b2"), (Assert.Single(w.Rows).Id, Assert.Single(w.LeftOut).Id));
+    }
+
+    [Fact]
+    public void One_stays_out_when_its_other_version_speaks_for_another()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        Import(w, "first", Equal("f1", false), Equal("b1", true));
+        w.SetLeftOut(["f1"], true);
+        var second = Import(w, "second", Equal("f0", false));
+        Import(w, "third", Equal("b2", true));
+        w.SetLeftOut(["f0"], true);
+        Assert.Empty(w.Rows);
+        w.Undo(second);
+        Assert.Equal((0, 2), (w.Rows.Count, w.LeftOut.Count));
+    }
+
+    [Fact]
+    public void One_that_counts_is_not_left_out_when_an_equal_one_is_taken_back()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var first = Import(w, "first", Equal("f1", false));
+        Import(w, "second", Equal("f2", false), Equal("b1", true));
+        w.SetLeftOut(["f1"], true);
+        w.Undo(first);
+        Assert.Equal("f2", Assert.Single(w.Rows).Id);
+        Assert.Empty(w.LeftOut);
     }
 
     [Fact]

@@ -307,19 +307,12 @@ public sealed partial class Workspace : IDisposable
 
     private ILookup<string, string> FindLeftOut()
     {
+        if (!_assignments.Values.Any(a => a.LeftOut is not null))
+            return Array.Empty<(string Id, string Said)>().ToLookup(c => c.Id, c => c.Said);
         var briefs = Pairs.ToDictionary(p => p.Full.Id, p => p.Brief.Id);
-        var shown = Shown().OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
-        var taken = shown.SelectMany(t => new[] { (Said: SaidLeftOut(t.Id), t.Id, Rank: 1), (Said: briefs.TryGetValue(t.Id, out var brief) ? SaidLeftOut(brief) : null, t.Id, Rank: 2) })
+        return Shown().SelectMany(t => new[] { (Said: SaidLeftOut(t.Id), t.Id, Rank: 1), (Said: briefs.TryGetValue(t.Id, out var brief) ? SaidLeftOut(brief) : null, t.Id, Rank: 2) })
             .Where(c => c.Said is not null).GroupBy(c => c.Said!)
-            .Select(g => (Said: g.Key, g.OrderBy(c => c.Id == g.Key ? 0 : c.Rank).ThenBy(c => c.Id, StringComparer.Ordinal).First().Id)).ToList();
-        // Two that were left out can end up on one row once an import was taken back. The one whose own row is gone takes an equal
-        // payment then, so that as many stay out as before.
-        foreach (var extra in taken.GroupBy(c => c.Id).SelectMany(g => g.OrderBy(c => _transactions.ContainsKey(c.Said) ? 0 : 1).Skip(1)).Where(c => !_transactions.ContainsKey(c.Said)).ToList())
-        {
-            if (shown.Find(t => !taken.Exists(c => c.Id == t.Id) && RevolutAccounts.AreEqual(t, _transactions[extra.Id])) is { } equal)
-                taken[taken.IndexOf(extra)] = (extra.Said, equal.Id);
-        }
-        return taken.ToLookup(c => c.Id, c => c.Said);
+            .Select(g => (g.Key, g.OrderBy(c => c.Id == g.Key ? 0 : c.Rank).ThenBy(c => c.Id, StringComparer.Ordinal).First().Id)).ToLookup(c => c.Id, c => c.Key);
     }
 
     // The row it was said of, or null. A copy counts only as long as that one says so too: Undo takes back just what it was said of.
@@ -330,6 +323,37 @@ public sealed partial class Workspace : IDisposable
     private IEnumerable<(string From, string To, string Said)> LeftOutToPassOn() => Pairs
         .SelectMany(p => new[] { (From: p.Full.Id, To: p.Brief.Id), (From: p.Brief.Id, To: p.Full.Id) })
         .Where(c => SaidLeftOut(c.From) is not null && SaidLeftOut(c.To) is null).Select(c => (c.From, c.To, SaidLeftOut(c.From)!));
+
+    // Taking an import back can bring the other layout's row into view, or an equal one. What was left out stays out: the row that
+    // takes its place is told. Never one that counted before, nor one that says so of another payment.
+    private List<(Entry, string?)> LeftOutToKeep(IReadOnlySet<string> gone)
+    {
+        var writes = new List<(Entry, string?)>();
+        if (!gone.Any(id => SaidLeftOut(id) is not null))
+            return writes;
+        var left = _transactions.Values.Where(t => !gone.Contains(t.Id)).OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
+        var fulls = RevolutAccounts.Pair(left).ToDictionary(p => p.Brief.Id, p => p.Full.Id);
+        string RowOf(string id) => fulls.GetValueOrDefault(id, id);
+        var others = Pairs.SelectMany(p => new[] { (Id: p.Full.Id, Other: p.Brief.Id), (Id: p.Brief.Id, Other: p.Full.Id) }).ToDictionary(p => p.Id, p => p.Other);
+        var before = Shown().Select(t => t.Id).ToHashSet();
+        var kept = left.Where(t => SaidLeftOut(t.Id) is not null).ToList();
+        var (known, isOut) = (kept.Select(t => SaidLeftOut(t.Id)!).ToHashSet(), kept.Select(t => RowOf(t.Id)).ToHashSet());
+        foreach (var id in gone.Order(StringComparer.Ordinal))
+        {
+            if (SaidLeftOut(id) is not { } said || !others.TryGetValue(id, out var other) || gone.Contains(other) || !known.Add(said))
+                continue;
+            // Both versions say so of the same payment, such as on two PCs.
+            if (SaidLeftOut(other) is { } theirs && LeftOutBy.Any(row => row.Contains(said) && row.Contains(theirs)))
+                continue;
+            var next = left.Where(t => t.Id == other || RevolutAccounts.AreEqual(t, _transactions[id])).OrderBy(t => t.Id == other ? 0 : 1).FirstOrDefault(t => SaidLeftOut(t.Id) is null
+                && !isOut.Contains(RowOf(t.Id)) && (!before.Contains(RowOf(t.Id)) || LeftOutBy[RowOf(t.Id)].Contains(said)));
+            if (next is null)
+                continue;
+            isOut.Add(RowOf(next.Id));
+            writes.Add(Set(Assign, next.Id, "leftOut", said));
+        }
+        return writes;
+    }
 
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
@@ -636,11 +660,8 @@ public sealed partial class Workspace : IDisposable
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         KeepWhatWouldNotFit(step, writes);
         var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
-        // Taking an import back can bring the other layout's row back into view. What was left out stays out, all in one go.
-        var gone = writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet();
-        // Also where equal payments can't be told apart: as many of them as before stay out.
-        if (gone.Count > 0)
-            writes.AddRange(LeftOutToPassOn().Where(c => gone.Contains(c.From) && !gone.Contains(c.To)).Select(c => Set(Assign, c.To, "leftOut", c.Said)));
+        // All in one go, so that nobody sees it count in between.
+        writes.AddRange(LeftOutToKeep(writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet()));
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
         // it only arrives later. Not where the change made something new, as half of that could come back.
         bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id)) && step.Previous.Any(p => p.Entry == entry);
