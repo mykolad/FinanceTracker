@@ -224,28 +224,37 @@ public sealed class StateStore : IDisposable
 
     /// <summary>Takes in changes from elsewhere: each one counts only if it is newer than what is here.</summary>
     /// <param name="passOn">Whether to queue what is taken in, as the file it came in is going to be removed.</param>
-    public IReadOnlyList<Change> Apply(IEnumerable<Change> changes, string? appliedFile = null, bool passOn = false)
+    public IReadOnlyList<Change> Apply(IEnumerable<Change> incoming, string? appliedFile = null, bool passOn = false)
     {
+        var changes = incoming.ToList();
         var newer = changes.GroupBy(c => c.Entry).Select(g => g.MaxBy(c => c.Stamp, StringComparer.Ordinal)!)
             .Where(c => !_state.TryGetValue(c.Entry, out var cell) || string.CompareOrdinal(c.Stamp, cell.Stamp) > 0)
             .ToList();
         // Another PC cleaned up a file before it heard that it was put back here. What is in it goes out again, as that PC has none of it now.
         var isAgain = new HashSet<Entry>();
+        // What is in a file never changes, so what comes in is right however old it is.
+        var contents = changes.Where(c => c is { Kind: Content, Value: not null }).DistinctBy(c => c.Entry).ToDictionary(c => c.Entry, c => c.Value);
         foreach (var emptied in newer.Where(c => c is { Kind: Content, Value: null } && IsFileInUse(c.Id, newer)).ToList())
         {
-            if (Get(emptied.Entry) is not { } content)
+            if ((Get(emptied.Entry) ?? contents.GetValueOrDefault(emptied.Entry)) is not { } content)
                 continue;
             HaveSeen(emptied.Stamp);
             newer[newer.IndexOf(emptied)] = emptied with { Value = content, Stamp = NextStamp() };
             isAgain.Add(emptied.Entry);
         }
+        // Or it was cleaned up before what is in it ever got here.
+        foreach (var (entry, content) in contents.Where(c => newer.All(n => n.Entry != c.Key) && IsFileInUse(c.Key.Id, newer) && !HasContent(c.Key)).ToList())
+        {
+            newer.Add(new Change(entry.Kind, entry.Id, entry.Field, content, NextStamp()));
+            isAgain.Add(entry);
+        }
         Save(newer, c => passOn || isAgain.Contains(c.Entry), appliedFile);
         return newer;
 
         // As it is with what came in too.
-        bool IsFileInUse(string id, List<Change> incoming)
+        bool IsFileInUse(string id, List<Change> comingIn)
         {
-            string? Now(string field) => incoming.FirstOrDefault(c => c.Entry == new Entry(Workspace.FileEntry, id, field)) is { } change ? change.Value : Get(new Entry(Workspace.FileEntry, id, field));
+            string? Now(string field) => comingIn.FirstOrDefault(c => c.Entry == new Entry(Workspace.FileEntry, id, field)) is { } change ? change.Value : Get(new Entry(Workspace.FileEntry, id, field));
             return Now(Workspace.Doc) is not null && Now(Workspace.Deleted) != "true";
         }
     }

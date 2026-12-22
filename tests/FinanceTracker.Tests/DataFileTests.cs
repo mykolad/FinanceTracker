@@ -265,6 +265,29 @@ public sealed class DataFileTests : IDisposable
     }
 
     [Fact]
+    public void An_encrypted_one_left_from_an_earlier_time_does_not_lock_the_readable_one()
+    {
+        var (files, store) = Encrypted();
+        using (store)
+        {
+            var old = Path.Combine(_folder, files.Note!.File);
+            // Something else, such as a virus scanner, has it open.
+            using (File.Open(old, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                files.Decrypt();
+                files.Encrypt(DataFile.Create(Passphrase), asks: false);
+                files.Decrypt();
+                // Only Windows refuses to delete a file that is open.
+                if (OperatingSystem.IsWindows())
+                    Assert.True(File.Exists(old));
+            }
+        }
+        using var again = Files().Open();
+        Assert.Equal("somewhere", again.GetMeta("syncFolder"));
+        Assert.Empty(Directory.GetFiles(_folder, "data-*.db"));
+    }
+
+    [Fact]
     public void It_is_known_whether_the_passphrase_is_the_sync_folders()
     {
         var files = Files();

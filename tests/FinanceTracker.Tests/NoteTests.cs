@@ -227,6 +227,57 @@ public sealed class NoteTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_is_in_a_file_can_arrive_after_another_PC_cleaned_it_up(bool isTogether)
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var adder = new Workspace(new StateStore(":memory:", () => now));
+        TestWorkspace.Add(adder, Tx(-20m, "QUIBBLE", date: Today));
+        Put(adder, "r0", null, ("a.pdf", [1, 2]));
+        adder.Sync.FileLimit = 1;
+        adder.Sync.Connect(_folder);
+        Sync(adder);
+        var late = SyncJob.DataFiles(_folder).Single(f => File.ReadAllText(f).Contains("\"content\"", StringComparison.Ordinal));
+        File.Move(late, late + ".later");
+
+        // This PC knows of the file and has nothing of what is in it, takes it out and puts it back while offline.
+        using var other = new Workspace(new StateStore(":memory:"));
+        other.Sync.Connect(_folder);
+        Sync(other);
+        var id = Assert.Single(other.FilesOf("r0")).Id;
+        Assert.False(other.HasFile(id));
+        var removal = other.SetNoteAndFiles("r0", null, [], [id], Today);
+        Sync(other);
+        other.Undo(removal);
+        Sync(adder);
+        now += TimeSpan.FromDays(30);
+        Assert.Equal(1, adder.EmptyRemovedFiles());
+        Sync(adder);
+
+        if (!isTogether)
+            Sync(other);
+        File.Move(late + ".later", late);
+        for (var i = 0; i < 2; i++)
+        {
+            Sync(other);
+            Sync(adder);
+        }
+        foreach (var pc in new[] { other, adder })
+            Assert.Equal([1, 2], pc.ReadFile(Assert.Single(pc.FilesOf("r0")).Id));
+
+        static void Sync(Workspace pc)
+        {
+            for (var isMore = true; isMore;)
+            {
+                var job = pc.Sync.Prepare()!;
+                job.Run();
+                isMore = pc.FinishSync(job).IsMore;
+            }
+        }
+    }
+
     [Fact]
     public void An_encrypted_database_has_the_files_encrypted_too()
     {

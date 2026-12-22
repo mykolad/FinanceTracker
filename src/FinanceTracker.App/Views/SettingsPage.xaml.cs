@@ -80,7 +80,7 @@ public sealed partial class SettingsPage : Page
         ShowInvesting();
         ShowQuestions();
         ShowSentences();
-        OwnNameBox.Text = Data.OwnName ?? "";
+        OwnNameBox.Text = _shownNames = string.Join("\r", Data.OwnNames);
         ShowOwnName();
         var added = Data.Formats.Count;
         var builtIn = string.Join(", ", Importing.SupportedBank.All([]).Select(b => b.Name));
@@ -422,13 +422,22 @@ public sealed partial class SettingsPage : Page
 
     private void OnOwnNameChanged(object sender, RoutedEventArgs e)
     {
-        Data.OwnName = OwnNameBox.Text;
+        if (OwnNameBox.Text == _shownNames)
+            return;
+        Data.ChangeOwnNames(Matching.OwnName.Lines(_shownNames), Matching.OwnName.Lines(OwnNameBox.Text));
+        OwnNameBox.Text = _shownNames = string.Join("\r", Data.OwnNames);
         ShowOwnName();
     }
 
-    private void ShowOwnName() => SharingDialogs.Say(OwnNameText, Data.OwnName is null || new Matching.OwnName(Data.OwnName).IsUsable
-        ? "First and last name. A payment to or from this name is a transfer between your own accounts, not spending or income."
-        : "Not used yet. Type both your first and last name, as one alone can be somebody else's.");
+    private string _shownNames = "";
+
+    private void ShowOwnName()
+    {
+        var unused = Data.OwnNames.Where(n => !new Matching.OwnName(n).IsUsable).ToList();
+        SharingDialogs.Say(OwnNameText, unused.Count == 0
+            ? "First and last name. A payment to or from it is a transfer between your own accounts, not spending or income. If a bank writes it differently, put each name on its own line."
+            : $"Not used yet: {string.Join(", ", unused)}. Type both your first and last name, as one alone can be somebody else's.");
+    }
 
     private async void OnImportRules(object sender, RoutedEventArgs e)
     {
