@@ -206,6 +206,34 @@ public class LeftOutTests
     }
 
     [Fact]
+    public void Two_equal_ones_stay_out_when_the_import_of_one_is_taken_back()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var one = Import(w, "one", Equal("f1", false));
+        Import(w, "two", Equal("f2", false));
+        Import(w, "brief", Equal("b1", true), Equal("b2", true));
+        w.SetLeftOut(["f1", "f2"], true);
+        w.Undo(one);
+        Assert.Equal((0, 2), (w.Rows.Count, w.LeftOut.Count));
+        w.SetLeftOut([w.LeftOut[0].Id], false);
+        Assert.Equal((1, 1), (w.Rows.Count, w.LeftOut.Count));
+    }
+
+    [Fact]
+    public void Undoing_that_one_of_equal_ones_was_brought_back_works_after_its_import_was_taken_back()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var full = Import(w, "full", Equal("f1", false));
+        w.SetLeftOut(["f1"], true);
+        Import(w, "brief", Equal("b1", true), Equal("b2", true));
+        var back = w.SetLeftOut(["f1"], false);
+        w.Undo(full);
+        Assert.Equal((2, 0), (w.Rows.Count, w.LeftOut.Count));
+        w.Undo(back);
+        Assert.Equal((1, 1), (w.Rows.Count, w.LeftOut.Count));
+    }
+
+    [Fact]
     public void Leaving_out_the_new_match_keeps_the_old_one_out()
     {
         var store = new StateStore(":memory:");

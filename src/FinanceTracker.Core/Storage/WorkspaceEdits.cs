@@ -308,7 +308,7 @@ public sealed partial class Workspace
         // out", as that would hold against whatever the row stands for later.
         var said = rowIds.SelectMany(id => LeftOutBy[id]).ToHashSet();
         // The other version is told first, so that Undo leaves the payment out there too when an import is taken back in between.
-        var passOn = LeftOutToPassOn(isSure: true).Where(c => said.Contains(c.Said)).Select(c => Set(Assign, c.To, "leftOut", c.Said)).ToList();
+        var passOn = LeftOutToPassOn().Where(c => said.Contains(c.Said)).Select(c => Set(Assign, c.To, "leftOut", c.Said)).ToList();
         if (passOn.Count > 0)
             CommitQuietly(passOn);
         return Commit(_assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => Set<string>(Assign, a.Key, "leftOut", null)).ToList());

@@ -308,9 +308,18 @@ public sealed partial class Workspace : IDisposable
     private ILookup<string, string> FindLeftOut()
     {
         var briefs = Pairs.ToDictionary(p => p.Full.Id, p => p.Brief.Id);
-        return Shown().SelectMany(t => new[] { (Said: SaidLeftOut(t.Id), t.Id, Rank: 1), (Said: briefs.TryGetValue(t.Id, out var brief) ? SaidLeftOut(brief) : null, t.Id, Rank: 2) })
+        var shown = Shown().OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
+        var taken = shown.SelectMany(t => new[] { (Said: SaidLeftOut(t.Id), t.Id, Rank: 1), (Said: briefs.TryGetValue(t.Id, out var brief) ? SaidLeftOut(brief) : null, t.Id, Rank: 2) })
             .Where(c => c.Said is not null).GroupBy(c => c.Said!)
-            .Select(g => (g.Key, g.OrderBy(c => c.Id == g.Key ? 0 : c.Rank).ThenBy(c => c.Id, StringComparer.Ordinal).First().Id)).ToLookup(c => c.Id, c => c.Key);
+            .Select(g => (Said: g.Key, g.OrderBy(c => c.Id == g.Key ? 0 : c.Rank).ThenBy(c => c.Id, StringComparer.Ordinal).First().Id)).ToList();
+        // Two that were left out can end up on one row once an import was taken back. The one whose own row is gone takes an equal
+        // payment then, so that as many stay out as before.
+        foreach (var extra in taken.GroupBy(c => c.Id).SelectMany(g => g.OrderBy(c => _transactions.ContainsKey(c.Said) ? 0 : 1).Skip(1)).Where(c => !_transactions.ContainsKey(c.Said)).ToList())
+        {
+            if (shown.Find(t => !taken.Exists(c => c.Id == t.Id) && RevolutAccounts.AreEqual(t, _transactions[extra.Id])) is { } equal)
+                taken[taken.IndexOf(extra)] = (extra.Said, equal.Id);
+        }
+        return taken.ToLookup(c => c.Id, c => c.Said);
     }
 
     // The row it was said of, or null. A copy counts only as long as that one says so too: Undo takes back just what it was said of.
@@ -318,7 +327,7 @@ public sealed partial class Workspace : IDisposable
 
     // What one of a pair says of being left out and the other doesn't know, for when only the other is left. Where both were left out,
     // such as on two PCs, each keeps its own word: replaced by each other's, neither would hold.
-    private IEnumerable<(string From, string To, string Said)> LeftOutToPassOn(bool isSure) => Pairs.Where(p => p.IsSure || !isSure)
+    private IEnumerable<(string From, string To, string Said)> LeftOutToPassOn() => Pairs
         .SelectMany(p => new[] { (From: p.Full.Id, To: p.Brief.Id), (From: p.Brief.Id, To: p.Full.Id) })
         .Where(c => SaidLeftOut(c.From) is not null && SaidLeftOut(c.To) is null).Select(c => (c.From, c.To, SaidLeftOut(c.From)!));
 
@@ -631,7 +640,7 @@ public sealed partial class Workspace : IDisposable
         var gone = writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet();
         // Also where equal payments can't be told apart: as many of them as before stay out.
         if (gone.Count > 0)
-            writes.AddRange(LeftOutToPassOn(isSure: false).Where(c => gone.Contains(c.From) && !gone.Contains(c.To)).Select(c => Set(Assign, c.To, "leftOut", c.Said)));
+            writes.AddRange(LeftOutToPassOn().Where(c => gone.Contains(c.From) && !gone.Contains(c.To)).Select(c => Set(Assign, c.To, "leftOut", c.Said)));
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
         // it only arrives later. Not where the change made something new, as half of that could come back.
         bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id)) && step.Previous.Any(p => p.Entry == entry);

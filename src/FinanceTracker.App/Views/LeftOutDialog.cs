@@ -46,7 +46,7 @@ internal static class LeftOutDialog
             {
                 if (ids.Contains((string)lines[i].Tag))
                     continue;
-                var hadFocus = dialog.XamlRoot is { } root && FocusManager.GetFocusedElement(root) == Button(lines[i]);
+                var hadFocus = dialog.XamlRoot is { } root && ReferenceEquals(FocusManager.GetFocusedElement(root), Button(lines[i]));
                 lines.RemoveAt(i);
                 if (hadFocus && lines.Count > 0)
                     Button(lines[Math.Min(i, lines.Count - 1)]).Focus(FocusState.Programmatic);
