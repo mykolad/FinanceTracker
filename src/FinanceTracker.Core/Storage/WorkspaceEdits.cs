@@ -299,8 +299,9 @@ public sealed partial class Workspace
     /// importing the statement again doesn't add them again.
     /// </summary>
     public UndoStep SetLeftOut(IEnumerable<string> rowIds, bool isLeftOut) =>
-        // Of equal payments in two layouts, which is which can change with the next import. What was brought back may not go then.
-        Commit(rowIds.SelectMany(id => isLeftOut || !LeftOutAsOneOf.TryGetValue(id, out var brief) ? [id] : new[] { id, brief })
+        // Also in the other layout: which of several equal payments is which can change with the next import, and then it would take
+        // another one out.
+        Commit(rowIds.SelectMany(id => isLeftOut || !LeftOutBriefs.TryGetValue(id, out var brief) ? [id] : new[] { id, brief })
             .Select(id => Set<bool?>(Assign, id, "leftOut", isLeftOut)));
 
     /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>

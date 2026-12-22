@@ -138,12 +138,12 @@ public sealed class HistorySummary
     /// <param name="compare">Whether to look at the year before.</param>
     /// <param name="leaveOutEvents">Without the payments of events, in the year before too.</param>
     public static HistorySummary For(Workspace workspace, YearMonth from, YearMonth to, string? tag = null, bool compare = true, bool leaveOutEvents = false, bool mine = false) =>
-        For(workspace.RowsAs(mine), workspace.Tree, workspace.BaseCurrency, from, to, tag, compare, leaveOutEvents);
+        For(workspace.RowsAs(mine), workspace.Tree, workspace.BaseCurrency, from, to, tag, compare, leaveOutEvents, workspace.Months);
 
     public static HistorySummary For(IReadOnlyList<LedgerRow> allRows, CategoryTree tree, string currency, YearMonth from, YearMonth to,
-        string? tag = null, bool compare = true, bool leaveOutEvents = false)
+        string? tag = null, bool compare = true, bool leaveOutEvents = false, IReadOnlyList<YearMonth>? monthsWithData = null)
     {
-        var withData = allRows.Select(r => r.Month).ToHashSet();
+        var withData = (monthsWithData ?? allRows.Select(r => r.Month)).ToHashSet();
         var months = MonthsBetween(from, to);
         var byYear = months.Count > MostMonths;
         var starts = byYear ? months.GroupBy(m => m.Year).Select(g => (From: g.First(), To: g.Last())).ToList() : months.Select(m => (From: m, To: m)).ToList();

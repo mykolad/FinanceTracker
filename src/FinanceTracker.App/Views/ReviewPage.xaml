@@ -253,6 +253,8 @@
                 </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, category, event" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
             </Grid>
+            <!-- Not with the list, which is hidden when its last row was left out. -->
+            <controls:DoneBar x:Name="BulkBar" />
             <InfoBar x:Name="PayBackBar" IsClosable="False" Severity="Informational">
                 <InfoBar.Content>
                     <StackPanel Spacing="4" Margin="0,0,0,12">
@@ -294,7 +296,6 @@
                         <TextBlock Grid.Column="6" Text="Source" Style="{StaticResource ColumnHeadStyle}" />
                     </Grid>
                 </Border>
-                <controls:DoneBar x:Name="BulkBar" Grid.Row="1" Margin="12,8" />
                 <ListView x:Name="List" Grid.Row="2" SelectionMode="None" ItemTemplate="{StaticResource RowTemplate}" ItemContainerStyle="{StaticResource PlainRowStyle}" AutomationProperties.Name="Transactions" />
                 <StackPanel x:Name="NothingLeft" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6" Padding="24">
                     <FontIcon Glyph="&#xE930;" FontSize="32" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />

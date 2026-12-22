@@ -128,12 +128,54 @@ public class LeftOutTests
     }
 
     [Fact]
+    public void The_totals_are_in_the_currency_of_what_is_left()
+    {
+        using var w = With(Tx(-10, "QUIBBLE", currency: "USD"), Tx(-10, "QUIBBLE", currency: "USD"), Tx(-7, "WIMBLE"));
+        Assert.Equal("USD", w.BaseCurrency);
+        w.SetLeftOut(["r0", "r1"], true);
+        Assert.Equal("EUR", w.BaseCurrency);
+        w.SetLeftOut(["r2"], true);
+        Assert.Equal("USD", w.BaseCurrency);
+    }
+
+    [Fact]
+    public void What_was_brought_back_takes_no_equal_payment_out_after_a_later_import()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        Import(w, "brief", Equal("b1", true));
+        w.SetLeftOut(["b1"], true);
+        Import(w, "full", Equal("f2", false));
+        w.SetLeftOut(["f2"], false);
+        Assert.Single(w.Rows);
+        Import(w, "full2", Equal("f1", false));
+        Assert.Equal((2, 0), (w.Rows.Count, w.LeftOut.Count));
+        w.Undo(w.LastChange!);
+        Assert.Single(w.LeftOut);
+    }
+
+    [Fact]
+    public void One_brought_back_keeps_no_other_one_in()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        Import(w, "brief", Equal("b1", true), Equal("b2", true));
+        w.SetLeftOut(["b1"], true);
+        Import(w, "full", Equal("f1", false));
+        w.SetLeftOut(["f1"], false);
+        w.SetLeftOut(["b2"], true);
+        // Now f0 goes with b1, and f1 with b2.
+        Import(w, "full2", Equal("f0", false));
+        Assert.Equal(("f0", "f1"), (Assert.Single(w.Rows).Id, Assert.Single(w.LeftOut).Id));
+    }
+
+    [Fact]
     public void Everything_left_out_leaves_nothing()
     {
         using var w = With(Tx(-10, "QUIBBLE"));
         w.SetLeftOut(["r0"], true);
         Assert.Empty(w.Rows);
-        Assert.Empty(w.Months);
+        // The statement is still there.
+        Assert.Equal([January], w.Months);
+        Assert.Equal((1, 0m), (HistorySummary.For(w, January, January).MonthsWithData, Spent(w)));
         Assert.Empty(w.Repeats.All);
         Assert.Equal("EUR", w.BaseCurrency);
     }

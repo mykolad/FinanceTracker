@@ -81,6 +81,7 @@ public sealed partial class Workspace : IDisposable
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
     private List<Transaction>? _imported;
+    private ILookup<bool, Transaction>? _byLeftOut;
     private RepeatPayments? _repeats, _repeatIncome;
     private StatementCoverage? _coverage;
     private Sharing? _sharing;
@@ -89,7 +90,7 @@ public sealed partial class Workspace : IDisposable
     private Dictionary<string, LedgerRow>? _byId;
     private string? _baseCurrency;
     private List<StatementPair>? _pairs;
-    private Dictionary<string, string>? _covered, _leftOutAsOneOf;
+    private Dictionary<string, string>? _covered, _leftOutBriefs;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
@@ -121,14 +122,14 @@ public sealed partial class Workspace : IDisposable
 
     private LedgerInput BuildInput()
     {
-        var assignments = Assignments();
         // What the user left out gets no row at all, so nothing that goes over the rows has to know about it.
-        var all = Imported.ToLookup(t => IsLeftOut(t.Id, assignments));
-        return new LedgerInput(all[false].ToList(), Tree, _rules.Values.ToList(), assignments, SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnName = OwnName, LeftOut = all[true].ToList() };
+        return new LedgerInput(ByLeftOut[false].ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnName = OwnName, LeftOut = LeftOut };
     }
 
     /// <summary>What the user left out of everything, newest first.</summary>
-    public IReadOnlyList<Transaction> LeftOut => Input.LeftOut;
+    public IReadOnlyList<Transaction> LeftOut => ByLeftOut[true].ToList();
+
+    private ILookup<bool, Transaction> ByLeftOut => _byLeftOut ??= Imported.ToLookup(t => IsLeftOut(t.Id));
 
     /// <summary>What the statements hold, newest first: every transaction once, those that were left out too.</summary>
     internal IReadOnlyList<Transaction> Imported => _imported ??=
@@ -298,13 +299,20 @@ public sealed partial class Workspace : IDisposable
         return assignments;
     }
 
-    // Equal payments in both layouts, where it can't be told which is which: the id of the row shown, and of the one it stands for
-    // that was left out. Whichever of them the user meant, one of them doesn't count.
-    private Dictionary<string, string> LeftOutAsOneOf => _leftOutAsOneOf ??=
-        Pairs.Where(p => !p.IsSure && Stored(p.Brief.Id).LeftOut == true).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+    // Rows that stand for one that was left out, with the id of that one.
+    private Dictionary<string, string> LeftOutBriefs => _leftOutBriefs ??=
+        Pairs.Where(p => Stored(p.Brief.Id).LeftOut == true).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
 
-    private bool IsLeftOut(string id, Dictionary<string, Assignment> assignments) =>
-        assignments.GetValueOrDefault(id, Assignment.None).LeftOut ?? LeftOutAsOneOf.ContainsKey(id);
+    private bool IsLeftOut(string id)
+    {
+        var entry = new Entry(Assign, id, "leftOut");
+        var said = Parse<bool?>(Current(entry));
+        if (said == true || Covered.ContainsKey(id) || !LeftOutBriefs.TryGetValue(id, out var brief))
+            return said == true;
+        // Of equal payments it can't be told which is which, but one of them was left out. That this one was brought back can have
+        // been before, when it stood for another.
+        return said is null || string.CompareOrdinal(_store.StampOf(entry with { Id = brief }), _store.StampOf(entry)) > 0;
+    }
 
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
@@ -332,11 +340,12 @@ public sealed partial class Workspace : IDisposable
 
     private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Covered[entry.Id] } : entry);
 
-    public IReadOnlyList<YearMonth> Months => Rows.Select(r => r.Month).Distinct().OrderDescending().ToList();
+    /// <summary>The months there are statements of, newest first, also where all of one was left out.</summary>
+    public IReadOnlyList<YearMonth> Months => Imported.Select(t => YearMonth.Of(t.Date)).Distinct().OrderDescending().ToList();
 
     /// <summary>The currency totals are in: the one most rows have.</summary>
     public string BaseCurrency => _baseCurrency ??=
-        Imported.GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
+        (ByLeftOut.Contains(false) ? ByLeftOut[false] : Imported).GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
 
@@ -783,7 +792,7 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_imported, _leftOutAsOneOf, _rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null, null, null);
+        (_imported, _byLeftOut, _leftOutBriefs, _rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
