@@ -26,6 +26,9 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     /// <summary>Whether the time in it is a season, as in "the summer trip".</summary>
     public static bool IsSeason(string question, DateOnly today) => Find(question, today) is [{ Label: var label }] && Season().IsMatch(label);
 
+    /// <summary>Whether it says something about time that isn't read here, such as "in the first quarter". A month in "per month" is no such thing.</summary>
+    public static bool HasUnread(string question, DateOnly today) => TimeWord().IsMatch(Read(question, today).Others);
+
     private static (IReadOnlyList<SpokenPeriod> Periods, string Others) Read(string question, DateOnly today)
     {
         var (found, text) = (new List<(int At, SpokenPeriod Period)>(), question.ToLowerInvariant());
@@ -147,6 +150,8 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     private static partial Regex YearToYear();
     [GeneratedRegex($@"\b(?:since|from)\s+(?:the\s+)?(?:(?<d>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?<m>{Months})\b|(?<m>{Months})\s+(?:the\s+)?(?<d>\d{{1,2}})(?:st|nd|rd|th)?\b)(?:\s*,?\s*(?<y>{Year}))?")]
     private static partial Regex SinceDay();
+    [GeneratedRegex(@"(?<!\b(?:per|an?|each|every|one|usual|average|normal|typical)\s+)\b(?:quarters?|half|decade|weeks?|months?|years?|weekends?|days?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|christmas|easter|ago|recently|lately|earlier)\b")]
+    private static partial Regex TimeWord();
     // What was read has become a row of #.
     [GeneratedRegex(@"\bsince\s+(?:the\s+)?#")]
     private static partial Regex SinceRead();

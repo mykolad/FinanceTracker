@@ -172,6 +172,7 @@ public sealed class QuestionTests : IDisposable
             // With the flight, which was paid for in March.
             Assert.Equal((_trip, null, null, 600m), (question.Search.EventId, question.Search.From, question.Search.CategoryId, Answer.For(_workspace, question).Amount));
         }
+        Assert.NotNull(Ask("What do we spend in an average month?", Says("average")));
         // Not where the model only mistakes a time for one.
         Assert.Null(Ask("How much did we spend in November?", Says("spent", "", "", "Lake Garda"))!.Search.EventId);
     }
@@ -181,6 +182,8 @@ public sealed class QuestionTests : IDisposable
     [InlineData("Spending in October and in July", "spent")]
     [InlineData("How much did we spend in January and March?", "spent")]
     [InlineData("How much did we spend before June?", "spent")]
+    [InlineData("How much did we spend in the first quarter?", "spent")]
+    [InlineData("How much did we spend two weeks ago?", "spent")]
     [InlineData("How much did we spend from 5 March to 10 March?", "spent")]
     [InlineData("How much will we spend next year?", "spent")]
     [InlineData("How much did we spend in January 2027?", "spent")]
