@@ -53,13 +53,15 @@ public sealed class NoteTests : IDisposable
         w.Sync.Connect(_folder);
         other.Sync.Connect(_folder);
         w.WriteContent([("lost", [2])]);
+        // Saving something else after that doesn't make it forgotten.
+        Put(w, "r0", "A note", ("b.pdf", [3]));
         Sync(w);
         Sync(other);
         // The other PC can't know that the rest isn't only late.
         now += TimeSpan.FromDays(8);
         Assert.Equal((true, 0, true), (other.HasFile("lost"), other.EmptyRemovedFiles(), other.HasFile("lost")));
         Assert.Equal((true, 1, false), (w.HasFile("lost"), w.EmptyRemovedFiles(), w.HasFile("lost")));
-        Assert.Equal([1], w.ReadFile(Assert.Single(w.FilesOf("r0")).Id));
+        Assert.Equal(new byte[] { 1, 3 }, w.FilesOf("r0").Select(f => Assert.Single(w.ReadFile(f.Id)!)).Order());
         Sync(w);
         Sync(other);
         Assert.False(other.HasFile("lost"));

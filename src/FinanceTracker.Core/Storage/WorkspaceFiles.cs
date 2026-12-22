@@ -85,7 +85,8 @@ public sealed partial class Workspace
             .. files.Select(f => Set(FileEntry, f.Id, Doc, new StoredFile(rowId, f.Name, f.Content.LongLength, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)))),
             .. removed.Select(id => Set<bool?>(FileEntry, id, Deleted, true)),
         ]);
-        _store.SetMeta(Adding, null);
+        // Not those of another save, which failed: they still have to go.
+        _store.SetMeta(Adding, string.Join(' ', Unfinished()) is { Length: > 0 } left ? left : null);
         return step;
     }
 
