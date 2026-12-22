@@ -155,7 +155,7 @@ internal static class Problems
 
     /// <summary>For when there is no window to say it in.</summary>
     public static void ShowCannotStart(Exception error) => MessageBox(0,
-        $"{AppServices.Name} couldn't start ({error.GetType().Name}). Your data is still in\n{AppServices.DataFolder}\n\nThe file run.log there says what went wrong. It holds none of your transactions.",
+        $"{AppServices.Name} couldn't start ({error.GetType().Name}). {(error is Storage.DataNoteException ? error.Message + " " : "")}Your data is still in\n{AppServices.DataFolder}\n\nThe file run.log there says what went wrong. It holds none of your transactions.",
         AppServices.Name, ErrorIcon);
 
     private const uint EndSession = 0x0016, ErrorIcon = 0x10;

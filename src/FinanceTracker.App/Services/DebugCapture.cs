@@ -33,6 +33,25 @@ internal static class DebugCapture
         };
     }
 
+    /// <summary>The same before the app is open, with FINANCETRACKER_CAPTURE_UNLOCK: wait, png, forgotten, and "try" with a test passphrase.</summary>
+    public static void StartUnlock(Window window, FrameworkElement root, Func<string, Task> open, Func<Task> forgotten)
+    {
+        if (Environment.GetEnvironmentVariable("FINANCETRACKER_CAPTURE_UNLOCK") is not { Length: > 0 } script)
+            return;
+        root.Loaded += async (_, _) =>
+        {
+            foreach (var step in script.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split(' ', 2)))
+                await (step[0] switch
+                {
+                    "wait" => Task.Delay(int.Parse(step[1])),
+                    "png" => SaveAsync(root, step[1]),
+                    "try" => open(step[1]),
+                    "forgotten" => Task.WhenAny(forgotten(), Task.Delay(800)),
+                    _ => Task.Run(() => window.DispatcherQueue.TryEnqueue(window.Close)),
+                });
+        };
+    }
+
     private static async Task RunAsync(MainWindow window, FrameworkElement root, string[] step)
     {
         switch (step[0])

@@ -155,7 +155,15 @@ who has the key. Without that the user is asked. What was seen in the folder sti
 (`syncAhead`), and a file that isn't there in full is never taken for an old one. Data goes
 to a folder with no note about encryption only after the user was asked (`SyncFolder.IsHeld`). Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
-for the account. The database itself isn't encrypted. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
+for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
+
+**The database on the PC can be encrypted too** (`DataFile`, SQLite3 Multiple Ciphers). While the note `data.key` is there, the database
+it names (`data-*.db`) is the data; without it, `data.db` is. Whichever way it is switched, the new database is written in full first and
+the note changes in one step, so a stop halfway leaves one that counts, and `Open` removes the other. An encrypted database without its note is an
+error, never an empty start. The key is random and the passphrase only opens it, so a new passphrase rewrites the note alone. Windows keeps the key too,
+unless the app is to ask at every start (`Kept` is null then). There is one passphrase for the data and the sync folder: whichever is entered
+for the folder opens the data from then on (`DataEncryptionDialogs.FollowAsync`). Nothing of the user's may be written to the app's folder outside the database, or it would be
+readable there. Use `Microsoft.Data.Sqlite.Core` only: the full package brings a SQLite without encryption.
 
 **Changing the passphrase or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`). Somebody who forgot it
 chooses another, empty folder: all of the PC's data goes there, so nothing is lost while one PC still has it.
