@@ -190,7 +190,11 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 
 **Transfers and Investments are never filed on a suggestion alone**
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
-unnoticed.
+unnoticed. Review shows such a guess on the row, to confirm with one click.
+
+**Revolut's "To investment account" is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
+account" too: the whole text, from Revolut only, after rules and what the user did before. The money counts once, as the parser
+leaves the investment sections out. Should those be imported one day, this has to become a transfer.
 
 **The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
 past choice covers the row, and the other side is the whole name and nothing else, in any order. A relative, a company with the
@@ -328,6 +332,10 @@ keep the currency they were typed in (`Typed`) and count only while the totals a
 **The calendar's shades go by the month's own quartiles and the flow's blocks share one
 scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the
 spending when another one got money back, so the two ends of a link can differ in width.
+
+**Review's columns share the room there is** (`ReviewLayout.Fit`): account and category grow with the window until the user
+drags their edge (`ColumnEdge`), which is kept on that PC only. The rows aren't a table, so a new column has to be added to the
+header, to every row and to what `Fit` takes off.
 
 **Rows refer to categories by id**, so renaming or moving one touches no row or
 rule. Category *names* must still be unique across sections: the Excel report and

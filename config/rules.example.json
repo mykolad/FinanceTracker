@@ -47,7 +47,7 @@
     },
     {
       "name": "Investment account top-up",
-      "any": [ "Transfer to investment account" ],
+      "any": [ "To investment account", "From investment account" ],
       "category": "Investments",
       "subcategory": "Securities"
     },

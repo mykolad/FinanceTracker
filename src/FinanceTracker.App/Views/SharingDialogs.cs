@@ -19,7 +19,7 @@ internal static class SharingText
     /// <summary>"You 1/3 · Anna 2/3".</summary>
     public static string Pair(Ratio mine) => $"You {mine} · {Partner} {mine.Other}";
 
-    /// <summary>"Household" where there are several kinds. With one it has no name.</summary>
+    /// <summary>"Holidays" where there are several kinds. With one it has no name.</summary>
     public static string Name(SharedKind kind) => Data.Sharing.HasKinds ? kind.Name : "The ratio";
 
     /// <summary>"Since 15 Nov 2026 · 1 change".</summary>
@@ -351,40 +351,31 @@ internal static class SharingDialogs
         // As it is now: another PC can turn sharing off while this is open.
         if (Data.Sharing.Usual is not { } usual)
             return null;
-        var first = new TextBox { Text = usual.Name, MaxLength = 30, Visibility = Ui.Show(isSecond) };
         var ratio = new RatioPicker(Ratio.Half, () => SharingText.Partner);
         var problem = Ui.Text("", "MutedCaptionStyle");
         var dialog = Ui.Dialog("Add a kind of shared", null!, "Add kind");
         void Check()
         {
-            var isSame = isSecond && name.Text.Trim().Equals(first.Text.Trim(), StringComparison.CurrentCultureIgnoreCase);
-            var wrong = NameProblem(name.Text, isSecond ? usual.Id : null) ?? (isSecond ? NameProblem(first.Text, usual.Id) : null) ?? (isSame ? "The two need different names." : null);
+            var wrong = NameProblem(name.Text);
             problem.Text = name.Text == "" ? "" : wrong ?? "";
             problem.Visibility = Ui.Show(problem.Text != "");
             dialog.IsPrimaryButtonEnabled = wrong is null && ratio.Chosen is not null && Data.Sharing.HasRatio;
         }
         name.TextChanged += (_, _) => Check();
-        first.TextChanged += (_, _) => Check();
         ratio.Changed += (_, _) => Check();
         Check();
         var content = new StackPanel { Spacing = 14, Width = 420 };
         if (isSecond)
             content.Children.Add(Ui.Text($"So far everything you share is of one kind, at {SharingText.Pair(usual.Now.Mine)}. Add another for costs you divide differently, such as holidays."));
-        content.Children.Add(Ui.Labelled(isSecond ? "Name of the new kind" : "Name", name));
-        content.Children.Add(Ui.Labelled(isSecond ? "Your share of the new kind" : "Your share", ratio));
-        if (isSecond)
-        {
-            content.Children.Add(new Border { Height = 1, Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
-            content.Children.Add(Ui.Labelled($"Name of the kind you have already ({SharingText.Pair(usual.Now.Mine)})", first));
-            content.Children.Add(Ui.Text("With two kinds, each needs a name to tell them apart. This one stays the usual one.", "MutedCaptionStyle"));
-        }
+        content.Children.Add(Ui.Labelled("Name", name));
+        content.Children.Add(Ui.Labelled("Your share", ratio));
         content.Children.Add(problem);
-        content.Children.Add(Ui.Text(isSecond ? "Your shared payments stay as they are. Choose the new kind in Review, or make it the usual one of a category or an event."
+        content.Children.Add(Ui.Text(isSecond ? $"Your shared payments stay as they are. Their kind is called {usual.Name}, which you can rename in Settings. Choose the new kind in Review, or make it the usual one of a category or an event."
             : "Choose it in Review, or make it the usual one of a category or an event.", "MutedCaptionStyle"));
         dialog.Content = content;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } mine || !Data.Sharing.HasRatio)
             return null;
-        return new EventDone($"Added {name.Text.Trim()}, {SharingText.Pair(mine)}.", Data.AddKind(name.Text, mine, isSecond ? first.Text : null).Undo);
+        return new EventDone($"Added {name.Text.Trim()}, {SharingText.Pair(mine)}.", Data.AddKind(name.Text, mine).Undo);
     }
 
     public static async Task<EventDone?> RenameAsync(SharedKind kind)

@@ -198,7 +198,7 @@ public sealed partial class Workspace : IDisposable
             {
                 SavedAt = new[] { "from", "mine" }.Select(f => _store.StampOf(new Entry(Step, s.Id, f)) ?? "").Max(StringComparer.Ordinal)!,
             });
-        var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? "Household", Sharing.InOrder(steps[id])));
+        var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? Sharing.FirstName, Sharing.InOrder(steps[id])));
         return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"))
         {
             Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") ?? ImportedCurrency) : null,

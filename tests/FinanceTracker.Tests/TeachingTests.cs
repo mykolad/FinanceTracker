@@ -192,7 +192,7 @@ public class TeachingTests
         using var w = TestWorkspace.With(On(1, 1, -50m, "", "ANN EXAMPLE"), On(1, 2, -60m, "", "SAMPLE, ANNA MARIA"), On(1, 3, -70m, "", "TOM EXAMPLE"));
         string?[] Categories() => w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId).ToArray();
         // A first name alone and the same name the other way round add nothing.
-        w.OwnNames = FinanceTracker.Matching.OwnName.Lines("Ann Example\r Anna Maria Sample \r\n\rexample ann\rAnn\r-");
+        w.OwnNames = ["Ann Example", " Anna Maria Sample ", "", "example ann", "Ann", "-"];
         Assert.Equal(["Ann", "Ann Example", "Anna Maria Sample"], w.OwnNames);
         Assert.Equal([CategoryTree.OwnAccounts, CategoryTree.OwnAccounts, null], Categories());
 
@@ -224,6 +224,24 @@ public class TeachingTests
         Assert.Equal((CategoryTree.OwnAccounts, false), (w.Row(1).CategoryId, w.Row(1).NeedsReview));
         w.Undo(approved);
         Assert.Null(w.Row(1).CategoryId);
+    }
+
+    [Fact]
+    public void Money_to_Revoluts_investment_account_is_invested_unless_the_user_says_otherwise()
+    {
+        static Transaction Revolut(int day, decimal amount, string text) => Tx(amount, text, bank: "Revolut", date: new DateOnly(2026, 1, day));
+        using var w = TestWorkspace.With(Revolut(1, -50m, "To investment account"), Revolut(2, 20m, "From investment account"),
+            Revolut(3, -60m, "To investment account of a friend"), On(1, 4, -70m, "To investment account"));
+        // As for somebody who brought rules of their own.
+        foreach (var rule in w.Rules.ToList())
+            w.DeleteRule(rule.Id);
+        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, null], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
+        Assert.Equal((Tags.Private, false), (w.Row(0).Tag, w.Row(0).NeedsReview));
+        w.MarkReviewed(["r1"]);
+        Assert.Equal(CategoryTree.Securities, w.Row(1).CategoryId);
+
+        w.SetCategoryAndTag(["r0"], Takeaway, Tags.Private);
+        Assert.Equal(Takeaway, w.Row(0).CategoryId);
     }
 
     [Fact]

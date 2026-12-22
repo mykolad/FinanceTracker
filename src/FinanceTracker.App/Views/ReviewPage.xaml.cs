@@ -101,6 +101,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Layout.Fit(e.NewSize.Width);
 
+    private void OnEdgeStarted(object? sender, EventArgs e) => Layout.StartDrag();
+    private void OnAccountEdgeMoved(object? sender, double by) => Layout.DragAccount(by);
+    private void OnCategoryEdgeMoved(object? sender, double by) => Layout.DragCategory(by);
+    private void OnEdgeEnded(object? sender, EventArgs e) => Layout.SaveWidths();
+    private void OnAccountEdgeReset(object? sender, EventArgs e) => Layout.ResetWidths(withCategory: false);
+    private void OnCategoryEdgeReset(object? sender, EventArgs e) => Layout.ResetWidths(withCategory: true);
+
     public YearMonth ShownMonth { get; private set; }
 
     private void Refresh()
@@ -910,13 +917,34 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnRowContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
         var options = new FlyoutShowOptions();
+        var row = RowOf(sender);
+        var text = row.Description;
         if (args.TryGetPosition(sender, out var at))
+        {
             options.Position = at;
-        Menu(RowOf(sender), (FrameworkElement)sender).ShowAt(sender, options);
+            var cells = (Grid)((Border)sender).Child;
+            args.TryGetPosition(cells, out var inCells);
+            text = TextAt(row, cells, inCells, args.OriginalSource);
+        }
+        Menu(row, (FrameworkElement)sender, text).ShowAt(sender, options);
         args.Handled = true;
     }
 
-    private MenuFlyout Menu(ReviewRow row, FrameworkElement anchor)
+    /// <summary>What is written where the user clicked, also the part there was no room for.</summary>
+    private static string TextAt(ReviewRow row, Grid cells, Windows.Foundation.Point at, object clicked)
+    {
+        // What is under the row's own line, such as a past choice, is in no column.
+        if (at.Y > cells.RowDefinitions[0].ActualHeight)
+            return row.Description;
+        var (column, right) = (0, cells.ColumnDefinitions[0].ActualWidth);
+        while (at.X > right + cells.ColumnSpacing / 2 && column < cells.ColumnDefinitions.Count - 1)
+            right += cells.ColumnSpacing + cells.ColumnDefinitions[++column].ActualWidth;
+        // Several lines are in one column there, such as the event and the note.
+        return column == 1 && clicked is TextBlock { Text: { Length: > 0 } text } ? text : row.TextOf(column);
+    }
+
+    /// <param name="copy">The text that can be copied, when the menu is about a place in the row.</param>
+    private MenuFlyout Menu(ReviewRow row, FrameworkElement anchor, string copy = "")
     {
         var menu = new MenuFlyout();
         void Add(string text, string glyph, Action run, bool isEnabled = true)
@@ -924,6 +952,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var item = new MenuFlyoutItem { Text = text, Icon = glyph == "" ? null : new FontIcon { Glyph = glyph }, IsEnabled = isEnabled };
             item.Click += (_, _) => run();
             menu.Items.Add(item);
+        }
+        if (copy != "")
+        {
+            var line = copy.ReplaceLineEndings(" ");
+            Add($"Copy '{(line.Length > 40 ? line[..39].TrimEnd() + "…" : line)}'", "\uE8C8", () => Ui.Copy(copy));
+            menu.Items.Add(new MenuFlyoutSeparator());
         }
         if (row.Row.IsPayingBack)
         {
@@ -1100,6 +1134,27 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "menu":
                 Menu(_shown.First(r => r.Description.StartsWith(step[5..], StringComparison.Ordinal)), SearchBox).ShowAt(SearchBox);
+                break;
+            case "drag":
+                // "drag account -60": how far to the right, or as a double-click without a number.
+                var drag = step.Split(' ');
+                Layout.StartDrag();
+                if (drag.Length < 3)
+                    Layout.ResetWidths(drag[1] == "category");
+                else if (drag[1] == "account")
+                    Layout.DragAccount(int.Parse(drag[2]));
+                else
+                    Layout.DragCategory(int.Parse(drag[2]));
+                Layout.SaveWidths();
+                break;
+            case "menuat":
+                // "menuat 0.3": right-clicked that far along the first row.
+                var line = (Border)((StackPanel)((ListViewItem)List.ContainerFromIndex(0)).ContentTemplateRoot).Children[1];
+                var cells = (Grid)line.Child;
+                Menu(_shown[0], line, TextAt(_shown[0], cells, new(cells.ActualWidth * double.Parse(step[7..], System.Globalization.CultureInfo.InvariantCulture), 5), cells)).ShowAt(line, new FlyoutShowOptions { Position = new(200, 20) });
+                break;
+            case "hint":
+                Data.SetSuggestions([(_shown.First(r => r.Row.CategoryId is null).Id, new Suggestion(CategoryTree.Securities, Confidence.Medium, "An example", []))]);
                 break;
             case "months":
                 AllMonths.IsChecked = true;

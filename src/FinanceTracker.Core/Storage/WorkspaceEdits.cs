@@ -260,7 +260,7 @@ public sealed partial class Workspace
     /// <summary>Sets who costs are shared with and the first ratio, and turns Shared and Private on. Two PCs that each do it set the same one.</summary>
     /// <param name="start">Where to count who owes whom from, or null not to.</param>
     public UndoStep StartSharing(string partner, Ratio mine, OweStart? start = null) => Commit([.. start is null ? [] : StartWrites(start), Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
-        Set(Kind, Sharing.FirstKind, "name", "Household"), .. NewStep(Sharing.FirstKind, null, mine, Sharing.FirstKind)]);
+        Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, mine, Sharing.FirstKind)]);
 
     public UndoStep SetPartner(string name) => Commit([Set(Setting, "partner", "value", name.Trim())]);
 
@@ -286,11 +286,10 @@ public sealed partial class Workspace
     /// <summary>Takes a ratio out of the history. The one before it holds again.</summary>
     public UndoStep RemoveRatio(RatioStep step) => Commit([.. StepsOn(Read<string>(Step, step.Id, "kind")!, step.From)]);
 
-    /// <param name="nameOfFirst">What the kind there was until now is called, when this is the second one.</param>
-    public (UndoStep Undo, string Id) AddKind(string name, Ratio mine, string? nameOfFirst = null)
+    public (UndoStep Undo, string Id) AddKind(string name, Ratio mine)
     {
         var id = AppRule.NewId();
-        return (Commit([Set(Kind, id, "name", name.Trim()), .. NewStep(id, null, mine), .. nameOfFirst is null ? [] : new[] { Set(Kind, Sharing.Usual!.Id, "name", nameOfFirst.Trim()) }]), id);
+        return (Commit([Set(Kind, id, "name", name.Trim()), .. NewStep(id, null, mine)]), id);
     }
 
     public UndoStep RenameKind(string id, string name) => Commit([Set(Kind, id, "name", name.Trim())]);

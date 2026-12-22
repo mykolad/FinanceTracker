@@ -215,7 +215,7 @@
                         <TextBlock Text="Your name on bank statements" />
                         <TextBlock x:Name="OwnNameText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <TextBox x:Name="OwnNameBox" AcceptsReturn="True" MaxHeight="140" PlaceholderText="First and last name" Grid.Column="2" Width="240" VerticalAlignment="Center" LostFocus="OnOwnNameChanged" AutomationProperties.Name="Your name on bank statements" />
+                    <controls:OwnNameBoxes x:Name="OwnNames" Grid.Column="2" Width="280" VerticalAlignment="Center" Saved="OnOwnNamesSaved" />
                 </Grid>
             </Border>
             <Border Style="{StaticResource SettingCardStyle}">

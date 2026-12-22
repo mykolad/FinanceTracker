@@ -81,7 +81,7 @@ public sealed partial class SettingsPage : Page
         RatesText.Text = RatesDialog.Status();
         ShowQuestions();
         ShowSentences();
-        OwnNameBox.Text = _shownNames = string.Join("\r", Data.OwnNames);
+        OwnNames.Fill();
         ShowOwnName();
         var added = Data.Formats.Count;
         var builtIn = string.Join(", ", Importing.SupportedBank.All([]).Select(b => b.Name));
@@ -427,22 +427,13 @@ public sealed partial class SettingsPage : Page
         FillModel();
     }
 
-    private void OnOwnNameChanged(object sender, RoutedEventArgs e)
-    {
-        if (OwnNameBox.Text == _shownNames)
-            return;
-        Data.ChangeOwnNames(Matching.OwnName.Lines(_shownNames), Matching.OwnName.Lines(OwnNameBox.Text));
-        OwnNameBox.Text = _shownNames = string.Join("\r", Data.OwnNames);
-        ShowOwnName();
-    }
-
-    private string _shownNames = "";
+    private void OnOwnNamesSaved(object? sender, EventArgs e) => ShowOwnName();
 
     private void ShowOwnName()
     {
         var unused = Data.OwnNames.Where(n => !new Matching.OwnName(n).IsUsable).ToList();
         SharingDialogs.Say(OwnNameText, unused.Count == 0
-            ? "First and last name. A payment to or from it is a transfer between your own accounts, not spending or income. If a bank writes it differently, put each name on its own line."
+            ? "First and last name. A payment to or from it is a transfer between your own accounts, not spending or income. If a bank writes it differently, add that spelling too."
             : $"Not used yet: {string.Join(", ", unused)}. Type both your first and last name, as one alone can be somebody else's.");
     }
 
@@ -618,6 +609,13 @@ public sealed partial class SettingsPage : Page
         else if (step == "budget")
         {
             OutsideButton.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5, AnimationDesired = false });
+            return;
+        }
+        else if (step.StartsWith("name ", StringComparison.Ordinal))
+        {
+            OwnNames.Type(step[5..]);
+            OwnNames.Save();
+            OwnNames.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5, AnimationDesired = false });
             return;
         }
         else if (step == "alone")
