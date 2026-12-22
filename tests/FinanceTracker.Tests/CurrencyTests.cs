@@ -345,6 +345,18 @@ public class CurrencyTests
         Assert.Equal([1, 1], Counts(Tags.Shared, true));
     }
 
+    [Fact]
+    public void Between_two_currencies_that_are_not_the_euro_half_a_cent_is_kept()
+    {
+        using var w = TestWorkspace.With(On(9, -10m, currency: "PLN"), On(9, -20m, currency: "PLN"), On(9, -30m, currency: "PLN"), On(9, -1.21m, "ORCHARD", "USD"));
+        Assert.Equal("PLN", w.BaseCurrency);
+        w.SetCategory(["r3"], TestWorkspace.Supermarket);
+        w.UseRates(Rates("Date,USD,PLN,\n2026-01-09,1.2,4.2,"));
+        // 4.235, and through euros first it is a little less.
+        var row = w.RowsAs(false).Single(r => r.Id == "r3");
+        Assert.Equal((-4.24m, -4.24m), (row.Converted!.Amount, row.Parts[0].Amount));
+    }
+
     [Theory]
     [InlineData(-4.05, -3.38)]
     [InlineData(4.05, 3.38)]

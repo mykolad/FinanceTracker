@@ -268,7 +268,8 @@ public sealed partial class Workspace : IDisposable
     }
 
     private (Conversion Conversion, decimal Factor)? AtRates(decimal amount, string currency, DateOnly date) => RateOf(currency, date) is { } from && RateOf(BaseCurrency, date) is { } to
-        ? (new Conversion(BaseCurrency, Math.Round(amount / from.PerEuro * to.PerEuro, 2), from.Published < to.Published ? from.Published : to.Published), to.PerEuro / from.PerEuro) : null;
+        // Divided last, so that half a cent stays half a cent.
+        ? (new Conversion(BaseCurrency, Math.Round(amount * to.PerEuro / from.PerEuro, 2), from.Published < to.Published ? from.Published : to.Published), to.PerEuro / from.PerEuro) : null;
 
     // Kept by the day of the payment and not by the day the rate is of, so that one that is missing is never taken for a weekend.
     private static string RateId(string currency, DateOnly date) => string.Create(CultureInfo.InvariantCulture, $"{currency} {date:yyyy-MM-dd}");
