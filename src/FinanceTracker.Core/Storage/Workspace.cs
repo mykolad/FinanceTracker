@@ -742,6 +742,9 @@ public sealed partial class Workspace : IDisposable
                     : new LedgerEvent(id, title, Read<string>(Event, id, "createdAt") ?? "", Read<string>(Event, id, "into")) { Kind = Read<string>(Event, id, "kind") });
                 _book = null;
                 break;
+            case FileEntry:
+                ReloadFile(id, isDeleted);
+                break;
             case RuleEntry:
                 var rule = isDeleted ? null : Read<AppRule>(RuleEntry, id, Doc);
                 Update(_rules, id, rule is null ? null : rule with

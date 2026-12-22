@@ -256,6 +256,14 @@ and no text may suggest importing the partner's. A joint account's payments stay
 in Summary, but nobody owes anything for them. Other currencies and payments without a tag are left
 out, and the page says so.
 
+**Notes and files say nothing about how a row counts** (`WorkspaceFiles`). A note is a field of its own beside the choices about a row, and a file a
+record that names its row, so two PCs can each add one. What is in a file is in the database (`StateStore.Content`), so it is encrypted, synced and undone
+like the rest, but it is never kept in memory: read it with `ReadFile`. It is written before the record, and not as a part of the change that Undo keeps.
+A file taken out is emptied a week later, and one whose record never arrived isn't touched. Only kinds that Windows doesn't run
+are taken or opened (`RowFile.Kinds`), as one can come from the sync folder. To open one the app makes a read-only copy in the folder for temporary files
+(`FileCopies`), which goes when the app closes. The month's report has the note in `Notes`; the shared export has neither.
+What goes to the sync folder is cut into files of about 8 MB (`SyncResult.IsMore`), so sync until there is no more.
+
 **Paying back is not a category.** The row gets no parts (`LedgerRow.IsPayingBack`), so every total
 leaves it out by itself; code that reads `Parts[0]` has to allow for that. It beats every rule and
 category. The partner's name at the bank is enough only once the user said "Always", as that takes

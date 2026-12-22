@@ -1,0 +1,187 @@
+using System.Security.Cryptography;
+using System.Text;
+using FinanceTracker.Excel;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using static FinanceTracker.Tests.TestData;
+
+namespace FinanceTracker.Tests;
+
+public sealed class NoteTests : IDisposable
+{
+    private static readonly DateOnly Today = new(2026, 1, 20);
+
+    private readonly string _folder = Directory.CreateTempSubdirectory("notes").FullName;
+    private readonly Workspace _workspace = TestWorkspace.With(Tx(-20m, "QUIBBLE", date: Today), Tx(-5m, "SHOP", date: Today));
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private static UndoStep Put(Workspace w, string row, string? note, params (string, byte[])[] files) => w.SetNoteAndFiles(row, note, files, [], Today);
+
+    [Fact]
+    public void A_note_and_a_file_are_found_by_search_and_change_nothing_else()
+    {
+        var before = _workspace.Row(0);
+        var step = Put(_workspace, "r0", " Warranty until 2028 \n", ("lamp.pdf", [1, 2, 255]));
+        Assert.Equal("Warranty until 2028", _workspace.NoteOf("r0"));
+        var file = Assert.Single(_workspace.FilesOf("r0"));
+        Assert.Equal(("lamp.pdf", 3L, Today), (file.Name, file.Size, file.Added));
+        Assert.Equal([1, 2, 255], _workspace.ReadFile(file.Id));
+        Assert.True(before.LooksLike(_workspace.Row(0)));
+        Assert.Equal((before.Source, before.DecidedAt), (_workspace.Row(0).Source, _workspace.Row(0).DecidedAt));
+        foreach (var text in (string[])["warranty", "LAMP"])
+            Assert.Equal(["r0"], new RowSearch { Text = text }.Find(_workspace).Hits.Select(h => h.Row.Id));
+
+        Assert.Equal(UndoResult.All, _workspace.TakeBack(step));
+        Assert.Null(_workspace.NoteOf("r0"));
+        Assert.Empty(_workspace.FilesOf("r0"));
+        Assert.Empty(new RowSearch { Text = "lamp" }.Find(_workspace).Hits);
+    }
+
+    [Fact]
+    public void One_that_was_taken_out_can_come_back_for_a_week()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var w = new Workspace(new StateStore(":memory:", () => now));
+        TestWorkspace.Add(w, Tx(-20m, "QUIBBLE", date: Today));
+        Put(w, "r0", null, ("a.pdf", [1]), ("b.pdf", [2]), ("c.pdf", [3]));
+        var undone = Put(w, "r0", null, ("d.pdf", [4]));
+        var (a, d) = (w.FilesOf("r0")[0].Id, w.FilesOf("r0")[3].Id);
+        w.TakeBack(undone);
+        var removal = w.SetNoteAndFiles("r0", null, [], [a], Today);
+        Assert.Equal(["b.pdf", "c.pdf"], w.FilesOf("r0").Select(f => f.Name));
+        now += TimeSpan.FromDays(6);
+        Assert.Equal(0, w.EmptyRemovedFiles());
+        w.TakeBack(removal);
+        Assert.Equal([1], w.ReadFile(a));
+        w.SetNoteAndFiles("r0", null, [], [a], Today);
+        now += TimeSpan.FromDays(8);
+        Assert.Equal(2, w.EmptyRemovedFiles());
+        Assert.False(w.HasFile(a) || w.HasFile(d));
+        Assert.All(w.FilesOf("r0"), f => Assert.NotNull(w.ReadFile(f.Id)));
+        Assert.Equal(0, w.EmptyRemovedFiles());
+    }
+
+    [Fact]
+    public void Files_sync_in_files_of_their_own_and_encrypted()
+    {
+        using var other = new Workspace(new StateStore(":memory:"));
+        var content = RandomNumberGenerator.GetBytes(3000);
+        var words = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("readable words ", 200)));
+        Put(_workspace, "r0", "secret note", ("a.pdf", content), ("b.txt", words), ("c.pdf", content));
+        _workspace.Sync.FileLimit = other.Sync.FileLimit = 2000;
+        _workspace.Sync.Connect(_folder);
+        var (seal, key) = SyncEncryption.Create("correct horse battery", 1);
+        Assert.True(_workspace.Sync.Encrypt(seal, key));
+        var rounds = 1;
+        while (_workspace.FinishSync(Run(_workspace)).IsMore)
+            rounds++;
+        Assert.InRange(rounds, 4, 60);
+        Assert.Equal(rounds, SyncJob.DataFiles(_folder).Count());
+        Assert.All(SyncJob.DataFiles(_folder), f => Assert.DoesNotContain("secret", File.ReadAllText(f)));
+
+        other.Sync.Connect(_folder);
+        other.FinishSync(Run(other));
+        other.Sync.Unlock(seal, SyncEncryption.Open(seal, "correct horse battery")!);
+        while (other.FinishSync(Run(other)).IsMore)
+        {
+        }
+        Assert.Equal("secret note", other.NoteOf("r0"));
+        Assert.Equal([content, words, content], other.FilesOf("r0").Select(f => other.ReadFile(f.Id)!));
+
+        static SyncJob Run(Workspace w)
+        {
+            var job = w.Sync.Prepare()!;
+            job.Run();
+            return job;
+        }
+    }
+
+    [Fact]
+    public void What_is_in_a_file_can_arrive_before_or_after_the_rest()
+    {
+        Put(_workspace, "r0", null, ("a.pdf", [1, 2]));
+        var id = _workspace.FilesOf("r0")[0].Id;
+        _workspace.Sync.FileLimit = 1;
+        _workspace.Sync.Connect(_folder);
+        while (_workspace.Sync.Sync().IsMore)
+        {
+        }
+        var now = DateTimeOffset.UtcNow;
+        using var other = new Workspace(new StateStore(":memory:", () => now));
+        other.Sync.Connect(_folder);
+        var files = SyncJob.DataFiles(_folder).ToList();
+        var late = files.Single(f => File.ReadAllText(f).Contains("\"file\"", StringComparison.Ordinal));
+        File.Move(late, late + ".later");
+        Sync();
+        // It isn't thrown away while the row's side of it is on its way.
+        now += TimeSpan.FromDays(30);
+        Assert.Equal(0, other.EmptyRemovedFiles());
+        File.Move(late + ".later", late);
+        Sync();
+        Assert.Equal([1, 2], other.ReadFile(other.FilesOf("r0")[0].Id));
+        Assert.Equal(id, other.FilesOf("r0")[0].Id);
+
+        void Sync()
+        {
+            var job = other.Sync.Prepare()!;
+            job.Run();
+            other.FinishSync(job);
+        }
+    }
+
+    [Fact]
+    public void An_encrypted_database_has_the_files_encrypted_too()
+    {
+        var file = new DataFile(_folder);
+        var words = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("readable words ", 500)));
+        string id;
+        using (var w = new Workspace(file.Open(() => DateTimeOffset.Now)))
+        {
+            TestWorkspace.Add(w, Tx(-20m, "QUIBBLE", date: Today));
+            Put(w, "r0", null, ("a.txt", words));
+            id = w.FilesOf("r0")[0].Id;
+            file.Encrypt(DataFile.Create("correct horse battery"), asks: false);
+            Assert.Equal(words, w.ReadFile(id));
+        }
+        var text = System.Buffers.Text.Base64Url.EncodeToString(words)[..40];
+        Assert.All(Directory.EnumerateFiles(_folder), f => Assert.DoesNotContain(text, Encoding.Latin1.GetString(File.ReadAllBytes(f))));
+        using var again = new Workspace(new DataFile(_folder).Open(() => DateTimeOffset.Now));
+        Assert.Equal(words, again.ReadFile(id));
+    }
+
+    [Theory]
+    [InlineData("receipt.PDF", "receipt.PDF")]
+    [InlineData("..\\..\\evil/x.pdf", ".._.._evil_x.pdf")]
+    [InlineData("con.pdf", "file con.pdf")]
+    [InlineData(".pdf", "file.pdf")]
+    [InlineData("a:b.pdf ", "a_b.pdf")]
+    public void A_copy_on_the_disk_gets_a_name_that_leads_nowhere(string name, string safe) =>
+        Assert.Equal(safe == "a_b.pdf" ? "file a_b.pdf" : safe, new RowFile("x", "r0", name, 1, Today).SafeName);
+
+    [Fact]
+    public void Nothing_that_runs_and_nothing_too_large_is_kept()
+    {
+        Assert.False(RowFile.IsKind("a.pdf.exe") || RowFile.IsKind("a.lnk") || RowFile.IsKind("a.html") || RowFile.IsKind("a.xlsm") || RowFile.IsKind("pdf"));
+        Assert.Throws<ArgumentException>(() => Put(_workspace, "r0", null, ("a.exe", [1])));
+        Assert.Throws<ArgumentException>(() => Put(_workspace, "r0", null, ("a.pdf", new byte[RowFile.MaxSize + 1])));
+        Assert.Empty(_workspace.FilesOf("r0"));
+    }
+
+    [Fact]
+    public void The_report_has_the_note_as_text()
+    {
+        Put(_workspace, "r0", "=1+1 for the lamp");
+        var rows = MonthExport.ToTransactions(_workspace.Rows, _workspace.Tree, notes: _workspace.NotesOf(_workspace.Rows));
+        Assert.Equal(["", "=1+1 for the lamp"], rows.Select(t => t.Notes).Order(StringComparer.Ordinal));
+        var path = Path.Combine(_folder, "report.xlsx");
+        MonthExport.Write(path, _workspace.Rows, _workspace.Tree, new YearMonth(2026, 1), notes: _workspace.NotesOf(_workspace.Rows));
+        using var workbook = new ClosedXML.Excel.XLWorkbook(path);
+        var cell = workbook.Worksheet("Transactions").Column(17).CellsUsed().Single(c => c.GetString().Contains("lamp", StringComparison.Ordinal));
+        Assert.False(cell.HasFormula);
+    }
+}

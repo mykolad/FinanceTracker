@@ -35,6 +35,9 @@ internal static class AppServices
         // Windows encrypts the key to the sync folder for this account on this PC. A copy of the database elsewhere can't open the folder.
         workspace.Sync.Protect = key => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
         workspace.Sync.Unprotect = key => ProtectedData.Unprotect(key, null, DataProtectionScope.CurrentUser);
+        workspace.EmptyRemovedFiles();
+        // From when the app was stopped, or a program still had one open.
+        Views.FileCopies.Remove();
         return workspace;
     });
 
@@ -224,8 +227,16 @@ internal sealed class SyncService
         try
         {
             job.IsReadOnly = IsReadOnly;
-            await Task.Run(job.Run);
-            Waiting = AppServices.Workspace.FinishSync(job).Waiting;
+            // Receipts can be too much for one file.
+            for (var isMore = true; isMore;)
+            {
+                await Task.Run(job.Run);
+                (Waiting, isMore) = AppServices.Workspace.FinishSync(job) is var result ? (result.Waiting, result.IsMore) : default;
+                if (isMore && AppServices.Workspace.Sync.Prepare() is { } next)
+                    (job = next).IsReadOnly = IsReadOnly;
+                else
+                    isMore = false;
+            }
             if (Waiting is null)
                 LastSynced = DateTimeOffset.Now;
         }

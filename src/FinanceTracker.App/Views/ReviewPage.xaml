@@ -104,6 +104,12 @@
                                 </HyperlinkButton>
                                 <TextBlock Grid.Column="1" Text="{x:Bind SecondLine(Layout.IsNarrow), Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                             </Grid>
+                            <HyperlinkButton Style="{StaticResource LinkStyle}" Padding="0" HorizontalAlignment="Left" Click="OnNote" Tag="{x:Bind}" Visibility="{x:Bind HasNote, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind NoteTip, Mode=OneWay}" AutomationProperties.Name="{x:Bind NoteTip, Mode=OneWay}">
+                                <StackPanel Orientation="Horizontal" Spacing="4">
+                                    <FontIcon Glyph="{x:Bind NoteGlyph, Mode=OneWay}" FontSize="11" />
+                                    <TextBlock Text="{x:Bind NoteText, Mode=OneWay}" FontSize="12" MaxWidth="{x:Bind NoteWidth(Layout.DescriptionWidth), Mode=OneWay}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </HyperlinkButton>
                             <TextBlock Text="Likely a transfer to your own account" Style="{StaticResource CaptionTextBlockStyle}" Visibility="{x:Bind IsLikelyInGroup, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind LikelyReason, Mode=OneWay}" />
                         </StackPanel>
 

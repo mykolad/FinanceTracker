@@ -183,6 +183,17 @@ public sealed partial class ReviewRow : ObservableObject
     public Visibility HasEvent => Ui.Show(Row.EventIds.Count > 0);
     public string EventTip => Row.EventIds.Count == 0 ? "" : Row.EventIds.Count == 1 ? $"Part of the event {EventName}. Open the event." : $"Parts of it are in {EventName}. Open the first.";
 
+    // ------------------------------------------------------------ note and files
+
+    private string Note => AppServices.Workspace.NoteOf(Id) ?? "";
+    private string Files => AppServices.Workspace.FilesOf(Id) is not { Count: > 0 } files ? "" : files.Count == 1 ? files[0].Name : $"{files.Count} files";
+    public Visibility HasNote => Ui.Show(NoteText != "");
+    public string NoteGlyph => Files != "" ? NoteDialogs.FileGlyph : NoteDialogs.Glyph;
+    public string NoteText => string.Join(" · ", new[] { Files, Note.ReplaceLineEndings(" ") }.Where(t => t != ""));
+    /// <summary>Room for it, less the icon in front.</summary>
+    public double NoteWidth(double width) => Math.Max(0, width - 20);
+    public string NoteTip => string.Join(Environment.NewLine, new[] { Note, string.Join(", ", AppServices.Workspace.FilesOf(Id).Select(f => f.Name)) }.Where(t => t != ""));
+
     // ------------------------------------------------------------ classification
 
     public Style RowStyle => Ui.Style(Row.LikelyTransfer is not null && Row.NeedsReview ? "NoticeRowStyle"

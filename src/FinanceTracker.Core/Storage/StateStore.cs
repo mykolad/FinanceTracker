@@ -25,6 +25,9 @@ public sealed class StateStore : IDisposable
     /// <summary>Older than any edit, so what the app ships with never replaces what a user did.</summary>
     public const string SeedStamp = "000000000000000-00000-seed";
 
+    /// <summary>The kind whose values are large, such as receipts. They stay on the disk and aren't kept in memory like the others.</summary>
+    public const string Content = "content";
+
     private SqliteConnection _connection;
     private readonly Dictionary<Entry, (string? Value, string Stamp)> _state = [];
     private readonly Dictionary<(string Kind, string Id), HashSet<string>> _fields = [];
@@ -46,7 +49,7 @@ public sealed class StateStore : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         _connection = Connect(path, key);
 
-        using (var command = Command("SELECT kind, id, field, value, stamp FROM state"))
+        using (var command = Command($"SELECT kind, id, field, CASE WHEN kind = '{Content}' THEN NULL ELSE value END, stamp FROM state"))
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
@@ -85,6 +88,7 @@ public sealed class StateStore : IDisposable
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = FULL;
             PRAGMA temp_store = MEMORY;
+            PRAGMA secure_delete = ON;
             CREATE TABLE IF NOT EXISTS state (
                 kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT, stamp TEXT NOT NULL,
                 PRIMARY KEY (kind, id, field)) WITHOUT ROWID;
@@ -179,7 +183,16 @@ public sealed class StateStore : IDisposable
         }
     }
 
-    public string? Get(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Value : null;
+    public string? Get(Entry entry) => !_state.TryGetValue(entry, out var cell) ? null : entry.Kind != Content ? cell.Value : OfContent("value", entry) as string;
+
+    /// <summary>Whether there is a value, without reading all of it.</summary>
+    internal bool HasContent(Entry entry) => _state.ContainsKey(entry) && OfContent("value IS NOT NULL", entry) is 1L;
+
+    private object? OfContent(string what, Entry entry)
+    {
+        using var command = Command($"SELECT {what} FROM state WHERE kind = $kind AND id = $id AND field = $field", ("$kind", entry.Kind), ("$id", entry.Id), ("$field", entry.Field));
+        return command.ExecuteScalar();
+    }
 
     public string? StampOf(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
 
@@ -239,19 +252,30 @@ public sealed class StateStore : IDisposable
 
     public void ClearOutbox() => Execute("DELETE FROM outbox");
 
-    public (long LastNumber, IReadOnlyList<Change> Changes) ReadOutbox()
+    /// <param name="limit">About how many characters to read at once, so that receipts don't all go in one file. There is always at least one change.</param>
+    public (long LastNumber, IReadOnlyList<Change> Changes) ReadOutbox(long limit = long.MaxValue)
     {
         using var command = Command("SELECT number, kind, id, field, value, stamp FROM outbox ORDER BY number");
         using var reader = command.ExecuteReader();
         var changes = new List<Change>();
-        var last = 0L;
-        while (reader.Read())
+        var (last, read) = (0L, 0L);
+        while (read < limit && reader.Read())
         {
             last = reader.GetInt64(0);
             changes.Add(new Change(reader.GetString(1), reader.GetString(2), reader.GetString(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetString(5)));
+            read += changes[^1].Value?.Length ?? 0;
         }
         return (last, changes);
+    }
+
+    internal bool HasOutbox
+    {
+        get
+        {
+            using var command = Command("SELECT EXISTS (SELECT 1 FROM outbox)");
+            return command.ExecuteScalar() is 1L;
+        }
     }
 
     public void RemoveFromOutbox(long upToNumber)
@@ -301,7 +325,7 @@ public sealed class StateStore : IDisposable
 
     private void Remember(Change change)
     {
-        _state[change.Entry] = (change.Value, change.Stamp);
+        _state[change.Entry] = (change.Kind == Content ? null : change.Value, change.Stamp);
         if (!_fields.TryGetValue((change.Kind, change.Id), out var fields))
             _fields[(change.Kind, change.Id)] = fields = [];
         fields.Add(change.Field);

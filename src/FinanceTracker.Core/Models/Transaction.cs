@@ -89,6 +89,9 @@ public sealed class Transaction
     /// <summary>All of a shared cost, where <see cref="Amount"/> is only the user's share.</summary>
     public decimal? WholeAmount { get; init; }
 
+    /// <summary>What the user wrote about it.</summary>
+    public string Notes { get; init; } = "";
+
     /// <summary>Text the rules match against.</summary>
     public string MatchText => _matchText ??= $"{Description} {Counterparty} {BankCategory}";
 

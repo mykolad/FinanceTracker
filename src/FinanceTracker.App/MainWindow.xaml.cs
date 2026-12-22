@@ -70,6 +70,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             _isClosed = true;
+            FileCopies.Remove();
             AppServices.Sync.Finish();
             Problems.Log.End();
         };

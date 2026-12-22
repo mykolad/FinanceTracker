@@ -884,6 +884,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (row.Row.IsPayingBack)
         {
             Add("Not paying back", OwesText.Glyph, () => TellPayBack(OwesText.NotPayBack(row.Row)));
+            Add("Note and files…", NoteDialogs.Glyph, () => _ = NoteAsync(row));
             Add("Show the bank's own line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
             return menu;
         }
@@ -920,6 +921,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                     row.Say(done.Text, done.Undo);
                 }
             });
+        Add("Note and files…", NoteDialogs.Glyph, () => _ = NoteAsync(row));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(row.Row.IsSplit ? "Change split…" : "Split transaction…", "", () => _ = SplitAsync(row));
         if (row.IsLikely)
@@ -935,11 +937,23 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         return menu;
     }
 
+    private void OnNote(object sender, RoutedEventArgs e) => _ = NoteAsync(RowOf(sender));
+
+    private async Task NoteAsync(ReviewRow row, IReadOnlyList<string>? added = null)
+    {
+        if (await NoteDialogs.EditAsync(row.Row, added) is { } done)
+            Tell(row, done);
+    }
+
     private async Task SplitAsync(ReviewRow row)
     {
         _changed.Add(row.Id);
-        if (await RowDialogs.SplitAsync(row.Row) is not { } done)
-            return;
+        if (await RowDialogs.SplitAsync(row.Row) is { } done)
+            Tell(row, done);
+    }
+
+    private void Tell(ReviewRow row, EventDone done)
+    {
         if (_shown.Contains(row))
             row.Say(done.Text, done.Undo);
         else
@@ -1044,6 +1058,15 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "split":
                 _ = SplitAsync(_shown[0]);
                 break;
+            case "note":
+                _ = NoteAsync(_shown[0], step[5..].Split('|', StringSplitOptions.RemoveEmptyEntries));
+                break;
+            case "putnote":
+                Data.SetNoteAndFiles(_shown[0].Id, "Warranty until 2028", [("lamp.pdf", new byte[250_000])], [], DateOnly.FromDateTime(DateTime.Today));
+                Data.SetNoteAndFiles(_shown[1].Id, "Lunch with the whole team, two of them pay me back next week", [], [], DateOnly.FromDateTime(DateTime.Today));
+                break;
+            case "openfile":
+                return FileCopies.OpenAsync(Data.FilesOf(_shown[0].Id)[0]);
             case "csv":
                 _ = RowDialogs.ShowCsvLineAsync(_shown[0].Row);
                 break;
