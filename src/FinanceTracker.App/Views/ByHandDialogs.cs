@@ -1,5 +1,6 @@
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
+using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
 using FinanceTracker.Rules;
 using FinanceTracker.Storage;
@@ -28,6 +29,8 @@ internal static class ByHandDialogs
         var currencies = Data.Rows.Select(r => r.Tx.Currency).Append(known?.Currency ?? Data.BaseCurrency).Where(c => c != Data.BaseCurrency).Distinct().Order(StringComparer.Ordinal).Prepend(Data.BaseCurrency).ToList();
         var currency = new ComboBox { ItemsSource = currencies, SelectedItem = known?.Currency ?? Data.BaseCurrency, HorizontalAlignment = HorizontalAlignment.Stretch };
         var category = new CategoryButton { Options = new PickerOptions(AllowUncategorized: true), HorizontalAlignment = HorizontalAlignment.Stretch };
+        // Chosen, that is the user's decision, which no rule fills in. Not chosen, the rules have a say.
+        var isLeftOpen = false;
         var preview = SharingDialogs.Preview();
         var dialog = Ui.Dialog(known is null ? "Add a transaction" : "Change this transaction", null!, known is null ? "Add transaction" : "Save");
         var id = known?.Id ?? AppRule.NewId();
@@ -44,6 +47,7 @@ internal static class ByHandDialogs
             }
             SharingDialogs.Say(preview,
                 typed.Currency != Data.BaseCurrency ? $"Your totals are in {Data.BaseCurrency}, so it isn't in them."
+                    : known is null && isLeftOpen ? "It waits in Review until you choose a category."
                     : known is null && category.SelectedId is null ? "Without a category, your rules decide, or it waits in Review."
                     : $"It is counted in {YearMonth.Of(typed.Date).Label}.",
                 typed.Amount < 0 ? $"If the cash came from an ATM, file that withdrawal under {Data.Tree.ShortPath(CategoryTree.OwnAccounts)}. Otherwise the money counts twice." : "",
@@ -53,7 +57,13 @@ internal static class ByHandDialogs
         amount.TextChanged += (_, _) => Check();
         date.DateChanged += (_, _) => Check();
         currency.SelectionChanged += (_, _) => Check();
-        category.Picked += (_, _) => Check();
+        category.Picked += (_, _) =>
+        {
+            isLeftOpen = category.SelectedId is null;
+            if (isLeftOpen)
+                category.EmptyText = Categorizer.UncategorizedCategory;
+            Check();
+        };
         received.Checked += (_, _) => Check();
         paid.Checked += (_, _) => Check();
         Check();
@@ -78,12 +88,12 @@ internal static class ByHandDialogs
         dialog.Content = content;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Typed() is not { } done)
             return null;
-        return (known is null ? Add(done, category.SelectedId) : Change(done), done);
+        return (known is null ? Add(done, isLeftOpen ? Assignment.Uncategorized : category.SelectedId) : Change(done), done);
     }
 
     internal static EventDone Add(TransactionByHand typed, string? categoryId) => new($"Added {Said(typed)}.", Data.AddByHand(typed, categoryId));
 
-    private static EventDone Change(TransactionByHand typed) => new($"Saved {Said(typed)}.", Data.ChangeByHand(typed));
+    internal static EventDone Change(TransactionByHand typed) => new($"Saved {Said(typed)}.", Data.ChangeByHand(typed));
 
     public static EventDone Delete(LedgerRow row) => new($"Deleted {Said(TransactionByHand.Of(row.Tx))}.", Data.DeleteByHand(row.Id));
 

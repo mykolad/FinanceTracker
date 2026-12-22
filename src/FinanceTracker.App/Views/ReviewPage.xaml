@@ -264,6 +264,8 @@
                     </StackPanel>
                 </InfoBar.Content>
             </InfoBar>
+            <!-- For when the last transaction there was is deleted, and the list with its own bar goes. -->
+            <controls:DoneBar x:Name="EmptyBar" />
         </StackPanel>
 
         <Border x:Name="ListCard" Grid.Row="1" Style="{StaticResource CardStyle}" Margin="24,0,24,12">

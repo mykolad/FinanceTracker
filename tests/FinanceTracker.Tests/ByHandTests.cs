@@ -45,6 +45,9 @@ public class ByHandTests
         Assert.True(Of(w).NeedsReview);
         w.SaveRules([Rule("WIMBLE", Supermarket)]);
         Assert.Equal((Supermarket, RowSource.Rule), (Of(w).CategoryId, Of(w).Source));
+        // Chosen to be without one, the rules leave it alone.
+        w.AddByHand(Cash(-6, "c2"), Assignment.Uncategorized);
+        Assert.Equal((null, true), (Of(w, "c2").CategoryId, Of(w, "c2").NeedsReview));
     }
 
     [Fact]

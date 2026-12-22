@@ -181,7 +181,7 @@ public sealed partial class Workspace
     // ---------------------------------------------------------------- transactions typed in
 
     /// <summary>Adds a transaction that is in no statement, such as cash.</summary>
-    /// <param name="categoryId">Null to leave it to the rules and to Review.</param>
+    /// <param name="categoryId">Null to leave it to the rules and to Review. <see cref="Assignment.Uncategorized"/> keeps the rules out.</param>
     public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null) =>
         Commit([.. Writes(typed), .. categoryId is null ? [] : new[] { Set(Assign, typed.Id, "category", categoryId), Set(Assign, typed.Id, DecidedAt, _store.NextStamp()) }]);
 

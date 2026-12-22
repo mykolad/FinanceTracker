@@ -126,6 +126,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             _shown.Clear();
             return;
         }
+        EmptyBar.Close();
 
         var needReview = rows.Count(r => r.NeedsReview);
         Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}";
@@ -362,6 +363,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         foreach (var row in _shown.Where(r => r.InfoText != ""))
             row.ClearInfo();
         BulkBar.Close();
+        EmptyBar.Close();
         Refresh();
         if (_shown.Count > 0)
             List.ScrollIntoView(_shown[0]);
@@ -627,7 +629,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Refresh();
     }
 
-    private void TellAbove(string text, UndoStep undo, (string, Action)? next = null) => BulkBar.Say(text, undo, next);
+    private void TellAbove(string text, UndoStep undo, (string, Action)? next = null) => (RowsInView().Count == 0 ? EmptyBar : BulkBar).Say(text, undo, next);
 
     // -------------------------------------------------------------------- events
 
@@ -1113,6 +1115,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "deletebyhand":
                 DeleteByHand(_shown.First(r => r.Row.Tx.IsByHand).Row);
+                break;
+            case "savebyhand":
+                // "savebyhand 2026-11-20 -12.50 Flea market" changes the first one to that.
+                var to = step.Split(' ', 4);
+                var saved = new TransactionByHand(_shown.First(r => r.Row.Tx.IsByHand).Id, DateOnly.ParseExact(to[1], "yyyy-MM-dd"), to[3], decimal.Parse(to[2], System.Globalization.CultureInfo.InvariantCulture), Data.BaseCurrency);
+                TellByHand(ByHandDialogs.Change(saved), saved);
                 break;
             case "csv":
                 _ = RowDialogs.ShowCsvLineAsync(_shown[0].Row);
