@@ -174,12 +174,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
         NothingText.Text = words.Length > 0 ? "No row matches your search." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
         FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? view.Count == 1 ? "1 transfer row" : $"{view.Count:N0} transfer rows" : Count(view.Count))}";
-        // Accepting is for all that is in view, transfers too, and only once nothing there waits.
-        var done = OnlyReview.IsChecked == true ? Finished(rows).Count : 0;
+        // Accepting is for all that the search and what was opened leave in view, transfers too, and only once nothing there waits.
+        var inScope = InScope(rows);
+        var done = OnlyReview.IsChecked == true ? Finished(inScope).Count : 0;
+        var left = inScope.Count(r => r.NeedsReview);
         if (done > 0)
-            FootText.Text += $" · {done:N0} done, {needReview:N0} left";
+            FootText.Text += $" · {done:N0} done, {left:N0} left";
         AcceptButton.Visibility = Ui.Show(done > 0);
-        AcceptButton.IsEnabled = needReview == 0;
+        AcceptButton.IsEnabled = left == 0;
         var approvable = Approvable(rows).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         ApproveButton.Visibility = Ui.Show(approvable > 0);
@@ -529,13 +531,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void SetGroupKind(ReviewRow first, string kind)
     {
-        var rows = GroupRows(first).Rows;
+        var (rows, isTicked) = GroupRows(first);
         var ids = rows.Select(r => r.Id).ToHashSet();
         if (ids.Count == 0)
             return;
+        var onlyThese = isTicked || OthersOf(rows, ids, null, Tags.Shared).Any();
         _picks.Remove(KeyOf(first));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
-        TellAbove($"{Ui.Rows(ids.Count)} shared as {Data.Sharing.Find(kind)!.Name}.", Data.SetTag(ids, Tags.Shared, kind));
+        TellAbove($"{Ui.Rows(ids.Count)} shared as {Data.Sharing.Find(kind)!.Name}.", Data.SetTag(ids, Tags.Shared, kind, onlyThese));
     }
 
     private void OnPrivateClick(object sender, RoutedEventArgs e) => SetTag(RowOf(sender), Tags.Private);
@@ -637,6 +640,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         return ((ticked.Count > 0 ? ticked : Untouched(_groups.GetValueOrDefault(key) ?? [])).Where(r => !r.IsSplit && !r.IsPayingBack).ToList(), ticked.Count > 0);
     }
 
+    // Payments and refunds are in one group, and each gets a rule of its own.
+    private static IEnumerable<LedgerRow> OthersOf(List<LedgerRow> rows, IReadOnlySet<string> ids, string? categoryId, string? tag) =>
+        rows.GroupBy(r => r.Tx.Amount < 0).SelectMany(g => Teaching.Others(Data.Rows, g.First().Tx, categoryId, tag, ids, Data.Tree)).Distinct();
+
     private async Task FileGroupAsync(ReviewRow first, string? categoryId, string? tag, string? kind = null, bool isAsked = true)
     {
         var (rows, isTicked) = GroupRows(first);
@@ -645,9 +652,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var ids = rows.Select(r => r.Id).ToHashSet();
         // All of a merchant that goes one way teaches the app; ticked rows are about themselves. The search and the
         // month can keep some of it out of sight, and a rule would change those unseen.
-        // Payments and refunds are in one group, and each gets a rule of its own.
-        var kinds = rows.GroupBy(r => r.Tx.Amount < 0).Select(g => g.First().Tx).ToList();
-        var others = isTicked ? 0 : kinds.SelectMany(of => Teaching.Others(Data.Rows, of, categoryId, tag, ids, Data.Tree)).Distinct().Count();
+        var others = isTicked ? 0 : OthersOf(rows, ids, categoryId, tag).Count();
         var isTaught = !isTicked && Data.WouldTeach(rows, categoryId, tag);
         var tagged = tag is null ? "" : Data.Sharing.Find(kind)?.Name ?? tag;
         var andTag = categoryId is null || tag is null ? "" : $", {tagged}";
@@ -673,7 +678,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // What isn't among them stays as it is, so it may not be filed after them either.
         var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught, onlyThese: isTicked || others > 0);
         if (kind is not null)
-            undo = Data.After(undo, () => Data.SetTag(rows.Select(r => r.Id), Tags.Shared, kind));
+            undo = Data.After(undo, () => Data.SetTag(rows.Select(r => r.Id), Tags.Shared, kind, isTicked || others > 0));
         TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}{andTag}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo);
     }
 
@@ -846,6 +851,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (!_shown.Contains(row))
         {
             var now = Data.Rows.FirstOrDefault(r => r.Id == row.Id) ?? row.Row;
+            if (now.IsTransfer)
+                change = Data.Remember(row.Id, change, isTagOnly).Undo;
             TellAbove($"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.", change);
             return;
         }
@@ -1158,9 +1165,16 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // What the user has settled since they last accepted, which stays in the list until then.
     private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !r.NeedsReview && Data.InReview.Contains(r.Id)).ToList();
 
+    private List<LedgerRow> InScope(List<LedgerRow> rows)
+    {
+        var only = _request?.RowIds.ToHashSet();
+        var words = RowSearch.Words(SearchBox.Text);
+        return rows.Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
+    }
+
     private void OnAccept(object sender, RoutedEventArgs e)
     {
-        Data.AcceptReview(Finished(RowsInView()).Select(r => r.Id));
+        Data.AcceptReview(Finished(InScope(RowsInView())).Select(r => r.Id));
         StartOver();
     }
 

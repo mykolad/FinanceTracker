@@ -89,6 +89,22 @@ public class TeachingTests
         Assert.DoesNotContain(w.Rules, r => r.Learned);
     }
 
+    [Theory]
+    [InlineData("investments/investments/securities")]
+    [InlineData("transfers/transfer/between own accounts")]
+    public void What_was_remembered_from_a_row_goes_when_it_turns_out_to_be_no_spending(string category)
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.Remember("r0", w.SetCategory(["r0"], Fuel, onlyThese: true));
+        var (undo, ruleId) = w.Remember("r0", w.SetCategory(["r0"], category, onlyThese: true));
+        Assert.Null(ruleId);
+        Assert.DoesNotContain(w.Rules, r => r.Learned);
+        ImportLater(w, On(3, 1, -7m, "QUIBBLE"));
+        Assert.True(w.Rows.Single(r => r.Id == "later0").NeedsReview);
+        w.Undo(undo);
+        Assert.Equal((Fuel, Fuel), (w.Row(0).CategoryId, w.Rules.Single(r => r.Learned).CategoryId));
+    }
+
     [Fact]
     public void Finished_rows_stay_in_review_until_they_are_accepted()
     {
@@ -309,6 +325,9 @@ public class TeachingTests
         static Transaction Revolut(int day, decimal amount, string text) => Tx(amount, text, bank: "Revolut", date: new DateOnly(2026, 1, day));
         using var w = TestWorkspace.With(Revolut(1, -50m, "To investment account"), Revolut(2, 20m, "From investment account"),
             Revolut(3, -60m, "To investment account of a friend"), On(1, 4, -70m, "To investment account"));
+        // The rule the app comes with is about the same rows, and only those.
+        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, null], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
+        Assert.Equal([RowSource.Rule, RowSource.Rule], Rows(w, 0, 1).Select(r => r.Source));
         // As for somebody who brought rules of their own.
         foreach (var rule in w.Rules.ToList())
             w.DeleteRule(rule.Id);

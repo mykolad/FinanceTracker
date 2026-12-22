@@ -21,14 +21,17 @@ public sealed partial class Workspace
     /// <summary>
     /// Makes the rule for a payment that was filed by itself, without asking, so that later ones go the same way. Only where that changes no
     /// other row and nobody has said yet how the merchant is filed: a rule that was there stays, except one that was made from this very row.
-    /// Never for transfers and investments, which would take later payments out of spending unseen.
+    /// Never for transfers and investments, which would take later payments out of spending unseen. There the rule made from this row only goes.
     /// </summary>
     /// <param name="filed">What filed the row, for that row only. Undo takes back both.</param>
     /// <param name="isTagOnly">The user chose the tag, and the category was there already.</param>
     public (UndoStep Undo, string? RuleId) Remember(string rowId, UndoStep filed, bool isTagOnly = false)
     {
-        if (Rows.FirstOrDefault(r => r.Id == rowId) is not { CategoryId: not null, IsSplit: false, SectionId: not (CategoryTree.Transfers or CategoryTree.Investments) } row
-            || !Merchant.IsNamed(row.Tx) || Rows.Any(r => r.Id != rowId && r.NeedsReview && Teaching.IsSameMerchant(r.Tx, row.Tx)))
+        if (Rows.FirstOrDefault(r => r.Id == rowId) is not { CategoryId: not null, IsSplit: false } row)
+            return (filed, null);
+        if (row.SectionId is CategoryTree.Transfers or CategoryTree.Investments)
+            return (isTagOnly || Open(RuleKind.Category, row.CategoryId).Old is not { } obsolete ? filed : After(filed, () => DeleteRule(obsolete.Id)), null);
+        if (!Merchant.IsNamed(row.Tx) || Rows.Any(r => r.Id != rowId && r.NeedsReview && Teaching.IsSameMerchant(r.Tx, row.Tx)))
             return (filed, null);
         var (category, old) = Open(RuleKind.Category, isTagOnly ? null : row.CategoryId);
         var (tag, oldTag) = Open(RuleKind.Tag, row.IsUserTag ? row.Tag : null);

@@ -46,8 +46,10 @@
       "subcategory": "Pension"
     },
     {
+      "$comment": "Revolut's own words, and only as the whole description: a payment to somebody else can mention an investment account.",
       "name": "Investment account top-up",
-      "any": [ "To investment account", "From investment account" ],
+      "bank": "Revolut",
+      "conditions": [ { "field": "description", "op": "is", "values": [ "To investment account", "From investment account" ] } ],
       "category": "Investments",
       "subcategory": "Securities"
     },
