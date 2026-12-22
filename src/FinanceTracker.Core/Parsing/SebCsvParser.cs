@@ -127,7 +127,11 @@ public sealed partial class SebCsvParser : IStatementParser
     // The card's own statement has its number with most of it hidden.
     private static bool IsCardNumber(string account) => account.StartsWith('*');
 
-    private static string CardLabel(string number) => $"{CardName} …{number[^Math.Min(4, number.Length)..]}";
+    // Every digit it shows, as two cards can end the same.
+    private static string CardLabel(string number) => $"{CardName} …{string.Concat(number.Where(char.IsAsciiDigit))}";
+
+    /// <summary>What a card's account was called before the app knew cards. Two cards, or a card and an account, can have had the same.</summary>
+    public static string LabelBefore(string card) => $"{Name} …{card[^Math.Min(4, card.Length)..]}";
 
     /// <summary>
     /// A row as it would be read today. Before the app knew credit cards it took one for an account, and money back for a payment.
@@ -141,7 +145,7 @@ public sealed partial class SebCsvParser : IStatementParser
     /// <summary>A card's row as it was before the app knew cards. Its id is made of that, so that it stays the same row.</summary>
     internal static Transaction Before(Transaction card)
     {
-        var account = $"{Name}{card.Account[CardName.Length..]}";
+        var account = LabelBefore(card.Account);
         if (CardLine(card) is not { } fields)
             return card.With(account, card.Counterparty, card.Description, card.Amount);
         var name = fields[4].Trim();

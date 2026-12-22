@@ -34,7 +34,7 @@ public sealed class CreditCardTests : IDisposable
     {
         Assert.Equal(6, Card.Count);
         Assert.All(Card, t => Assert.True(t.IsCard));
-        Assert.Equal(["SEB card …0001", "SEB card …0002"], Card.Select(t => t.Account).Distinct().Order());
+        Assert.Equal(["SEB card …000001", "SEB card …000002"], Card.Select(t => t.Account).Distinct().Order());
         Assert.Equal([-2m, -1234.5m, -50m, -50m, 1234.5m, -20m], Card.Select(t => t.Amount));
         Assert.Equal(["Kaardi..**0001 hooldustasu kuus (01/2026)/", "QUIBBLE TOURS", "Revolut**0000*", "Revolut**0000*", "QUIBBLE TOURS", "RIMI/SM SAMPLE RIMI"], Card.Select(t => t.Counterparty));
         Assert.DoesNotContain(new SebCsvParser().Parse(SebSample), t => t.IsCard);
@@ -134,7 +134,7 @@ public sealed class CreditCardTests : IDisposable
     public void Both_sides_of_a_top_up_are_transfers_or_neither()
     {
         Add(TopUp(12), TopUp(13));
-        _workspace.SaveRules([TestWorkspace.Rule("top-up", CategoryTree.SeedId("Income", "Salary", "Salary"), 1)]);
+        _workspace.SaveRules([TestWorkspace.Rule("top-up", CategoryTree.SeedId("Income", "Income", "Salary"), 1)]);
         Assert.All(new[] { 2, 3, 6, 7 }, i => Assert.False(_workspace.Row(i).IsTransfer));
     }
 
@@ -169,7 +169,7 @@ public sealed class CreditCardTests : IDisposable
             var text = DelimitedReader.Parse(t.RawLine, ';')[0][4];
             return new Transaction
             {
-                Date = t.Date, Bank = t.Bank, Account = t.Account.Replace(" card", ""), Description = t.Description, Counterparty = text,
+                Date = t.Date, Bank = t.Bank, Account = SebCsvParser.LabelBefore(t.Account), Description = t.Description, Counterparty = text,
                 Amount = -Math.Abs(t.Amount), Currency = t.Currency, Reference = t.Reference, SourceFile = t.SourceFile, SourceLine = t.SourceLine, RawLine = t.RawLine,
             };
         }).ToList();
@@ -230,7 +230,7 @@ public sealed class CreditCardTests : IDisposable
             Date = card.Date, Bank = card.Bank, Account = account, Description = name, Counterparty = name, Amount = card.Amount, Currency = card.Currency,
             RawLine = string.Join(';', fields.Select(f => $"\"{f}\"")),
         };
-        var (before, now) = (Row(card.Account.Replace(" card", ""), fields[4]), Row(card.Account, "QUIBBLE TOURS"));
+        var (before, now) = (Row(SebCsvParser.LabelBefore(card.Account), fields[4]), Row(card.Account, "QUIBBLE TOURS"));
         var id = Assert.Single(TransactionId.ForFile([before]));
         Assert.Equal(id, Assert.Single(TransactionId.ForFile([now])));
         var stored = Workspace.StoredTransaction.From(before).ToTransaction(id, false);
@@ -306,5 +306,115 @@ public sealed class CreditCardTests : IDisposable
         TestWorkspace.Add(_workspace, Repayment(122m));
         Assert.Equal((null, true, null), (_workspace.Row(0).CategoryId, _workspace.Row(0).NeedsReview, _workspace.Row(0).RepaysCard));
         Assert.Empty(CreditCards.Repayments([Repayment(122m)]));
+    }
+
+    private static Transaction Paid(decimal amount, string card) => Tx(-amount, "SHOP", account: "SEB card …" + card, date: new DateOnly(2026, 1, 9));
+
+    [Fact]
+    public void Another_agreement_that_can_be_for_some_of_the_cards_leaves_it_open()
+    {
+        Transaction[] cards = [Paid(30m, "000001"), Paid(70m, "000002"), Paid(120m, "000003")];
+        bool[] Proven(params Transaction[] repayments) => CreditCards.Repayments([.. cards, .. repayments]).Select(r => r.IsProven).ToArray();
+        Assert.Equal([true], Proven(Repayment(220m)));
+        Assert.Equal([false, false], Proven(Repayment(220m), Repayment(100m, agreement: "0001")));
+        Assert.Equal([false, false, false], Proven(Repayment(220m), Repayment(50m, agreement: "0001"), Repayment(70.0m, agreement: "0001")));
+        Assert.Equal([true, false], Proven(Repayment(220m), Repayment(55m, agreement: "0001")));
+        // One card's total, which two others add up to as well.
+        Assert.Equal([false, false, false], Proven(Repayment(120m), Repayment(80m, agreement: "0001"), Repayment(40m, agreement: "0001")));
+    }
+
+    [Fact]
+    public void Interest_is_no_repayment()
+    {
+        Assert.Empty(CreditCards.Repayments([.. Card, Tx(-122m, "Krediitkaardi leping 0000/intress/L0000", account: "SEB …0001", date: new DateOnly(2026, 2, 5))]));
+    }
+
+    [Fact]
+    public void A_transfer_rule_neither_settles_nor_pairs_one_that_does_not_add_up()
+    {
+        Add(Repayment(100m), Tx(100m, "Transfer to own account", account: "SEB …0002", date: new DateOnly(2026, 2, 6)));
+        _workspace.SaveRules([TestWorkspace.Rule("Krediitkaardi", CategoryTree.CardPayment, -1)]);
+        _workspace.SetCategory(["r7"], CategoryTree.OwnAccounts);
+        Assert.Equal((true, true, null), (_workspace.Row(6).IsTransfer, _workspace.Row(6).NeedsReview, _workspace.Row(6).PairId));
+        Assert.True(_workspace.Row(7).IsOneSided);
+        _workspace.SetCategory(["r6"], CategoryTree.CardPayment);
+        Assert.Equal((false, null), (_workspace.Row(6).NeedsReview, _workspace.Row(6).PairId));
+    }
+
+    [Fact]
+    public void One_split_as_earlier_ones_were_still_needs_review()
+    {
+        var groceries = CategoryTree.SeedId("Spending", "Groceries", "Supermarket");
+        Add(Repayment(100m), Repayment(100m, month: 1, day: 5), Repayment(100m, month: 1, day: 6));
+        _workspace.SaveRules([TestWorkspace.Rule("Krediitkaardi", LoanPrincipal, -1)]);
+        foreach (var i in new[] { 7, 8 })
+            _workspace.Split(_workspace.Row(i), [new(groceries, null, -60m), new(LoanPrincipal, null, -40m)]);
+        Assert.Equal((true, true), (_workspace.Row(6).IsSplit, _workspace.Row(6).NeedsReview));
+        Assert.False(_workspace.Row(7).NeedsReview);
+    }
+
+    [Fact]
+    public void What_the_partner_paid_back_is_no_side_of_a_top_up()
+    {
+        Add(TopUp(12), TopUp(13));
+        _workspace.StartSharing("Sam", Ratio.Half);
+        Assert.True(_workspace.Row(2).IsTransfer);
+        _workspace.SetPayingBack(["r6"], true);
+        Assert.Equal((false, true), (_workspace.Row(6).IsTransfer, _workspace.Row(7).IsTransfer));
+        // What left for it is open, and the other one keeps its own side.
+        Assert.Single(new[] { 2, 3 }, i => _workspace.Row(i).IsTransfer);
+    }
+
+    [Fact]
+    public void A_top_up_from_a_statement_with_gaps_proves_nothing()
+    {
+        Assert.Equal(2, CreditCards.TopUps([.. Card, TopUp(12), TopUp(13)]).Count);
+        Assert.Empty(CreditCards.TopUps([.. Card, TopUp(12), TopUp(13).AsDoubtful()]));
+    }
+
+    [Fact]
+    public void Only_a_card_payment_to_Revolut_can_be_the_other_side_of_a_filed_top_up()
+    {
+        var shop = Tx(-50m, "SHOP", account: "SEB …0002", date: new DateOnly(2026, 1, 12));
+        Add(TopUp(12), shop);
+        _workspace.SaveRules([TestWorkspace.Rule("top-up", CategoryTree.SeedId("Income", "Income", "Salary"), 1)]);
+        Assert.Null(_workspace.Row(7).LikelyTransfer);
+        Assert.NotNull(_workspace.Row(2).LikelyTransfer);
+    }
+
+    [Fact]
+    public void Two_cards_that_end_the_same_are_two()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, File.ReadLines(Fixture("seb-card-sample.csv")).Select(l => l.Replace("**00 0002", "**01 0001")));
+            var rows = new SebCsvParser().Read(path).Transactions;
+            Assert.Equal(["SEB card …000001", "SEB card …010001"], rows.Select(t => t.Account).Distinct().Order(StringComparer.Ordinal));
+            Assert.All(rows, t => Assert.Equal("SEB …0001", SebCsvParser.LabelBefore(t.Account)));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void A_card_that_was_joint_before_the_app_knew_cards_still_is()
+    {
+        TestWorkspace.Add(_workspace, Paid(30m, "000001"), Paid(70m, "010001"), Paid(20m, "000002"));
+        _workspace.StartSharing("Sam", Ratio.Half);
+        _workspace.SetJoint("SEB", "SEB …0001", true);
+        bool[] Joint() => Enumerable.Range(0, 3).Select(i => _workspace.Sharing.IsJoint(_workspace.Row(i).Tx)).ToArray();
+        Assert.Equal([true, true, false], Joint());
+        var undo = _workspace.SetJoint("SEB", "SEB card …000001", false);
+        Assert.Equal([false, true, false], Joint());
+        _workspace.Undo(undo);
+        Assert.Equal([true, true, false], Joint());
+        // Not when there is an account of that name, which it is about.
+        using var account = TestWorkspace.With(Paid(30m, "000001"), Tx(-5m, "SHOP", account: "SEB …0001"));
+        account.StartSharing("Sam", Ratio.Half);
+        account.SetJoint("SEB", "SEB …0001", true);
+        Assert.Equal((false, true), (account.Sharing.IsJoint(account.Row(0).Tx), account.Sharing.IsJoint(account.Row(1).Tx)));
     }
 }

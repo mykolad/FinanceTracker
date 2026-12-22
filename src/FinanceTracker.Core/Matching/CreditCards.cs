@@ -37,18 +37,36 @@ public static partial class CreditCards
             // Cards under one agreement are paid together, those under two each on their own.
             var agreements = payments.GroupBy(p => Agreement().Match(p.Description).Value).ToList();
             var all = agreements.Where(a => a.Sum(p => -p.Amount) == cards.Sum(c => c.Total)).ToList();
-            bool IsOneCard(Transaction p) => cards.Count(c => c.Total == -p.Amount) is > 0 and var count && payments.Count(o => o.Amount == p.Amount) <= count;
+            var some = Sums(cards.Select(c => c.Total));
+            bool CanBeSome(IEnumerable<Transaction> others) => some is null || Sums(others.Select(p => -p.Amount)) is not { } sums || sums.Keys.Any(some.ContainsKey);
+            // Not when several others together are that card's total too.
+            bool IsOneCard(Transaction p) => cards.Count(c => c.Total == -p.Amount) is > 0 and var count && payments.Count(o => o.Amount == p.Amount) <= count
+                && Sums(payments.Where(o => o != p).Select(o => -o.Amount)) is { } others && others.GetValueOrDefault(-p.Amount) < 2;
             var proven = (all.Count switch
             {
                 0 => payments.Where(IsOneCard),
-                // Another agreement's repayment that is one card's total means that this card isn't among those of the first.
-                1 when agreements.Where(a => a != all[0]).All(a => !a.Any(p => cards.Any(c => c.Total == -p.Amount))) => all[0],
+                // Another agreement's repayments that are what some of the cards add up to can mean that these aren't among those of the first.
+                1 when agreements.Where(a => a != all[0]).All(a => !CanBeSome(a)) => all[0],
                 _ => [],
             }).ToHashSet();
             found.AddRange(payments.Select(p => new CardRepayment(p, group.Key.Month, proven.Contains(p),
                 cards.Where(c => all.Count > 0 || !proven.Contains(p) || c.Total == -p.Amount).Select(c => c.Account).ToHashSet())));
         }
         return found;
+    }
+
+    /// <summary>What some of the amounts can add up to, each with the most of them it takes, or null when there are too many to try.</summary>
+    private static Dictionary<decimal, int>? Sums(IEnumerable<decimal> amounts)
+    {
+        var sums = new Dictionary<decimal, int>();
+        foreach (var amount in amounts)
+        {
+            foreach (var (sum, count) in sums.Select(s => (s.Key + amount, s.Value + 1)).Append((amount, 1)).ToList())
+                sums[sum] = Math.Max(count, sums.GetValueOrDefault(sum));
+            if (sums.Count > 10_000)
+                return null;
+        }
+        return sums;
     }
 
     /// <summary>
@@ -61,7 +79,7 @@ public static partial class CreditCards
     {
         var found = new List<(Transaction Card, Transaction Arrived)>();
         foreach (var equal in transactions.Where(t => t.Amount < 0
-                     ? t.IsCard && RevolutOnCard().IsMatch(t.Counterparty)
+                     ? IsForRevolut(t)
                      : IsArrived(t)).GroupBy(t => (Math.Abs(t.Amount), t.Currency)))
         {
             var near = new List<Transaction>();
@@ -79,7 +97,8 @@ public static partial class CreditCards
         {
             // In the order of their dates: the nearest one first could leave the last two too far apart.
             var pairs = near.Where(t => t.Amount < 0).Zip(near.Where(t => t.Amount > 0)).ToList();
-            if (pairs.Count * 2 == near.Count && pairs.All(p => Math.Abs(p.First.Date.DayNumber - p.Second.Date.DayNumber) <= 1))
+            // Nor where a statement had gaps: the row it lacks could be one of these.
+            if (pairs.Count * 2 == near.Count && !near.Any(t => t.IsDoubtful) && pairs.All(p => IsNextDay(p.First, p.Second)))
                 found.AddRange(pairs);
             near.Clear();
         }
@@ -88,8 +107,20 @@ public static partial class CreditCards
     /// <summary>Whether it came in on Revolut by card, which some rules take for money back from Apple or Google.</summary>
     internal static bool IsArrived(Transaction tx) => tx is { Bank: RevolutAccounts.Bank, Amount: > 0 } && CardTopUp().IsMatch(tx.Description);
 
+    private static bool IsForRevolut(Transaction tx) => tx is { IsCard: true, Amount: < 0 } && RevolutOnCard().IsMatch(tx.Counterparty);
+
+    private static bool IsNextDay(Transaction a, Transaction b) => Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= 1;
+
+    /// <summary>Whether the two could be one top-up. That is enough to ask, and not to file them.</summary>
+    internal static bool CanBeTopUp(Transaction card, Transaction arrived) =>
+        IsForRevolut(card) && IsArrived(arrived) && card.Amount == -arrived.Amount && card.Currency == arrived.Currency && IsNextDay(card, arrived);
+
     private static bool IsRepayment(Transaction tx) =>
-        tx is { Bank: SebCsvParser.Name, IsCard: false, Amount: < 0 } && tx.Description.Contains("Krediitkaardi leping", StringComparison.OrdinalIgnoreCase);
+        tx is { Bank: SebCsvParser.Name, IsCard: false, Amount: < 0 } && Principal().IsMatch(tx.Description);
+
+    // Only what was paid with the card, "põhiosa". Interest has the same start and is spending of its own.
+    [GeneratedRegex(@"Krediitkaardi leping[^/]*/\s*põhiosa\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Principal();
 
     // "Krediitkaardi leping 1234567890/põhiosa/L123456789"
     [GeneratedRegex(@"Krediitkaardi leping\s*[^/]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]

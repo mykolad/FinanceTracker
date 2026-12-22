@@ -38,10 +38,10 @@ public static class LedgerBuilder
         var rows = input.Transactions
             .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own))
             .ToList();
+        // First, as paying back is never a side of a transfer, and what the two pay each other says nothing about how else money from that name is filed.
+        MarkPayingBack(rows, input);
         var topUps = FileCards(rows, input);
         FileOtherSides(rows, input, own);
-        // Before past choices: what the two pay each other says nothing about how else money from that name is filed.
-        MarkPayingBack(rows, input);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
         FileOwnName(rows, input);
@@ -288,18 +288,17 @@ public static class LedgerBuilder
     private static List<(Transaction Out, Transaction In)> FileCards(List<LedgerRow> rows, LedgerInput input)
     {
         var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
-        bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || row.IsLeftOpen || row.IsSplit || (row.IsUserCategory && !row.IsTransfer);
+        bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || row.IsPayingBack || row.IsLeftOpen || row.IsSplit || (row.IsUserCategory && !row.IsTransfer);
         var category = IsTransferLeaf(input.Tree, CategoryTree.CardPayment) ? CategoryTree.CardPayment : HasOwnAccounts(input.Tree) ? CategoryTree.OwnAccounts : null;
         foreach (var repayment in CreditCards.Repayments(input.Transactions))
         {
             var row = rows[index[repayment.Payment]];
             if (repayment.IsProven && category is not null && !row.IsTransfer && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
                 rows[index[repayment.Payment]] = row = AsTransfer(row, $"It is exactly what you paid with your credit card in {repayment.Month.Label}, and those payments are here themselves.", input, category);
-            // Filed by hand it can also be one that doesn't add up, and then some of it counts twice.
-            if (repayment.IsProven || !row.IsTransfer)
-                (row.RepaysCard, row.RepaidCards) = (repayment.Month, repayment.Cards);
-            // A rule can have filed it, such as one for loans, and nobody would look at it again.
-            row.IsDoubtfulRepayment = !repayment.IsProven && !row.IsTransfer && !IsRuledOut(row);
+            // Also as a transfer that doesn't add up: its other side is the card's payments all the same, and not an equal amount elsewhere.
+            (row.RepaysCard, row.RepaidCards) = (repayment.Month, repayment.Cards);
+            // A rule can have filed it, such as one for loans or transfers, and nobody would look at it again.
+            row.IsDoubtfulRepayment = !repayment.IsProven && !row.IsUserCategory && !IsRuledOut(row);
         }
         var topUps = new List<(Transaction Out, Transaction In)>();
         if (!HasOwnAccounts(input.Tree))
@@ -334,7 +333,7 @@ public static class LedgerBuilder
     {
         if (!HasOwnAccounts(input.Tree))
             return;
-        bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || (row.IsUserCategory && !row.IsTransfer);
+        bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || row.IsPayingBack || (row.IsUserCategory && !row.IsTransfer);
         var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
         foreach (var (leg, other) in OtherSides.Find(rows.Where(r => r.IsTransfer).Select(r => r.Tx).ToList(), rows.Where(r => !IsRuledOut(r)).Select(r => r.Tx).ToList(), own))
         {
@@ -402,7 +401,7 @@ public static class LedgerBuilder
         var candidates = rows.Where(r => r.IsOneSided || (CreditCards.IsArrived(r.Tx) && r is { IsTransfer: false, CategoryId: not null, IsUserCategory: false })).Concat(open).ToLookup(r => Math.Abs(r.Tx.Amount));
         foreach (var row in open)
         {
-            var other = candidates[Math.Abs(row.Tx.Amount)].Where(r => matcher.IsOtherSide(row.Tx, r.Tx))
+            var other = candidates[Math.Abs(row.Tx.Amount)].Where(r => matcher.IsOtherSide(row.Tx, r.Tx) && (r.CategoryId is null || r.IsOneSided || CreditCards.CanBeTopUp(row.Tx, r.Tx)))
                 .MinBy(r => Math.Abs(r.Tx.Date.DayNumber - row.Tx.Date.DayNumber));
             if (other is not null)
             {

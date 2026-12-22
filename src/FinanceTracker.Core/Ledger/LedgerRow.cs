@@ -198,10 +198,10 @@ public sealed class LedgerRow
     public string? LikelyTransfer { get; internal set; }
 
     public bool NeedsReview =>
-        !IsReviewed && !IsPayingBack && (IsGuess || (IsSplit
+        !IsReviewed && !IsPayingBack && (IsGuess || (IsDoubtfulRepayment && !IsUserCategory) || (IsSplit
             // A line can lose its category later, and would then be in no total.
             ? Parts.Any(p => p.CategoryId is null)
-            : !IsUserCategory && (CategoryId is null || IsOneSided || IsDoubtfulRepayment)));
+            : !IsUserCategory && (CategoryId is null || IsOneSided)));
 
     private bool IsGuess => Source == RowSource.Suggested && Confidence != Confidence.High;
 

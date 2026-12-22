@@ -155,6 +155,7 @@ categorizer.Apply(ordered);
 // A credit card whose own statement is here too: its payments are the spending, so the repayment that is exactly their total, and
 // what was put on Revolut with it, are transfers. The repayment beats the rules, which are for a card without a statement.
 var repaid = new HashSet<Transaction>();
+var settled = new HashSet<Transaction>();
 var topUps = new List<(Transaction Out, Transaction In)>();
 if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var transferKinds))
 {
@@ -165,6 +166,8 @@ if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, ou
         (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, name!, "Credit card repayment");
         repaid.Add(tx);
     }
+    // Also one that isn't proven, when a rule files it as a transfer: an equal amount elsewhere has nothing to do with it.
+    settled.UnionWith(repayments.Select(r => r.Payment));
     if (transferKinds.Contains("Between own accounts"))
     {
         // Coming in, a rule for Apple would take "Apple Pay top-up" for money back from there.
@@ -201,7 +204,7 @@ new Tagger(tagsConfig.Rules, tagsConfig.DefaultTag).Apply(ordered);
 
 // Pair the two legs of each internal transfer. Runs last: it only considers rows
 // the Categorizer marked Internal.
-var transfers = new TransferMatcher(own: own).Match(ordered, repaid, topUps);
+var transfers = new TransferMatcher(own: own).Match(ordered, settled, topUps);
 
 WarnAboutUnknownCategories(ordered, categoriesConfig);
 WarnAboutUnknownTags(ordered, tagsConfig);

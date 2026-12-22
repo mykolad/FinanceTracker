@@ -189,7 +189,7 @@ public sealed partial class Workspace : IDisposable
             // Said of one name: another one has to be asked about again.
             IsPayeeSure = GetSetting("payeeIsSure") is { } sure && sure == GetSetting("payee"),
             JointAccounts = _store.Ids(Setting).Where(id => id.StartsWith(Joint, StringComparison.Ordinal) && GetSetting(id) is not null).Select(id => id[Joint.Length..].Split('|', 2))
-                .Where(a => a.Length == 2).Select(a => (a[0], a[1])).ToHashSet(),
+                .Where(a => a.Length == 2).SelectMany(a => CardsCalled(a[0], a[1]) is { Count: > 0 } cards ? cards.Select(c => (a[0], c)) : [(a[0], a[1])]).ToHashSet(),
         };
     }
 
@@ -200,6 +200,16 @@ public sealed partial class Workspace : IDisposable
     public bool HasSaidPayingBack(string rowId) => Parse<bool?>(Current(new Entry(Assign, rowId, "paysBack"))) is not null;
 
     private const string Joint = "joint:";
+
+    /// <summary>
+    /// The cards that a setting for an account is about, when it was made before the app knew cards and called them that. None
+    /// when there is an account of that name: then it is about the account.
+    /// </summary>
+    private List<string> CardsCalled(string bank, string account)
+    {
+        var accounts = bank == SebCsvParser.Name ? _transactions.Values.Where(t => t.Bank == bank).Select(t => t.Account).Distinct().ToList() : [];
+        return accounts.Contains(account) ? [] : accounts.Where(a => SebCsvParser.IsCard(a) && SebCsvParser.LabelBefore(a) == account).ToList();
+    }
 
     private static decimal? Amount(string? text) => decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) ? amount : null;
 
