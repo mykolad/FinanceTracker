@@ -24,6 +24,83 @@ public class TeachingTests
         w.AddImport(new ImportRecord("later", "later.csv", "SEB", "", "2026-03-01", "2026-03-31", rows.Length, rows.Length, 0, []), rows.Select((r, i) => r.WithId($"later{i}")));
 
     [Fact]
+    public void Filing_one_row_changes_no_other_until_the_user_says_so()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -5m, "QUIBBLE"), On(1, 3, -5m, "QUIBBLE"), On(1, 4, -5m, "QUIBBLE"), On(2, 5, -5m, "QUIBBLE"));
+        // As when the question under each is closed, or never answered. Three times is when the app would stop asking.
+        foreach (var id in new[] { "r0", "r1", "r2" })
+        {
+            var (_, ruleId) = w.Remember(id, w.SetCategory([id], Takeaway, onlyThese: true));
+            Assert.Null(ruleId);
+            Assert.All(Rows(w, 3, 4), r => Assert.Equal((null, RowSource.None, true), (r.CategoryId, r.Source, r.NeedsReview)));
+        }
+        Assert.DoesNotContain(w.Rules, r => r.Learned);
+        // The tag and the kind of shared are about that row too.
+        w.SetTag(["r0"], Tags.Shared, onlyThese: true);
+        // It is still one tap away.
+        Assert.Contains(Takeaway, w.Row(3).PastChoices.Select(c => c.CategoryId));
+        Assert.True(w.Row(3).NeedsReview);
+
+        // Ticked rows are about themselves as well, and a yes settles the rest.
+        w.FileAlike([w.Row(3)], Takeaway, null, forLater: false, onlyThese: true);
+        Assert.Null(w.Row(4).CategoryId);
+        w.FileAlike(w.Rows.ToList(), Takeaway, null, forLater: true);
+        Assert.False(w.Row(4).NeedsReview);
+        Assert.Single(w.Rules, r => r.Learned && r.Kind == RuleKind.Category);
+    }
+
+    [Fact]
+    public void One_payment_of_a_merchant_is_remembered_by_itself()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -9m, "ZORBLE"));
+        var (undo, ruleId) = w.Remember("r0", w.SetCategory(["r0"], Takeaway, onlyThese: true));
+        Assert.NotNull(ruleId);
+        Assert.True(w.Row(0).IsUserCategory);
+
+        // Another choice for the same row changes what is remembered, and the tag goes along.
+        w.Remember("r0", w.SetCategory(["r0"], Fuel, onlyThese: true));
+        w.Remember("r0", w.SetTag(["r0"], Tags.Private, onlyThese: true), isTagOnly: true);
+        w.Remember("r0", w.SetTag(["r0"], Tags.Shared, onlyThese: true));
+        Assert.Equal((Fuel, 1), (w.Rules.Single(r => r.Learned && r.Kind == RuleKind.Category).CategoryId, w.Rules.Count(r => r.Learned && r.Kind == RuleKind.Tag)));
+        ImportLater(w, On(3, 1, -7m, "QUIBBLE"));
+        Assert.Equal((Fuel, Tags.Shared, false), w.Rows.Where(r => r.Id == "later0").Select(r => (r.CategoryId, r.Tag, r.NeedsReview)).Single());
+
+        // Now that others go by it, one that goes elsewhere is an exception.
+        Assert.Null(w.Remember("later0", w.SetCategory(["later0"], Takeaway, onlyThese: true)).RuleId);
+        Assert.Equal(Fuel, w.Rules.Single(r => r.Learned && r.Kind == RuleKind.Category).CategoryId);
+
+        // One undo takes back the row and the rule.
+        var (both, made) = w.Remember("r1", w.SetCategory(["r1"], Takeaway, onlyThese: true));
+        Assert.Contains(w.Rules, r => r.Id == made);
+        w.Undo(both);
+        Assert.DoesNotContain(w.Rules, r => r.Id == made);
+        Assert.Null(w.Row(1).CategoryId);
+        Assert.False(undo.IsEmpty);
+    }
+
+    [Fact]
+    public void What_is_remembered_by_itself_never_goes_against_a_rule_or_out_of_spending()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -9m, "ZORBLE"), On(1, 3, -9m, "VOLTA"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, 1)]);
+        Assert.Null(w.Remember("r0", w.SetCategory(["r0"], Takeaway, onlyThese: true)).RuleId);
+        Assert.Null(w.Remember("r1", w.SetCategory(["r1"], CategoryTree.OwnAccounts, onlyThese: true)).RuleId);
+        Assert.Null(w.Remember("r2", w.SetCategory(["r2"], CategoryTree.Securities, onlyThese: true)).RuleId);
+        Assert.DoesNotContain(w.Rules, r => r.Learned);
+    }
+
+    [Fact]
+    public void Finished_rows_stay_in_review_until_they_are_accepted()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -9m, "ZORBLE"));
+        w.KeepInReview(["r0", "r1"]);
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Equal(["r0", "r1"], w.InReview.Order());
+        w.AcceptReview(["r0"]);
+        Assert.Equal(["r1"], w.InReview);
+    }
+
+    [Fact]
     public void Filing_all_alike_covers_every_month_and_what_comes_later()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(2, 1, -60m, "QUIBBLE 2"), On(2, 2, 60m, "QUIBBLE 2"));

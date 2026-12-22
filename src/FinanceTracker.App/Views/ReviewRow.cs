@@ -60,6 +60,16 @@ public sealed class GroupHeader
     public string Confirm { get; init; } = "";
 
     public string TickName => $"Tick all rows of {Title}";
+    /// <summary>What was chosen for the group and waits for Apply.</summary>
+    public string CategoryLabel { get; init; } = "";
+    public string SharedLabel { get; init; } = Tags.Shared;
+    public bool IsShared { get; init; }
+    public bool IsPrivate { get; init; }
+    public bool CanApply { get; init; }
+    public string ApplyTip { get; init; } = "";
+
+    /// <summary>The category that was chosen is among the transfers, which have no tag.</summary>
+    public bool IsToTransfers { get; init; }
     public string CategoryTip { get; init; } = "";
     public string SharedTip { get; init; } = "";
     public string PrivateTip { get; init; } = "";
@@ -70,10 +80,11 @@ public sealed class GroupHeader
     public string LeaveOutTip { get; init; } = "";
 
     public Visibility HasMore => Ui.Show(More != "");
-    public Visibility CanClear => Ui.Show(HasTicks);
+    public Visibility CanLeaveOut => Ui.Show(HasTicks);
+    public Visibility CanClear => Ui.Show(HasTicks || CanApply);
     public Visibility HasActions => Ui.Show(!IsTransfer);
     public Visibility AsksTransfer => Ui.Show(IsTransfer);
-    public Visibility HasTagActions => Ui.Show(!IsTransfer && AppServices.Workspace.SharesCosts);
+    public Visibility HasTagActions => Ui.Show(!IsTransfer && !IsToTransfers && AppServices.Workspace.SharesCosts);
     public Visibility HasKinds => Ui.Show(AppServices.Workspace.Sharing.HasKinds);
 }
 
@@ -291,7 +302,7 @@ public sealed partial class ReviewRow : ObservableObject
     public Style RowStyle => Ui.Style(Row.LikelyTransfer is not null && Row.NeedsReview ? "NoticeRowStyle"
         : Row is { CategoryId: null, IsSplit: false, IsPayingBack: false } ? "CautionRowStyle" : "RowStyle");
 
-    public Visibility IsDone => Ui.Show((Row.IsReviewed || Row.IsUserCategory || (Row.IsSplit && !Row.IsFromPastChoices)) && !Row.NeedsReview);
+    public Visibility IsDone => Ui.Show(!Row.NeedsReview && (Row.IsReviewed || Row.IsUserCategory || Row.IsUserTag || (Row.IsSplit && !Row.IsFromPastChoices) || AppServices.Workspace.InReview.Contains(Id)));
 
     private string PaysBack => $"Paying back · {SharingText.Partner}";
 
@@ -426,6 +437,10 @@ public sealed partial class ReviewRow : ObservableObject
     internal string? NewRuleId { get; private set; }
     private bool _isAsking;
 
+    /// <summary>What is said of the row where it isn't next to it: with its name, unless that is in there.</summary>
+    internal string Named(string text) =>
+        text.Contains(Merchant.Stem(Merchant.Text(Row.Tx)), StringComparison.OrdinalIgnoreCase) ? text : $"{Description}: {text}";
+
     public string InfoTitle { get; private set; } = "";
     public string InfoText { get; private set; } = "";
     public Visibility HasInfo => Ui.Show(InfoText != "");
@@ -434,7 +449,8 @@ public sealed partial class ReviewRow : ObservableObject
     public string AskLabel { get; private set; } = "";
     public Visibility HasNewRule => Ui.Show(NewRuleId is not null);
     public Visibility HasRelated => Ui.Show(Related.Count > 0);
-    public string RelatedLabel => Related.Count == 1 ? $"'{Related[0].Name}' too?" : $"{Related.Count:N0} similar names too?";
+    public string RelatedLabel => LabelFor(Related);
+    internal static string LabelFor(IReadOnlyList<RelatedMerchant> related) => related.Count == 1 ? $"'{related[0].Name}' too?" : $"{related.Count:N0} similar names too?";
     public InfoBarSeverity InfoSeverity => _isAsking ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
 
     internal void Ask(string title, string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, bool isTagOnly, UndoStep change, string done)
@@ -453,9 +469,7 @@ public sealed partial class ReviewRow : ObservableObject
         OnPropertyChanged(string.Empty);
     }
 
-    // Away from the row, the words have to say which one it is.
-    private void Describe(UndoStep change, string text) =>
-        Services.AppServices.Workspace.Describe(change, text.Contains(Merchant.Stem(Merchant.Text(Row.Tx)), StringComparison.OrdinalIgnoreCase) ? text : $"{Description}: {text}");
+    private void Describe(UndoStep change, string text) => Services.AppServices.Workspace.Describe(change, Named(text));
 
     internal void ClearInfo()
     {

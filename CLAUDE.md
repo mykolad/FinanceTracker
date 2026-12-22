@@ -121,6 +121,15 @@ asking, or a correction today would quietly refile last spring. A rule saved aft
 the choices outranks them. Accepting a guess writes it down
 (`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
 
+**Filing one row in Review changes no other row until the user says yes** (`Assignment.OnlyThis`, `onlyThese`). Such a decision
+is only offered for the merchant's other rows, never filed after, not even as a guess. Closing the question, leaving the page and
+ticked rows in a group all count as "only these". The question comes only while others of the merchant wait for review. Otherwise
+`Workspace.Remember` makes the rule by itself, but not where it would change another row, go against a rule or cover transfers and
+investments. A rule made from that one row follows when the user changes their mind.
+
+**Finished rows stay in "Needs review" until the user presses Accept** (`Workspace.InReview`, kept on this PC), so they can still
+change them. A group's buttons are about the rows that are left there, and do nothing before Apply.
+
 **Taking a merchant out of a rule isn't a new decision** (`Workspace.TrimRules`): the
 rule keeps the time it was saved, or it would outrank every choice made since about
 the merchants that are left.

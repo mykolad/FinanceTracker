@@ -101,7 +101,7 @@ public static class Teaching
 
     private static bool IsRefund(Transaction tx, Transaction of) => tx.Amount > 0 && of.Amount < 0 && Merchant.IsNamed(tx) && Merchant.Key(tx) == Merchant.Key(of);
 
-    private static bool IsSameMerchant(Transaction a, Transaction b) => a.Amount < 0 == b.Amount < 0 && Merchant.IsNamed(a) && Merchant.Key(a) == Merchant.Key(b);
+    internal static bool IsSameMerchant(Transaction a, Transaction b) => a.Amount < 0 == b.Amount < 0 && Merchant.IsNamed(a) && Merchant.Key(a) == Merchant.Key(b);
 
     private static string? FirstWord(string key)
     {

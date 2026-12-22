@@ -66,7 +66,7 @@ public sealed partial class Workspace : IDisposable
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
     // store's stamps, so undoing an edit also puts back when the earlier one was made.
-    private const string DecidedAt = "decidedAt", ChangedAt = "changedAt";
+    private const string DecidedAt = "decidedAt", OnlyThis = "onlyThis", ChangedAt = "changedAt";
 
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
@@ -616,6 +616,30 @@ public sealed partial class Workspace : IDisposable
 
     public void SetLocal(string name, string? value) => _store.SetMeta("app." + name, value);
 
+    private HashSet<string>? _inReview;
+
+    /// <summary>
+    /// The rows that have waited for review since the user last accepted a review. They stay among those that need it once they are filed,
+    /// so the user can look over and change what they chose. Kept on this PC, as every PC shows its own list.
+    /// </summary>
+    public IReadOnlySet<string> InReview => _inReview ??= Parse<HashSet<string>>(GetLocal("inReview")) ?? [];
+
+    public void KeepInReview(IEnumerable<string> rowIds)
+    {
+        var all = InReview.Union(rowIds).ToHashSet();
+        if (all.Count != InReview.Count)
+            SetInReview(all);
+    }
+
+    /// <summary>The user is done with these rows. One that still waits, or does again after an undo, is shown all the same.</summary>
+    public void AcceptReview(IEnumerable<string> rowIds) => SetInReview(InReview.Except(rowIds).ToHashSet());
+
+    private void SetInReview(HashSet<string> rowIds)
+    {
+        _inReview = rowIds;
+        SetLocal("inReview", rowIds.Count == 0 ? null : JsonSerializer.Serialize(rowIds, Json));
+    }
+
     internal static (Entry, string?) Set<T>(string kind, string id, string field, T? value) =>
         (new Entry(kind, id, field), value is null ? null : JsonSerializer.Serialize(value, Json));
 
@@ -1006,6 +1030,7 @@ public sealed partial class Workspace : IDisposable
             RepeatEnds = Value<string>("repeatEnds"),
             RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
+            OnlyThis = Value<string>(OnlyThis) ?? "",
         };
     }
 
