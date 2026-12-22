@@ -3,6 +3,7 @@ using FinanceTracker.App.Services;
 using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
 using FinanceTracker.Storage;
+using FinanceTracker.Suggestions;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -63,13 +64,19 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     private bool _isFilling;
     private IReadOnlyList<SearchHit> _hits = [];
 
+    // What the question on top asks of the transactions in the form. Null while there is no answer.
+    private Wanted? _measure;
+    private Wanted _of = Wanted.Spent;
+    private bool _isGone;
+    private CancellationTokenSource? _asking;
+
     public SearchPage()
     {
         InitializeComponent();
         _cells.Add(Labelled("Amount", Pair(_amountFrom, _amountTo)));
-        _anyDate.Click += (_, _) => Fill(Now() with { From = null, To = null }, (_amountFrom.Text, _amountTo.Text));
+        _anyDate.Click += (_, _) => Fill(Now() with { From = null, To = null }, (_amountFrom.Text, _amountTo.Text), _measure, _of);
         _cells.Add(Labelled("Dates", Pair(_from, _to), _anyDate));
-        _anyCategory.Click += (_, _) => Fill(Now() with { CategoryId = null }, (_amountFrom.Text, _amountTo.Text));
+        _anyCategory.Click += (_, _) => Fill(Now() with { CategoryId = null }, (_amountFrom.Text, _amountTo.Text), _measure, _of);
         _cells.Add(Labelled("Category", _category, _anyCategory));
         _cells.Add(Labelled("Account", Named(_account, "Account")));
         _cells.Add(_tagCell = Labelled("Shared or Private", Named(_tag, "Shared or Private")));
@@ -97,10 +104,17 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         });
 
         Data.Changed += OnDataChanged;
+        // It can be downloaded, or deleted, while this page is open.
+        AppServices.Model.ModelsChanged += OnModelsChanged;
+        OnModelsChanged(this, EventArgs.Empty);
         Unloaded += (_, _) =>
         {
             _soon.Stop();
             Data.Changed -= OnDataChanged;
+            AppServices.Model.ModelsChanged -= OnModelsChanged;
+            _isGone = true;
+            _asking?.Cancel();
+            GiveBackMemory();
         };
         Loaded += (_, _) => FocusBox();
     }
@@ -116,14 +130,18 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     public YearMonth ShownMonth => AppServices.Month;
 
     // The amounts as typed, also when they aren't amounts: without them the search would come back as a broader one.
-    private sealed record ViewState(RowSearch Search, string AmountFrom, string AmountTo);
+    private sealed record ViewState(RowSearch Search, string AmountFrom, string AmountTo, string? Question = null, Wanted? Wanted = null, Wanted Of = Wanted.Spent);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState(Now(), _amountFrom.Text, _amountTo.Text));
+    public string SaveViewState() => ViewStates.Write(new ViewState(Now(), _amountFrom.Text, _amountTo.Text, QuestionBox.Text, _measure, _of));
 
     public void RestoreViewState(string state)
     {
-        if (ViewStates.Read<ViewState>(state) is { Search: { } search, AmountFrom: { } from, AmountTo: { } to })
-            Fill(search, (from, to));
+        if (ViewStates.Read<ViewState>(state) is { Search: { } search, AmountFrom: { } from, AmountTo: { } to } was)
+        {
+            QuestionBox.Text = was.Question ?? "";
+            // Without the model there is nothing on the page that would say what the answer is to.
+            Fill(search, (from, to), AppServices.Model.IsOn ? was.Wanted : null, was.Of);
+        }
     }
 
     // ------------------------------------------------------------------- the form
@@ -196,9 +214,12 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     }
 
     /// <summary>Shows a search in the form and runs it.</summary>
-    private void Fill(RowSearch search, (string From, string To)? amounts = null)
+    private void Fill(RowSearch search, (string From, string To)? amounts = null, Wanted? measure = null, Wanted of = Wanted.Spent)
     {
+        // What is asked for now takes the place of a question the model is still reading.
+        _asking?.Cancel();
         _isFilling = true;
+        (_measure, _of, AnswerPanel.Visibility) = (measure, of, Visibility.Collapsed);
         Box.Text = search.Text;
         (_amountFrom.Text, _amountTo.Text) = amounts ?? (Shown(search.AmountFrom), Shown(search.AmountTo));
         (_from.Date, _to.Date) = (search.From is { } from ? SharingDialogs.Moment(from) : null, search.To is { } to ? SharingDialogs.Moment(to) : null);
@@ -242,6 +263,8 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         {
             null => AnyText,
             RowSearch.None => Categorizer.UncategorizedCategory,
+            // Of a question about all of it.
+            var id when CategoryTree.IsSection(id) => $"All {Data.Tree.Find(id)!.Name.ToLowerInvariant()}",
             var id => Data.Tree.Find(id) is { } node ? Data.Tree.ShortPath(node.Id) : "Deleted category",
         };
         var arrow = new FontIcon { Glyph = "\uE70D", FontSize = 12 };
@@ -312,8 +335,155 @@ public sealed partial class SearchPage : Page, IKeepsViewState
 
     private void OnClear(object sender, RoutedEventArgs e)
     {
+        QuestionBox.Text = "";
         Fill(new RowSearch());
         FocusBox();
+    }
+
+    // ------------------------------------------------------------------- a question
+
+    private void OnModelsChanged(object? sender, EventArgs e)
+    {
+        AskCard.Visibility = Ui.Show(AppServices.Model.IsOn);
+        if (_measure is not null && !AppServices.Model.IsOn)
+            Fill(Now(), (_amountFrom.Text, _amountTo.Text));
+    }
+
+    private void OnAsk(object sender, RoutedEventArgs e) => _ = AskAsync();
+
+    private void OnQuestionKey(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
+    {
+        if (e.Key == Windows.System.VirtualKey.Enter)
+            _ = AskAsync();
+    }
+
+    private async Task AskAsync()
+    {
+        var question = QuestionBox.Text.Trim();
+        if (question == "" || _asking is not null)
+            return;
+        var asking = _asking = new CancellationTokenSource();
+        (AskButton.IsEnabled, Thinking.Visibility, AnswerPanel.Visibility) = (false, Visibility.Visible, Visibility.Collapsed);
+        // The answer has to be to what is in the box.
+        QuestionBox.IsReadOnly = true;
+        // Nor may a change of the data bring the last one back meanwhile.
+        _measure = null;
+        ThinkingText.Text = "Reading the question. The first one takes some seconds longer.";
+        try
+        {
+            var answer = await AppServices.Model.ReadQuestionAsync(question, Data.Tree, Data.Events.All, asking.Token);
+            asking.Token.ThrowIfCancellationRequested();
+            _asking = null;
+            if (LedgerQuestion.Understand(answer, question, Data, DateOnly.FromDateTime(DateTime.Today)) is { } understood)
+                Fill(understood.Search, measure: understood.Wanted, of: understood.Of);
+            else
+            {
+                // Nothing of an earlier question may look like the answer to this one.
+                Fill(new RowSearch());
+                if (answer is null)
+                    Say("The AI model gave no answer.", "Ask again, or use the search below, which works without it.");
+                else
+                    Say("I can't answer that one.", "Ask what you spent, received, invested or had left, on what and when. One period at a time: \"How much did we spend on groceries in November?\"");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception) when (asking.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            Problems.Log.Note(ex);
+            _asking = null;
+            Fill(new RowSearch());
+            Say("The AI model didn't start.", "Search below works without it. If this goes on, download the model again in Settings.");
+        }
+        finally
+        {
+            _asking = null;
+            (AskButton.IsEnabled, QuestionBox.IsReadOnly, Thinking.Visibility) = (true, false, Visibility.Collapsed);
+            // The page was left while the model was thinking.
+            if (_isGone)
+                GiveBackMemory();
+            asking.Dispose();
+        }
+    }
+
+    // The model takes some gigabytes. It stays for the next question while this page is open. Also when it was switched off meanwhile.
+    private void GiveBackMemory()
+    {
+        if (_asking is null && !AppServices.Sorting.IsRunning)
+            _ = UnloadAsync();
+
+        static async Task UnloadAsync()
+        {
+            try
+            {
+                await AppServices.Model.UnloadAsync();
+            }
+            catch (Exception ex)
+            {
+                Problems.Log.Note(ex);
+            }
+        }
+    }
+
+    private void Say(string answer, string note)
+    {
+        AnswerPanel.Visibility = Visibility.Visible;
+        SharingDialogs.Say(AnswerText, answer);
+        AnswerNote.Text = note;
+    }
+
+    // What the app took the question to mean is said each time, as the model gets one in five or so wrong.
+    private void ShowAnswer(Answer answer, RowSearch search)
+    {
+        string Of(decimal amount) => Money.Format(amount, answer.Currency);
+        var isIn = answer.Of == Wanted.Received;
+        var done = isIn ? "received" : answer.Of == Wanted.Invested ? "invested" : "spent";
+        var text = answer.Wanted switch
+        {
+            Wanted.Left => answer.Months == 0 ? "No transactions then" : answer.Amount < 0 ? $"{Of(-answer.Amount)} more went out than came in" : $"{Of(answer.Amount)} left over",
+            _ when answer.Hits.Count == 0 => "Nothing found",
+            Wanted.Count => answer.Hits.Count == 1 ? "Once" : $"{answer.Hits.Count:N0} times",
+            Wanted.Largest => $"{Of(Math.Abs(answer.Hits[0].Amount))}, {answer.Hits[0].Row.Tx.Description}",
+            Wanted.Average => $"{Of(answer.PerMonth)} a month",
+            _ when answer.Amount < 0 => $"{Of(-answer.Amount)} more came back than was {done}",
+            _ => $"{Of(answer.Amount)} {done}",
+        };
+        var asked = new[]
+        {
+            answer.Wanted switch { Wanted.Left => "What was left", Wanted.Count => "How often", Wanted.Largest => "The largest", Wanted.Average => "An average month", _ => char.ToUpperInvariant(done[0]) + done[1..] },
+            search.Text.Trim() is { Length: > 0 } name ? $"'{name}'" : "",
+            search.CategoryId is null ? "" : search.CategoryId == RowSearch.None ? Categorizer.UncategorizedCategory : CategoryTree.IsSection(search.CategoryId) ? $"all {Data.Tree.Find(search.CategoryId)!.Name.ToLowerInvariant()}" : Data.Tree.Find(search.CategoryId) is { } node ? Data.Tree.ShortPath(node.Id) : "a deleted category",
+            search.EventId is null ? "" : Data.Events.Find(search.EventId)?.Name ?? (search.EventId == RowSearch.Any ? "in an event" : search.EventId == RowSearch.None ? "in no event" : "a deleted event"),
+            search.Tag is null ? "" : search.Tag == RowSearch.None ? "neither Shared nor Private" : search.Tag,
+            search.Account ?? "",
+            (search.From, search.To) switch
+            {
+                (null, null) => "all your data",
+                ({ } from, null) => $"since {Day(from)}",
+                (null, { } to) => $"until {Day(to)}",
+                ({ } from, { } to) => from == to ? Day(from) : $"{Day(from)} to {Day(to)}",
+            },
+        };
+        var notes = new List<string> { $"Understood as: {string.Join(" · ", asked.Where(a => a != ""))}. If that isn't what you meant, change it below." };
+        if (answer.Wanted == Wanted.Left)
+            notes.Add($"{Of(answer.Income)} came in, {Of(answer.Spent)} was spent and {Of(answer.Invested)} invested.");
+        if (answer.Wanted == Wanted.Average && answer.Hits.Count > 0)
+            notes.Add($"{Of(answer.Amount)} in {(answer.Months == 1 ? "1 month" : $"{answer.Months} months")} with data.");
+        if (answer.Back != 0)
+            notes.Add($"{Of(answer.Back)} {(isIn ? "went back" : "came back")}, which isn't taken off.");
+        if (Data.Sharing.HasRatio)
+            notes.Add(answer.Wanted == Wanted.Left ? "Shared costs count for your share." : "Shared costs count in full.");
+        if (answer.Uncategorized > 0)
+            notes.Add($"{Ui.Transactions(answer.Uncategorized)} without a category {(answer.Uncategorized == 1 ? "isn't" : "aren't")} counted.");
+        if (answer.OtherCurrency > 0)
+            notes.Add($"{Ui.Transactions(answer.OtherCurrency)} in other currencies {(answer.OtherCurrency == 1 ? "isn't" : "aren't")} counted.");
+        Say(text, string.Join(" ", notes));
+
+        static string Day(DateOnly date) => date.ToString("d MMM yyyy", System.Globalization.CultureInfo.CurrentCulture);
     }
 
     // ------------------------------------------------------------------- what is found
@@ -329,6 +499,18 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         var search = Now();
         var problem = Problem(search);
         var result = problem is not null || search.IsEmpty ? new SearchResult([]) : search.Find(Data);
+        // What was left goes by whole months of everything, so with another search it is no answer any more.
+        if (problem is null && _measure == Wanted.Left && !IsWholeMonths(search))
+            (_measure, AnswerPanel.Visibility) = (null, Visibility.Collapsed);
+        // Back as soon as what is wrong in the form is put right.
+        if (problem is not null && _measure is not null)
+            AnswerPanel.Visibility = Visibility.Collapsed;
+        if (problem is null && _measure is { } measure)
+        {
+            var answer = Answer.For(Data, new LedgerQuestion(measure, search, _of));
+            ShowAnswer(answer, search);
+            result = new SearchResult(answer.Hits);
+        }
         _hits = result.Hits;
         _anyDate.Visibility = Ui.Show(search.From is not null || search.To is not null);
         _anyCategory.Visibility = Ui.Show(search.CategoryId is not null);
@@ -337,11 +519,16 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         Found.Text = problem ?? (search.IsEmpty ? "Type something, or choose what to look for." : _hits.Count == 0 ? "Nothing found." : $"{Ui.Transactions(_hits.Count)} found");
         Sum.Text = _hits.Count > 0 ? SumOf(result) : problem is null && search.IsEmpty ? "A number finds amounts too: 45 finds everything from 45.00 to 45.99." : "";
         Sum.Visibility = Ui.Show(Sum.Text != "");
-        ReviewButton.Visibility = Head.Visibility = Ui.Show(_hits.Count > 0);
+        Head.Visibility = Ui.Show(_hits.Count > 0);
+        // What the partner paid isn't in Review.
+        ReviewButton.Visibility = Ui.Show(_hits.Any(h => h.Row.Added is null));
         // Finding it goes through every transaction, so once rather than for each row.
         var currency = Data.BaseCurrency;
-        Lines.ItemsSource = _hits.Select(h => new SearchLine(h, currency)).ToList();
+        Lines.SetItems(_hits.Select(h => new SearchLine(h, currency)).ToList());
     }
+
+    private static bool IsWholeMonths(RowSearch search) => search is { Text: "", CategoryId: null, Tag: null, EventId: null, Account: null, AmountFrom: null, AmountTo: null, From: { Day: 1 }, To: { } to }
+        && (to.AddDays(1).Day == 1 || to == DateOnly.FromDateTime(DateTime.Today));
 
     private static string SumOf(SearchResult result) => string.Join(" · ", result.Totals.SelectMany(t => new[]
     {
@@ -349,7 +536,7 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     }).Append(result.Transfers == 0 ? "" : $"{(result.Transfers == 1 ? "1 of them is a transfer" : $"{result.Transfers:N0} of them are transfers")} between your own accounts").Where(t => t != ""));
 
     private void OnReview(object sender, RoutedEventArgs e) =>
-        App.MainWindow.Go("review", new ReviewRequest(_hits.Select(h => h.Row.Id).ToList(), Box.Text.Trim() is { Length: > 0 } text ? $"Search: {text}" : "Search", IsAnyMonth: true, WithTransfers: true));
+        App.MainWindow.Go("review", new ReviewRequest(_hits.Where(h => h.Row.Added is null).Select(h => h.Row.Id).ToList(), Box.Text.Trim() is { Length: > 0 } text ? $"Search: {text}" : "Search", IsAnyMonth: true, WithTransfers: true));
 
     private void OnImport(object sender, RoutedEventArgs e) => App.MainWindow.Go("import");
 
@@ -396,6 +583,14 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         var words = step.Split(' ', 2);
         switch (words[0])
         {
+            case "question": QuestionBox.Text = words[1]; return AskAsync();
+            // As if the model had said it: the question, and its answer.
+            case "understood" when words[1].Split('|') is [var asked, var answer]:
+                AskCard.Visibility = Visibility.Visible;
+                QuestionBox.Text = asked;
+                if (LedgerQuestion.Understand(answer, asked, Data, DateOnly.FromDateTime(DateTime.Today)) is { } understood)
+                    Fill(understood.Search, measure: understood.Wanted, of: understood.Of);
+                break;
             case "text": Box.Text = words[1]; break;
             case "amounts": (_amountFrom.Text, _amountTo.Text) = (words[1].Split(' ')[0], words[1].Split(' ')[1]); break;
             case "category": Fill(Now() with { CategoryId = CategoryTree.SeedId([.. words[1].Split('/')]) }); break;
