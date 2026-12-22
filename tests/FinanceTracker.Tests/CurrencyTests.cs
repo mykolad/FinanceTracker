@@ -247,6 +247,33 @@ public class CurrencyTests
         Assert.Equal([-3.33m, -3.33m, -3.34m], parts.Select(p => p.Original));
     }
 
+    [Theory]
+    [InlineData(-0.01, -83.33, 83.32)]
+    [InlineData(0, -83.33, 83.33)]
+    public void Lines_that_almost_cancel_out_go_by_the_rate_and_not_by_the_rounded_whole(double whole, double spent, double back)
+    {
+        using var w = With(On(9, (decimal)whole, "SPLIT", "USD"));
+        w.Split(w.Row(5), [new(TestWorkspace.Supermarket, Tags.Private, -100m), new(TestWorkspace.Takeaway, Tags.Private, 100m + (decimal)whole)]);
+        w.UseRates(Rates());
+        Assert.Equal([(decimal)spent, (decimal)back], w.RowsAs(false).Single(r => r.Id == "r5").Parts.Select(p => p.Amount));
+    }
+
+    [Fact]
+    public void The_banks_value_of_a_few_cents_does_not_set_the_rate_of_larger_lines()
+    {
+        var day = On(9, -0.10m, currency: "USD").Date;
+        Transaction Worth(decimal amount, decimal value) => new() { Date = day, Bank = "Revolut", Account = "Account B", Description = "SHOP", Amount = amount, Currency = "USD", BankValue = (value, "EUR") };
+        using var w = TestWorkspace.With(On(9, -1m), On(9, -1m), On(9, -1m), Worth(-0.10m, -0.09m), Worth(0m, 0m));
+        w.Split(w.Row(3), [new(TestWorkspace.Supermarket, Tags.Private, -100m), new(TestWorkspace.Takeaway, Tags.Private, 99.90m)]);
+        w.Split(w.Row(4), [new(TestWorkspace.Supermarket, Tags.Private, -12m), new(TestWorkspace.Takeaway, Tags.Private, 12m)]);
+        // Nothing says yet what the $12 are.
+        Assert.Contains("r4", w.WithoutRate.Select(r => r.Id));
+        w.UseRates(Rates());
+        // The whole stays what the bank says, and the largest line takes the cent.
+        Assert.Equal([-83.34m, 83.25m], w.Counted(w.Row(3)).Parts.Select(p => p.Amount));
+        Assert.Equal([-10m, 10m], w.Counted(w.Row(4)).Parts.Select(p => p.Amount));
+    }
+
     [Fact]
     public void A_shared_cost_is_converted_and_then_divided()
     {

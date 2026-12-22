@@ -246,23 +246,29 @@ public sealed partial class Workspace : IDisposable
     public IReadOnlyList<LedgerRow> CountedRows => _counted ??= Rows.All(r => r.Tx.Currency == BaseCurrency) ? Rows : Rows.Select(Counted).ToList();
 
     /// <summary>A row as it counts in the totals.</summary>
-    public LedgerRow Counted(LedgerRow row) => row.Converted is null && ConversionOf(row) is { } conversion ? row.As(conversion) : row;
+    public LedgerRow Counted(LedgerRow row) => row.Converted is null && ConversionOf(row) is { } c ? row.As(c.Conversion, c.Factor) : row;
 
     // Transfers are in no total. The two sides of one can be of different days, and at two rates they wouldn't cancel out.
-    private Conversion? ConversionOf(LedgerRow row)
+    private (Conversion Conversion, decimal Factor)? ConversionOf(LedgerRow row)
     {
         var tx = row.Tx;
         if (tx.Currency == BaseCurrency || !row.IsInTotals)
             return null;
+        var atRates = AtRates(tx.Amount, tx.Currency, tx.Date);
         // What the bank itself says it was worth. Not where it rounded a tiny amount to nothing.
-        if (tx.BankValue is { } value && (value.Amount != 0 || tx.Amount == 0)
-            && (value.Currency == BaseCurrency ? new Conversion(BaseCurrency, value.Amount, null) : AtRates(value.Amount, value.Currency, tx.Date)) is { } worth)
-            return worth;
-        return AtRates(tx.Amount, tx.Currency, tx.Date);
+        if (tx.BankValue is not { } value || (value.Amount == 0 && tx.Amount != 0))
+            return atRates;
+        if ((value.Currency == BaseCurrency ? (new Conversion(BaseCurrency, value.Amount, null), 1) : AtRates(value.Amount, value.Currency, tx.Date)) is not var (worth, factor))
+            return atRates;
+        // The bank rounds its value to the cent, which says too little about lines of a split that are much larger than what is left of them.
+        if (row.IsSplit && row.Parts.Max(p => Math.Abs(p.Amount)) > 2 * Math.Abs(tx.Amount) && atRates is { } rates)
+            return (worth, rates.Factor);
+        // Lines that come to nothing together can't be converted without a rate. They are left out then, which the app says.
+        return tx.Amount == 0 ? row.IsSplit ? null : (worth, 0) : (worth, value.Amount * factor / tx.Amount);
     }
 
-    private Conversion? AtRates(decimal amount, string currency, DateOnly date) => RateOf(currency, date) is { } from && RateOf(BaseCurrency, date) is { } to
-        ? new Conversion(BaseCurrency, Math.Round(amount / from.PerEuro * to.PerEuro, 2), from.Published < to.Published ? from.Published : to.Published) : null;
+    private (Conversion Conversion, decimal Factor)? AtRates(decimal amount, string currency, DateOnly date) => RateOf(currency, date) is { } from && RateOf(BaseCurrency, date) is { } to
+        ? (new Conversion(BaseCurrency, Math.Round(amount / from.PerEuro * to.PerEuro, 2), from.Published < to.Published ? from.Published : to.Published), to.PerEuro / from.PerEuro) : null;
 
     // Kept by the day of the payment and not by the day the rate is of, so that one that is missing is never taken for a weekend.
     private static string RateId(string currency, DateOnly date) => string.Create(CultureInfo.InvariantCulture, $"{currency} {date:yyyy-MM-dd}");

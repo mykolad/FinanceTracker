@@ -218,16 +218,17 @@ public sealed class LedgerRow
     public string Currency => Converted?.Currency ?? Tx.Currency;
 
     /// <summary>The same row with its parts in the currency of the totals. The transaction stays as the bank has it.</summary>
-    internal LedgerRow As(Conversion conversion)
+    /// <param name="factor">What one of its currency comes to, not rounded: the whole can be a cent, or nothing, while its lines are not.</param>
+    internal LedgerRow As(Conversion conversion, decimal factor)
     {
         var row = (LedgerRow)MemberwiseClone();
         row.Converted = conversion;
-        decimal In(decimal amount) => Tx.Amount == 0 ? 0 : Math.Round(amount * conversion.Amount / Tx.Amount, 2);
+        decimal In(decimal amount) => Math.Round(amount * factor, 2);
         var amounts = Parts.Select(p => In(p.Amount)).ToList();
         var counted = Enumerable.Range(0, amounts.Count).Where(i => Parts[i].SectionId != CategoryTree.Transfers).ToList();
         // Rounded one by one, the lines of a split can miss the whole by a cent.
         if (counted.Count > 1)
-            amounts[counted.MaxBy(i => Math.Abs(amounts[i]))] += In(counted.Sum(i => Parts[i].Amount)) - counted.Sum(i => amounts[i]);
+            amounts[counted.MaxBy(i => Math.Abs(amounts[i]))] += (counted.Count == Parts.Count ? conversion.Amount : In(counted.Sum(i => Parts[i].Amount))) - counted.Sum(i => amounts[i]);
         // A line that is a transfer stays as it is, like a whole transfer.
         row.Parts = Parts.Select((p, i) => p.SectionId == CategoryTree.Transfers ? p : p with { Amount = amounts[i], OriginalAmount = p.Amount, Converted = conversion }).ToList();
         return row;
