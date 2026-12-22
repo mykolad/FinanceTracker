@@ -395,7 +395,7 @@ public sealed class CreditCardTests : IDisposable
     public void The_users_own_name_does_not_settle_a_repayment()
     {
         Add(Tx(-100m, "Krediitkaardi leping 0000/põhiosa/L0000", "FRIEND EXAMPLE", "SEB …0001", date: new DateOnly(2026, 2, 5)), Tx(-7m, "Move", "FRIEND EXAMPLE", "SEB …0001", date: new DateOnly(2026, 2, 5)));
-        _workspace.OwnName = "Friend Example";
+        _workspace.OwnNames = ["Friend Example"];
         Assert.Equal((false, true, true), (_workspace.Row(6).IsTransfer, _workspace.Row(6).NeedsReview, _workspace.Row(7).IsTransfer));
     }
 
