@@ -50,6 +50,7 @@ if (files.Length == 0)
 IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new Camt053Parser()];
 
 var transactions = new List<Transaction>();
+var unread = new List<string>();
 var known = new Dictionary<string, Transaction>();
 foreach (var file in files.OrderBy(f => f))
 {
@@ -80,6 +81,9 @@ foreach (var file in files.OrderBy(f => f))
             Console.WriteLine($"     !  {problem.Message}");
         continue;
     }
+
+    // Of a card's statement without a row that could be read.
+    unread.AddRange(CardGaps.WithMonths([], result.Unread));
 
     // The same row in two files, as in overlapping exports, counts once.
     var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
@@ -112,6 +116,10 @@ foreach (var file in files.OrderBy(f => f))
     foreach (var check in result.FailedChecks)
         Console.WriteLine($"     !  Balance check failed for {check.Account}: rows add up to {check.RowSum:N2} but the statement says {check.StatedChange:N2}");
 }
+
+// It counts for all of the cards' rows, whichever it goes with.
+if (unread.Count > 0 && transactions.FindIndex(t => t.IsCard) is >= 0 and var aCard)
+    transactions[aCard] = transactions[aCard].WithUnread(string.Join('\n', unread));
 
 // Revolut's two statement layouts have the same rows. Only once every file is in can each be matched
 // to exactly one other.

@@ -102,21 +102,44 @@ public static partial class CreditCards
             }
             Take(near);
         }
-        // A phone's number for a card isn't the card's own, but always of the same one. Where it would be of several, a single payment
-        // can be somebody else's top-up of the same amount.
+        // A phone's number for a card isn't the card's own, but always of the same one. Where it would be of several, only one that it was
+        // seen with more than once can be it: the others can be somebody else's top-up of the same amount.
         var phones = found.Where(p => NumberOnPhone(p.Arrived) != "").GroupBy(p => NumberOnPhone(p.Arrived)).Where(g => g.Select(p => p.Card.Account).Distinct().Count() > 1);
-        var unclear = phones.SelectMany(g => g.GroupBy(p => p.Card.Account).Where(c => c.Count() == 1).SelectMany(c => c)).ToHashSet();
+        var unclear = phones.Select(g => g.GroupBy(p => p.Card.Account).ToList())
+            .SelectMany(cards => cards.Where(c => c.Count() == 1 || cards.Count(o => o.Count() > 1) > 1).SelectMany(c => c)).ToHashSet();
         return found.Where(p => !unclear.Contains(p)).ToList();
 
         void Take(List<Transaction> near)
         {
-            // In the order of their dates: the nearest one first could leave the last two too far apart.
-            var pairs = near.Where(t => t.Amount < 0).Zip(near.Where(t => t.Amount > 0)).ToList();
             // Nor where a statement had gaps: the row it lacks could be one of these.
-            if (pairs.Count * 2 == near.Count && !near.Any(t => t.IsDoubtful || (t.IsCard && gaps.Contains(YearMonth.Of(t.Date))) || canBe?.Invoke(t) == false) && pairs.All(p => IsNextDay(p.First, p.Second) && CanBeFrom(p.Second, p.First.Account)))
+            if (PairAll(near.Where(t => t.Amount < 0).ToList(), near.Where(t => t.Amount > 0).ToList()) is { } pairs && !near.Any(t => t.IsDoubtful || (t.IsCard && gaps.Contains(YearMonth.Of(t.Date))) || canBe?.Invoke(t) == false))
                 found.AddRange(pairs);
             near.Clear();
         }
+    }
+
+    // Gives everything that arrived a card payment of its own, or returns null when that leaves any on either side.
+    private static List<(Transaction, Transaction)>? PairAll(List<Transaction> cards, List<Transaction> arrived)
+    {
+        if (cards.Count != arrived.Count)
+            return null;
+        static bool Fits(Transaction card, Transaction arrived) => IsNextDay(card, arrived) && CanBeFrom(arrived, card.Account);
+        // In the order of their dates: the nearest one first could leave the last two too far apart.
+        if (cards.Zip(arrived).All(p => Fits(p.First, p.Second)))
+            return cards.Zip(arrived).ToList();
+        // Equal ones of one day can be in another order in the other statement. An earlier one moves over where that makes room.
+        var takenBy = new Dictionary<Transaction, Transaction>();
+        bool Place(Transaction tx, HashSet<Transaction> tried)
+        {
+            foreach (var card in cards.Where(c => Fits(c, tx)))
+                if (tried.Add(card) && (!takenBy.TryGetValue(card, out var other) || Place(other, tried)))
+                {
+                    takenBy[card] = tx;
+                    return true;
+                }
+            return false;
+        }
+        return arrived.All(t => Place(t, [])) ? cards.Select(c => (c, takenBy[c])).ToList() : null;
     }
 
     /// <summary>Whether it came in on Revolut by card, which some rules take for money back from Apple or Google.</summary>

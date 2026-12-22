@@ -8,6 +8,9 @@ public sealed record StatementParseResult(
     IReadOnlyList<RowProblem> Problems,
     IReadOnlyList<BalanceCheck> BalanceChecks)
 {
+    /// <summary>The card payments that couldn't be read (<see cref="Matching.CardGaps"/>), when there is no row in the statement to carry them.</summary>
+    public string Unread { get; init; } = "";
+
     public IEnumerable<BalanceCheck> FailedChecks => BalanceChecks.Where(c => !c.Passed);
 }
 

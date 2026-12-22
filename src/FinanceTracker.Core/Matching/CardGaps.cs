@@ -7,7 +7,7 @@ namespace FinanceTracker.Matching;
 /// Months of credit cards with a payment that is known to be missing, because the app couldn't read it. Nothing says that it is
 /// there now: that is worked out from the bank's reference, whichever file it comes in with. Another file without it changes nothing.
 /// </summary>
-internal sealed class CardGaps
+public sealed class CardGaps
 {
     private readonly HashSet<YearMonth> _months = [];
 
@@ -31,10 +31,11 @@ internal sealed class CardGaps
     public static string Line(YearMonth? month, string reference) => $"{month}|{reference}";
 
     /// <summary>The same lines for a place where the rows aren't at hand to tell which months the statement had.</summary>
-    public static List<string> WithMonths(IReadOnlyCollection<Transaction> file)
+    /// <param name="alone">Those of a statement without a single row that could be read. One without a date is of no month then.</param>
+    public static List<string> WithMonths(IReadOnlyCollection<Transaction> file, string alone)
     {
         var cards = file.Where(t => t.IsCard).ToList();
-        return cards.SelectMany(t => t.Unread.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l[0] == '|' ? YearMonth.Of(t.Date) + l : l)).Distinct().Order(StringComparer.Ordinal).ToList();
+        return alone.Split('\n', StringSplitOptions.RemoveEmptyEntries).Where(l => l[0] != '|').Concat(cards.SelectMany(t => t.Unread.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l[0] == '|' ? YearMonth.Of(t.Date) + l : l))).Distinct().Order(StringComparer.Ordinal).ToList();
     }
 
     public bool Contains(YearMonth month) => _months.Contains(month);

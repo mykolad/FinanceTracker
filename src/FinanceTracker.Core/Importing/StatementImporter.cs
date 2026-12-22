@@ -225,16 +225,17 @@ public sealed class StatementImporter(Workspace workspace)
         file.NewRowIds = workspace.Added(fresh).Intersect(file.StoredRowIds).ToList();
         // Nothing to warn about: a statement of the whole year is imported again every month.
         file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count;
-        if (file.Rows.Count == 0)
+        var unread = CardGaps.WithMonths(file.Rows, file.Result.Unread);
+        if (file.Rows.Count == 0 && unread.Count == 0)
             return;
         var record = new ImportRecord(
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
-            file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
+            file.Rows.Count == 0 ? unread[0][..7] + "-01" : file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Count == 0 ? unread[^1][..7] + "-01" : file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList())
         {
-            Unread = CardGaps.WithMonths(file.Rows) is { Count: > 0 } unread ? unread : null,
+            Unread = unread.Count > 0 ? unread : null,
         };
         // The balance is what tells a row from others. When this file's own balances add up, one worked out since
         // the row first came in is added to it, and one that was wrong is replaced.

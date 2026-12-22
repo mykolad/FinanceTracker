@@ -64,6 +64,7 @@ public sealed partial class SebCsvParser : IStatementParser
 
         // Payments of cards that couldn't be read, each with its month when that could.
         var gaps = new List<(YearMonth? Month, string Reference)>();
+        var (isOfCard, alone) = (false, "");
 
         foreach (var row in records.Skip(1))
         {
@@ -72,6 +73,7 @@ public sealed partial class SebCsvParser : IStatementParser
                 problems.Add(problem);
                 if (row.At(iAccount) is var account && (account == "" || IsCardNumber(account)))
                     gaps.Add((month, row.At(iArchive)));
+                isOfCard |= IsCardNumber(row.At(iAccount));
             }
             var rawDate = row.At(iDate);
             var rawAmount = row.At(iAmount);
@@ -131,10 +133,11 @@ public sealed partial class SebCsvParser : IStatementParser
             var read = transactions.Select(t => t.Reference).ToHashSet();
             var unread = string.Join('\n', gaps.Select(g => CardGaps.Line(g.Month, read.Contains(g.Reference) ? "" : g.Reference)));
             transactions = transactions.Select(t => t.IsCard ? t.WithUnread(unread) : t).ToList();
+            alone = isOfCard && !transactions.Any(t => t.IsCard) ? unread : "";
         }
 
         // SEB exports carry no balances, so there is nothing to check the rows against.
-        return new StatementParseResult(transactions, problems, []);
+        return new StatementParseResult(transactions, problems, []) { Unread = alone };
     }
 
     private const string CardName = Name + " card";

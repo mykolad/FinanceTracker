@@ -545,6 +545,56 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal([10m, 20m], CreditCards.TopUps(rows).Select(p => p.Arrived.Amount).Order());
         Assert.Equal(3, CreditCards.TopUps([.. rows[..5], TopUp(15, "Google Pay top-up by *1111", 30m)]).Count);
         Assert.Empty(CreditCards.TopUps([.. rows[2..]]));
+        // Seen twice with each of the two, it can be of either.
+        Assert.Empty(CreditCards.TopUps([.. rows, Out(22, 40m, "SEB card …000002"), TopUp(22, amount: 40m)]));
+    }
+
+    [Fact]
+    public void Equal_top_ups_of_a_day_go_by_the_card_they_name()
+    {
+        Transaction Out(string account) => Tx(-50m, counterparty: "Revolut**0000*", account: account, date: new DateOnly(2026, 1, 12));
+        var pairs = CreditCards.TopUps([Out("SEB card …001111"), Out("SEB card …002222"), TopUp(12, "Top-up by *2222"), TopUp(12, "Top-up by *1111")]);
+        Assert.Equal(2, pairs.Count);
+        Assert.All(pairs, p => Assert.Equal(p.Card.Account[^4..], p.Arrived.Description[^4..]));
+    }
+
+    [Fact]
+    public void What_was_sent_to_an_account_did_not_arrive_by_card()
+    {
+        var sent = Tx(-50m, "OWN", account: "SEB …0001", date: new DateOnly(2026, 1, 12)).WithIbans("EE000000000000000001", "LT000000000000000002");
+        var byCard = TopUp(12).WithIbans("LT000000000000000002", "");
+        var arrived = TopUp(12, "Payment from me").WithIbans("LT000000000000000002", "");
+        Assert.Empty(OtherSides.Find([sent], [byCard], new OwnAccounts([sent, byCard])));
+        Assert.Single(OtherSides.Find([sent], [arrived], new OwnAccounts([sent, arrived])));
+        Assert.Same(arrived, Assert.Single(OtherSides.Find([sent], [byCard, arrived], new OwnAccounts([sent, byCard, arrived]))).Other);
+    }
+
+    [Fact]
+    public void A_statement_without_a_row_that_could_be_read_still_leaves_its_month_open()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var lines = File.ReadLines(Fixture("seb-card-sample.csv")).Where(l => l != "").ToList();
+            var importer = new StatementImporter(_workspace);
+            File.WriteAllLines(path, lines.Where((_, i) => i != 3));
+            importer.Import(path);
+            bool IsProven() => Assert.Single(CreditCards.Repayments([.. _workspace.Rows.Select(r => r.Tx), Repayment(72m)])).IsProven;
+            Assert.True(IsProven());
+            File.WriteAllLines(path, [lines[0], lines[3].Replace("50,00;", "?;")]);
+            var file = importer.Import(path);
+            Assert.Equal((0, false), (file.Rows.Count, IsProven()));
+            importer.UndoImports([file]);
+            Assert.True(IsProven());
+            // Without a month nothing is known of any.
+            File.WriteAllLines(path, [lines[0], lines[3].Replace("12.01.2026", "?")]);
+            importer.Import(path);
+            Assert.True(IsProven());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     [Fact]
