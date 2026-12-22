@@ -191,6 +191,51 @@ public class LeftOutTests
         Assert.True(Assert.Single(w.LeftOut).IsBrief);
     }
 
+    [Fact]
+    public void Of_equal_payments_as_many_stay_out_when_an_import_is_taken_back()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var full = Import(w, "full", Equal("f1", false));
+        var undo = w.SetLeftOut(["f1"], true);
+        Import(w, "brief", Equal("b1", true), Equal("b2", true));
+        Assert.Equal((1, 1), (w.Rows.Count, w.LeftOut.Count));
+        w.Undo(full);
+        Assert.Equal((1, 1), (w.Rows.Count, w.LeftOut.Count));
+        w.Undo(undo);
+        Assert.Equal((2, 0), (w.Rows.Count, w.LeftOut.Count));
+    }
+
+    [Fact]
+    public void Leaving_out_the_new_match_keeps_the_old_one_out()
+    {
+        var store = new StateStore(":memory:");
+        store.Write([(new Entry("assign", "f0", "leftOut"), "\"f0\""), (new Entry("assign", "b1", "leftOut"), "\"f0\"")]);
+        using var w = new Workspace(store);
+        Import(w, "old", Other("f0", 50m));
+        Import(w, "new", Equal("f1", false), Equal("b1", true));
+        Assert.Equal("f0", Assert.Single(w.LeftOut).Id);
+        w.SetLeftOut(["f1"], true);
+        Assert.Equal(["f0", "f1"], w.LeftOut.Select(t => t.Id).Order());
+    }
+
+    [Fact]
+    public void What_was_owed_at_the_start_stays_in_its_currency()
+    {
+        var store = new StateStore(":memory:");
+        store.Write([(new Entry("setting", "oweFrom", "value"), "\"2026-01-01\""), (new Entry("setting", "oweStart", "value"), "\"100\"")]);
+        using var w = new Workspace(store);
+        Import(w, "rows", Other("e1", 1m), Other("u1", 2m, "USD"), Other("u2", 3m, "USD"));
+        Assert.Equal("USD", w.Sharing.Start!.Currency);
+        w.SetLeftOut(["u1", "u2"], true);
+        Assert.Equal(("EUR", "USD"), (w.BaseCurrency, w.Sharing.Start!.Currency));
+    }
+
+    private static Transaction Other(string id, decimal balance, string currency = "EUR") => new()
+    {
+        Id = id, Date = new(2026, 1, 9), Bank = "Revolut", Account = $"Revolut Personal Account ({currency})", Description = "QUIBBLE", Counterparty = "QUIBBLE",
+        Amount = -7m, Currency = currency, BalanceAfter = balance,
+    };
+
     // The copy of what was said stays with b1 when that goes with another payment.
     [Fact]
     public void Leaving_one_out_never_takes_out_two()

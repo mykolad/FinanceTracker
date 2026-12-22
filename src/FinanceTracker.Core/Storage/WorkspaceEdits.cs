@@ -301,13 +301,14 @@ public sealed partial class Workspace
     public UndoStep SetLeftOut(IEnumerable<string> rowIds, bool isLeftOut)
     {
         if (isLeftOut)
-            return Commit(rowIds.SelectMany(id => Covered.TryGetValue(id, out var brief) ? new[] { (Id: id, Said: id), (Id: brief, Said: id) } : [(Id: id, Said: id)])
+            // The other version can still name another payment, of before the two were paired. That one stays out as well.
+            return Commit(rowIds.SelectMany(id => Covered.TryGetValue(id, out var brief) && SaidLeftOut(brief) is null ? new[] { (Id: id, Said: id), (Id: brief, Said: id) } : [(Id: id, Said: id)])
                 .Select(c => Set(Assign, c.Id, "leftOut", c.Said)));
         // Everywhere it is stored, also with a row that isn't here now: its statement can be imported again. Nothing says "not left
         // out", as that would hold against whatever the row stands for later.
         var said = rowIds.SelectMany(id => LeftOutBy[id]).ToHashSet();
         // The other version is told first, so that Undo leaves the payment out there too when an import is taken back in between.
-        var passOn = LeftOutToPassOn().Where(c => said.Contains(c.Said)).Select(c => Set(Assign, c.To, "leftOut", c.Said)).ToList();
+        var passOn = LeftOutToPassOn(isSure: true).Where(c => said.Contains(c.Said)).Select(c => Set(Assign, c.To, "leftOut", c.Said)).ToList();
         if (passOn.Count > 0)
             CommitQuietly(passOn);
         return Commit(_assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => Set<string>(Assign, a.Key, "leftOut", null)).ToList());

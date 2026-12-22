@@ -200,7 +200,7 @@ public sealed partial class Workspace : IDisposable
         var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? "Household", Sharing.InOrder(steps[id])));
         return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"))
         {
-            Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") ?? BaseCurrency) : null,
+            Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") ?? ImportedCurrency) : null,
             Payee = GetSetting("payee") ?? "",
             // Said of one name: another one has to be asked about again.
             IsPayeeSure = GetSetting("payeeIsSure") is { } sure && sure == GetSetting("payee"),
@@ -225,12 +225,12 @@ public sealed partial class Workspace : IDisposable
     // Also while sharing is off, as they count again once it is on.
     private List<PartnerPayment> StoredPartnerPayments() => _store.Ids(Paid).Where(id => Read<bool?>(Paid, id, Deleted) != true)
         .Select(id => (Id: id, Date: Read<string>(Paid, id, "date"), Amount: Read<decimal?>(Paid, id, "amount"))).Where(p => p.Date is not null && IsDay(p.Date) && p.Amount is > 0)
-        .Select(p => new PartnerPayment(p.Id, DateOnly.ParseExact(p.Date!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<string>(Paid, p.Id, "what") ?? "", p.Amount!.Value, Read<string>(Paid, p.Id, "kind"), Read<string>(Paid, p.Id, "category"), Read<string>(Paid, p.Id, "currency") ?? BaseCurrency))
+        .Select(p => new PartnerPayment(p.Id, DateOnly.ParseExact(p.Date!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Read<string>(Paid, p.Id, "what") ?? "", p.Amount!.Value, Read<string>(Paid, p.Id, "kind"), Read<string>(Paid, p.Id, "category"), Read<string>(Paid, p.Id, "currency") ?? ImportedCurrency))
         .OrderByDescending(p => p.Date).ThenBy(p => p.Id, StringComparer.Ordinal).ToList();
 
     public IReadOnlyList<SettleMark> SettleMarks => _store.Ids(Settled).Where(id => Read<bool?>(Settled, id, Deleted) != true && Read<string>(Settled, id, "date") is { } date && IsDay(date))
         .Select(id => (Id: id, Amounts: (Read<string>(Settled, id, "amounts") ?? "").Split(' ')))
-        .Select(m => new SettleMark(m.Id, DateOnly.ParseExact(Read<string>(Settled, m.Id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(m.Amounts[0]) ?? 0, Amount(m.Amounts.ElementAtOrDefault(1)) ?? 0, Read<string>(Settled, m.Id, "currency") ?? BaseCurrency)).ToList();
+        .Select(m => new SettleMark(m.Id, DateOnly.ParseExact(Read<string>(Settled, m.Id, "date")!, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(m.Amounts[0]) ?? 0, Amount(m.Amounts.ElementAtOrDefault(1)) ?? 0, Read<string>(Settled, m.Id, "currency") ?? ImportedCurrency)).ToList();
 
     // As rows, for the totals only. One without a category is in the balance alone, and so is one in a month without
     // statements, which would otherwise look like a month with hardly any spending.
@@ -318,8 +318,8 @@ public sealed partial class Workspace : IDisposable
 
     // What one of a pair says of being left out and the other doesn't know, for when only the other is left. Where both were left out,
     // such as on two PCs, each keeps its own word: replaced by each other's, neither would hold.
-    private IEnumerable<(string From, string To, string Said)> LeftOutToPassOn() => Covered
-        .SelectMany(p => new[] { (From: p.Key, To: p.Value), (From: p.Value, To: p.Key) })
+    private IEnumerable<(string From, string To, string Said)> LeftOutToPassOn(bool isSure) => Pairs.Where(p => p.IsSure || !isSure)
+        .SelectMany(p => new[] { (From: p.Full.Id, To: p.Brief.Id), (From: p.Brief.Id, To: p.Full.Id) })
         .Where(c => SaidLeftOut(c.From) is not null && SaidLeftOut(c.To) is null).Select(c => (c.From, c.To, SaidLeftOut(c.From)!));
 
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
@@ -355,8 +355,13 @@ public sealed partial class Workspace : IDisposable
     public IReadOnlyList<YearMonth> Months => Imported.Select(t => YearMonth.Of(t.Date)).Distinct().OrderDescending().ToList();
 
     /// <summary>The currency totals are in: the one most rows have.</summary>
-    public string BaseCurrency => _baseCurrency ??=
-        (ByLeftOut.Contains(false) ? ByLeftOut[false] : Imported).GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
+    public string BaseCurrency => _baseCurrency ??= MostUsed(ByLeftOut.Contains(false) ? ByLeftOut[false] : Imported);
+
+    // For an amount typed in before its currency was stored with it. Leaving payments out must not make other money of it.
+    private string ImportedCurrency => MostUsed(Imported);
+
+    private static string MostUsed(IEnumerable<Transaction> rows) =>
+        rows.GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
 
@@ -624,8 +629,9 @@ public sealed partial class Workspace : IDisposable
         var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
         // Taking an import back can bring the other layout's row back into view. What was left out stays out, all in one go.
         var gone = writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet();
+        // Also where equal payments can't be told apart: as many of them as before stay out.
         if (gone.Count > 0)
-            writes.AddRange(LeftOutToPassOn().Where(c => gone.Contains(c.From) && !gone.Contains(c.To)).Select(c => Set(Assign, c.To, "leftOut", c.Said)));
+            writes.AddRange(LeftOutToPassOn(isSure: false).Where(c => gone.Contains(c.From) && !gone.Contains(c.To)).Select(c => Set(Assign, c.To, "leftOut", c.Said)));
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
         // it only arrives later. Not where the change made something new, as half of that could come back.
         bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id)) && step.Previous.Any(p => p.Entry == entry);

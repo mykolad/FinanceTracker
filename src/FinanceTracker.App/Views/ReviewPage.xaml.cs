@@ -115,10 +115,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var isEmpty = rows.Count == 0;
         Empty.Visibility = Ui.Show(isEmpty);
         ListCard.Visibility = Foot.Visibility = Filters.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
-        EmptyTitle.Text = $"Nothing to review for {month.Label}";
-        var isAllLeftOut = Data.Months.Contains(month);
-        EmptyText.Text = isAllLeftOut ? "You left out every payment of this month. Open the list to bring one back." : "Import a bank statement to start.";
-        EmptyButtons.Visibility = Ui.Show(!isAllLeftOut);
+        var isRequest = _request is { IsAnyMonth: true };
+        EmptyTitle.Text = isRequest ? "Nothing left here" : isAnyMonth ? "Nothing to review" : $"Nothing to review for {month.Label}";
+        var isAllLeftOut = isAnyMonth ? Data.Months.Count > 0 : Data.Months.Contains(month);
+        EmptyText.Text = isRequest ? "What you opened isn't in your transactions any more. Close it above to see the others."
+            : !isAllLeftOut ? "Import a bank statement to start."
+            : $"You left out every payment{(isAnyMonth ? "" : " of this month")}. Open the list to bring one back.";
+        EmptyButtons.Visibility = Ui.Show(!isRequest && !isAllLeftOut);
         LeftOutLink.Content = EmptyLeftOutLink.Content = $"{Data.LeftOut.Count:N0} left out";
         LeftOutLink.Visibility = EmptyLeftOutLink.Visibility = Ui.Show(Data.LeftOut.Count > 0);
         Months.IsAnyMonth = isAnyMonth;
