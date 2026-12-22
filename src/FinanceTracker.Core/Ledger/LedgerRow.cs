@@ -226,8 +226,8 @@ public sealed class LedgerRow
         decimal In(decimal amount) => Math.Round(amount * factor, 2);
         var amounts = Parts.Select(p => In(p.Amount)).ToList();
         var counted = Enumerable.Range(0, amounts.Count).Where(i => Parts[i].SectionId != CategoryTree.Transfers).ToList();
-        // Rounded one by one, the lines of a split can miss the whole by a cent.
-        if (counted.Count > 1)
+        // Rounded one by one, the lines of a split can miss the whole by a cent. So can a single amount, as the factor was rounded too.
+        if (counted.Count > 0)
             amounts[counted.MaxBy(i => Math.Abs(amounts[i]))] += (counted.Count == Parts.Count ? conversion.Amount : In(counted.Sum(i => Parts[i].Amount))) - counted.Sum(i => amounts[i]);
         // A line that is a transfer stays as it is, like a whole transfer.
         row.Parts = Parts.Select((p, i) => p.SectionId == CategoryTree.Transfers ? p : p with { Amount = amounts[i], OriginalAmount = p.Amount, Converted = conversion }).ToList();

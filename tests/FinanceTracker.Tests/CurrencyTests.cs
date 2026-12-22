@@ -300,6 +300,33 @@ public class CurrencyTests
         Assert.Equal((-20m, "EUR", -24m, true), (trip.Payments[1].Amount, trip.Payments[1].Currency, trip.Payments[1].Original, trip.Payments[1].IsConverted));
     }
 
+    [Fact]
+    public void One_without_a_rate_is_in_the_report_but_not_in_its_totals()
+    {
+        using var w = With(On(9, -45m, "SHOP", "PLN"), On(9, -10m, "MOVE", "PLN"));
+        w.SetCategory(["r5"], TestWorkspace.Supermarket);
+        w.SetCategory(["r6"], Transfer);
+        w.UseRates(Rates("Date,USD,\n2026-01-09,1.2,"));
+        var rows = MonthExport.ToTransactions(w.RowsAs(false), w.Tree, currency: w.BaseCurrency);
+        var shop = rows.Single(t => t is { OriginalAmount: -45m, OriginalCurrency: "PLN", Subcategory: "Supermarket" });
+        Assert.Equal((0m, "PLN", "PLN"), (shop.Amount, shop.Currency, shop.OriginalCurrency));
+        // Transfers cancel out in their own currency.
+        Assert.Equal(-10m, rows.Single(t => t is { Transfer: not "", Currency: "PLN" }).Amount);
+        Assert.DoesNotContain(rows, t => t.Transfer == "" && t.Currency != "EUR" && t.Amount != 0);
+    }
+
+    [Theory]
+    [InlineData(-4.05, -3.38)]
+    [InlineData(4.05, 3.38)]
+    public void A_single_amount_is_the_rounded_conversion(decimal amount, decimal worth)
+    {
+        using var w = With(On(9, amount, "SHOP", "USD"));
+        w.SetCategory(["r5"], TestWorkspace.Supermarket);
+        w.UseRates(Rates());
+        var row = w.RowsAs(false).Single(r => r.Id == "r5");
+        Assert.Equal((worth, worth), (row.Converted!.Amount, row.Parts[0].Amount));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -87,6 +87,9 @@ public sealed class ReportWriter
 
     private readonly string? _countedAs;
 
+    /// <summary>What the totals are in, where that is known. Otherwise it is the one most rows are in.</summary>
+    public string? BaseCurrency { get; init; }
+
     // Whether amounts were converted from another currency. Then what the bank has is in two more columns, after all others.
     private bool _hasOriginals;
     private int ColOriginal => (_countedAs is null ? ColEvent : ColWhole) + 1;
@@ -487,12 +490,13 @@ public sealed class ReportWriter
         // only honest while everything is in one currency. The moment a USD row
         // appears this count leaves zero - those rows need converting before any
         // total can be trusted. The base currency is whatever dominates the data.
-        var baseCurrency = transactions.Count == 0 ? "EUR"
-            : transactions.GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).First().Key;
+        var baseCurrency = BaseCurrency ?? (transactions.Count == 0 ? "EUR"
+            : transactions.GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).First().Key);
         WriteCheckRow(ws, checkRow, $"Non-{baseCurrency} rows",
             Across(x => $"COUNTIFS({x.Currency},\"<>{baseCurrency}\",{x.Currency},\"<>\")"),
             Across(x => $"SUMIFS({x.Amount},{x.Currency},\"<>{baseCurrency}\",{x.Currency},\"<>\")"),
-            "#E7E6E6", $"amounts in other currencies are summed as-is - convert them to {baseCurrency} first");
+            "#E7E6E6", BaseCurrency is null ? $"amounts in other currencies are summed as-is - convert them to {baseCurrency} first"
+                : $"payments without an exchange rate have the amount 0 and aren't in the totals - enter it in {baseCurrency}, and change their currency");
 
         const int headerRow = 10;
         ws.Cell(headerRow, 1).Value = "Category";

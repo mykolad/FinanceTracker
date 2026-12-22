@@ -792,7 +792,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         else if (step.StartsWith("writeshared ", StringComparison.Ordinal))
             _ = ExportDialog.WriteSharedAsync(FinanceTracker.Excel.SharedExport.For(Data, new(2026, 1, 1), new(2026, 12, 31)), step[12..]);
         else if (step.StartsWith("write ", StringComparison.Ordinal))
-            FinanceTracker.Excel.MonthExport.Write(step[6..], Data.RowsAs(CountChoice.IsMine), Data.Tree, AppServices.Month, Data.Events, Data.Sharing, CountChoice.IsMine);
+            FinanceTracker.Excel.MonthExport.Write(step[6..], Data.RowsAs(CountChoice.IsMine), Data.Tree, AppServices.Month, Data.Events, Data.Sharing, CountChoice.IsMine, Data.BaseCurrency);
         else if (step == "export")
         {
             _ = ExportDialog.RunAsync(AppServices.Month);
