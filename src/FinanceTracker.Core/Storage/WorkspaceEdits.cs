@@ -305,8 +305,13 @@ public sealed partial class Workspace
     public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? Sharing.Payee : null)]);
 
     /// <remarks>What was said under the name a card had before stays, as it is about other cards too, and another PC can be changing one of those.</remarks>
-    public UndoStep SetJoint(string bank, string account, bool isJoint) => Commit([Set(Setting, $"{Joint}{bank}|{account}", "value",
-        isJoint ? "yes" : bank == SebCsvParser.Name && SebCsvParser.IsCard(account) ? NotJoint : null)]);
+    public UndoStep SetJoint(string bank, string account, bool isJoint)
+    {
+        var isCard = bank == SebCsvParser.Name && SebCsvParser.IsCard(account);
+        var joint = Set(Setting, $"{Joint}{bank}|{account}", "value", isJoint ? "yes" : null);
+        // Both are written each time, or an older choice from another PC could still come in beside this one.
+        return isCard ? Commit([joint, Set(Setting, $"{Mine}{bank}|{account}", "value", isJoint ? null : "yes")], _ => false, alsoUnchanged: _ => true) : Commit([joint]);
+    }
 
     /// <summary>Adds something the partner paid, or changes it when there is one with its id.</summary>
     public UndoStep SavePartnerPayment(PartnerPayment payment)

@@ -188,8 +188,8 @@ public sealed partial class Workspace : IDisposable
             Payee = GetSetting("payee") ?? "",
             // Said of one name: another one has to be asked about again.
             IsPayeeSure = GetSetting("payeeIsSure") is { } sure && sure == GetSetting("payee"),
-            JointAccounts = _store.Ids(Setting).Where(id => id.StartsWith(Joint, StringComparison.Ordinal) && GetSetting(id) is not (null or NotJoint)).Select(id => id[Joint.Length..].Split('|', 2))
-                .Where(a => a.Length == 2).SelectMany(a => CardsCalled(a[0], a[1]) is { Count: > 0 } cards ? cards.Where(c => GetSetting($"{Joint}{a[0]}|{c}") is null).Select(c => (a[0], c)) : [(a[0], a[1])]).ToHashSet(),
+            JointAccounts = _store.Ids(Setting).Where(id => id.StartsWith(Joint, StringComparison.Ordinal) && GetSetting(id) is not null).Select(id => id[Joint.Length..].Split('|', 2))
+                .Where(a => a.Length == 2).SelectMany(a => CardsCalled(a[0], a[1]) is { Count: > 0 } cards ? cards.Where(c => GetSetting($"{Mine}{a[0]}|{c}") is null).Select(c => (a[0], c)) : [(a[0], a[1])]).ToHashSet(),
         };
     }
 
@@ -199,8 +199,9 @@ public sealed partial class Workspace : IDisposable
     /// <summary>Whether the user said that a row is paying back, or that it isn't.</summary>
     public bool HasSaidPayingBack(string rowId) => Parse<bool?>(Current(new Entry(Assign, rowId, "paysBack"))) is not null;
 
-    // The second is said of a card, as it can be joint by the name it had before, also when another PC tells that only later.
-    private const string Joint = "joint:", NotJoint = "no";
+    // The second is said of a card, as it can be joint by the name it had before, also when another PC tells that only later. It isn't a
+    // value of the first: to an older version of the app any value there means joint.
+    private const string Joint = "joint:", Mine = "mine:";
 
     /// <summary>
     /// The cards that a setting for an account is about, when it was made before the app knew cards and called them that. None

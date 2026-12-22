@@ -325,6 +325,11 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal([true, true, true], Proven(Repayment(30m), Repayment(70m, agreement: "0001"), Repayment(120m, agreement: "0002")));
         // The first can be a part of the second card's.
         Assert.Equal([false, false], CreditCards.Repayments([Paid(30m, "000001"), Paid(120m, "000002"), Repayment(30m), Repayment(90m)]).Select(r => r.IsProven));
+        // Two agreements are never added up, so they can't be for the first card together.
+        Assert.Equal([true, false, false], Proven(Repayment(30m), Repayment(10m, agreement: "0001"), Repayment(20m, agreement: "0002")));
+        // Nor is one payment for a card when it is what two others add up to.
+        Assert.Equal([false], CreditCards.Repayments([Paid(30m, "000001"), Paid(90m, "000002"), Paid(120m, "000003"), Repayment(120m)]).Select(r => r.IsProven));
+        Assert.Equal([true, true], CreditCards.Repayments([Paid(30m, "000001"), Paid(30m, "000002"), Repayment(30m), Repayment(30m, agreement: "0001")]).Select(r => r.IsProven));
         // One card's total, which two others add up to as well.
         Assert.Equal([false, false, false], Proven(Repayment(120m), Repayment(80m, agreement: "0001"), Repayment(40m, agreement: "0001")));
     }
@@ -452,6 +457,8 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal([true, true, false], Joint());
         var undo = _workspace.SetJoint("SEB", "SEB card …000001", false);
         Assert.Equal([false, true, false], Joint());
+        // An older version takes any value of this for joint.
+        Assert.Null(_workspace.GetSetting("joint:SEB|SEB card …000001"));
         // Each card is said for itself, so that two PCs can each change one.
         var both = _workspace.SetJoint("SEB", "SEB card …010001", false);
         // Also when the old name's setting only arrives later.
