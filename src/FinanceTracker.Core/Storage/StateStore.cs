@@ -294,6 +294,14 @@ public sealed class StateStore : IDisposable
                 INSERT INTO state VALUES ($kind, $id, $field, $value, $stamp)
                 ON CONFLICT(kind, id, field) DO UPDATE SET value = excluded.value, stamp = excluded.stamp
                 """);
+            // What was in a file isn't sent any more once it was removed, nor kept for that.
+            foreach (var change in changes.Where(c => c is { Kind: Content, Value: null }))
+            {
+                using var old = Command("DELETE FROM outbox WHERE kind = $kind AND id = $id AND field = $field AND stamp < $stamp",
+                    ("$kind", change.Kind), ("$id", change.Id), ("$field", change.Field), ("$stamp", change.Stamp));
+                old.Transaction = transaction;
+                old.ExecuteNonQuery();
+            }
             using var outbox = Command("INSERT INTO outbox (kind, id, field, value, stamp) VALUES ($kind, $id, $field, $value, $stamp)");
             foreach (var command in toOutbox ? new[] { state, outbox } : [state])
             {

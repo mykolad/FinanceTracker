@@ -36,8 +36,6 @@ internal static class AppServices
         workspace.Sync.Protect = key => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
         workspace.Sync.Unprotect = key => ProtectedData.Unprotect(key, null, DataProtectionScope.CurrentUser);
         workspace.EmptyRemovedFiles();
-        // From when the app was stopped, or a program still had one open.
-        Views.FileCopies.Remove();
         return workspace;
     });
 

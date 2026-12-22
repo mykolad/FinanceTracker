@@ -87,9 +87,15 @@ public sealed class NoteTests : IDisposable
         other.Sync.Connect(_folder);
         other.FinishSync(Run(other));
         other.Sync.Unlock(seal, SyncEncryption.Open(seal, "correct horse battery")!);
-        while (other.FinishSync(Run(other)).IsMore)
+        // Never much more than the limit at once, and not everything is there after the first.
+        rounds = 1;
+        for (var isMore = true; isMore; rounds++)
         {
+            var job = Run(other);
+            Assert.InRange(job.Files.Sum(f => f.Changes.Sum(c => c.Value?.Length ?? 0)), 0, 2 * 4100);
+            isMore = other.FinishSync(job).IsMore;
         }
+        Assert.InRange(rounds, 4, 60);
         Assert.Equal("secret note", other.NoteOf("r0"));
         Assert.Equal([content, words, content], other.FilesOf("r0").Select(f => other.ReadFile(f.Id)!));
 
@@ -99,6 +105,23 @@ public sealed class NoteTests : IDisposable
             job.Run();
             return job;
         }
+    }
+
+    [Fact]
+    public void What_was_in_a_removed_file_does_not_wait_to_be_sent()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var store = new StateStore(":memory:", () => now);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-20m, "QUIBBLE", date: Today));
+        w.Sync.Connect(Path.Combine(_folder, "not there"));
+        Put(w, "r0", null, ("a.pdf", [1, 2, 3]), ("b.pdf", [4]));
+        w.SetNoteAndFiles("r0", null, [], [w.FilesOf("r0")[0].Id], Today);
+        now += TimeSpan.FromDays(8);
+        Assert.Equal(1, w.EmptyRemovedFiles());
+        var content = store.ReadOutbox().Changes.Where(c => c.Kind == StateStore.Content).Select(c => c.Value).ToList();
+        Assert.Equal(2, content.Count);
+        Assert.Single(content, c => c is null);
     }
 
     [Fact]
@@ -166,7 +189,7 @@ public sealed class NoteTests : IDisposable
     [Fact]
     public void Nothing_that_runs_and_nothing_too_large_is_kept()
     {
-        Assert.False(RowFile.IsKind("a.pdf.exe") || RowFile.IsKind("a.lnk") || RowFile.IsKind("a.html") || RowFile.IsKind("a.xlsm") || RowFile.IsKind("pdf"));
+        Assert.False(RowFile.IsKind("a.pdf.exe") || RowFile.IsKind("a.lnk") || RowFile.IsKind("a.html") || RowFile.IsKind("a.xlsm") || RowFile.IsKind("a.odt") || RowFile.IsKind("pdf"));
         Assert.Throws<ArgumentException>(() => Put(_workspace, "r0", null, ("a.exe", [1])));
         Assert.Throws<ArgumentException>(() => Put(_workspace, "r0", null, ("a.pdf", new byte[RowFile.MaxSize + 1])));
         Assert.Empty(_workspace.FilesOf("r0"));

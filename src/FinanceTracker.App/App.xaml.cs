@@ -28,6 +28,8 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // From when the app was stopped, or a program still had one open. Before the passphrase, as nobody has to know it for that.
+        Views.FileCopies.Remove();
         try
         {
             if (!AppServices.DataFile.IsOpen)

@@ -29,6 +29,9 @@ internal static class NoteDialogs
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
         var fresh = new List<(string Name, byte[] Content)>();
         var removed = new HashSet<string>();
+        ContentDialog? dialog = null;
+        // Save waits for them, or they would be left out.
+        var isReading = false;
         var add = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new FontIcon { Glyph = FileGlyph, FontSize = 14 }, new TextBlock { Text = "Add a receipt or another file…" } } } };
 
         void Line(string name, long size, Action? open, Action remove)
@@ -75,10 +78,17 @@ internal static class NoteDialogs
             files.Visibility = Ui.Show(list.Children.Count > 0);
         }
 
+        void Reading(bool isNow)
+        {
+            (isReading, add.IsEnabled) = (isNow, !isNow);
+            if (dialog is not null)
+                dialog.IsPrimaryButtonEnabled = !isNow;
+        }
+
         async Task AddAsync(IReadOnlyList<string> paths)
         {
             var problems = new List<string>();
-            add.IsEnabled = false;
+            Reading(true);
             foreach (var path in paths)
             {
                 var name = Path.GetFileName(path);
@@ -96,7 +106,7 @@ internal static class NoteDialogs
                     problems.Add($"{name} couldn't be read.");
                 }
             }
-            add.IsEnabled = true;
+            Reading(false);
             SharingDialogs.Say(problem, string.Join(" ", problems));
             Show();
         }
@@ -106,7 +116,7 @@ internal static class NoteDialogs
         if (added is not null)
             await AddAsync(added);
         var where = data.Sync.Path is null ? "The app keeps a copy with your data on this PC." : "The app keeps a copy with your data, and in your sync folder for your other PCs.";
-        var dialog = Ui.Dialog("Note and files", new ScrollViewer
+        dialog = Ui.Dialog("Note and files", new ScrollViewer
         {
             Content = new StackPanel
             {
@@ -119,6 +129,7 @@ internal static class NoteDialogs
                 },
             },
         }, "Save");
+        dialog.PrimaryButtonClick += (_, e) => e.Cancel = isReading;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
         var text = note.Text.ReplaceLineEndings("\n").Trim();
@@ -186,9 +197,7 @@ internal static class FileCopies
 
     public static void Remove()
     {
-        if (!Directory.Exists(Folder.Value))
-            return;
-        foreach (var folder in Directory.EnumerateDirectories(Folder.Value).ToList())
+        foreach (var folder in Directory.Exists(Folder.Value) ? Directory.GetDirectories(Folder.Value) : [])
         {
             try
             {

@@ -13,9 +13,9 @@ public sealed record RowFile(string Id, string RowId, string Name, long Size, Da
 
     /// <summary>
     /// Kinds that are only looked at. A file can come from another PC, or from somebody who can write in the sync folder, and opening it hands it
-    /// to Windows, so none that Windows would run.
+    /// to Windows, so none that Windows would run or that can have macros, as an .odt can.
     /// </summary>
-    public static readonly IReadOnlyList<string> Kinds = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif", ".tif", ".tiff", ".bmp", ".txt", ".docx", ".xlsx", ".odt", ".ods"];
+    public static readonly IReadOnlyList<string> Kinds = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif", ".tif", ".tiff", ".bmp", ".txt", ".docx", ".xlsx"];
 
     public static bool IsKind(string name) => Kinds.Contains(Path.GetExtension(name), StringComparer.OrdinalIgnoreCase);
 

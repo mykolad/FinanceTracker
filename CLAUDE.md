@@ -264,7 +264,7 @@ like the rest, but it is never kept in memory: read it with `ReadFile`. It is wr
 A file taken out is emptied a week later, and one whose record never arrived isn't touched. Only kinds that Windows doesn't run
 are taken or opened (`RowFile.Kinds`), as one can come from the sync folder. To open one the app makes a read-only copy in the folder for temporary files
 (`FileCopies`), which goes when the app closes. The month's report has the note in `Notes`; the shared export has neither.
-What goes to the sync folder is cut into files of about 8 MB (`SyncResult.IsMore`), so sync until there is no more.
+What goes to the sync folder is cut into files of about 8 MB, and about that much is taken in at once (`SyncResult.IsMore`), so sync until there is no more.
 
 **Paying back is not a category.** The row gets no parts (`LedgerRow.IsPayingBack`), so every total
 leaves it out by itself; code that reads `Parts[0]` has to allow for that. It beats every rule and
