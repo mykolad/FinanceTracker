@@ -55,7 +55,7 @@ internal static class OwesText
     public static bool CanPayBack(LedgerRow row) => Data.Sharing.HasRatio && !row.IsSplit && row.Added is null && row.Tx.Currency == OwesText.Currency && !Data.Sharing.IsJoint(row.Tx);
 
     /// <summary>A payment from or to the partner that nobody has said anything about. Filed as a transfer it is asked about too: the partner's account isn't the user's own.</summary>
-    public static bool IsAsked(LedgerRow row) => Data.Sharing is { Start: { } start } sharing && row.Tx.Date >= start.From && !row.IsPayingBack && (!row.IsUserCategory || row.IsTransfer) && sharing.IsLikelyPartner(row.Tx) && CanPayBack(row) && !Data.HasSaidPayingBack(row.Id);
+    public static bool IsAsked(LedgerRow row) => Data.Sharing is { Start: { } start } sharing && row.Tx.Date >= start.From && !row.IsPayingBack && row.OtherSide is null && (!row.IsUserCategory || row.IsTransfer) && sharing.IsLikelyPartner(row.Tx) && CanPayBack(row) && !Data.HasSaidPayingBack(row.Id);
 
     public static EventDone PayBack(LedgerRow row, bool isSure = false)
     {
@@ -69,7 +69,7 @@ internal static class OwesText
     /// What the partner paid back in the month the count starts in, while it starts at nothing owed. That is often for the month before,
     /// and then it was owed at the start. 0 when there is nothing to ask.
     /// </summary>
-    public static decimal PaidForBefore(LedgerRow row) => row.Tx.Amount > 0 && Data.Sharing.Start is { Owed: 0 } start && YearMonth.Of(row.Tx.Date) == YearMonth.Of(start.From) && Owed.For(Data) is { } owed
+    public static decimal PaidForBefore(LedgerRow row) => row.Tx.Amount > 0 && Data.Sharing.Start is { Owed: 0 } start && YearMonth.Of(row.Tx.Date) == YearMonth.Of(start.From) && Owed.For(Data) is { } owed && owed.Moves.Any(m => m.Row?.Id == row.Id)
         ? owed.Moves.Where(m => m.Kind == OwedMoveKind.PaidBack && YearMonth.Of(m.Date) == YearMonth.Of(start.From)).Sum(m => -m.Effect) : 0;
 
     public static EventDone NotPayBack(LedgerRow row)

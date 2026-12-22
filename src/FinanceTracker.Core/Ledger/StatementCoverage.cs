@@ -11,14 +11,14 @@ public sealed class StatementCoverage
     // The last day or two can be quiet. An account that is seldom used can be for longer, as long as it was before.
     private const int QuietDays = 2, MostQuietDays = 7, DaysLookedAt = 92;
 
-    private sealed record AccountRows(string Account, Dictionary<YearMonth, int> Rows, DateOnly End, int Quiet);
+    private sealed record AccountRows(string Account, Dictionary<YearMonth, int> Rows, DateOnly End, int Quiet, bool IsSaid);
 
     private readonly List<AccountRows> _accounts;
     private readonly HashSet<YearMonth> _months;
 
     /// <param name="transactions">Those that were left out too: the statement has them.</param>
-    /// <param name="until">Up to which day the statements themselves say that they have everything, by account.</param>
-    public StatementCoverage(IReadOnlyList<Transaction> transactions, IReadOnlyDictionary<string, DateOnly>? until = null)
+    /// <param name="until">Up to which day the statements themselves say that they have everything, by bank and account.</param>
+    public StatementCoverage(IReadOnlyList<Transaction> transactions, IReadOnlyDictionary<(string Bank, string Account), DateOnly>? until = null)
     {
         // Where there is nothing else, what was typed in is the newest there is, but still no statement of anything.
         End = transactions.Count == 0 ? default : transactions.Max(t => t.Date);
@@ -28,11 +28,16 @@ public sealed class StatementCoverage
         _accounts = transactions.GroupBy(t => (t.Bank, t.Account)).Select(g =>
         {
             var end = g.Max(t => t.Date);
-            var isSaid = until is not null && until.TryGetValue(g.Key.Account, out var said) && said >= end;
-            return new AccountRows(g.Key.Account, g.GroupBy(t => YearMonth.Of(t.Date)).ToDictionary(m => m.Key, m => m.Count()), isSaid ? until![g.Key.Account] : end, isSaid ? 0 : QuietOf(g, end));
+            // The day a statement was made on isn't over, so it can have a payment of the day after the last full one.
+            DateOnly said = default;
+            var isSaid = until is not null && until.TryGetValue(g.Key, out said) && said >= end.AddDays(-1);
+            return new AccountRows(g.Key.Account, g.GroupBy(t => YearMonth.Of(t.Date)).ToDictionary(m => m.Key, m => m.Count()), isSaid ? said : end, isSaid ? 0 : QuietOf(g, end), isSaid);
         }).ToList();
         if (_accounts.Count > 0)
-            End = _accounts.Max(a => a.End);
+        {
+            var newest = _accounts.Max(a => a.End);
+            End = transactions.Max(t => t.Date) is var latest && latest > newest ? latest : newest;
+        }
     }
 
     private static int QuietOf(IEnumerable<Transaction> rows, DateOnly end)
@@ -69,7 +74,7 @@ public sealed class StatementCoverage
     {
         var last = LastDay(month);
         // An account that was closed would keep its last month waiting for ever.
-        return End >= last.AddDays(45) ? [] : _accounts.Where(a => IsInUse(a, month) && a.End.AddDays(a.Quiet) < last).OrderBy(a => a.End).Select(a => (a.Account, a.End)).ToList();
+        return End >= last.AddDays(45) ? [] : _accounts.Where(a => (IsInUse(a, month) || (a.IsSaid && a.Rows.ContainsKey(month))) && a.End.AddDays(a.Quiet) < last).OrderBy(a => a.End).Select(a => (a.Account, a.End)).ToList();
     }
 
     private static bool IsInUse(AccountRows account, YearMonth month) => account.Rows.GetValueOrDefault(month) >= InUse || account.Rows.GetValueOrDefault(month.Add(-1)) >= InUse;

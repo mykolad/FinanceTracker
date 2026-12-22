@@ -170,7 +170,7 @@ public sealed partial class RevolutCsvParser : IStatementParser
         }
         return new StatementParseResult(transactions, problems, WithBalances(transactions, checks))
         {
-            Until = end is { } last ? transactions.Select(t => t.Account).Distinct().ToDictionary(a => a, _ => StatementParseResult.LastFullDay(last, made)) : new Dictionary<string, DateOnly>(),
+            Until = end is { } last ? transactions.Select(t => t.Account).Concat(checks.Where(c => c.Passed).Select(c => c.Account)).Distinct().ToDictionary(a => a, _ => StatementParseResult.LastFullDay(last, made)) : new Dictionary<string, DateOnly>(),
         };
     }
 

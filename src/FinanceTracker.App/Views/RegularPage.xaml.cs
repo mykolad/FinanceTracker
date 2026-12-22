@@ -22,6 +22,8 @@ public sealed partial class RegularPage : Page, IKeepsViewState
     public RegularPage()
     {
         InitializeComponent();
+        // The box tells of its text a moment later. On a page that was left by then, that fails.
+        Unloaded += (_, _) => SearchBox.TextChanged -= OnSearchChanged;
         AppServices.Workspace.Changed += OnDataChanged;
         Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
     }

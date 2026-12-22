@@ -295,6 +295,9 @@ public class LedgerTests
         Assert.Equal(2, MonthSummary.For(w, w.Rows[0].Month).OneSidedTransfers.Count);
         w.MarkReviewed(["r0"]);
         Assert.False(w.Row(0).IsSideMissing);
+        // A fund never takes the other side of another transfer.
+        using var fund = TestWorkspace.With(Tx(-800m, "To EUR Flexible Cash Funds", bank: "Revolut", account: "R"), Tx(800m, "Transfer to own account", account: "A"));
+        Assert.Equal((null, true), (fund.Row(0).OtherSide, fund.Row(1).IsSideMissing));
     }
 
     [Fact]

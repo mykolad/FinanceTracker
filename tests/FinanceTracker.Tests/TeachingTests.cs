@@ -374,18 +374,18 @@ public class TeachingTests
     }
 
     [Fact]
-    public void Money_to_Revoluts_investment_account_is_invested_unless_the_user_says_otherwise()
+    public void Money_to_an_investment_account_is_invested_unless_the_user_says_otherwise()
     {
         static Transaction Revolut(int day, decimal amount, string text) => Tx(amount, text, bank: "Revolut", date: new DateOnly(2026, 1, day));
         using var w = TestWorkspace.With(Revolut(1, -50m, "To investment account"), Revolut(2, 20m, "From investment account"),
             Revolut(3, -60m, "To investment account of a friend"), On(1, 4, -70m, "To investment account"));
         // The rule the app comes with is about the same rows, and only those.
-        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, null], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
+        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, CategoryTree.Securities], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
         Assert.Equal([RowSource.Rule, RowSource.Rule], Rows(w, 0, 1).Select(r => r.Source));
         // As for somebody who brought rules of their own.
         foreach (var rule in w.Rules.ToList())
             w.DeleteRule(rule.Id);
-        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, null], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
+        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, CategoryTree.Securities], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
         Assert.Equal((Tags.Private, false), (w.Row(0).Tag, w.Row(0).NeedsReview));
         w.MarkReviewed(["r1"]);
         Assert.Equal(CategoryTree.Securities, w.Row(1).CategoryId);

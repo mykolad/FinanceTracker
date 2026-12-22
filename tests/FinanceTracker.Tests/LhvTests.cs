@@ -213,6 +213,11 @@ public sealed class LhvTests : IDisposable
     {
         Assert.All([Xml02, Xml08], file => Assert.Equal([new DateOnly(2026, 1, 31)], new Camt053Parser().Read(file).Until.Values));
         Assert.Empty(new LhvCsvParser().Read(Csv).Until);
+        // Made on a day of its own period, which the file says once for all its statements.
+        var early = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xml");
+        File.WriteAllText(early, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Xml02), "<CreDtTm>[^<]*", "<CreDtTm>2026-01-20T10:00:00"));
+        Assert.Equal([new DateOnly(2026, 1, 19)], new Camt053Parser().Read(early).Until.Values);
+        File.Delete(early);
         Assert.Equal([new DateOnly(2026, 1, 31)], new RevolutCsvParser().Read(TestData.RevolutSample).Until.Values.Distinct());
     }
 

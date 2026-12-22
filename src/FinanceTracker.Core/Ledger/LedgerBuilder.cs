@@ -53,7 +53,8 @@ public static class LedgerBuilder
         FileOwnName(rows, input);
         PairTransfers(rows, own, topUps);
         foreach (var row in rows.Where(r => r.IsOneSided))
-            row.IsOtherSideElsewhere = IsWithinRevolut(row.Tx) || input.Sharing.IsLikelyPartner(row.Tx);
+            row.IsOtherSideElsewhere = IsWithinRevolut(row.Tx)
+                || (input.Sharing.IsLikelyPartner(row.Tx) && input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack != false);
         FindLikelyTransfers(rows, input, own);
         FindCardsCountedTwice(rows);
         return rows;
@@ -61,7 +62,7 @@ public static class LedgerBuilder
 
     // Pockets and cash funds are in no statement of a single account.
     private static bool IsWithinRevolut(Transaction tx) => tx.Bank == "Revolut" && tx.Description.Trim().ToLowerInvariant() is var text
-        && (text.StartsWith("to ", StringComparison.Ordinal) || text.StartsWith("from ", StringComparison.Ordinal) ? text.EndsWith(" flexible cash funds", StringComparison.Ordinal) || text.StartsWith("to pocket", StringComparison.Ordinal) || text.StartsWith("from pocket", StringComparison.Ordinal) : text.StartsWith("pocket withdrawal", StringComparison.Ordinal));
+        && (text.StartsWith("to ", StringComparison.Ordinal) || text.StartsWith("from ", StringComparison.Ordinal) ? TransferMatcher.IsCashFund(tx) || text.StartsWith("to pocket", StringComparison.Ordinal) || text.StartsWith("from pocket", StringComparison.Ordinal) : text.StartsWith("pocket withdrawal", StringComparison.Ordinal));
 
     // Above every rule and choice of a category: the user said it of this very row, or of everything from this name.
     private static void MarkPayingBack(List<LedgerRow> rows, LedgerInput input)
@@ -378,7 +379,7 @@ public static class LedgerBuilder
     {
         for (var i = 0; i < rows.Count; i++)
         {
-            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null, Tx.Bank: "Revolut" } row
+            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
                 && !(row.IsReviewed && row.CategoryId is not null) && row.PastChoices.All(c => c.CategoryId == CategoryTree.Securities)
                 && row.Tx.Description.Trim().ToLowerInvariant() is "to investment account" or "from investment account")
                 rows[i] = asInvesting(row.Tx);

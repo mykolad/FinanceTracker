@@ -201,8 +201,8 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
 unnoticed. Review shows such a guess on the row, to confirm with one click.
 
-**Revolut's "To investment account" is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
-account" too: the whole text, from Revolut only, after rules and what the user did before. The money counts once, as the parser
+**"To investment account", as Revolut writes it, is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
+account" too: the whole text and nothing else, after rules and what the user did before. The money counts once, as the parser
 leaves the investment sections out. Should those be imported one day, this has to become a transfer.
 
 **The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
@@ -264,6 +264,9 @@ no advice, and none that compares a month whose statements aren't complete
 `SentenceCard`. With Shared or Private chosen only spending is filtered, as income and
 investing have no tag: `MonthSummary.Spending` stays that of everything, and
 `SpendingByCategory` is the part shown.
+
+**A rule that files payments goes by the words, not by the bank**, so the templates and built-in rules name none. Something more
+specific goes above it instead, as a car loan does above the home loan. Only the parsers, and what depends on a bank's format, know banks.
 
 **No default group under Spending should normally take more than about 30% of it**, so that the shares in Summary say something. That is why
 "Home loan & rent", "Utilities" and "Home" are three. It is a guide for the defaults only: the app shows each group's share and judges nothing.

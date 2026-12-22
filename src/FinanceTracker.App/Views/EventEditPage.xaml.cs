@@ -79,6 +79,8 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
     public EventEditPage()
     {
         InitializeComponent();
+        // The box tells of its text a moment later. On a page that was left by then, that fails.
+        Unloaded += (_, _) => SearchBox.TextChanged -= OnSearch;
         Data.Changed += OnDataChanged;
         Unloaded += (_, _) => Data.Changed -= OnDataChanged;
     }

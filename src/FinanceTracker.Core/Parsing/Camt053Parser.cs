@@ -44,7 +44,10 @@ public sealed partial class Camt053Parser : IStatementParser
         var checks = new List<BalanceCheck>();
         var number = 0;
         var until = new Dictionary<string, DateOnly>();
-        foreach (var statement in XDocument.Load(reader).Root!.All("BkToCstmrStmt", "Stmt"))
+        var root = XDocument.Load(reader).Root!;
+        // Some banks say it once for the whole file.
+        var made = Day(root.All("BkToCstmrStmt", "GrpHdr").FirstOrDefault()?.Text("CreDtTm") ?? "");
+        foreach (var statement in root.All("BkToCstmrStmt", "Stmt"))
         {
             var account = statement.One("Acct");
             var iban = AccountNumber.Iban(account.Text("Id", "IBAN"));
@@ -69,7 +72,7 @@ public sealed partial class Camt053Parser : IStatementParser
             // Not every bank gives the period. The closing balance is of its last day.
             if ((Day(statement.Text("FrToDt", "ToDtTm")) ?? ClosingDay(statement)) is { } end)
             {
-                var full = StatementParseResult.LastFullDay(end, Day(statement.Text("CreDtTm")));
+                var full = StatementParseResult.LastFullDay(end, Day(statement.Text("CreDtTm")) ?? made);
                 until[label] = until.TryGetValue(label, out var other) && other > full ? other : full;
             }
             var (before, after) = (Balance(statement, "OPBD") ?? Balance(statement, "PRCD"), Balance(statement, "CLBD"));

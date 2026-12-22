@@ -143,11 +143,17 @@ public class MonthViewTests
         var rows = Enumerable.Range(1, 20).Select(d => Tx(-10, "SHOP", date: new(2026, 10, d), account: "A")).Append(Tx(-5, "SHOP", date: new(2026, 10, 31), account: "B")).ToList();
         YearMonth october = new(2026, 10);
         Assert.Equal([("A", new DateOnly(2026, 10, 20))], new StatementCoverage(rows).Behind(october));
-        StatementCoverage Until(int day) => new(rows, new Dictionary<string, DateOnly> { ["A"] = new(2026, 10, day) });
+        StatementCoverage Until(int day) => new(rows, new Dictionary<(string, string), DateOnly> { [("SEB", "A")] = new(2026, 10, day) });
         Assert.Equal(new DateOnly(2026, 10, 31), Until(31).KnownUntil(october));
         // It says that the last days aren't in it, so they aren't taken for quiet ones.
         Assert.Equal(new DateOnly(2026, 10, 30), Until(30).KnownUntil(october));
         Assert.Equal(new DateOnly(2026, 10, 20), Until(10).KnownUntil(october));
+        // It was made on the 20th, which wasn't over. The newest date there is stays that of B.
+        Assert.Equal((new DateOnly(2026, 10, 19), new DateOnly(2026, 10, 31)), (Until(19).KnownUntil(october), Until(19).End));
+        // Of another bank with an account of that name it says nothing, but of one that is hardly used it does.
+        Assert.Equal(new DateOnly(2026, 10, 20), new StatementCoverage(rows, new Dictionary<(string, string), DateOnly> { [("Other", "A")] = new(2026, 10, 31) }).KnownUntil(october));
+        var few = rows.TakeLast(1).Append(Tx(-5, "SHOP", date: new(2026, 10, 3), account: "C")).ToList();
+        Assert.Equal(new DateOnly(2026, 10, 12), new StatementCoverage(few, new Dictionary<(string, string), DateOnly> { [("SEB", "C")] = new(2026, 10, 12) }).KnownUntil(october));
     }
 
     [Fact]
@@ -163,9 +169,17 @@ public class MonthViewTests
         Assert.Null(MonthsInOut.For(w, November, said: MonthSentences.For(w, November)).Change);
         // December isn't complete.
         Assert.Null(MonthsInOut.For(w, December).Change);
+        // Nothing of that tag in either month.
+        Assert.Null(MonthsInOut.For(w, November, Tags.Private).Change);
         // The first month there is stands alone.
         var first = MonthsInOut.For(w, new(2026, 1));
         Assert.Equal((1, null), (first.Months.Count, first.Change));
+        // Another ratio is no change of what things cost.
+        w.SharesCosts = true;
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetRatio(Sharing.FirstKind, new(2026, 11, 1), new Ratio(1, 4));
+        var mine = MonthsInOut.For(w, November, mine: true);
+        Assert.Equal((true, ("Groceries", 133m)), (mine.ComparesWhole, (mine.Change!.Value.Name, mine.Change.Value.By)));
     }
 
     [Fact]

@@ -106,6 +106,7 @@ public class CategorizerTests
     [InlineData("Lep. 0000/põhiosa/L0000", "Home loan & rent", "Home loan")]
     [InlineData("Lep. 0000/intress/L0000", "Home loan & rent", "Home loan")]
     [InlineData("AS QUIBBLE LIISING", "Transport", "Car lease")]
+    [InlineData("Autolaen 0000/põhiosa/", "Transport", "Car lease")]
     public void Template_keeps_a_home_loan_and_a_car_lease_out_of_financial(string text, string category, string subcategory)
     {
         var tx = Categorise(ExampleRules(), Tx(-300m, text));

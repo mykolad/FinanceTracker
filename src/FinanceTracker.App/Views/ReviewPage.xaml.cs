@@ -49,6 +49,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     public ReviewPage()
     {
         InitializeComponent();
+        // The box tells of its text a moment later. On a page that was left by then, that fails.
+        Unloaded += (_, _) => SearchBox.TextChanged -= OnSearchChanged;
         List.ItemsSource = _shown;
         Data.Changed += OnDataChanged;
         Data.Undone += OnUndone;

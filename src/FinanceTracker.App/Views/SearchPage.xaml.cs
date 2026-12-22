@@ -74,6 +74,8 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     public SearchPage()
     {
         InitializeComponent();
+        // The box tells of its text a moment later. On a page that was left by then, that fails.
+        Unloaded += (_, _) => Box.TextChanged -= OnTextChanged;
         _cells.Add(Labelled("Amount", Pair(_amountFrom, _amountTo)));
         _anyDate.Click += (_, _) => Fill(Now() with { From = null, To = null }, (_amountFrom.Text, _amountTo.Text), _measure, _of);
         _cells.Add(Labelled("Dates", Pair(_from, _to), _anyDate));

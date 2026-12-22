@@ -46,9 +46,8 @@
       "subcategory": "Pension"
     },
     {
-      "$comment": "Revolut's own words, and only as the whole description: a payment to somebody else can mention an investment account.",
+      "$comment": "Only as the whole description: a payment to somebody else can mention an investment account.",
       "name": "Investment account top-up",
-      "bank": "Revolut",
       "conditions": [ { "field": "description", "op": "is", "values": [ "To investment account", "From investment account" ] } ],
       "category": "Investments",
       "subcategory": "Securities"
@@ -70,7 +69,6 @@
     {
       "$comment": "Revolut's own fund for spare cash. Its statement isn't read, so these have no other side.",
       "name": "Revolut cash funds",
-      "bank": "Revolut",
       "conditions": [ { "field": "description", "op": "is", "values": [ "To EUR Flexible Cash Funds", "From EUR Flexible Cash Funds", "To USD Flexible Cash Funds", "From USD Flexible Cash Funds", "To GBP Flexible Cash Funds", "From GBP Flexible Cash Funds" ] } ],
       "category": "Transfer",
       "subcategory": "Between own accounts"
@@ -123,7 +121,7 @@
       "category": "Transport",
       "subcategory": "Parking"
     },
-    { "name": "Car lease", "any": [ "Liising", "Leasing" ], "category": "Transport", "subcategory": "Car lease" },
+    { "name": "Car lease", "any": [ "Liising", "Leasing", "Autolaen", "Car loan" ], "category": "Transport", "subcategory": "Car lease" },
     { "name": "Car insurance", "any": [ "Kindlustus", "Insurance" ], "direction": "out", "amountMax": 200, "category": "Transport", "subcategory": "Car insurance" },
     { "name": "Car rental", "any": [ "Sixt", "Hertz", "Rent a car" ], "category": "Travel", "subcategory": "Car rental" },
 
@@ -198,7 +196,7 @@
       "subcategory": "Insurance"
     },
     {
-      "$comment": "SEB words every loan the same. If yours isn't for a home, use Financial with Loan principal and Loan interest instead.",
+      "$comment": "The words of a loan's principal and interest, whatever it is for. If yours isn't for a home, use Financial with Loan principal and Loan interest instead.",
       "name": "Home loan",
       "any": [ "/intress/", "/põhiosa/" ],
       "category": "Home loan & rent",

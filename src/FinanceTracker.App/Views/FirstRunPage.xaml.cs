@@ -52,6 +52,8 @@ public sealed partial class FirstRunPage : Page
     public FirstRunPage()
     {
         InitializeComponent();
+        // The box tells of its text a moment later. On a page that was left by then, that fails.
+        Unloaded += (_, _) => BankSearch.TextChanged -= OnBankSearch;
         Banks.ItemsSource = _banks;
         BankSearch.Visibility = Ui.Show(_banks.Count > BanksInView);
         FolderText.Text = _folder ?? "No folder picked";

@@ -579,8 +579,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             InOutMonths.Children.Add(column);
         }
         (SpentText.Text, InvestedText.Text, IncomeText.Text) = ($"{(_tag is null ? "Spent" : $"{_tag} spending")} {Money.Base(now.Spent)}", $"Invested {Money.Base(now.Invested)}", $"Income {Money.Base(now.Income)}");
-        var balance = !isOwn || !now.HasData ? "" : s.Net < 0 ? $"{Money.Base(-s.Net)} more out than in." : s.Net > 0 ? $"{Money.Base(s.Net)} left over." : "As much out as in.";
-        var change = months.Change is not { } c ? "" : $"Biggest change since {months.Months[^2].Month.Name}: {c.Name}, {Money.Base(Math.Abs(c.By))} {(c.By > 0 ? "more" : "less")}.";
+        var balance = !isOwn || _tag is not null || !now.HasData ? "" : s.Net < 0 ? $"{Money.Base(-s.Net)} more out than in." : s.Net > 0 ? $"{Money.Base(s.Net)} left over." : "As much out as in.";
+        var change = months.Change is not { } c ? "" : $"Biggest change since {months.Months[^2].Month.Name}: {c.Name}, {Money.Base(Math.Abs(c.By))} {(c.By > 0 ? "more" : "less")}{(months.ComparesWhole ? " at whole cost, as your share changed" : "")}.";
         InOutText.Text = balance + change == "" ? "" : $"{s.Month.Name}: {string.Join(" ", new[] { balance, change }.Where(t => t != ""))}";
         InOutText.Visibility = Ui.Show(InOutText.Text != "");
         AutomationProperties.SetName(InOutMonths, "Money in and out per month: " + string.Join("; ", months.Months.Select(m => $"{m.Month.Name} {(m.HasData ? $"{Money.Base(m.Spent)} spent, {Money.Base(m.Invested)} invested, {Money.Base(m.Income)} income" : "no data")}")));
