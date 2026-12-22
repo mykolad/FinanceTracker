@@ -204,8 +204,11 @@ public sealed partial class Workspace
             Set<bool?>(ByHand, typed.Id, Deleted, null)];
     }
 
-    /// <summary>Deletes one that was typed in. What was said about it stays stored, so undoing this brings that back too.</summary>
-    public UndoStep DeleteByHand(string id) => Commit([Delete(ByHand, id)]);
+    /// <summary>
+    /// Deletes one that was typed in. What was said about it stays stored, so undoing this brings that back too. Its files are
+    /// taken out with it, or they would stay for good with nothing that shows them.
+    /// </summary>
+    public UndoStep DeleteByHand(string id) => Commit([Delete(ByHand, id), .. FilesOf(id).Select(f => Set<bool?>(FileEntry, f.Id, Deleted, true))]);
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
     private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => !row.Events.IsPerLine ? []

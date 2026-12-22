@@ -25,6 +25,9 @@ public sealed class StateStore : IDisposable
     /// <summary>Older than any edit, so what the app ships with never replaces what a user did.</summary>
     public const string SeedStamp = "000000000000000-00000-seed";
 
+    /// <summary>The kind whose values are large, such as receipts. They stay on the disk and aren't kept in memory like the others.</summary>
+    public const string Content = "content";
+
     private SqliteConnection _connection;
     private readonly Dictionary<Entry, (string? Value, string Stamp)> _state = [];
     private readonly Dictionary<(string Kind, string Id), HashSet<string>> _fields = [];
@@ -46,7 +49,7 @@ public sealed class StateStore : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         _connection = Connect(path, key);
 
-        using (var command = Command("SELECT kind, id, field, value, stamp FROM state"))
+        using (var command = Command($"SELECT kind, id, field, CASE WHEN kind = '{Content}' THEN NULL ELSE value END, stamp FROM state"))
         using (var reader = command.ExecuteReader())
         {
             while (reader.Read())
@@ -85,6 +88,7 @@ public sealed class StateStore : IDisposable
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = FULL;
             PRAGMA temp_store = MEMORY;
+            PRAGMA secure_delete = ON;
             CREATE TABLE IF NOT EXISTS state (
                 kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT, stamp TEXT NOT NULL,
                 PRIMARY KEY (kind, id, field)) WITHOUT ROWID;
@@ -179,7 +183,16 @@ public sealed class StateStore : IDisposable
         }
     }
 
-    public string? Get(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Value : null;
+    public string? Get(Entry entry) => !_state.TryGetValue(entry, out var cell) ? null : entry.Kind != Content ? cell.Value : OfContent("value", entry) as string;
+
+    /// <summary>Whether there is a value, without reading all of it.</summary>
+    internal bool HasContent(Entry entry) => _state.ContainsKey(entry) && OfContent("value IS NOT NULL", entry) is 1L;
+
+    private object? OfContent(string what, Entry entry)
+    {
+        using var command = Command($"SELECT {what} FROM state WHERE kind = $kind AND id = $id AND field = $field", ("$kind", entry.Kind), ("$id", entry.Id), ("$field", entry.Field));
+        return command.ExecuteScalar();
+    }
 
     public string? StampOf(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
 
@@ -200,7 +213,8 @@ public sealed class StateStore : IDisposable
     {
         var changes = writes.Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value,
             amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{(isUndo ? "!" : "")}{NextStamp()[..21]}{_writer}" : NextStamp())).ToList();
-        Save(changes, toOutbox: GetMeta("syncFolder") is not null);
+        var isSynced = GetMeta("syncFolder") is not null;
+        Save(changes, _ => isSynced);
         return changes;
     }
 
@@ -210,13 +224,56 @@ public sealed class StateStore : IDisposable
 
     /// <summary>Takes in changes from elsewhere: each one counts only if it is newer than what is here.</summary>
     /// <param name="passOn">Whether to queue what is taken in, as the file it came in is going to be removed.</param>
-    public IReadOnlyList<Change> Apply(IEnumerable<Change> changes, string? appliedFile = null, bool passOn = false)
+    public IReadOnlyList<Change> Apply(IEnumerable<Change> incoming, string? appliedFile = null, bool passOn = false)
     {
+        var changes = incoming.ToList();
         var newer = changes.GroupBy(c => c.Entry).Select(g => g.MaxBy(c => c.Stamp, StringComparer.Ordinal)!)
             .Where(c => !_state.TryGetValue(c.Entry, out var cell) || string.CompareOrdinal(c.Stamp, cell.Stamp) > 0)
             .ToList();
-        Save(newer, toOutbox: passOn, appliedFile);
+        // Another PC cleaned up a file before it heard that it was put back here. What is in it goes out again, as that PC has none of it now.
+        var isAgain = new HashSet<Entry>();
+        // What is in a file never changes, so what comes in is right however old it is.
+        var contents = changes.Where(c => c is { Kind: Content, Value: not null }).DistinctBy(c => c.Entry).ToDictionary(c => c.Entry, c => c.Value);
+        foreach (var emptied in newer.Where(c => c is { Kind: Content, Value: null } && (IsFileInUse(c.Id, newer) || CanBeInUse(c.Id, newer))).ToList())
+        {
+            if ((Get(emptied.Entry) ?? contents.GetValueOrDefault(emptied.Entry)) is not { } content)
+                continue;
+            HaveSeen(emptied.Stamp);
+            newer[newer.IndexOf(emptied)] = emptied with { Value = content, Stamp = NextStamp() };
+            if (IsFileInUse(emptied.Id, newer))
+                isAgain.Add(emptied.Entry);
+        }
+        // Or it was cleaned up before what is in it ever got here.
+        foreach (var (entry, content) in contents.Where(c => newer.All(n => n.Entry != c.Key) && (IsFileInUse(c.Key.Id, newer) || CanBeInUse(c.Key.Id, newer)) && !HasContent(c.Key)).ToList())
+        {
+            newer.Add(new Change(entry.Kind, entry.Id, entry.Field, content, NextStamp()));
+            if (IsFileInUse(entry.Id, newer))
+                isAgain.Add(entry);
+        }
+        // Or this PC kept what is in it for when more would be heard of it. That was written here and not sent, and others may have none of it.
+        foreach (var id in newer.Where(c => c.Kind == Workspace.FileEntry).Select(c => c.Id).Distinct().Where(id => !IsFileInUse(id, []) && IsFileInUse(id, newer)).ToList())
+        {
+            var entry = new Entry(Content, id, Workspace.Data);
+            if (newer.All(c => c.Entry != entry) && StampOf(entry)?.Contains($"-{DeviceId}-", StringComparison.Ordinal) == true && Get(entry) is { } content)
+            {
+                newer.Add(new Change(entry.Kind, entry.Id, entry.Field, content, NextStamp()));
+                isAgain.Add(entry);
+            }
+        }
+        Save(newer, c => passOn || isAgain.Contains(c.Entry), appliedFile);
         return newer;
+
+        // As it is with what came in too.
+        bool IsFileInUse(string id, List<Change> comingIn) => Now(id, Workspace.Doc, comingIn) is { Value: not null } && Now(id, Workspace.Deleted, comingIn)?.Value != "true";
+
+        // Nothing was heard of the file itself yet. It can have been put back, so what is in it stays here until that is known, and isn't sent.
+        bool CanBeInUse(string id, List<Change> comingIn) => Now(id, Workspace.Doc, comingIn) is null && Now(id, Workspace.Deleted, comingIn)?.Value != "true";
+
+        (string? Value, string Stamp)? Now(string id, string field, List<Change> comingIn)
+        {
+            var entry = new Entry(Workspace.FileEntry, id, field);
+            return comingIn.FirstOrDefault(c => c.Entry == entry) is { } change ? (change.Value, change.Stamp) : _state.TryGetValue(entry, out var cell) ? cell : null;
+        }
     }
 
     /// <summary>The other PCs' change files already taken in.</summary>
@@ -239,19 +296,30 @@ public sealed class StateStore : IDisposable
 
     public void ClearOutbox() => Execute("DELETE FROM outbox");
 
-    public (long LastNumber, IReadOnlyList<Change> Changes) ReadOutbox()
+    /// <param name="limit">About how many characters to read at once, so that receipts don't all go in one file. There is always at least one change.</param>
+    public (long LastNumber, IReadOnlyList<Change> Changes) ReadOutbox(long limit = long.MaxValue)
     {
         using var command = Command("SELECT number, kind, id, field, value, stamp FROM outbox ORDER BY number");
         using var reader = command.ExecuteReader();
         var changes = new List<Change>();
-        var last = 0L;
-        while (reader.Read())
+        var (last, read) = (0L, 0L);
+        while (read < limit && reader.Read())
         {
             last = reader.GetInt64(0);
             changes.Add(new Change(reader.GetString(1), reader.GetString(2), reader.GetString(3),
                 reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetString(5)));
+            read += changes[^1].Value?.Length ?? 0;
         }
         return (last, changes);
+    }
+
+    internal bool HasOutbox
+    {
+        get
+        {
+            using var command = Command("SELECT EXISTS (SELECT 1 FROM outbox)");
+            return command.ExecuteScalar() is 1L;
+        }
     }
 
     public void RemoveFromOutbox(long upToNumber)
@@ -260,7 +328,7 @@ public sealed class StateStore : IDisposable
         command.ExecuteNonQuery();
     }
 
-    private void Save(List<Change> changes, bool toOutbox, string? appliedFile = null)
+    private void Save(List<Change> changes, Func<Change, bool> isToSend, string? appliedFile = null)
     {
         if (changes.Count == 0 && appliedFile is null)
             return;
@@ -270,13 +338,21 @@ public sealed class StateStore : IDisposable
                 INSERT INTO state VALUES ($kind, $id, $field, $value, $stamp)
                 ON CONFLICT(kind, id, field) DO UPDATE SET value = excluded.value, stamp = excluded.stamp
                 """);
+            // What was in a file isn't sent any more once it was removed, nor kept for that.
+            foreach (var change in changes.Where(c => c is { Kind: Content, Value: null }))
+            {
+                using var old = Command("DELETE FROM outbox WHERE kind = $kind AND id = $id AND field = $field AND stamp < $stamp",
+                    ("$kind", change.Kind), ("$id", change.Id), ("$field", change.Field), ("$stamp", change.Stamp));
+                old.Transaction = transaction;
+                old.ExecuteNonQuery();
+            }
             using var outbox = Command("INSERT INTO outbox (kind, id, field, value, stamp) VALUES ($kind, $id, $field, $value, $stamp)");
-            foreach (var command in toOutbox ? new[] { state, outbox } : [state])
+            foreach (var command in new[] { state, outbox })
             {
                 command.Transaction = transaction;
                 foreach (var name in (string[])["$kind", "$id", "$field", "$value", "$stamp"])
                     command.Parameters.Add(name, SqliteType.Text);
-                foreach (var change in changes)
+                foreach (var change in command == outbox ? changes.Where(isToSend) : changes)
                 {
                     command.Parameters[0].Value = change.Kind;
                     command.Parameters[1].Value = change.Id;
@@ -301,13 +377,18 @@ public sealed class StateStore : IDisposable
 
     private void Remember(Change change)
     {
-        _state[change.Entry] = (change.Value, change.Stamp);
+        _state[change.Entry] = (change.Kind == Content ? null : change.Value, change.Stamp);
         if (!_fields.TryGetValue((change.Kind, change.Id), out var fields))
             _fields[(change.Kind, change.Id)] = fields = [];
         fields.Add(change.Field);
-        // Never stamp a later edit earlier than something already seen, from this PC or another.
-        var milliseconds = long.Parse(change.Stamp.AsSpan(0, 15), CultureInfo.InvariantCulture);
-        var counter = int.Parse(change.Stamp.AsSpan(16, 5), CultureInfo.InvariantCulture);
+        HaveSeen(change.Stamp);
+    }
+
+    // Never stamp a later edit earlier than something already seen, from this PC or another.
+    private void HaveSeen(string stamp)
+    {
+        var milliseconds = long.Parse(stamp.AsSpan(0, 15), CultureInfo.InvariantCulture);
+        var counter = int.Parse(stamp.AsSpan(16, 5), CultureInfo.InvariantCulture);
         if (milliseconds > _lastMilliseconds || (milliseconds == _lastMilliseconds && counter > _counter))
             (_lastMilliseconds, _counter) = (milliseconds, counter);
     }

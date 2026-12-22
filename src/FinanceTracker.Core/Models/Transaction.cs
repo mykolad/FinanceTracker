@@ -99,6 +99,9 @@ public sealed class Transaction
     public decimal? OriginalAmount { get; init; }
     public string OriginalCurrency { get; init; } = "";
 
+    /// <summary>What the user wrote about it.</summary>
+    public string Notes { get; init; } = "";
+
     /// <summary>Text the rules match against.</summary>
     public string MatchText => _matchText ??= $"{Description} {Counterparty} {BankCategory}";
 

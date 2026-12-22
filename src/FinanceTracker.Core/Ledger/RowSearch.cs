@@ -100,7 +100,8 @@ public sealed record RowSearch
     {
         var (tree, tx) = (workspace.Tree, row.Tx);
         var categories = row.IsPayingBack ? ["Paying back"] : row.Parts.Select(p => p.CategoryId).Distinct().Select(id => tree.Leaf(id) is { } leaf ? tree.Path(leaf.Id) : Categorizer.UncategorizedCategory);
-        return Fold(string.Join("\n", [tx.Description, tx.Counterparty, tx.Bank, tx.Account, tx.Reference, row.PairId ?? "", .. categories, .. row.EventIds.Select(id => workspace.Events.Find(id)?.Name ?? "")]));
+        return Fold(string.Join("\n", [tx.Description, tx.Counterparty, tx.Bank, tx.Account, tx.Reference, row.PairId ?? "", .. categories, .. row.EventIds.Select(id => workspace.Events.Find(id)?.Name ?? ""),
+            workspace.NoteOf(row.Id) ?? "", .. workspace.FilesOf(row.Id).Select(f => f.Name)]));
     }
 
     // "45" finds 45.00 to 45.99, "45.2" finds 45.20 to 45.29 and "45,20" only that.

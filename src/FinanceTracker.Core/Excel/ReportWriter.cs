@@ -269,6 +269,8 @@ public sealed class ReportWriter
             ws.Cell(row, ColTransfer).Value = tx.Transfer;
             ws.Cell(row, ColRule).Value = tx.MatchedRule;
             ws.Cell(row, ColTagRule).Value = tx.MatchedTagRule;
+            if (tx.Notes != "")
+                ws.Cell(row, ColNotes).Value = tx.Notes;
             ws.Cell(row, ColEvent).Value = tx.Event;
             if (_countedAs is not null)
             {

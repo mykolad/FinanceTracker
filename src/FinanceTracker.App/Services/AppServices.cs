@@ -18,6 +18,9 @@ internal static class AppServices
         Environment.GetEnvironmentVariable("FINANCETRACKER_DATA_FOLDER") is { Length: > 0 } folder ? folder
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name))).FullName;
 
+    /// <summary>What is of one data folder only, such as the running app, goes by this.</summary>
+    public static string FolderKey { get; } = Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(DataFolder.ToUpperInvariant())))[..16];
+
     // Opened on first use, not with this class: a second launch reads DataFolder to find the running
     // app, and must not touch its database.
     private static readonly Lazy<DataFile> OpenDataFile = new(() => new DataFile(DataFolder)
@@ -35,6 +38,7 @@ internal static class AppServices
         // Windows encrypts the key to the sync folder for this account on this PC. A copy of the database elsewhere can't open the folder.
         workspace.Sync.Protect = key => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
         workspace.Sync.Unprotect = key => ProtectedData.Unprotect(key, null, DataProtectionScope.CurrentUser);
+        workspace.EmptyRemovedFiles();
         return workspace;
     });
 
@@ -227,11 +231,19 @@ internal sealed class SyncService
         try
         {
             job.IsReadOnly = IsReadOnly;
-            await Task.Run(job.Run);
-            // The app was closed meanwhile, and what shows the result is gone. It is taken in at the next start.
-            if (_hasFinished)
-                return;
-            Waiting = AppServices.Workspace.FinishSync(job).Waiting;
+            // Receipts can be too much for one file.
+            for (var isMore = true; isMore;)
+            {
+                await Task.Run(job.Run);
+                // The app was closed meanwhile, and what shows the result is gone. It is taken in at the next start.
+                if (_hasFinished)
+                    return;
+                (Waiting, isMore) = AppServices.Workspace.FinishSync(job) is var result ? (result.Waiting, result.IsMore) : default;
+                if (isMore && AppServices.Workspace.Sync.Prepare() is { } next)
+                    (job = next).IsReadOnly = IsReadOnly;
+                else
+                    isMore = false;
+            }
             if (Waiting is null)
                 LastSynced = DateTimeOffset.Now;
         }
@@ -246,12 +258,16 @@ internal sealed class SyncService
     public void Finish()
     {
         _hasFinished = true;
-        if (_isRunning || AppServices.Workspace.Sync.Prepare() is not { } job)
+        if (_isRunning)
             return;
-        job.IsReadOnly = IsReadOnly;
-        // Not for long: whatever doesn't make it goes out at the next start.
-        if (Task.Run(job.Run).Wait(TimeSpan.FromSeconds(3)))
-            AppServices.Workspace.FinishSync(job);
+        // Not for long: whatever doesn't make it goes out at the next start. A receipt can take more than one file.
+        var time = System.Diagnostics.Stopwatch.StartNew();
+        while (TimeSpan.FromSeconds(3) - time.Elapsed is var left && left > TimeSpan.Zero && AppServices.Workspace.Sync.Prepare() is { } job)
+        {
+            job.IsReadOnly = IsReadOnly;
+            if (!Task.Run(job.Run).Wait(left) || !AppServices.Workspace.FinishSync(job).IsMore)
+                return;
+        }
     }
 
     /// <summary>OneDrive\Apps\Offworld Budget, or null when OneDrive isn't set up on this PC.</summary>
