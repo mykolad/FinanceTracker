@@ -265,6 +265,11 @@ no advice, and none that compares a month whose statements aren't complete
 investing have no tag: `MonthSummary.Spending` stays that of everything, and
 `SpendingByCategory` is the part shown.
 
+**How far a statement goes is what the bank says, where it does** (`StatementParseResult.Until`, `StatementCoverage`): the period in
+Revolut's consolidated statement, and that or the closing balance's day in CAMT.053. In the other formats it is the last payment, and an account may
+be quiet at the end of a month for as long as it was before, up to a week. The card on Summary names the accounts that stop earlier, and is
+hidden when there is nothing to compare the month with anyway.
+
 **A shared cost is divided at the ratio of its own date** (`Sharing`). Ratios are fractions
 with a date they apply from, and nothing before that date may change, so a correction to the
 first one is its own action. The user's share is rounded to the cent and the partner gets the

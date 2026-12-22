@@ -43,6 +43,7 @@ public sealed partial class Camt053Parser : IStatementParser
         var problems = new List<RowProblem>();
         var checks = new List<BalanceCheck>();
         var number = 0;
+        var until = new Dictionary<string, DateOnly>();
         foreach (var statement in XDocument.Load(reader).Root!.All("BkToCstmrStmt", "Stmt"))
         {
             var account = statement.One("Acct");
@@ -65,6 +66,12 @@ public sealed partial class Camt053Parser : IStatementParser
                     Bank = bank, Account = label, AccountIban = accountNumber, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = t.Raw,
                 }));
             }
+            // Not every bank gives the period. The closing balance is of its last day.
+            if ((Day(statement.Text("FrToDt", "ToDtTm")) ?? ClosingDay(statement)) is { } end)
+            {
+                var full = StatementParseResult.LastFullDay(end, Day(statement.Text("CreDtTm")));
+                until[label] = until.TryGetValue(label, out var other) && other > full ? other : full;
+            }
             var (before, after) = (Balance(statement, "OPBD") ?? Balance(statement, "PRCD"), Balance(statement, "CLBD"));
             if ((before ?? after) is not null && (before?.Amount is null || after?.Amount is null || before.Currency != after.Currency))
             {
@@ -79,8 +86,14 @@ public sealed partial class Camt053Parser : IStatementParser
                 });
             }
         }
-        return new StatementParseResult(transactions, problems, checks);
+        return new StatementParseResult(transactions, problems, checks) { Until = until };
     }
+
+    private static DateOnly? ClosingDay(XElement statement) =>
+        statement.All("Bal").FirstOrDefault(b => b.Text("Tp", "CdOrPrtry", "Cd") == "CLBD") is { } closing ? Day(FirstOf(closing.Text("Dt", "Dt"), closing.Text("Dt", "DtTm"))) : null;
+
+    private static DateOnly? Day(string text) =>
+        text.Length >= 10 && DateOnly.TryParseExact(text[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
 
     private sealed record Row(DateOnly Date, decimal Amount, string Currency, string Description, string Name, string Iban, string Reference, string Raw);
 

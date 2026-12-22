@@ -209,6 +209,14 @@ public sealed class LhvTests : IDisposable
     }
 
     [Fact]
+    public void The_XML_says_how_far_it_goes()
+    {
+        Assert.All([Xml02, Xml08], file => Assert.Equal([new DateOnly(2026, 1, 31)], new Camt053Parser().Read(file).Until.Values));
+        Assert.Empty(new LhvCsvParser().Read(Csv).Until);
+        Assert.Equal([new DateOnly(2026, 1, 31)], new RevolutCsvParser().Read(TestData.RevolutSample).Until.Values.Distinct());
+    }
+
+    [Fact]
     public void Revoluts_XML_never_stands_for_a_pocket_row()
     {
         var brief = new RevolutAccountCsvParser().Read(RevolutAccountSample).Transactions.Select((t, i) => t.WithId($"b{i}")).ToList();

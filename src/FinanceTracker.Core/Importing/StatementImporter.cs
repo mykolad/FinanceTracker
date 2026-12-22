@@ -20,6 +20,9 @@ public sealed record ImportRecord(string Id, string FileName, string Bank, strin
     /// have imported another file with the same rows, and of a row only what one of them wrote is kept.
     /// </summary>
     public List<string>? Unread { get; init; }
+
+    /// <summary>Up to which day it has everything, by account, where the bank says so: the last days can be without a payment.</summary>
+    public Dictionary<string, DateOnly>? Until { get; init; }
 }
 
 public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, NeedsAccount, Unrecognised, Unreadable, Repeated }
@@ -240,6 +243,7 @@ public sealed class StatementImporter(Workspace workspace)
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList())
         {
             Unread = unread.Count > 0 ? unread : null,
+            Until = file.Result.Until.Count > 0 ? new(file.Result.Until) : null,
         };
         // The balance is what tells a row from others. When this file's own balances add up, one worked out since
         // the row first came in is added to it, and one that was wrong is replaced.

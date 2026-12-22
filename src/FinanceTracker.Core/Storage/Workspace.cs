@@ -143,7 +143,8 @@ public sealed partial class Workspace : IDisposable
     /// <summary>The payments that come again and again.</summary>
     public RepeatPayments Repeats => _repeats ??= new RepeatPayments(this);
 
-    public StatementCoverage Coverage => _coverage ??= new StatementCoverage(Imported);
+    public StatementCoverage Coverage => _coverage ??= new StatementCoverage(Imported,
+        _imports.Values.SelectMany(i => i.Until ?? []).GroupBy(u => u.Key).ToDictionary(g => g.Key, g => g.Max(u => u.Value)));
 
     /// <summary>What comes in again and again, such as a salary.</summary>
     public RepeatPayments RepeatIncome => _repeatIncome ??= new RepeatPayments(this, isIncome: true);

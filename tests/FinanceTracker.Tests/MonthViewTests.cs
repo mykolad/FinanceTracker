@@ -42,7 +42,7 @@ public class MonthViewTests
     {
         using var w = With(Year());
         var said = MonthSentences.For(w, November);
-        Assert.Equal((false, 0), (said.IsIncomplete, said.TooFew.Count));
+        Assert.Equal((false, false), (said.IsIncomplete, said.IsWaiting));
         Assert.Collection(said.Sentences,
             s => Assert.Equal(("EXAMPLE CLOUD", 2m, 3m, 12m), (((PriceSentence)s).Payment.Merchant, ((PriceSentence)s).Change.From, ((PriceSentence)s).Change.To, s.PerYear)),
             s => Assert.Equal("EXAMPLE MUSIC", ((NewSentence)s).Payment.Merchant),
@@ -79,7 +79,7 @@ public class MonthViewTests
     public void With_too_few_months_nothing_is_compared_and_a_quiet_month_says_nothing()
     {
         using var w = With(Monthly("RENT", Cat("Home", "Rent"), 0, 3, -950, 30));
-        Assert.Equal([new YearMonth(2026, 1), new YearMonth(2026, 2)], MonthSentences.For(w, new(2026, 2)).TooFew);
+        Assert.True(MonthSentences.For(w, new(2026, 2)).IsEmpty);
         using var longer = With(Monthly("RENT", Cat("Home", "Rent"), 0, 9, -950, 1));
         Assert.True(MonthSentences.For(longer, new(2026, 6)).IsEmpty);
     }
@@ -127,10 +127,27 @@ public class MonthViewTests
         Assert.True(IsComplete(new(2026, 4), Daily("A", new(2026, 6, 20)), Daily("B", new(2026, 4, 15))));
         // An account with a row now and then says nothing about how far its statement goes.
         Assert.True(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 30)), [On(new(2026, 4, 2), "Savings")]));
+        // One that is used every few days can be quiet at the end, but not for longer than it was before.
+        IEnumerable<Transaction> Weekly(DateOnly end) => Enumerable.Range(0, 60).Select(i => new DateOnly(2026, 1, 1).AddDays(i / 2 * 5 + i % 2)).TakeWhile(d => d <= end).Select(d => On(d, "B"));
+        Assert.True(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 30)), Weekly(new(2026, 4, 27))));
+        Assert.False(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 30)), Weekly(new(2026, 4, 22))));
         // The rent always comes on the last day.
         var rent = Enumerable.Range(1, 4).Select(m => On(new(2026, m, DateTime.DaysInMonth(2026, m)), "A", "RENT", -900)).ToList();
         Assert.False(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 29)), rent.Take(3)));
         Assert.True(IsComplete(new(2026, 4), Daily("A", new(2026, 4, 29)), rent));
+    }
+
+    [Fact]
+    public void What_the_bank_says_of_its_period_counts_for_the_days_without_a_payment()
+    {
+        var rows = Enumerable.Range(1, 20).Select(d => Tx(-10, "SHOP", date: new(2026, 10, d), account: "A")).Append(Tx(-5, "SHOP", date: new(2026, 10, 31), account: "B")).ToList();
+        YearMonth october = new(2026, 10);
+        Assert.Equal([("A", new DateOnly(2026, 10, 20))], new StatementCoverage(rows).Behind(october));
+        StatementCoverage Until(int day) => new(rows, new Dictionary<string, DateOnly> { ["A"] = new(2026, 10, day) });
+        Assert.Equal(new DateOnly(2026, 10, 31), Until(31).KnownUntil(october));
+        // It says that the last days aren't in it, so they aren't taken for quiet ones.
+        Assert.Equal(new DateOnly(2026, 10, 30), Until(30).KnownUntil(october));
+        Assert.Equal(new DateOnly(2026, 10, 20), Until(10).KnownUntil(october));
     }
 
     [Fact]

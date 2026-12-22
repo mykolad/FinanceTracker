@@ -63,7 +63,7 @@ public sealed partial class SentenceCard : UserControl
     {
         if (_said is not { } said)
             return;
-        _title.Text = $"Noticed in {_month.Name}" + (said.IsIncomplete ? " so far" : "");
+        _title.Text = said.Sentences.Count == 0 ? $"{_month.Name} isn't complete yet" : $"Noticed in {_month.Name}" + (said.IsIncomplete ? " so far" : "");
         _note.Visibility = Ui.Show(said.Sentences.Count > 0);
         _note.Text = (said.ComparesWhole && said.Sentences.Any(s => s.Kind is SentenceKind.Average or SentenceKind.Extreme) ? "Compared at whole cost, as the ratio changed · " : "") + "From fixed rules, not AI";
         _rows.Children.Clear();
@@ -81,15 +81,21 @@ public sealed partial class SentenceCard : UserControl
             table.Children.Add(row);
         }
         _rows.Children.Add(table);
-        var quiet = AppServices.Workspace.Coverage.IsEmpty ? "No statements are imported yet. Sentences comparing with your averages come after 3 months of them."
-            : said.IsIncomplete ? $"{_month.Name} so far: {(said.KnownUntil == StatementCoverage.LastDay(_month) ? "some payments are still due" : $"statements run to {Ui.ShortDate(said.KnownUntil)}")}. Sentences comparing with your averages come when the month is complete."
-            : said.TooFew.Count > 0 ? $"Sentences about your averages start after 3 months of statements. You have {said.TooFew.Count}: {string.Join(" and ", said.TooFew.Select(m => m.Label))}." : "";
+        var quiet = said.IsWaiting ? Waiting(said) : "";
         if (quiet != "")
         {
             var line = Ui.Text(quiet, "MutedCaptionStyle");
             line.Margin = new Thickness(0, 4, 0, 6);
             _rows.Children.Add(line);
         }
+    }
+
+    // What is missing, and what the user gets once it is there.
+    private string Waiting(MonthSentences said)
+    {
+        var why = said.Behind.Count > 0 ? $"{string.Join(", ", said.Behind.Select(b => $"{b.Account} has nothing after {Ui.ShortDate(b.End)}"))}. Import the rest"
+            : $"Some regular payments are still due in {_month.Name}. Import them";
+        return $"{why} to see here how the month compares with the ones before.";
     }
 
     private Grid Row(Sentence sentence)

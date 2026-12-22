@@ -48,11 +48,18 @@ public sealed partial class RevolutCsvParser : IStatementParser
         var numbers = new Dictionary<string, string>();
         var isCurrentAccounts = true;
         var sourceFile = Path.GetFileName(path);
+        DateOnly? made = null, end = null;
 
         foreach (var record in rows)
         {
             var row = record.Fields;
             var c0 = row.At(0);
+
+            // Above the first section: what it covers, and when it was made.
+            if (!inTxSection && c0 == "Consolidated statement" && TryParseDate(row.At(1).Replace("Generated on ", ""), out var on))
+                made = on;
+            if (!inTxSection && c0 == "Period" && row.At(1).Split(" - ") is [_, var to] && TryParseDate(to.Trim(), out var until))
+                end = until;
 
             // Top-level section switch. Everything after the current-accounts
             // section (funds, investments, glossary) is out of scope.
@@ -161,7 +168,10 @@ public sealed partial class RevolutCsvParser : IStatementParser
             checks.Add(new BalanceCheck(accountName, accountCurrency, opening, closing,
                 transactions.Where(t => t.Account == accountName).Sum(t => t.Amount)));
         }
-        return new StatementParseResult(transactions, problems, WithBalances(transactions, checks));
+        return new StatementParseResult(transactions, problems, WithBalances(transactions, checks))
+        {
+            Until = end is { } last ? transactions.Select(t => t.Account).Distinct().ToDictionary(a => a, _ => StatementParseResult.LastFullDay(last, made)) : new Dictionary<string, DateOnly>(),
+        };
     }
 
     // A row without a balance of its own gets the one that follows from the opening balance, as long as
