@@ -234,6 +234,13 @@ public class ByHandTests
         Assert.Equal((true, true), (Of(a, "c3").IsSplit, Of(a, "c5").IsSplit));
         while (a.Rows.Count(r => r.HasLostSplit) < 5)
             Assert.Equal(UndoResult.All, a.Undo(a.LastChange!));
+        // Not when the other PC has split it anew since.
+        var settled = a.ChangeByHand(Cash(-10, "c5"));
+        Sync();
+        b.Split(Of(b, "c5"), [new SplitLine(Restaurant, Tags.Shared, -6), new SplitLine(Supermarket, Tags.Private, -4)]);
+        Sync();
+        a.Undo(settled);
+        Assert.Equal((-10m, true), (Of(a, "c5").Tx.Amount, Of(a, "c5").IsSplit));
     });
 
     [Fact]

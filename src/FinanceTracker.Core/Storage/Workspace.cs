@@ -680,14 +680,14 @@ public sealed partial class Workspace : IDisposable
         }
 
         // The amount of a transaction typed in and the lines of its split. Where one of them has changed since, the other would no
-        // longer add up to it, and a split that doesn't add up isn't used at all. Where they were apart before the change, that is how it was.
+        // longer add up to it, and a split that doesn't add up isn't used at all. Where both go back to what they were before the change, that is how it was.
         string? Before(Entry entry) => step.Previous.FirstOrDefault(p => p.Entry == entry) is { Entry.Kind: not null } was ? was.Value
             : step.Beside.TryGetValue(entry, out var then) ? then : _store.Get(entry);
         foreach (var id in writes.Where(w => IsAmountOrSplit(w.Entry)).Select(w => w.Entry.Id).Distinct().ToList())
         {
             var (doc, split) = (new Entry(ByHand, id, Doc), new Entry(Assign, id, "split"));
             static bool IsApart(string? doc, string? split) => Parse<StoredByHand>(doc) is { } typed && Parse<List<SplitLine>>(Plain(split)) is { Count: > 0 } lines && lines.Sum(l => l.Amount) != typed.Amount;
-            if (IsApart(Value(doc), Value(split)) && !IsApart(Before(doc), Before(split)))
+            if (IsApart(Value(doc), Value(split)) && (Value(doc), Value(split)) != (Before(doc), Before(split)))
                 Drop(e => e.Kind is ByHand or Assign && e.Id == id);
         }
     }
