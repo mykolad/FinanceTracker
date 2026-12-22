@@ -92,6 +92,9 @@ public static partial class QuestionPrompt
             if (want == "other")
                 return null;
             Wanted? meant = Enum.TryParse<Wanted>(want, ignoreCase: true, out var known) && Enum.IsDefined(known) ? known : null;
+            // What was left can't be averaged or compared yet, and the average of something else would be wrong.
+            if (said is not null && (IsLeft().IsMatch(question) || (said == Wanted.Average && meant == Wanted.Left)))
+                return null;
             string? categoryId = null, eventId = null;
             // Several kinds of one category are all of it.
             var categories = Text("category").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
@@ -202,6 +205,8 @@ public static partial class QuestionPrompt
     private static partial Regex IsLargest();
     [GeneratedRegex(@"\b(?:trip|holidays?|vacation|weekend|journey|visit|party|wedding|birthday|project|renovation|renovating|travels?)\b", RegexOptions.IgnoreCase)]
     private static partial Regex IsEvent();
+    [GeneratedRegex(@"\b(?:left|leftover|remain(?:s|ed|ing)?)\b", RegexOptions.IgnoreCase)]
+    private static partial Regex IsLeft();
     [GeneratedRegex(@"\b(?:shared|(?<!all )together|joint|jointly|common)\b", RegexOptions.IgnoreCase)]
     private static partial Regex IsShared();
     [GeneratedRegex(@"\b(?:private|privately|my own|just me|only me)\b", RegexOptions.IgnoreCase)]

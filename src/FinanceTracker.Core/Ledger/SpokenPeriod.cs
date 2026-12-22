@@ -12,6 +12,11 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
 {
     private const string Months = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
     private const string Year = @"(?:19|20)\d\d";
+    // "Spent from November" goes on until today. "Expenses from November" are those of that month.
+    private const string FromThen = @"(?<!\b(?:purchases?|payments?|expenses?|spending|costs?|bills?|transactions?|receipts?|salary|salaries|wages?|income|earnings|refunds?|money|everything|anything|things|ones?)\s+)from\b";
+    private const string Since = $@"(?:\bsince\b|\b{FromThen})";
+    // Not with another end, which is a period of its own and may be one that isn't read here.
+    private const string UntilNow = @"(?:\s+(?:to|until|till)\s+(?:today|now)\b|\s+onwards?\b|(?!\s*(?:(?:to|until|till|through)\b|[-–]|,?\s*\d)))";
     private const string Month = $@"(?:(?:in|of|last|this|early|late)\s+)*(?<m>{Months})\b(?:\s*,?\s*(?:of\s+)?(?<y>{Year}))?";
 
     /// <summary>The periods in a question, in the order they are named. None means that it doesn't say.</summary>
@@ -118,8 +123,11 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
         Take(NearDay(), m => One(m.Value == "today" ? today : today.AddDays(-1)));
         Take(OneYear(), m => WholeYear(Number(m.Groups["y"])));
         // Since last summer, or last month.
-        if (SinceRead().IsMatch(text) && found is [var start] && start.Period.From <= today)
+        if (SinceRead().Match(text) is { Success: true } since && found is [var start] && start.Period.From <= today)
+        {
             found[0] = (start.At, new(start.Period.From, today, $"since {start.Period.Label}"));
+            text = text.Remove(since.Index, since.Length).Insert(since.Index, new string('#', since.Length));
+        }
         return (found.OrderBy(f => f.At).Select(f => f.Period).Distinct().ToList(), text);
     }
 
@@ -155,9 +163,9 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     [GeneratedRegex(@"(?<!\b(?:per|an?|each|every|one|usual|average|normal|typical)\s+)\b(?:quarters?|half|decade|weeks?|months?|years?|weekends?|days?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|christmas|easter|ago|recently|lately|earlier)\b")]
     private static partial Regex TimeWord();
     // What was read has become a row of #.
-    [GeneratedRegex(@"\bsince\s+(?:the\s+)?#")]
+    [GeneratedRegex($@"{Since}\s+(?:the\s+)?(?>#+){UntilNow}")]
     private static partial Regex SinceRead();
-    [GeneratedRegex(@"\b(?:before|after|until|till|by|up to|starting(?:\s+from)?|beginning)\s+(?:the\s+)?#")]
+    [GeneratedRegex($@"\b(?:before|after|until|till|by|up to|starting(?:\s+from)?|beginning|{FromThen})\s+(?:the\s+)?#")]
     private static partial Regex OpenRead();
     // A number next to it, with what joins two days or the parts of a date.
     [GeneratedRegex(@"\d(?:st|nd|rd|th)?\s*(?:[-–/.&]|\b(?:to|and|or|until|till|through)\b)\s*(?:the\s+)?#|#\s*(?:[-–/.&]|\b(?:to|and|or|until|till|through)\b)\s*(?:the\s+)?\d")]
@@ -165,9 +173,9 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     // "The month of May" and "the year 2025" are no more than what was read.
     [GeneratedRegex(@"\b(?:month|year)\s+(?=#)")]
     private static partial Regex OfRead();
-    [GeneratedRegex($@"\bsince\s+{Month}")]
+    [GeneratedRegex($@"{Since}\s+{Month}{UntilNow}")]
     private static partial Regex SinceMonth();
-    [GeneratedRegex($@"\bsince\s+(?<y>{Year})\b")]
+    [GeneratedRegex($@"{Since}\s+(?<y>{Year})\b{UntilNow}")]
     private static partial Regex SinceYear();
     [GeneratedRegex($@"\b(?:on\s+)?(?:the\s+)?(?<d>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?{Month}")]
     private static partial Regex DayMonth();
