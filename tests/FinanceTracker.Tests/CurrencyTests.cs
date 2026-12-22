@@ -328,6 +328,23 @@ public class CurrencyTests
         Assert.Equal((0m, 0m, -24m, "1/2"), (row.Amount, row.WholeAmount, row.OriginalAmount, row.Ratio));
     }
 
+    [Fact]
+    public void Only_conversions_that_are_in_the_totals_are_counted()
+    {
+        using var w = With(On(9, -12m, "SHOP", "USD"));
+        w.SetCategory(["r2", "r3", "r5"], TestWorkspace.Supermarket);
+        w.UseRates(Rates());
+        w.SetTag(["r2"], Tags.Private);
+        w.SetTag(["r3", "r5"], Tags.Shared);
+        w.SetEvent(["r5"], w.AddEvent("Trip").Item2);
+        var month = new YearMonth(2026, 1);
+        int[] Counts(string? tag, bool leaveOutEvents) => [MonthSummary.For(w, month, tag, leaveOutEvents).Converted.Count, HistorySummary.For(w, month, month, tag, leaveOutEvents: leaveOutEvents).Converted.Count];
+        Assert.Equal([3, 3], Counts(null, false));
+        Assert.Equal([2, 2], Counts(null, true));
+        Assert.Equal([2, 2], Counts(Tags.Shared, false));
+        Assert.Equal([1, 1], Counts(Tags.Shared, true));
+    }
+
     [Theory]
     [InlineData(-4.05, -3.38)]
     [InlineData(4.05, 3.38)]

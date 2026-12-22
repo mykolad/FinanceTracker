@@ -181,7 +181,7 @@ public sealed class HistorySummary
             Rows = rows,
             Uncategorized = rows.Where(r => r.Currency == currency && r.Parts.Any(p => p.CategoryId is null)).ToList(),
             OtherCurrency = rows.Where(r => r.Currency != currency && r.IsInTotals).ToList(),
-            Converted = rows.Where(r => r.Parts.Any(p => p.Converted is not null && p.CategoryId is not null)).ToList(),
+            Converted = rows.Where(r => r.Parts.Any(p => p.Converted is not null && p.CategoryId is not null && !(leaveOutEvents && p.EventId is not null) && (tag is null || p.Tag == tag))).ToList(),
         };
     }
 

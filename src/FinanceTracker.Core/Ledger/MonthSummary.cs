@@ -101,7 +101,9 @@ public sealed class MonthSummary
             PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
             OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
             OtherCurrency = rows.Where(r => r.Currency != currency && r.IsInTotals).ToList(),
-            Converted = rows.Where(r => r.Parts.Any(p => p.Converted is not null && p.CategoryId is not null)).ToList(),
+            // Only those in the totals as they are shown. Income and investing have no tag.
+            Converted = rows.Where(r => r.Parts.Any(p => p.Converted is not null && p.CategoryId is not null && !(leaveOutEvents && p.EventId is not null)
+                && (tag is null || p.Tag == tag || p.SectionId != CategoryTree.Spending))).ToList(),
             LostCategory = rows.Where(r => r.LostCategory && !r.IsPayingBack).ToList(),
             Uncategorized = open.Select(p => p.Row).Distinct().ToList(),
             UncategorizedAmount = open.Sum(p => Math.Abs(p.Whole)),
