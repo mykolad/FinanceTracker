@@ -44,7 +44,7 @@ public class UndoTests
     {
         using var w = With(Tx(-10, "QUIBBLE"));
         w.SetSuggestions([("r0", new Suggestion(Supermarket, Confidence.High, "", []))]);
-        w.OwnName = "YOUR NAME";
+        w.OwnNames = ["YOUR NAME"];
         w.StopAsking("x");
         Assert.Null(w.LastChange);
         // The category is there already, so nothing changes.

@@ -125,6 +125,54 @@ public class LeftOutTests
         Assert.Empty(w.LeftOut);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Left_out_in_both_layouts_on_two_PCs_it_stays_out_when_an_import_is_taken_back(bool isItsOwn)
+    {
+        var store = new StateStore(":memory:");
+        store.Write([(new Entry("assign", "f1", "leftOut"), "\"f1\""), (new Entry("assign", "b1", "leftOut"), "\"b1\"")]);
+        using var w = new Workspace(store);
+        Import(w, "full", Equal("f1", false));
+        var brief = Import(w, "brief", Equal("b1", true));
+        var other = Import(w, "other", new Transaction { Id = "r1", Date = new(2026, 1, 9), Bank = "SEB", Account = "SEB Main", Description = "QUIBBLE", Counterparty = "QUIBBLE", Amount = -77m, Currency = "EUR" });
+        Assert.Single(w.LeftOut);
+        w.Undo(isItsOwn ? brief : other);
+        Assert.Single(w.LeftOut);
+        Assert.Equal(isItsOwn ? 1 : 0, w.Rows.Count);
+    }
+
+    [Fact]
+    public void Nobody_is_told_of_a_state_where_it_counts_while_an_import_is_taken_back()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var importer = new StatementImporter(w);
+        var full = importer.Import(RevolutSample);
+        w.SetLeftOut([w.Rows.First(r => r.Tx.Description == "Booking.com").Id], true);
+        importer.Import(RevolutAccountSample);
+        var seen = new List<int>();
+        w.Changed += (_, _) => seen.Add(w.LeftOut.Count);
+        importer.UndoImports([full]);
+        Assert.NotEmpty(seen);
+        Assert.All(seen, count => Assert.Equal(1, count));
+    }
+
+    [Fact]
+    public void Undoing_that_it_was_brought_back_works_after_its_layout_was_taken_back()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var importer = new StatementImporter(w);
+        var full = importer.Import(RevolutSample);
+        w.SetLeftOut([w.Rows.First(r => r.Tx.Description == "Booking.com").Id], true);
+        importer.Import(RevolutAccountSample);
+        var back = w.SetLeftOut([Assert.Single(w.LeftOut).Id], false);
+        Assert.Empty(w.LeftOut);
+        importer.UndoImports([full]);
+        Assert.Empty(w.LeftOut);
+        w.Undo(back);
+        Assert.True(Assert.Single(w.LeftOut).IsBrief);
+    }
+
     // The copy of what was said stays with b1 when that goes with another payment.
     [Fact]
     public void Leaving_one_out_never_takes_out_two()
@@ -146,7 +194,7 @@ public class LeftOutTests
         Amount = -5m, Currency = "EUR", IsBrief = isBrief, BalanceAfter = 90m,
     };
 
-    private static void Import(Workspace w, string name, params Transaction[] rows) =>
+    private static UndoStep Import(Workspace w, string name, params Transaction[] rows) =>
         w.AddImport(new ImportRecord(name, name, "Revolut", "", "2026-01-01", "2026-01-31", rows.Length, rows.Length, 0, []), rows);
 
     // The bank has one payment twice in one export and once in the other: whichever of the two was left out, one stays.

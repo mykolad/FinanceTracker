@@ -124,7 +124,7 @@ public sealed partial class Workspace : IDisposable
     private LedgerInput BuildInput()
     {
         // What the user left out gets no row at all, so nothing that goes over the rows has to know about it.
-        return new LedgerInput(ByLeftOut[false].ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnName = OwnName, LeftOut = LeftOut };
+        return new LedgerInput(ByLeftOut[false].ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, LeftOut = LeftOut };
     }
 
     /// <summary>What the user left out of everything, newest first.</summary>
@@ -316,9 +316,11 @@ public sealed partial class Workspace : IDisposable
     // The row it was said of, or null. A copy counts only as long as that one says so too: Undo takes back just what it was said of.
     private string? SaidLeftOut(string id) => Stored(id).LeftOut is { } said && Stored(said).LeftOut == said ? said : null;
 
-    // Taking an import back can bring the other layout's row back into view. What was left out stays out.
-    private void KeepLeftOut(List<(string Id, string Said)> copies) => CommitQuietly(copies
-        .Where(c => _transactions.ContainsKey(c.Id) && Stored(c.Id).LeftOut != c.Said).Select(c => Set(Assign, c.Id, "leftOut", c.Said)).ToList());
+    // What one of a pair says of being left out and the other doesn't know, for when only the other is left. Where both were left out,
+    // such as on two PCs, each keeps its own word: replaced by each other's, neither would hold.
+    private IEnumerable<(string From, string To, string Said)> LeftOutToPassOn() => Covered
+        .SelectMany(p => new[] { (From: p.Key, To: p.Value), (From: p.Value, To: p.Key) })
+        .Where(c => SaidLeftOut(c.From) is not null && SaidLeftOut(c.To) is null).Select(c => (c.From, c.To, SaidLeftOut(c.From)!));
 
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
@@ -357,12 +359,36 @@ public sealed partial class Workspace : IDisposable
 
     public void SetSetting(string name, string? value) => CommitQuietly([Set(Setting, name, "value", value)]);
 
-    /// <summary>The user's name as the bank writes it, which is what tells their own transfers from payments.</summary>
-    public string? OwnName
+    // Each name is a setting of its own and stays in it, so what two PCs add or take away at the same time all counts.
+    // The one without a key is from when there could be only one.
+    private const string OldOwnName = "ownName", OwnNameKey = OldOwnName + ":";
+
+    /// <summary>The user's name as their banks write it, which is what tells their own transfers from payments. More than one where banks differ.</summary>
+    public IReadOnlyList<string> OwnNames
     {
-        get => GetSetting("ownName");
-        set => SetSetting("ownName", string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+        get => Matching.OwnName.Distinct(StoredNames().Select(s => s.Name));
+        set => ChangeOwnNames(OwnNames, value);
     }
+
+    /// <summary>Changes only what the user changed in the names they were shown: another PC can have changed others meanwhile.</summary>
+    public void ChangeOwnNames(IReadOnlyList<string> shown, IReadOnlyList<string> typed)
+    {
+        var names = Matching.OwnName.Distinct(typed);
+        var kept = names.Select(Matching.OwnName.Key).ToHashSet();
+        var gone = shown.Select(Matching.OwnName.Key).Where(k => !kept.Contains(k)).ToHashSet();
+        var stored = StoredNames().ToLookup(s => Matching.OwnName.Key(s.Name), s => s.Id);
+        var changes = gone.SelectMany(k => stored[k]).Select(id => (Id: id, Name: (string?)null)).ToList();
+        foreach (var name in names.Except(shown))
+        {
+            var key = Matching.OwnName.Key(name);
+            changes.AddRange(stored[key].DefaultIfEmpty(OwnNameKey + key).Select(id => (id, (string?)name)));
+        }
+        CommitQuietly(changes.Where(c => c.Name != GetSetting(c.Id)).Select(c => Set(Setting, c.Id, "value", c.Name)).ToList());
+    }
+
+    private List<(string Id, string Name)> StoredNames() =>
+        _store.Ids(Setting).Where(id => id == OldOwnName || id.StartsWith(OwnNameKey, StringComparison.Ordinal)).Order(StringComparer.Ordinal)
+            .Where(id => GetSetting(id) is not null).Select(id => (id, GetSetting(id)!)).ToList();
 
     /// <summary>Whether a transaction is split by itself when the user split the same merchant and amount before.</summary>
     public bool SplitsLikeBefore
@@ -592,9 +618,14 @@ public sealed partial class Workspace : IDisposable
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         KeepWhatWouldNotFit(step, writes);
+        var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
+        // Taking an import back can bring the other layout's row back into view. What was left out stays out, all in one go.
+        var gone = writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet();
+        if (gone.Count > 0)
+            writes.AddRange(LeftOutToPassOn().Where(c => gone.Contains(c.From) && !gone.Contains(c.To)).Select(c => Set(Assign, c.To, "leftOut", c.Said)));
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
         // it only arrives later. Not where the change made something new, as half of that could come back.
-        bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id));
+        bool IsFromThen(Entry entry) => entry.Kind is not (Tx or BriefTx or Import) && !made.Contains((entry.Kind, entry.Id)) && step.Previous.Any(p => p.Entry == entry);
         var written = _store.Write(writes, step.Amended.Keys.Concat(writes.Select(w => w.Item1).Where(e => IsBehind(e) || IsFromThen(e))).ToHashSet(), isUndo: true);
         foreach (var change in written.Where(c => c.Kind is Tx or BriefTx or Import))
         {
@@ -613,11 +644,7 @@ public sealed partial class Workspace : IDisposable
                     other.Amended[change.Entry] = change.Stamp;
             }
         }
-        var leftOut = written.Any(c => c.Kind is Tx or BriefTx)
-            ? Covered.SelectMany(p => new[] { (Id: p.Key, Said: SaidLeftOut(p.Value)), (Id: p.Value, Said: SaidLeftOut(p.Key)) }).Where(c => c.Said is not null).Select(c => (c.Id, c.Said!)).ToList() : [];
         Refresh(written);
-        KeepLeftOut(leftOut);
-        var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
         if (step.Earlier is { } first && UndoUnlessUsed(first) != result)
             result = UndoResult.Part;
         Undone?.Invoke(step);

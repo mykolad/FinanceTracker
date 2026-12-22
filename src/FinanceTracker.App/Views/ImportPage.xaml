@@ -208,7 +208,7 @@
                 <Border x:Name="NameCard" Style="{StaticResource CardStyle}" Padding="16,14">
                     <StackPanel Spacing="8">
                         <TextBlock Text="What is your name on bank statements?" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBlock Text="Type both your first and last name. Money you move between your own accounts then isn't counted as spending or income. You can change the name in Settings." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="Type both your first and last name. Money you move between your own accounts then isn't counted as spending or income. If your banks write your name differently, add the others in Settings." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBox x:Name="NameBox" Width="260" PlaceholderText="First and last name" TextChanged="OnNameChanged" AutomationProperties.Name="Your name on bank statements" />
                             <Button x:Name="NameButton" Content="Save" IsEnabled="False" Click="OnSaveName" />

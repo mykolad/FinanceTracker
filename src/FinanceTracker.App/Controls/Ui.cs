@@ -18,6 +18,22 @@ internal static class Ui
 #endif
         new Windows.UI.ViewManagement.UISettings().TextScaleFactor >= 1.4;
 
+    /// <summary>
+    /// Whether a page is still on screen, for events that can arrive after it was left. By then its Windows side can be
+    /// gone altogether, and asking IsLoaded is an error of its own.
+    /// </summary>
+    public static bool IsStillShown(this FrameworkElement page)
+    {
+        try
+        {
+            return page.IsLoaded;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
     public static Visibility Show(bool isShown) => isShown ? Visibility.Visible : Visibility.Collapsed;
 
     public static TextBlock Text(string text, string style = "BodyTextBlockStyle") => new() { Text = text, Style = Style(style), TextWrapping = TextWrapping.Wrap };

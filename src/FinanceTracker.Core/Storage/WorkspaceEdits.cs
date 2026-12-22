@@ -306,6 +306,10 @@ public sealed partial class Workspace
         // Everywhere it is stored, also with a row that isn't here now: its statement can be imported again. Nothing says "not left
         // out", as that would hold against whatever the row stands for later.
         var said = rowIds.SelectMany(id => LeftOutBy[id]).ToHashSet();
+        // The other version is told first, so that Undo leaves the payment out there too when an import is taken back in between.
+        var passOn = LeftOutToPassOn().Where(c => said.Contains(c.Said)).Select(c => Set(Assign, c.To, "leftOut", c.Said)).ToList();
+        if (passOn.Count > 0)
+            CommitQuietly(passOn);
         return Commit(_assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => Set<string>(Assign, a.Key, "leftOut", null)).ToList());
     }
 
