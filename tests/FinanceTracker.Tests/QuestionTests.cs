@@ -30,6 +30,29 @@ public sealed class QuestionTests : IDisposable
 
     public void Dispose() => _workspace.Dispose();
 
+    [Theory]
+    [InlineData("How much did we spend on the car this year?", "Transport", "Transport", null)]
+    [InlineData("How much did we spend on travel?", "Travel", "Travel", null)]
+    [InlineData("How much did we spend on public transport?", "Transport", "Transport", "Public transport")]
+    [InlineData("How much did we spend on car insurance?", "Transport", "Transport", "Car insurance")]
+    public void A_category_stays_as_wide_as_the_question_has_it(string question, string answer, string category, string? kind)
+    {
+        var asked = Ask(question, Says("spent", answer))!;
+        Assert.Equal((Wanted.Spent, kind is null ? CategoryTree.SeedId("Spending", category) : CategoryTree.SeedId("Spending", category, kind)), (asked.Wanted, asked.Search.CategoryId));
+    }
+
+    [Theory]
+    [InlineData("How many euros did we spend in November?")]
+    [InlineData("How many EUR did we spend in November?")]
+    [InlineData("How much did we spend in Nov?")]
+    public void An_amount_of_money_is_no_count_and_a_short_month_no_shop(string question)
+    {
+        var asked = Ask(question, Says("spent"))!;
+        Assert.Equal((Wanted.Spent, "", CategoryTree.Spending), (asked.Wanted, asked.Search.Text ?? "", asked.Search.CategoryId));
+        Assert.Equal(new DateOnly(2026, 11, 1), asked.Search.From);
+        Assert.Equal(Wanted.Count, Ask("How many times did we eat out in November?", Says("spent", "Eating out"))!.Wanted);
+    }
+
     private static string Says(string want, string category = "", string name = "", string @event = "") =>
         $$"""{"when": "some time", "want": "{{want}}", "category": "{{category}}", "name": "{{name}}", "event": "{{@event}}"} (Note: more words)""";
 

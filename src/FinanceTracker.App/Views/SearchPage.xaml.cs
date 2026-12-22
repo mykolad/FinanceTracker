@@ -139,7 +139,8 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         if (ViewStates.Read<ViewState>(state) is { Search: { } search, AmountFrom: { } from, AmountTo: { } to } was)
         {
             QuestionBox.Text = was.Question ?? "";
-            Fill(search, (from, to), was.Wanted, was.Of);
+            // Without the model there is nothing on the page that would say what the answer is to.
+            Fill(search, (from, to), AppServices.Model.IsOn ? was.Wanted : null, was.Of);
         }
     }
 
@@ -341,7 +342,12 @@ public sealed partial class SearchPage : Page, IKeepsViewState
 
     // ------------------------------------------------------------------- a question
 
-    private void OnModelsChanged(object? sender, EventArgs e) => AskCard.Visibility = Ui.Show(AppServices.Model.IsOn);
+    private void OnModelsChanged(object? sender, EventArgs e)
+    {
+        AskCard.Visibility = Ui.Show(AppServices.Model.IsOn);
+        if (_measure is not null && !AppServices.Model.IsOn)
+            Fill(Now(), (_amountFrom.Text, _amountTo.Text));
+    }
 
     private void OnAsk(object sender, RoutedEventArgs e) => _ = AskAsync();
 
@@ -401,10 +407,10 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         }
     }
 
-    // The model takes some gigabytes. It stays for the next question while this page is open.
+    // The model takes some gigabytes. It stays for the next question while this page is open. Also when it was switched off meanwhile.
     private void GiveBackMemory()
     {
-        if (_asking is null && !AppServices.Sorting.IsRunning && AppServices.Model.IsOn)
+        if (_asking is null && !AppServices.Sorting.IsRunning)
             _ = UnloadAsync();
 
         static async Task UnloadAsync()

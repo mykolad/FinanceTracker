@@ -128,10 +128,11 @@ public static partial class QuestionPrompt
             if (name == "" && RowSearch.Words(Punctuation().Replace(SpokenPeriod.Without(question, now), " ")).All(w => PlainWords.Contains(w)))
                 (categoryId, isUnclear) = (null, false);
             // It named one kind of a category where the question has all of it, or missed one that is there word for word.
-            if (categoryId is not null && !Shares(tree.Find(categoryId)!.Name) && tree.Find(tree.Find(categoryId)!.ParentId) is { } parent && Shares(parent.Name) && tree.SectionOf(parent.Id) is not null)
+            if (categoryId is not null && !Shares(tree.Find(categoryId)!.Name) && tree.Find(tree.Find(categoryId)!.ParentId) is { } parent && Shares(parent.Name) && !CategoryTree.IsSection(parent.Id))
                 categoryId = parent.Id;
-            // Or all of it where the question names one kind.
-            else if (categoryId is not null && tree.Children(categoryId).Select(l => (l.Id, Words: RowSearch.Words(Punctuation().Replace(l.Name, " ")).Count(Has))).Where(l => l.Words > 0).ToList() is { Count: > 0 } named
+            // Or all of it where the question names one kind, by more than what they all have in the name: "travel" isn't "Other travel".
+            else if (categoryId is not null && RowSearch.Words(Punctuation().Replace(tree.Find(categoryId)!.Name, " ")) is var ofAll
+                && tree.Children(categoryId).Select(l => (l.Id, Words: RowSearch.Words(Punctuation().Replace(l.Name, " ")).Except(ofAll).Count(Has))).Where(l => l.Words > 0).ToList() is { Count: > 0 } named
                 && named.Where(l => l.Words == named.Max(n => n.Words)).ToList() is [var kind])
                 categoryId = kind.Id;
             if (meant == Wanted.Received && categoryId is not null && tree.SectionOf(categoryId) != CategoryTree.Income)
@@ -177,8 +178,8 @@ public static partial class QuestionPrompt
 
     /// <summary>Words that ask for an amount without saying what of.</summary>
     private static readonly HashSet<string> PlainWords = [.. """
-        a all altogether an and any are at average be been big biggest bill bills buy by can common cost costs did do does earn earned end everything expense expenses expensive for from get got have how i in income
-        is it joint jointly just largest left lot me money month monthly most much my normally of often on one our out over own paid pay payment payments per private privately purchase purchases remain
+        a all altogether an and any are at average be been big biggest bill bills buy by can common cost costs did do does earn earned end everything expense expenses expensive for from eur euro euros get got have how i in income
+        is it joint jointly just largest left lot many me money month monthly most much my normally of often on one our out over own paid pay payment payments per private privately purchase purchases remain
         remained shared show so far spend spending spent summary tell the there three time times to together top total typical typically us usual usually was we were what which with year
         """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)];
 
@@ -192,7 +193,8 @@ public static partial class QuestionPrompt
 
     [GeneratedRegex(@"\b(?:will|won't|next|should|can i|can we|could i|could we|afford|better|balance|do (?:i|we) have|compared?|versus|vs|than|(?:more|less) .* or)\b", RegexOptions.IgnoreCase)]
     private static partial Regex IsOther();
-    [GeneratedRegex(@"\bhow (?:many|often)\b", RegexOptions.IgnoreCase)]
+    // "How many euros" is an amount.
+    [GeneratedRegex(@"\bhow (?:often|many(?!\s+(?:euros?|eur|dollars?|usd|pounds?|gbp|kron[aeo]r?|crowns?|sek|nok|dkk|zlot\w*|pln|francs?|chf|cents?)\b))\b", RegexOptions.IgnoreCase)]
     private static partial Regex IsCount();
     [GeneratedRegex(@"\b(?:average|usual|usually|typical|typically|normally|per month|a month|each month|every month|monthly)\b", RegexOptions.IgnoreCase)]
     private static partial Regex IsAverage();
@@ -206,7 +208,7 @@ public static partial class QuestionPrompt
     private static partial Regex IsPrivate();
     [GeneratedRegex(@"(?<=[\p{Ll}\p{N},] )\p{Lu}[\p{L}\p{N}&]+(?: \p{Lu}[\p{L}\p{N}&]*)*")]
     private static partial Regex ProperNames();
-    [GeneratedRegex(@"^(?:January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Q[1-4]|Christmas|Easter|TV|ATM)", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(?:January|February|March|April|May|June|July|August|September|October|November|December|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday|Q[1-4]|Christmas|Easter|TV|ATM|(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|EUR|USD|GBP|SEK|NOK|DKK|PLN|CHF)$)", RegexOptions.IgnoreCase)]
     private static partial Regex NotAName();
     [GeneratedRegex(@"\b(?:all|any|everything|general|total|spending|none)\b", RegexOptions.IgnoreCase)]
     private static partial Regex IsEverything();
