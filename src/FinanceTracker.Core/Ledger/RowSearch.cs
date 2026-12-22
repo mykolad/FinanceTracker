@@ -72,7 +72,8 @@ public sealed record RowSearch
             var parts = isOfParts ? row.Parts.Where(IsPart).ToList() : [];
             if (isOfParts && parts.Count == 0)
                 continue;
-            var amount = isOfParts && row.IsSplit ? parts.Sum(p => p.Whole) : row.Tx.Amount;
+            // Among rows that count in the totals, an amount in another currency is what it was converted into.
+            var amount = isOfParts && (row.IsSplit || row.Converted is not null) ? parts.Sum(p => p.Whole) : row.Tx.Amount;
             if (!IsAmount(row.Tx.Amount) && !(row.IsSplit && (isOfParts ? parts : row.Parts).Any(p => IsAmount(p.Whole))))
                 continue;
             if (words.Length > 0 && !HasWords(workspace, row, words))
@@ -129,13 +130,16 @@ public sealed record RowSearch
 }
 
 /// <param name="Amount">What of the row fits: all of it, or the lines of a split one that do.</param>
-public sealed record SearchHit(LedgerRow Row, decimal Amount);
+public sealed record SearchHit(LedgerRow Row, decimal Amount)
+{
+    public string Currency => Row.Currency;
+}
 
 /// <param name="Hits">Newest first.</param>
 public sealed record SearchResult(IReadOnlyList<SearchHit> Hits)
 {
     /// <summary>What went out and came in, for each currency, the one with most rows first.</summary>
-    public IReadOnlyList<(string Currency, decimal Out, decimal In)> Totals { get; } = Hits.GroupBy(h => h.Row.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+    public IReadOnlyList<(string Currency, decimal Out, decimal In)> Totals { get; } = Hits.GroupBy(h => h.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
         .Select(g => (g.Key, g.Where(h => h.Amount < 0).Sum(h => h.Amount), g.Where(h => h.Amount > 0).Sum(h => h.Amount))).ToList();
 
     /// <summary>Between the user's own accounts, so neither spent nor earned although the totals have them.</summary>

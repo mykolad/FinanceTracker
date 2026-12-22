@@ -91,14 +91,14 @@ public sealed record Answer(Wanted Wanted, string Currency, decimal Amount, deci
             // As Summary has it, with the user's own share, or it would be nobody's.
             var sums = months.Select(m => MonthSummary.For(workspace, m, mine: true)).ToList();
             // The same parts that are in those sums, so that the rows add up to the answer.
-            var counted = workspace.RowsAs(mine: true).Where(r => r.Tx.Currency == currency && months.Contains(r.Month))
+            var counted = workspace.RowsAs(mine: true).Where(r => r.Currency == currency && months.Contains(r.Month))
                 .Select(r => (Row: r, Parts: r.Parts.Where(p => p.SectionId is CategoryTree.Income or CategoryTree.Spending or CategoryTree.Investments).ToList())).Where(r => r.Parts.Count > 0)
                 .Select(r => new SearchHit(r.Row, r.Parts.Sum(p => p.Amount))).OrderByDescending(h => h.Row.Tx.Date).ToList();
             return new Answer(measure, currency, sums.Sum(s => s.Net), 0, counted, months.Count, sums.Sum(s => s.OtherCurrency.Count), sums.Sum(s => s.Uncategorized.Count),
                 sums.Sum(s => s.Income), -sums.Sum(s => s.Spending), sums.Sum(s => s.Invested));
         }
         var found = Find(search).Hits;
-        var hits = found.Where(h => h.Row.Tx.Currency == currency).ToList();
+        var hits = found.Where(h => h.Currency == currency).ToList();
         // The category says so where there is one, also one that was chosen afterwards.
         var of = search.CategoryId is { } id && workspace.Tree.Find(id) is not null
             ? workspace.Tree.SectionOf(id) switch { CategoryTree.Income => Wanted.Received, CategoryTree.Investments => Wanted.Invested, _ => Wanted.Spent } : question.Of;
@@ -110,6 +110,6 @@ public sealed record Answer(Wanted Wanted, string Currency, decimal Amount, deci
         var shown = measure is Wanted.Count or Wanted.Largest || isByName ? forward : hits;
         return new Answer(measure, currency, isByName || measure is Wanted.Count or Wanted.Largest ? Sum(forward) : Sum(forward) - Sum(back), isByName ? Sum(back) : 0,
             measure == Wanted.Largest ? shown.OrderByDescending(h => Math.Abs(h.Amount)).ToList() : shown, months.Count, found.Count - hits.Count,
-            search.CategoryId is null or RowSearch.None ? 0 : Find(search with { CategoryId = RowSearch.None }).Hits.Count(h => (isIn ? h.Amount > 0 : h.Amount < 0) && h.Row.Tx.Currency == currency)) { Of = of };
+            search.CategoryId is null or RowSearch.None ? 0 : Find(search with { CategoryId = RowSearch.None }).Hits.Count(h => (isIn ? h.Amount > 0 : h.Amount < 0) && h.Currency == currency)) { Of = of };
     }
 }
