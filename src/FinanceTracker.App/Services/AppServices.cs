@@ -20,9 +20,18 @@ internal static class AppServices
 
     // Opened on first use, not with this class: a second launch reads DataFolder to find the running
     // app, and must not touch its database.
+    private static readonly Lazy<DataFile> OpenDataFile = new(() => new DataFile(DataFolder)
+    {
+        Protect = key => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser),
+        Unprotect = key => ProtectedData.Unprotect(key, null, DataProtectionScope.CurrentUser),
+    });
+
+    /// <summary>The database, which can be encrypted. The workspace opens only once <see cref="DataFile.IsOpen"/>.</summary>
+    public static DataFile DataFile => OpenDataFile.Value;
+
     private static readonly Lazy<Workspace> OpenWorkspace = new(() =>
     {
-        var workspace = new Workspace(new StateStore(Path.Combine(DataFolder, "data.db")));
+        var workspace = new Workspace(DataFile.Open());
         // Windows encrypts the key to the sync folder for this account on this PC. A copy of the database elsewhere can't open the folder.
         workspace.Sync.Protect = key => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
         workspace.Sync.Unprotect = key => ProtectedData.Unprotect(key, null, DataProtectionScope.CurrentUser);

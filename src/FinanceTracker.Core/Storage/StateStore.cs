@@ -25,7 +25,7 @@ public sealed class StateStore : IDisposable
     /// <summary>Older than any edit, so what the app ships with never replaces what a user did.</summary>
     public const string SeedStamp = "000000000000000-00000-seed";
 
-    private readonly SqliteConnection _connection;
+    private SqliteConnection _connection;
     private readonly Dictionary<Entry, (string? Value, string Stamp)> _state = [];
     private readonly Dictionary<(string Kind, string Id), HashSet<string>> _fields = [];
     private readonly Func<DateTimeOffset> _now;
@@ -38,24 +38,13 @@ public sealed class StateStore : IDisposable
     // edits with the same stamp would each be kept where they were made.
     private readonly string _writer;
 
-    public StateStore(string path, Func<DateTimeOffset>? now = null)
+    /// <param name="key">For an encrypted database (<see cref="DataFile"/>).</param>
+    public StateStore(string path, Func<DateTimeOffset>? now = null, byte[]? key = null)
     {
         _now = now ?? (() => DateTimeOffset.UtcNow);
         if (path != ":memory:")
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
-        _connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
-        _connection.Open();
-        Execute("""
-            PRAGMA journal_mode = WAL;
-            CREATE TABLE IF NOT EXISTS state (
-                kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT, stamp TEXT NOT NULL,
-                PRIMARY KEY (kind, id, field)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS outbox (
-                number INTEGER PRIMARY KEY AUTOINCREMENT,
-                kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT, stamp TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS applied_files (name TEXT PRIMARY KEY) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
-            """);
+        _connection = Connect(path, key);
 
         using (var command = Command("SELECT kind, id, field, value, stamp FROM state"))
         using (var reader = command.ExecuteReader())
@@ -68,6 +57,94 @@ public sealed class StateStore : IDisposable
         DeviceId = GetMeta("device") ?? Guid.NewGuid().ToString("N")[..8];
         SetMeta("device", DeviceId);
         _writer = $"{DeviceId}-{Guid.NewGuid().ToString("N")[..8]}";
+    }
+
+    private static SqliteConnection Connect(string path, byte[]? key)
+    {
+        // A key makes SQLite encrypt every page, those in the -wal file too. What it needs room for meanwhile stays in memory, as temporary files aren't encrypted.
+        var options = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false };
+        if (key is not null)
+            options.Password = Convert.ToHexString(key);
+        var connection = new SqliteConnection(options.ToString());
+        try
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = Tables;
+            command.ExecuteNonQuery();
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
+    private const string Tables = """
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = FULL;
+            PRAGMA temp_store = MEMORY;
+            CREATE TABLE IF NOT EXISTS state (
+                kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT, stamp TEXT NOT NULL,
+                PRIMARY KEY (kind, id, field)) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS outbox (
+                number INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL, id TEXT NOT NULL, field TEXT NOT NULL, value TEXT, stamp TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS applied_files (name TEXT PRIMARY KEY) WITHOUT ROWID;
+            CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+            """;
+
+    /// <summary>Goes on in another file, with or without a key, that gets everything first. When any of it fails, all stays as it was.</summary>
+    /// <param name="commit">Says that the new file counts from now on. It is complete and on the disk by then.</param>
+    internal void MoveTo(string path, byte[]? key, Action commit)
+    {
+        SqliteConnection? next = null;
+        try
+        {
+            next = Connect(path, key);
+            using (var transaction = next.BeginTransaction())
+            {
+                foreach (var table in (string[])["state", "outbox", "applied_files", "meta"])
+                    Copy(table, next, transaction);
+                transaction.Commit();
+            }
+            using (var check = next.CreateCommand())
+            {
+                check.CommandText = "PRAGMA wal_checkpoint(TRUNCATE)";
+                check.ExecuteNonQuery();
+                check.CommandText = "PRAGMA integrity_check";
+                if (check.ExecuteScalar() as string != "ok")
+                    throw new IOException("The new database isn't right.");
+            }
+            commit();
+        }
+        catch
+        {
+            next?.Dispose();
+            foreach (var end in (string[])["-wal", "-shm", ""])
+                File.Delete(path + end);
+            throw;
+        }
+        _connection.Dispose();
+        _connection = next;
+    }
+
+    private void Copy(string table, SqliteConnection to, SqliteTransaction transaction)
+    {
+        using var from = Command($"SELECT * FROM {table}");
+        using var reader = from.ExecuteReader();
+        using var insert = to.CreateCommand();
+        insert.Transaction = transaction;
+        insert.CommandText = $"INSERT INTO {table} VALUES ({string.Join(", ", Enumerable.Range(0, reader.FieldCount).Select(i => $"${i}"))})";
+        for (var i = 0; i < reader.FieldCount; i++)
+            insert.Parameters.AddWithValue($"${i}", DBNull.Value);
+        while (reader.Read())
+        {
+            for (var i = 0; i < reader.FieldCount; i++)
+                insert.Parameters[i].Value = reader.GetValue(i);
+            insert.ExecuteNonQuery();
+        }
     }
 
     /// <summary>Settings of this PC only, such as the sync folder's path. Never synced.</summary>

@@ -161,7 +161,17 @@ who has the key. Without that the user is asked. What was seen in the folder sti
 (`syncAhead`), and a file that isn't there in full is never taken for an old one. Data goes
 to a folder with no note about encryption only after the user was asked (`SyncFolder.IsHeld`). Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
-for the account. The database itself isn't encrypted. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
+for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
+
+**The database on the PC can be encrypted too** (`DataFile`, SQLite3 Multiple Ciphers). While the note `data.key` is there, the database
+it names (`data-*.db`) is the data; without it, `data.db` is. Whichever way it is switched, the new database is written in full first and
+the note changes in one step, so a stop halfway leaves one that counts, and `Open` removes the other. An encrypted database without its note is an
+error, never an empty start. The key is random and the passphrase only opens it, so a new passphrase rewrites the note alone. Windows keeps the key too,
+unless the app is to ask at every start (`Kept` is null then). There is one passphrase for the data and the sync folder: whichever is entered
+for the folder opens the data from then on (`DataEncryptionDialogs.FollowAsync`). The note says which of the
+folder's keys that was for (`SyncKey`), as the two can still come apart. `data.switch` is there only while the database is switched: without it, a readable
+database next to an encrypted one is an old copy that couldn't be removed, and never the data. Nothing of the user's may be written to the app's folder outside the database, or it would be
+readable there. Use `Microsoft.Data.Sqlite.Core` only: the full package brings a SQLite without encryption.
 
 **Changing the passphrase or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`). Somebody who forgot it
 chooses another, empty folder: all of the PC's data goes there, so nothing is lost while one PC still has it.
@@ -178,7 +188,8 @@ unnoticed.
 
 **The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
 past choice covers the row, and the other side is the whole name and nothing else, in any order. A relative, a company with the
-name in it or a first name alone never counts. Setup asks for the name, and Import does while there is none.
+name in it or a first name alone never counts. Setup asks for the name, and Import does while there is none. Banks can write it
+differently, so there can be several (`Workspace.OwnNames`), each a setting of its own.
 
 **Money back from a shop goes into the shop's spending category**, not Income
 (`CompiledRule.MatchesRefund`). Only where no rule matches the incoming row itself,
@@ -284,6 +295,14 @@ with two files.
 uses the same words (`RowSearch.HasWords`). What is asked of a category, a tag and an event has to be true of the same line
 of a split payment, and only the lines that fit are added up. A saved search is a setting (`Workspace.SavedSearches`). One with a
 condition this version doesn't know finds nothing, as without it it would find too much.
+
+**A question's answer is worked out from the transactions, never said by the model** (`LedgerQuestion`, `Answer`). The model only names
+a category, a shop or an event (`QuestionPrompt`); the time (`SpokenPeriod`), counts, averages, Shared or Private and what can't be
+answered are read by the code, which also drops what the model names and the question doesn't. The model sees the question and the names of categories
+and events, and no payments. The page always says how the question was understood and fills in the search form with it, so the
+user can put it right: on 40 questions it wasn't tuned on, over a real year, Phi-3.5-mini with these checks got 31 right (23 with the checks alone), and
+most of the others came out as another category. The other models weren't measured for questions. Measure on new questions again
+before changing the prompt or the checks, as those used for tuning come out better (38 of 40).
 
 **What the user invests outside the imported accounts is what they typed in** (`Workspace.InvestedOutside`, an amount a month
 from a month on). It counts only in the Investing card and toward the goal (`InvestingProgress`), never in Income, Invested, Net,

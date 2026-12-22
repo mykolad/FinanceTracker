@@ -452,6 +452,22 @@ internal sealed class ModelService : ITransactionClassifier
             _gate.Release();
         }
     }
+
+    /// <summary>What the chosen model makes of a question about the user's numbers. It sees the names of categories and events, and no payments.</summary>
+    public async Task<string?> ReadQuestionAsync(string question, CategoryTree tree, IReadOnlyList<LedgerEvent> events, CancellationToken cancellation)
+    {
+        await _gate.WaitAsync(cancellation);
+        try
+        {
+            var (system, user) = (QuestionPrompt.System(tree, events), QuestionPrompt.User(question));
+            return await _retry.AskAsync(async () => await (await LoadNowAsync(cancellation)).AskAsync(system, user, AnswerTime, cancellation),
+                stop => Problems.Log.Note($"AI model gave no answer: {(stop.IsHang ? "it hung" : "its process ended")}"));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
 }
 
 /// <summary>Which rows are left for a suggestion.</summary>
