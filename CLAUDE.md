@@ -10,8 +10,9 @@ report the user edits by hand afterwards.
 
 Runs fully offline. The only network access is the first NuGet restore. Keep it
 that way — no bank APIs, no telemetry, no cloud services. The Windows app adds
-two exceptions, both started by the user: the one-time AI model download and the
-Microsoft Store purchase.
+three exceptions, all started by the user: the one-time AI model download, the
+download of the European Central Bank's exchange rates and the Microsoft Store
+purchase.
 
 Two front ends share `src/FinanceTracker.Core`: the console app
 (`src/FinanceTracker`), which everything below describes unless it says
@@ -309,7 +310,18 @@ spending when another one got money back, so the two ends of a link can differ i
 rule. Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.
 
-**The app's month summary leaves Uncategorized rows and other currencies out** and
+**Other currencies are converted for the totals only** (`Workspace.CountedRows`, `RowsAs`). `Rows` and `Tx` stay what the bank
+says, and so does everything that shows or edits a payment, search, regular payments, who owes whom and the export of shared
+spending. A total has to take its rows from one of the first two and filter on `Currency` of the row or part, never `Tx.Currency`: with `Rows` it
+silently leaves the converted ones out. The bank's own value wins (`Transaction.BankValue`, Revolut's euros), then the
+European Central Bank's rate of the payment's day, or on a weekend or holiday the last one before it. An older file gives a later day none
+(`EcbRates.Find`), so a day's rate is the same from every file and two PCs can't disagree. Only the rates that are needed are stored, by the day of the payment
+(`Workspace.UseRates`), so a payment without one is left out and asked about, and never counted at an old rate. They
+sync, so every PC counts the same. Transfers aren't converted, nor a split's line that is one (`LedgerPart.Currency`): two sides at two rates wouldn't cancel out. The
+report has converted amounts, with `Original amount` and `Original currency` as its last columns only when there are any. A payment without a rate has the amount 0 there.
+The download happens only when the user presses Download in `RatesDialog`, never by itself.
+
+**The app's month summary leaves Uncategorized rows and currencies without a rate out** and
 says so on screen. The Excel report counts Uncategorized as Spending, so the two
 differ while rows are still uncategorized.
 
@@ -426,7 +438,8 @@ Where a bank's formats don't agree on that, `RepeatedStatement` stops the second
 it would count everything twice.
 
 **Revolut** — a *report*, not a table: summary blocks, then one transaction table
-per account/pocket, then fund/investment sections. `RevolutCsvParser` is a state
+per account/pocket, then fund/investment sections. An account in another currency says what each amount is in euros: in brackets after it,
+or in a `Money in/out` column of its own before it. `RevolutCsvParser` is a state
 machine that only imports the `Current Accounts Transaction Statements` section.
 
 **Revolut, single account** — a flat table (`RevolutAccountCsvParser`). It holds the

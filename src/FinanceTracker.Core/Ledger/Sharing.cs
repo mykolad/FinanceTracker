@@ -165,7 +165,7 @@ public sealed record SharingChange(int Payments, decimal Before, decimal After, 
     public static SharingChange Of(Storage.Workspace workspace, SharedKind kind, IEnumerable<RatioStep> steps)
     {
         var after = kind with { Steps = Sharing.InOrder(steps) };
-        var all = workspace.Rows.Where(r => r.Tx.Currency == workspace.BaseCurrency).SelectMany(r => r.Parts)
+        var all = workspace.CountedRows.Where(r => r.Currency == workspace.BaseCurrency).SelectMany(r => r.Parts)
             .Where(p => p.KindId == kind.Id && kind.On(p.Row.Tx.Date).Mine != after.On(p.Row.Tx.Date).Mine).ToList();
         var changed = all.Where(p => !workspace.Sharing.IsJoint(p.Row.Tx)).ToList();
         decimal Other(SharedKind at) => -changed.Sum(p => p.Amount - at.On(p.Row.Tx.Date).Mine.ShareOf(p.Amount));

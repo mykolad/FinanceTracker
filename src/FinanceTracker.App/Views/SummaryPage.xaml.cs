@@ -107,7 +107,7 @@ public sealed class KpiEvent
 }
 
 /// <summary>A line under "Sanity checks": a tick, or a warning with the rows behind it.</summary>
-public sealed class SanityCheck(string text, bool isGood, IReadOnlyList<string>? rowIds = null)
+public sealed class SanityCheck(string text, bool isGood, IReadOnlyList<string>? rowIds = null, (string Text, Action Do)? action = null)
 {
     public string Text => text;
     public Visibility IsGood => Ui.Show(isGood);
@@ -115,6 +115,11 @@ public sealed class SanityCheck(string text, bool isGood, IReadOnlyList<string>?
     public Visibility HasLink => Ui.Show(rowIds is { Count: > 0 });
     public string LinkText => rowIds?.Count == 1 ? "Show row" : "Show rows";
     public void Open() => App.MainWindow.Go("review", new ReviewRequest(rowIds!, text));
+
+    /// <summary>Something that settles it, under the text.</summary>
+    public Visibility HasAction => Ui.Show(action is not null);
+    public string ActionText => action?.Text ?? "";
+    public void Act() => action!.Value.Do();
 }
 
 /// <summary>A category, a subcategory or a transaction in the spending table.</summary>
@@ -151,7 +156,7 @@ public sealed class SummaryLine
         PrivateWidth = Star(own);
         UntaggedWidth = Star(untagged);
         RestWidth = Star(Math.Max(0, (double)widest - shared - own - untagged));
-        Spoken = $"{line.Name}, {Total}, {(isOpen ? "expanded" : "collapsed")}";
+        Spoken = $"{line.Name}, {Total}{(NameNote == "" ? "" : ", " + NameNote)}, {(isOpen ? "expanded" : "collapsed")}";
         HasBar = HasArrow = Visibility.Visible;
     }
 
@@ -162,6 +167,8 @@ public sealed class SummaryLine
         Date = Ui.ShortDate(part.Row.Tx.Date);
         if (part.Row.Added is not null)
             NameNote = $"{SharingText.Partner} paid · added by you";
+        else if (part.Converted is not null)
+            NameNote = $"{EventText.Amount(part.Original, part.Row.Tx.Currency)}, converted";
         HasDate = Visibility.Visible;
         var amount = Money.Spent(-part.Amount);
         if (part.Amount > 0)
@@ -171,7 +178,7 @@ public sealed class SummaryLine
         Total = amount;
         NameSpan = 2;
         TotalStyle = Ui.Style(part.Amount > 0 ? "RefundFigureStyle" : "MutedFigureStyle");
-        Spoken = $"{Name}, {Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}";
+        Spoken = $"{Name}, {Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}{(NameNote == "" ? "" : ", " + NameNote)}";
     }
 
     internal SummaryLine(string text, Action click)
@@ -497,10 +504,20 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Sentences.Show(MonthSentences.For(Data, month, _tag, _leaveOut, mine), month);
         ShowView();
 
+        ConvertedNote.Visibility = Ui.Show(s.Converted.Count > 0);
+        ConvertedNote.Text = $"Of these totals, {Ui.Transactions(s.Converted.Count)} {(s.Converted.Count == 1 ? "is" : "are")} converted to {s.Currency}{ConvertedAt(s.Converted)}.";
+
         NotIncluded.Visibility = Ui.Show(s.Uncategorized.Count > 0);
         NotIncludedText.Text = $"Not included: {s.Uncategorized.Count:N0} Uncategorized {(s.Uncategorized.Count == 1 ? "row" : "rows")}, {Money.Base(s.UncategorizedAmount)} ·";
         ReviewLink.Content = s.Uncategorized.Count == 1 ? "Review it" : "Review them";
     }
+
+    private static string ConvertedAt(IReadOnlyList<LedgerRow> rows) => (rows.Any(r => r.Converted!.Published is null), rows.Any(r => r.Converted!.Published is not null)) switch
+    {
+        (true, false) => " at the bank's own rate",
+        (false, _) => " at the European Central Bank's rate of the day",
+        _ => ", at the bank's own rate or the European Central Bank's of the day",
+    };
 
     /// <summary>The badge of the spending card, and what the figure is made of.</summary>
     private (string Badge, string Detail) Counted(MonthSummary s, decimal spending)
@@ -655,7 +672,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         yield return s.LostCategory.Count == 0 ? new SanityCheck("All rows in a section", true)
             : new SanityCheck($"{Ui.Rows(s.LostCategory.Count)} in a deleted category", false, Ids(s.LostCategory));
         yield return s.OtherCurrency.Count == 0 ? new SanityCheck($"All amounts in {s.Currency}", true)
-            : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency));
+            : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency), ("Get exchange rates…", () => _ = RatesDialog.ShowAsync()));
         if (s.OneSidedTransfers.Count > 0)
             yield return new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 one-sided transfer" : $"{s.OneSidedTransfers.Count:N0} one-sided transfers", false, Ids(s.OneSidedTransfers));
         if (s.UntaggedSpending.Count > 0 && Data.SharesCosts)
@@ -721,7 +738,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     }
 
 #if DEBUG
-    public Task DebugStepAsync(string step)
+    public async Task DebugStepAsync(string step)
     {
         if (step == "open" && _summary is { SpendingByCategory.Children: [var first, ..] })
         {
@@ -756,6 +773,12 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         }
         else if (step.StartsWith("outside ", StringComparison.Ordinal))
             Data.SetInvestedOutside(decimal.Parse(step[8..], System.Globalization.CultureInfo.InvariantCulture), null);
+        else if (step == "rates")
+            _ = RatesDialog.ShowAsync();
+        else if (step == "getrates")
+            Data.UseRates(await RatesDialog.DownloadAsync(default));
+        else if (step.StartsWith("rates ", StringComparison.Ordinal))
+            Data.UseRates(EcbRates.Read(step[6..]));
         else if (step == "askgoal")
             _ = InvestingGoals.AskAsync();
         else if (step == "askoutside")
@@ -768,6 +791,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             _ = ExportDialog.RunSharedAsync(AppServices.Month);
         else if (step.StartsWith("writeshared ", StringComparison.Ordinal))
             _ = ExportDialog.WriteSharedAsync(FinanceTracker.Excel.SharedExport.For(Data, new(2026, 1, 1), new(2026, 12, 31)), step[12..]);
+        else if (step.StartsWith("write ", StringComparison.Ordinal))
+            FinanceTracker.Excel.MonthExport.Write(step[6..], Data.RowsAs(CountChoice.IsMine), Data.Tree, AppServices.Month, Data.Events, Data.Sharing, CountChoice.IsMine, Data.BaseCurrency);
         else if (step == "export")
         {
             _ = ExportDialog.RunAsync(AppServices.Month);
@@ -776,7 +801,6 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         {
             Data.RecordFirstExport(YearMonth.Parse(step[5..]));
         }
-        return Task.CompletedTask;
     }
 #endif
 }
