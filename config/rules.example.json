@@ -46,9 +46,9 @@
       "subcategory": "Pension"
     },
     {
-      "$comment": "Only as the whole description: a payment to somebody else can mention an investment account.",
+      "$comment": "Only as the whole text, with nobody else named: a payment to somebody can mention an investment account.",
       "name": "Investment account top-up",
-      "conditions": [ { "field": "description", "op": "is", "values": [ "To investment account", "From investment account" ] } ],
+      "conditions": [ { "field": "description", "op": "is", "values": [ "To investment account", "From investment account" ] }, { "field": "counterparty", "op": "is", "values": [ "To investment account", "From investment account" ] } ],
       "category": "Investments",
       "subcategory": "Securities"
     },

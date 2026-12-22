@@ -144,7 +144,7 @@ public sealed partial class Workspace : IDisposable
     public RepeatPayments Repeats => _repeats ??= new RepeatPayments(this);
 
     public StatementCoverage Coverage => _coverage ??= new StatementCoverage(Imported,
-        _imports.Values.SelectMany(i => (i.Until ?? []).Select(u => (i.Bank, Account: u.Key, u.Value))).GroupBy(u => (u.Bank, u.Account)).ToDictionary(g => g.Key, g => g.Max(u => u.Value)));
+        _imports.Values.SelectMany(i => (i.Until ?? []).Select(u => (i.Bank, Account: u.Key, u.Value))).GroupBy(u => (u.Bank, u.Account)).ToDictionary(g => g.Key, g => g.Max(u => u.Value)), DateOnly.FromDateTime(DateTime.Now));
 
     /// <summary>What comes in again and again, such as a salary.</summary>
     public RepeatPayments RepeatIncome => _repeatIncome ??= new RepeatPayments(this, isIncome: true);

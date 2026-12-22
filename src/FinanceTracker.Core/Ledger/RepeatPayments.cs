@@ -220,7 +220,7 @@ public sealed class RepeatPayments
         // What was left out says how far a statement goes, too. But cash the user didn't type in doesn't mean that it wasn't paid.
         var imported = workspace.Imported;
         _months = imported.Where(t => !t.IsByHand).Select(t => (Account(t), YearMonth.Of(t.Date))).ToHashSet();
-        _known = imported.GroupBy(Account).ToDictionary(g => g.Key, g => (g.Min(t => t.Date), g.Max(t => t.Date)));
+        _known = imported.GroupBy(Account).ToDictionary(g => g.Key, g => (g.Min(t => t.Date), g.Max(t => workspace.Coverage.EndOf(t) is { } end && end > t.Date ? end : t.Date)));
         _end = workspace.Coverage.End;
         // What is moved between the user's accounts, or put aside, isn't a cost.
         // One that names nobody is on its own, and only here when the user said something about it.

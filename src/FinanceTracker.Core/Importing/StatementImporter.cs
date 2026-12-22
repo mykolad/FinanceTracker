@@ -235,6 +235,9 @@ public sealed class StatementImporter(Workspace workspace)
         if (file.Rows.Count == 0 && unread.Count == 0)
             return;
         file.HasCardGaps = unread.Count > 0;
+        // What is missing or couldn't be read may be of any day, so then the statement doesn't have everything up to its end.
+        var failed = file.Result.FailedChecks.Select(c => c.Account).ToHashSet();
+        var until = file.Result.Problems.Count > 0 ? [] : file.Result.Until.Where(u => !failed.Contains(u.Key)).ToDictionary();
         var record = new ImportRecord(
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
@@ -243,7 +246,7 @@ public sealed class StatementImporter(Workspace workspace)
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList())
         {
             Unread = unread.Count > 0 ? unread : null,
-            Until = file.Result.Until.Count > 0 ? new(file.Result.Until) : null,
+            Until = until.Count > 0 ? until : null,
         };
         // The balance is what tells a row from others. When this file's own balances add up, one worked out since
         // the row first came in is added to it, and one that was wrong is replaced.

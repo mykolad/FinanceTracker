@@ -209,6 +209,19 @@ public sealed class LhvTests : IDisposable
     }
 
     [Fact]
+    public void A_statement_that_does_not_add_up_says_nothing_of_how_far_it_goes()
+    {
+        var file = Import(Write("wrong.xml", File.ReadAllText(Xml02).Replace("1305.45", "1300.45")));
+        Assert.NotEqual(ImportStatus.Imported, file.Status);
+        new StatementImporter(_workspace).ImportAnyway(file);
+        Assert.Equal((5, new DateOnly(2026, 1, 9)), (_workspace.Rows.Count, _workspace.Coverage.End));
+        // The same period from one that does counts.
+        Import(Xml02);
+        Assert.Equal(new DateOnly(2026, 1, 31), _workspace.Coverage.End);
+        Assert.Equal(new DateOnly(2026, 1, 31), _workspace.Coverage.EndOf(_workspace.Transactions.First()));
+    }
+
+    [Fact]
     public void The_XML_says_how_far_it_goes()
     {
         Assert.All([Xml02, Xml08], file => Assert.Equal([new DateOnly(2026, 1, 31)], new Camt053Parser().Read(file).Until.Values));

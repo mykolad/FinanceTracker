@@ -52,9 +52,10 @@ public static class LedgerBuilder
         FileInvestmentAccount(rows, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
         FileOwnName(rows, input);
         PairTransfers(rows, own, topUps);
+        var currency = CurrencyOwed(rows, input.Sharing);
         foreach (var row in rows.Where(r => r.IsOneSided))
             row.IsOtherSideElsewhere = IsWithinRevolut(row.Tx)
-                || (input.Sharing.IsLikelyPartner(row.Tx) && input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack != false);
+                || (input.Sharing.IsLikelyPartner(row.Tx) && (input.Sharing.IsWithPayee(row.Tx) || row.Tx.Currency == currency) && input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack != false);
         FindLikelyTransfers(rows, input, own);
         FindCardsCountedTwice(rows);
         return rows;
@@ -71,7 +72,7 @@ public static class LedgerBuilder
         if (!sharing.HasRatio)
             return;
         // Only the main currency and the user's own accounts are in the balance. Anything else would leave the income without being counted anywhere.
-        var currency = sharing.Start?.Currency ?? rows.GroupBy(r => r.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
+        var currency = CurrencyOwed(rows, sharing);
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -80,6 +81,9 @@ public static class LedgerBuilder
                 rows[i] = row.AsPayingBack();
         }
     }
+
+    private static string? CurrencyOwed(List<LedgerRow> rows, Sharing sharing) =>
+        sharing.Start?.Currency ?? rows.GroupBy(r => r.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
 
     private static readonly Dictionary<string, Assignment> NoAssignments = [];
 
@@ -251,9 +255,9 @@ public static class LedgerBuilder
         return row;
     }
 
-    // The model's guess gives way to a plain word in the name. What the user's own rows say doesn't.
+    // The model's guess gives way to a plain word in the name. What the user's own rows say doesn't, nor what was approved.
     private static Suggestion? Suggested(Transaction tx, Assignment assignment, CategoryTree tree) =>
-        assignment.Suggestion is { } stored && !ModelPrompt.IsGuess(stored) ? stored : PlainWords.Suggest(tx, tree) ?? assignment.Suggestion;
+        assignment.Suggestion is { } stored && (assignment.Reviewed || !ModelPrompt.IsGuess(stored)) ? stored : PlainWords.Suggest(tx, tree) ?? assignment.Suggestion;
 
     // A kind that was deleted can have made its payments private, and then the row says so too.
     private static void Fill(LedgerRow row, LedgerInput input)
@@ -381,7 +385,9 @@ public static class LedgerBuilder
         {
             if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
                 && !(row.IsReviewed && row.CategoryId is not null) && row.PastChoices.All(c => c.CategoryId == CategoryTree.Securities)
-                && row.Tx.Description.Trim().ToLowerInvariant() is "to investment account" or "from investment account")
+                && row.Tx.Description.Trim().ToLowerInvariant() is "to investment account" or "from investment account"
+                // To somebody who is named, it is a payment whatever the text says.
+                && (row.Tx.Counterparty.Trim() == "" || row.Tx.Counterparty.Trim().Equals(row.Tx.Description.Trim(), StringComparison.OrdinalIgnoreCase)))
                 rows[i] = asInvesting(row.Tx);
         }
     }

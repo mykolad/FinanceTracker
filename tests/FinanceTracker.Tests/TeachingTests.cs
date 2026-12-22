@@ -61,6 +61,10 @@ public class TeachingTests
         // Not where the name says two things, only holds the word inside another, or the user's own rows say something.
         Assert.Equal([carwash, guess.CategoryId, guess.CategoryId, guess.CategoryId], w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId));
         Assert.True(w.Row(0).NeedsReview);
+        // What was approved stays: the word is written down, and a guess approved before it was known isn't replaced.
+        w.MarkReviewed(["r0"]);
+        w.SetSuggestions([("r0", guess)]);
+        Assert.Equal((carwash, false), (w.Row(0).CategoryId, w.Row(0).NeedsReview));
         w.SetCategory(["r0"], Takeaway);
         Assert.Equal(Takeaway, w.Row(0).CategoryId);
     }
@@ -376,7 +380,7 @@ public class TeachingTests
     [Fact]
     public void Money_to_an_investment_account_is_invested_unless_the_user_says_otherwise()
     {
-        static Transaction Revolut(int day, decimal amount, string text) => Tx(amount, text, bank: "Revolut", date: new DateOnly(2026, 1, day));
+        static Transaction Revolut(int day, decimal amount, string text) => Tx(amount, text, text, bank: "Revolut", date: new DateOnly(2026, 1, day));
         using var w = TestWorkspace.With(Revolut(1, -50m, "To investment account"), Revolut(2, 20m, "From investment account"),
             Revolut(3, -60m, "To investment account of a friend"), On(1, 4, -70m, "To investment account"));
         // The rule the app comes with is about the same rows, and only those.
@@ -386,6 +390,9 @@ public class TeachingTests
         foreach (var rule in w.Rules.ToList())
             w.DeleteRule(rule.Id);
         Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, CategoryTree.Securities], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
+        // To somebody who is named, it is a payment.
+        using var other = TestWorkspace.With(Tx(-50m, "To investment account", "ZORBLE"));
+        Assert.Null(other.Row(0).CategoryId);
         Assert.Equal((Tags.Private, false), (w.Row(0).Tag, w.Row(0).NeedsReview));
         w.MarkReviewed(["r1"]);
         Assert.Equal(CategoryTree.Securities, w.Row(1).CategoryId);

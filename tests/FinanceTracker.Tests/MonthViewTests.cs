@@ -145,6 +145,10 @@ public class MonthViewTests
         Assert.Equal([("A", new DateOnly(2026, 10, 20))], new StatementCoverage(rows).Behind(october));
         StatementCoverage Until(int day) => new(rows, new Dictionary<(string, string), DateOnly> { [("SEB", "A")] = new(2026, 10, day) });
         Assert.Equal(new DateOnly(2026, 10, 31), Until(31).KnownUntil(october));
+        // Before the month is over nobody knows yet that its last days are quiet, and a gap is the days between two payments.
+        var weekly = Enumerable.Range(0, 9).Select(i => Tx(-10, "SHOP", date: new DateOnly(2026, 10, 25).AddDays(-7 * i), account: "A")).Concat(Enumerable.Range(0, 8).Select(_ => Tx(-1, "SHOP", date: new(2026, 10, 25), account: "A"))).ToList();
+        Assert.Equal([new DateOnly(2026, 10, 25), new DateOnly(2026, 10, 31)], new[] { 25, 32 }.Select(d => new StatementCoverage(weekly, today: new DateOnly(2026, 9, 30).AddDays(d)).KnownUntil(october)));
+        Assert.Equal(new DateOnly(2026, 10, 24), new StatementCoverage(weekly.Select(t => Tx(-10, "SHOP", date: t.Date.AddDays(-1), account: "A")).ToList()).KnownUntil(october));
         // It says that the last days aren't in it, so they aren't taken for quiet ones.
         Assert.Equal(new DateOnly(2026, 10, 30), Until(30).KnownUntil(october));
         Assert.Equal(new DateOnly(2026, 10, 20), Until(10).KnownUntil(october));

@@ -219,7 +219,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnPayBack(object sender, RoutedEventArgs e)
     {
         if (_askedPayBack is { } row)
-            TellPaidBack(row, PayBackAlways.IsChecked == true);
+            TellPaidBack(row, PayBackAlways is { IsChecked: true, Visibility: Visibility.Visible });
     }
 
     private void OnNotPayBack(object sender, RoutedEventArgs e)

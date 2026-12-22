@@ -94,6 +94,7 @@ public sealed partial class SentenceCard : UserControl
     private string Waiting(MonthSentences said)
     {
         var why = said.Behind.Count > 0 ? $"{string.Join(", ", said.Behind.Select(b => $"{b.Account} has nothing after {Ui.ShortDate(b.End)}"))}. Import the rest"
+            : AppServices.Workspace.Coverage.KnownUntil(_month) is var end && end < StatementCoverage.LastDay(_month) ? $"The statements have nothing after {Ui.ShortDate(end)}. Import the rest"
             : $"Some regular payments are still due in {_month.Name}. Import them";
         return $"{why} to see here how the month compares with the ones before.";
     }
