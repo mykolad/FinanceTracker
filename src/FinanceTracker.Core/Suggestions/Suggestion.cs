@@ -10,6 +10,17 @@ public enum Confidence { Low = 1, Medium = 2, High = 3 }
 /// <param name="Alternatives">Up to two more categories, best first.</param>
 public sealed record Suggestion(string CategoryId, Confidence Confidence, string Reason, IReadOnlyList<string> Alternatives)
 {
+    /// <summary>Which payment it was made for, where that can be changed: one typed in. Null for those of a bank.</summary>
+    public string? For { get; init; }
+
+    /// <summary>The same suggestion, made for this transaction as it is now.</summary>
+    public Suggestion MadeFor(Transaction tx) => this with { For = Of(tx) };
+
+    /// <summary>Whether it is still about what the transaction says. Another date makes no difference.</summary>
+    public bool IsFor(Transaction tx) => For == Of(tx);
+
+    private static string? Of(Transaction tx) => !tx.IsByHand ? null : FormattableString.Invariant($"{tx.Amount:0.00} {tx.Currency} {tx.Description}");
+
     /// <summary>
     /// Transfers and Investments are never filed on a suggestion alone: it would take a real
     /// payment out of spending without anyone noticing. Such a suggestion is only shown.

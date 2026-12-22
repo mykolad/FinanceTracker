@@ -46,7 +46,8 @@ internal static class ByHandDialogs
                 return;
             }
             SharingDialogs.Say(preview,
-                typed.Currency != Data.BaseCurrency ? $"Your totals are in {Data.BaseCurrency}, so it isn't in them."
+                typed.Currency != Data.BaseCurrency && (Data.RateOf(typed.Currency, typed.Date) is null || Data.RateOf(Data.BaseCurrency, typed.Date) is null)
+                    ? $"Your totals are in {Data.BaseCurrency}. It counts in them once the app has the exchange rate of that day."
                     : known is null && isLeftOpen ? "It waits in Review until you choose a category."
                     : known is null && category.SelectedId is null ? "Without a category, your rules decide, or it waits in Review."
                     : $"It is counted in {YearMonth.Of(typed.Date).Label}.",

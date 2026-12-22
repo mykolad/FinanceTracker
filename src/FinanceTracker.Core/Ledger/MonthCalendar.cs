@@ -38,7 +38,7 @@ public sealed class MonthCalendar
         var end = workspace.Coverage.End;
         // In a month no statement has anything of, no day is known. Those with something typed in are shown all the same.
         var last = !workspace.Coverage.Has(month) ? default : YearMonth.Of(end) != month || MonthSentences.IsComplete(workspace, month) ? first.AddMonths(1).AddDays(-1) : end;
-        var parts = workspace.RowsAs(summary.IsMine).Where(r => r.Month == month && r.Tx.Currency == summary.Currency).SelectMany(r => r.Parts)
+        var parts = workspace.RowsAs(summary.IsMine).Where(r => r.Month == month && r.Currency == summary.Currency).SelectMany(r => r.Parts)
             .Where(p => (p.SectionId == CategoryTree.Spending && (summary.Tag is null || p.Tag == summary.Tag)) || (summary.Tag is null && p.SectionId is CategoryTree.Income or CategoryTree.Investments))
             .Where(p => !summary.IsWithoutEvents || p.EventId is null).ToLookup(p => p.Row.Tx.Date);
         var expected = expectedThen.ToLookup(e => e.Date);

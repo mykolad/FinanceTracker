@@ -170,7 +170,7 @@ public class ByHandTests
         Sync();
         b.SetCategory(["c1"], Supermarket);
         b.Split(Of(b, "c2"), [new SplitLine(Supermarket, Tags.Shared, -8), new SplitLine(Restaurant, Tags.Private, -2)]);
-        b.SetSuggestions([("c3", new Suggestions.Suggestion(Restaurant, Suggestions.Confidence.High, "", []))]);
+        b.SetSuggestions([("c3", new Suggestions.Suggestion(Restaurant, Suggestions.Confidence.High, "", []).MadeFor(Of(b, "c3").Tx))]);
         Sync();
         foreach (var step in new[] { filed, split, suggested })
             a.Undo(step);
@@ -242,6 +242,45 @@ public class ByHandTests
         a.Undo(settled);
         Assert.Equal((-10m, true), (Of(a, "c5").Tx.Amount, Of(a, "c5").IsSplit));
     });
+
+    [Fact]
+    public void A_suggestion_counts_only_for_the_payment_it_was_made_for()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.AddByHand(Cash(-10));
+        var suggested = new Suggestions.Suggestion(Restaurant, Suggestions.Confidence.High, "", []).MadeFor(Of(w).Tx);
+        w.SetSuggestions([("c1", suggested)]);
+        Assert.Equal(Restaurant, Of(w).CategoryId);
+        // On another day it is the same payment.
+        w.ChangeByHand(Cash(-10, day: 21));
+        Assert.Equal(Restaurant, Of(w).CategoryId);
+        foreach (var other in new[] { Cash(-10, what: "TRAIN"), Cash(-90), Cash(10), Cash(-10, currency: "USD") })
+        {
+            var changed = w.ChangeByHand(other);
+            Assert.Equal((null, null, true), (Of(w).CategoryId, Of(w).Suggestion, Of(w).NeedsReview));
+            // Also when the app was still working on it.
+            w.SetSuggestions([("c1", suggested)]);
+            Assert.Null(Of(w).Suggestion);
+            w.Undo(changed);
+            Assert.Equal(Restaurant, Of(w).CategoryId);
+        }
+        // What the user chose stays.
+        w.SetCategory(["c1"], Supermarket);
+        w.ChangeByHand(Cash(-90, what: "TRAIN"));
+        Assert.Equal(Supermarket, Of(w).CategoryId);
+    }
+
+    [Fact]
+    public void In_another_currency_it_counts_at_the_rate_of_its_day()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.AddByHand(Cash(-10, currency: "USD"), Restaurant);
+        Assert.Equal(0, MonthSummary.For(w, January).Spending);
+        Assert.Equal(["c1"], w.WithoutRate.Select(r => r.Id));
+        w.UseRates(EcbRates.Read(new MemoryStream("Date,USD,\n2026-01-20,1.25,"u8.ToArray())));
+        var month = MonthSummary.For(w, January);
+        Assert.Equal((-8m, 8m), (month.Spending, MonthCalendar.For(w, month).Days[19].Spent));
+    }
 
     [Fact]
     public void One_that_is_paying_back_on_one_PC_and_split_on_another_can_be_changed() => OnTwoPCs((a, b, Sync) =>

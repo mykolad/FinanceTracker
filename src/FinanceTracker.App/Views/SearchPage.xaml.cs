@@ -26,14 +26,15 @@ public sealed class SearchLine
     public string Account => _row.Account;
     public string Events => EventDialogs.Names(_hit.Row);
     public Visibility HasEvents => Ui.Show(_hit.Row.EventIds.Count > 0);
-    public string Amount => Money.Format(_hit.Amount, _hit.Row.Tx.Currency);
+    public string Amount => Money.Format(_hit.Amount, _hit.Currency);
     public Style AmountStyle => Ui.Style(_hit.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
 
-    /// <summary>Of a split payment, when only some of its lines fit.</summary>
-    public Visibility IsPart => Ui.Show(_hit.Amount != _hit.Row.Tx.Amount);
-    public string Whole => $"of {Money.Format(_hit.Row.Tx.Amount, _hit.Row.Tx.Currency)}";
+    /// <summary>Of a split payment, when only some of its lines fit, or one that was converted for an answer.</summary>
+    public Visibility IsPart => Ui.Show(HasWhole);
+    private bool HasWhole => _hit.Amount != _hit.Row.Tx.Amount || _hit.Row.Converted is not null;
+    public string Whole => (_hit.Row.Converted is null || _hit.Row.IsSplit ? "of " : "") + Money.Format(_hit.Row.Tx.Amount, _hit.Row.Tx.Currency) + (_hit.Row.Converted is null ? "" : ", converted");
 
-    public string Spoken => $"{Date}, {Description}, {Category}, {Account}, {Amount}" + (_hit.Amount == _hit.Row.Tx.Amount ? "" : $" {Whole}") + (Events == "" ? "" : $", {Events}") + ". Open in Review";
+    public string Spoken => $"{Date}, {Description}, {Category}, {Account}, {Amount}" + (HasWhole ? $" {Whole}" : "") + (Events == "" ? "" : $", {Events}") + ". Open in Review";
     public void Click() => _row.Click();
 }
 
@@ -479,6 +480,8 @@ public sealed partial class SearchPage : Page, IKeepsViewState
             notes.Add(answer.Wanted == Wanted.Left ? "Shared costs count for your share." : "Shared costs count in full.");
         if (answer.Uncategorized > 0)
             notes.Add($"{Ui.Transactions(answer.Uncategorized)} without a category {(answer.Uncategorized == 1 ? "isn't" : "aren't")} counted.");
+        if (answer.Hits.Count(h => h.Row.Converted is not null) is > 0 and var converted)
+            notes.Add($"{Ui.Transactions(converted)} in other currencies {(converted == 1 ? "is" : "are")} converted to {answer.Currency}.");
         if (answer.OtherCurrency > 0)
             notes.Add($"{Ui.Transactions(answer.OtherCurrency)} in other currencies {(answer.OtherCurrency == 1 ? "isn't" : "aren't")} counted.");
         Say(text, string.Join(" ", notes));

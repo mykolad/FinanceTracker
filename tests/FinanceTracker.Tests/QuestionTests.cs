@@ -118,6 +118,25 @@ public sealed class QuestionTests : IDisposable
     }
 
     [Fact]
+    public void Payments_in_other_currencies_count_converted_as_in_Summary()
+    {
+        // r7 is 8 dollars, and worth 4 euros here. r11 is split, with a line that is a transfer.
+        _workspace.AddImport(new Importing.ImportRecord("usd", "usd.csv", "SEB", "", "2026-11-01", "2026-11-30", 1, 1, 0, []), [Tx(-20m, "QUIBBLE", date: new DateOnly(2026, 11, 9), currency: "USD").WithId("r11")]);
+        _workspace.Split(_workspace.Rows.Single(r => r.Tx.Amount == -20m), [new(TestWorkspace.Supermarket, null, -12m), new(CategoryTree.OwnAccounts, null, -8m)]);
+        _workspace.UseRates(EcbRates.Read(new MemoryStream(System.Text.Encoding.UTF8.GetBytes("Date,USD,\n2026-11-09,2,"))));
+        var november = MonthSummary.For(_workspace, new(2026, 11));
+        var spent = Answered("How much did we spend in November?", Says("spent"));
+        Assert.Equal((140m, -november.Spending, 0), (spent.Amount, spent.Amount, spent.OtherCurrency));
+        Assert.Equal(spent.Amount, -spent.Hits.Sum(h => h.Amount));
+        Assert.Equal(("EUR", -140m, 0m), Assert.Single(new SearchResult(spent.Hits).Totals));
+        var left = Answered("What was left over in November?", Says("left"));
+        Assert.Equal((november.Net, november.Net), (left.Amount, left.Hits.Sum(h => h.Amount)));
+        Assert.Equal(4m + 6m + 30m, Answered("How much did we spend at Quibble in November?", Says("spent", "", "Quibble")).Amount);
+        // A search is of what the bank has.
+        Assert.Equal([-20m, -8m], new RowSearch { Text = "quibble", From = new(2026, 11, 9), To = new(2026, 11, 9) }.Find(_workspace).Hits.Where(h => h.Currency == "USD").Select(h => h.Amount).Order());
+    }
+
+    [Fact]
     public void The_answer_is_what_Summary_says()
     {
         var november = MonthSummary.For(_workspace, new(2026, 11));
