@@ -29,8 +29,11 @@ public static class TransactionId
         // without it, unless a row of this file has that very balance.
         var keys = rows.Where(t => t.IsBrief).Select(Key).ToHashSet();
         var withoutBalance = (stored ?? []).Where(t => t is { IsBrief: true, BookedAt: not null } && accounts.Contains(t.Account) && !keys.Contains(Key(t))).ToLookup(KeyWithoutBalance);
+        // Revolut can give a merchant another name in a later export.
+        var renamed = (stored ?? []).Where(t => accounts.Contains(t.Account) && RevolutAccounts.NamelessKey(t) is not null).ToLookup(RenamedKey);
         var corrected = new HashSet<string>();
         var ids = new string[rows.Count];
+        var groups = new List<(List<(Transaction Tx, int Index)> Open, List<(string Id, Transaction? Tx)> Known, bool HasWholeDay)>();
         foreach (var account in rows.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)))
         {
             var (first, last) = (account.First().Tx.Date, account.Last().Tx.Date);
@@ -53,35 +56,53 @@ public static class TransactionId
                 // And those from before the app knew the bank, when the user described its file and the number wasn't kept. The
                 // import adds it to them, so another account whose number ends the same doesn't find them after that.
                 if (open[0].Tx.AccountIban != "")
-                    known.AddRange(storedByKey[Key(open[0].Tx.WithIbans("", ""))].Where(t => t.AccountIban == "" && !corrected.Contains(t.Id) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
+                    known.AddRange(storedByKey[Key(open[0].Tx.WithIbans("", ""))].Where(t => t.AccountIban == "" && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 if (open[0].Tx.IsBrief)
-                    known.AddRange(withoutBalance[KeyWithoutBalance(open[0].Tx)].Where(t => (t.IsDoubtful || open[0].Tx.IsDoubtful) && !corrected.Contains(t.Id) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
+                    known.AddRange(withoutBalance[KeyWithoutBalance(open[0].Tx)].Where(t => (t.IsDoubtful || open[0].Tx.IsDoubtful) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 // On its first and last day a file can have only some of the payments. In between it has them all,
                 // so there a stored one with another balance is the same payment, corrected since. So is one where
                 // either account didn't add up: the last day begins with the same payments in every file.
                 var date = open[0].Tx.Date;
-                var hasWholeDay = date != first && date != last;
-
-                Assign((row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
-                Assign((row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || other.IsDoubtful || row.IsDoubtful));
-                Assign((_, other) => other is null);
-
-                void Assign(Func<Transaction, Transaction?, bool> isSame)
-                {
-                    foreach (var row in open.ToList())
-                    {
-                        var at = known.FindIndex(k => isSame(row.Tx, k.Tx));
-                        if (at < 0)
-                            continue;
-                        ids[row.Index] = known[at].Id;
-                        corrected.Add(known[at].Id);
-                        known.RemoveAt(at);
-                        open.Remove(row);
-                    }
-                }
+                groups.Add((open, known, date != first && date != last));
             }
         }
+
+        // Each step for the whole file before the next, so that a renamed row never takes the id of one that is there under its own name.
+        foreach (var (open, known, _) in groups)
+            Assign(open, known, (row, other) => other is not null && row.BalanceAfter is not null && other.BalanceAfter == row.BalanceAfter);
+        // Only one for one, and where the balances say that it is the same one. A single-account statement also has the second a payment
+        // was booked in, so there only money back in that second counts, or at a time that isn't known.
+        var others = (stored ?? []).Where(t => !t.IsXml && accounts.Contains(t.Account)).ToList();
+        var (inFile, inStored) = (new BalanceTrail(rows.Where(t => t.BookedAt is null)), new BalanceTrail(others.Where(t => t.BookedAt is null)));
+        var timed = rows.Concat(others).Where(t => t.BookedAt is not null).ToLookup(t => t.BookedAt);
+        var inTimed = new BalanceTrail(timed.SelectMany(g => g));
+        foreach (var same in groups.SelectMany(g => g.Open.Select(r => (g.Open, Row: r))).Where(r => RevolutAccounts.NamelessKey(r.Row.Tx) is not null).GroupBy(r => RenamedKey(r.Row.Tx)).ToList())
+        {
+            if (same.ToList() is [var (open, row)] && renamed[same.Key].Where(t => !corrected.Contains(t.Id)).ToList() is [var other]
+                && (row.Tx.BookedAt is { } second ? !BalanceTrail.ComesBack(row.Tx, inFile, inStored, new BalanceTrail(timed[second]))
+                    : inFile.OverlapsAt(row.Tx, inStored) && !BalanceTrail.ComesBack(row.Tx, inFile, inStored, inTimed)))
+                Give(open, row, other.Id);
+        }
+        foreach (var (open, known, hasWholeDay) in groups)
+        {
+            Assign(open, known, (row, other) => other is not null && (hasWholeDay || row.BalanceAfter is null || other.BalanceAfter is null || other.IsDoubtful || row.IsDoubtful));
+            Assign(open, known, (_, other) => other is null);
+        }
         return [.. ids];
+
+        void Assign(List<(Transaction Tx, int Index)> open, List<(string Id, Transaction? Tx)> known, Func<Transaction, Transaction?, bool> isSame)
+        {
+            foreach (var row in open.ToList())
+                if (known.FindIndex(k => !corrected.Contains(k.Id) && isSame(row.Tx, k.Tx)) is >= 0 and var at)
+                    Give(open, row, known[at].Id);
+        }
+
+        void Give(List<(Transaction Tx, int Index)> open, (Transaction Tx, int Index) row, string id)
+        {
+            ids[row.Index] = id;
+            corrected.Add(id);
+            open.Remove(row);
+        }
     }
 
     private const int LongReference = 32;
@@ -101,6 +122,9 @@ public static class TransactionId
         // The moment and the balance tell equal payments of one day apart even when they come in separate files.
         return !row.IsBrief ? key : key + string.Create(CultureInfo.InvariantCulture, $"|brief {row.BookedAt:s} {row.BalanceAfter:0.00####}");
     }
+
+    // Only within one layout: a row of the other one has an id of its own.
+    private static (bool, DateTime?, (DateOnly, decimal, string, string, decimal)?) RenamedKey(Transaction row) => (row.IsBrief, row.BookedAt, RevolutAccounts.NamelessKey(row));
 
     private static (string, DateTime?, decimal, string, string) KeyWithoutBalance(Transaction row) => (row.Account, row.BookedAt, row.Amount, row.Currency, row.Description);
 }
