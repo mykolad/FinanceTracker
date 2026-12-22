@@ -78,15 +78,22 @@ public sealed partial class Workspace
         if (added.Any(f => f.Content.LongLength > RowFile.MaxSize || !RowFile.IsKind(f.Name)))
             throw new ArgumentException("Not a file that can be kept.", nameof(added));
         var files = added.Select(f => (Id: Guid.NewGuid().ToString("N"), f.Name, f.Content)).ToList();
-        // What is in them first, and not as a part of the change, as all of it would be in memory for as long as it can be undone.
         if (files.Count > 0)
-            _store.Write(files.Select(f => Set(StateStore.Content, f.Id, Data, Base64Url.EncodeToString(f.Content))));
+            WriteContent(files.Select(f => (f.Id, f.Content)));
         return Commit([
             Set(Assign, rowId, Note, string.IsNullOrWhiteSpace(note) ? null : note.Trim()),
             .. files.Select(f => Set(FileEntry, f.Id, Doc, new StoredFile(rowId, f.Name, f.Content.LongLength, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)))),
+            .. files.Select(f => Set<bool?>(FileEntry, f.Id, Deleted, null)),
             .. removed.Select(id => Set<bool?>(FileEntry, id, Deleted, true)),
         ]);
     }
+
+    /// <summary>
+    /// Writes what is in new files, before the change that adds them and not as a part of it, as all of it would be in memory for as long as
+    /// it can be undone. Until that change they count as taken out, so that <see cref="EmptyRemovedFiles"/> finds them if the app stops in between.
+    /// </summary>
+    internal void WriteContent(IEnumerable<(string Id, byte[] Content)> files) =>
+        _store.Write(files.SelectMany(f => new[] { Set<bool?>(FileEntry, f.Id, Deleted, true), Set(StateStore.Content, f.Id, Data, Base64Url.EncodeToString(f.Content)) }));
 
     /// <summary>
     /// Empties files that were taken out a while ago, or whose adding was undone. One that nothing is known of stays: it can have

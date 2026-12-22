@@ -43,6 +43,21 @@ public sealed class NoteTests : IDisposable
     }
 
     [Fact]
+    public void What_an_interrupted_save_leaves_is_cleaned_up_later()
+    {
+        var now = DateTimeOffset.UtcNow;
+        using var w = new Workspace(new StateStore(":memory:", () => now));
+        TestWorkspace.Add(w, Tx(-20m, "QUIBBLE", date: Today));
+        Put(w, "r0", null, ("a.pdf", [1]));
+        w.WriteContent([("lost", [2])]);
+        now += TimeSpan.FromDays(8);
+        Assert.True(w.HasFile("lost"));
+        Assert.Equal(1, w.EmptyRemovedFiles());
+        Assert.False(w.HasFile("lost"));
+        Assert.Equal([1], w.ReadFile(Assert.Single(w.FilesOf("r0")).Id));
+    }
+
+    [Fact]
     public void One_that_was_taken_out_can_come_back_for_a_week()
     {
         var now = DateTimeOffset.UtcNow;
