@@ -280,7 +280,7 @@ public sealed partial class RuleEditor : UserControl
 
     private async Task PreviewAsync()
     {
-        if (_draft is not { } rule)
+        if (_draft is not { } rule || App.MainWindow.IsClosed)
             return;
         var number = ++_previewNumber;
         PaneTitle.Text = _isNew ? "New rule" : "Edit rule";
@@ -303,8 +303,8 @@ public sealed partial class RuleEditor : UserControl
 
         var (input, rows, rules) = (Data.Input, Data.Rows, WithDraft());
         var preview = await Task.Run(() => RuleAnalysis.Preview(input, rows, rules, rule.Id));
-        // Overtaken by a later edit.
-        if (number != _previewNumber)
+        // Overtaken by a later edit, or the app was closed meanwhile.
+        if (number != _previewNumber || App.MainWindow.IsClosed)
             return;
 
         _draftStats = preview.Stats;

@@ -57,6 +57,13 @@ jobs:
       - name: Build
         run: dotnet build src/FinanceTracker.App --configuration Release
 
+      # Uses the app at random with invented statements. A crash or an error fails it, and the log says what led there.
+      - name: Click through the app
+        shell: pwsh
+        run: |
+          dotnet build src/FinanceTracker.App
+          tests/ClickTest/run.ps1 -Seconds 120
+
       # The Store package takes its Windows App SDK parts differently, so it can break on its own.
       - name: Build the Store package
         run: dotnet build src/FinanceTracker.App --configuration Release -p:Platform=x64 -p:FinanceTrackerPackage=true

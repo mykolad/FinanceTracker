@@ -147,7 +147,8 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
 
     private void OnSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (!_isFilling)
+        // The box says so a moment after the typing, when the page can have been left already.
+        if (!_isFilling && IsLoaded)
             Refresh();
     }
 
