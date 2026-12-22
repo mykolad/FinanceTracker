@@ -29,7 +29,7 @@ public static partial class CreditCards
         if (months.Count == 0)
             return [];
         // A payment that couldn't be read is in none of the totals.
-        var withGaps = transactions.Where(t => t is { IsCard: true, IsDoubtful: true }).Select(t => (YearMonth.Of(t.Date), t.Currency)).ToHashSet();
+        var gaps = new CardGaps(transactions);
         var found = new List<CardRepayment>();
         foreach (var group in transactions.Where(IsRepayment).GroupBy(t => (Month: YearMonth.Of(t.Date).Add(-1), t.Currency)))
         {
@@ -49,7 +49,7 @@ public static partial class CreditCards
                     && !rest.Keys.Any(s => others.ContainsKey(s - p.Amount) || (a.Contains(p) && others.ContainsKey(s + p.Amount))));
             var proven = (all.Count switch
             {
-                _ when withGaps.Contains(group.Key) => [],
+                _ when gaps.Contains(group.Key.Month) => [],
                 0 => payments.Where(IsOneCard),
                 // Another agreement's repayments that are what some of the cards add up to can mean that these aren't among those of the first.
                 1 when agreements.Where(a => a != all[0]).All(a => !CanBeSome(a)) => all[0],
@@ -82,9 +82,10 @@ public static partial class CreditCards
     /// tell which are the user's own, and none is taken. Give it every row, also those the user filed otherwise: they still count here.
     /// </summary>
     /// <param name="canBe">Whether a row may be filed as one. When one may not, nobody can tell which of the others it would have gone with, and none is taken.</param>
-    public static IReadOnlyList<(Transaction Card, Transaction Arrived)> TopUps(IEnumerable<Transaction> transactions, Func<Transaction, bool>? canBe = null)
+    public static IReadOnlyList<(Transaction Card, Transaction Arrived)> TopUps(IReadOnlyCollection<Transaction> transactions, Func<Transaction, bool>? canBe = null)
     {
         var found = new List<(Transaction Card, Transaction Arrived)>();
+        var gaps = new CardGaps(transactions);
         foreach (var equal in transactions.Where(t => t.Amount < 0
                      ? IsForRevolut(t)
                      : IsArrived(t)).GroupBy(t => (Math.Abs(t.Amount), t.Currency)))
@@ -105,7 +106,7 @@ public static partial class CreditCards
             // In the order of their dates: the nearest one first could leave the last two too far apart.
             var pairs = near.Where(t => t.Amount < 0).Zip(near.Where(t => t.Amount > 0)).ToList();
             // Nor where a statement had gaps: the row it lacks could be one of these.
-            if (pairs.Count * 2 == near.Count && !near.Any(t => t.IsDoubtful || canBe?.Invoke(t) == false) && pairs.All(p => IsNextDay(p.First, p.Second)))
+            if (pairs.Count * 2 == near.Count && !near.Any(t => t.IsDoubtful || (t.IsCard && gaps.Contains(YearMonth.Of(t.Date))) || canBe?.Invoke(t) == false) && pairs.All(p => IsNextDay(p.First, p.Second)))
                 found.AddRange(pairs);
             near.Clear();
         }

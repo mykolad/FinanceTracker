@@ -88,10 +88,15 @@ foreach (var file in files.OrderBy(f => f))
     var parsed = read.Select((t, i) => t.WithId(ids[i])).ToList();
     // A copy from an account that adds up can have the balance that the first one was left without, or that is right where
     // the first one's can be wrong. It is what tells the row from an equal payment in the next file.
-    foreach (var copy in parsed.Where(t => !t.IsDoubtful && known.GetValueOrDefault(t.Id) is { } k && (k.IsDoubtful || (k.BalanceAfter is null && t.BalanceAfter is not null))))
+    foreach (var copy in parsed.Where(t => t is { BalanceAfter: not null, IsDoubtful: false } && known.GetValueOrDefault(t.Id) is { BalanceAfter: null } or { IsDoubtful: true }))
     {
         var first = known[copy.Id];
         transactions[transactions.IndexOf(first)] = known[copy.Id] = first.IsDoubtful ? copy : first.WithBalance(copy.BalanceAfter!.Value);
+    }
+    foreach (var copy in parsed.Where(t => t.Unread != "" && known.ContainsKey(t.Id)))
+    {
+        var first = known[copy.Id];
+        transactions[transactions.IndexOf(first)] = known[copy.Id] = first.WithUnread(copy.Unread);
     }
     if (RepeatedStatement.Find(parsed, known.Values) is { } repeats)
     {
@@ -195,8 +200,9 @@ if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, ou
     }
     foreach (var tx in ordered.Where(t => !settled.Contains(t) && own.OtherSide(t) is not null))
         File(tx);
-    // And its other side, in a statement that names no accounts, where only one row can be it.
-    foreach (var (_, other) in OtherSides.Find(ordered.Where(t => t.Category == Categorizer.TransferCategory && !settled.Contains(t)).ToList(), ordered.Where(t => !settled.Contains(t)).ToList(), own))
+    // And its other side, in a statement that names no accounts, where only one row can be it. A top-up by card has its own.
+    var hasOther = settled.Concat(topUps.SelectMany(p => new[] { p.Out, p.In })).ToHashSet();
+    foreach (var (_, other) in OtherSides.Find(ordered.Where(t => t.Category == Categorizer.TransferCategory && !hasOther.Contains(t)).ToList(), ordered.Where(t => !hasOther.Contains(t)).ToList(), own))
         File(other);
 }
 

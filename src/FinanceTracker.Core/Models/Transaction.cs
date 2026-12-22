@@ -44,10 +44,7 @@ public sealed class Transaction
     public decimal? BalanceAfter { get => _balanceAfter; init => _balanceAfter = value; }
     private decimal? _balanceAfter;
 
-    /// <summary>
-    /// From an account that didn't add up and was imported anyway, so the balance can be wrong. Or from a credit card's month of which
-    /// a payment couldn't be read.
-    /// </summary>
+    /// <summary>From an account that didn't add up and was imported anyway, so the balance can be wrong.</summary>
     public bool IsDoubtful { get => _isDoubtful; init => _isDoubtful = value; }
     private bool _isDoubtful;
 
@@ -73,6 +70,13 @@ public sealed class Transaction
     /// Not stored.
     /// </summary>
     internal (string Name, string Text, bool IsDebit)? AsOnCard { get; init; }
+
+    /// <summary>
+    /// The payments that couldn't be read in the credit card statements this row was in, one a line (<see cref="Matching.CardGaps"/>).
+    /// A card's statement has no balances that would show that something is missing.
+    /// </summary>
+    public string Unread { get => _unread; init => _unread = value; }
+    private string _unread = "";
 
     // Filled in by the Categorizer.
     public string Category { get; set; } = "";
@@ -135,6 +139,14 @@ public sealed class Transaction
     {
         var copy = (Transaction)MemberwiseClone();
         (copy._accountIban, copy._counterpartyIban) = (account, counterparty);
+        return copy;
+    }
+
+    /// <summary>With these too, next to those it has.</summary>
+    public Transaction WithUnread(string unread)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        copy._unread = string.Join('\n', $"{_unread}\n{unread}".Split('\n', StringSplitOptions.RemoveEmptyEntries).Distinct().Order(StringComparer.Ordinal));
         return copy;
     }
 

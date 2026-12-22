@@ -194,6 +194,9 @@ public sealed class LedgerRow
     /// <summary>It pays for a card and is spending all the same, and so are payments made with the card that month.</summary>
     public bool CountsCardTwice { get; internal set; }
 
+    /// <summary>The same when the payments of events are left out.</summary>
+    public bool CountsCardTwiceWithoutEvents { get; internal set; }
+
     /// <summary>Why this looks like a transfer nobody has confirmed, or null.</summary>
     public string? LikelyTransfer { get; internal set; }
 

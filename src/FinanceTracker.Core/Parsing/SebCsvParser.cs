@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 using FinanceTracker.Ledger;
+using FinanceTracker.Matching;
 using FinanceTracker.Models;
 
 namespace FinanceTracker.Parsing;
@@ -61,9 +62,8 @@ public sealed partial class SebCsvParser : IStatementParser
         var iCurrency = Col("Currency");
         var sourceFile = Path.GetFileName(path);
 
-        // The months of cards of which a payment couldn't be read, or null when not even its date could. Their statement has no balances
-        // that would show it.
-        var gaps = new List<YearMonth?>();
+        // Payments of cards that couldn't be read, each with its month when that could.
+        var gaps = new List<(YearMonth? Month, string Reference)>();
 
         foreach (var row in records.Skip(1))
         {
@@ -71,13 +71,13 @@ public sealed partial class SebCsvParser : IStatementParser
             {
                 problems.Add(problem);
                 if (row.At(iAccount) is var account && (account == "" || IsCardNumber(account)))
-                    gaps.Add(month);
+                    gaps.Add((month, row.At(iArchive)));
             }
             var rawDate = row.At(iDate);
             var rawAmount = row.At(iAmount);
 
-            // Blank lines, and the opening/closing balance lines some exports carry.
-            if (string.IsNullOrWhiteSpace(rawDate) && string.IsNullOrWhiteSpace(row.At(iArchive)))
+            // Blank lines, and the opening/closing balance lines some exports carry. A card's statement has none of those.
+            if (string.IsNullOrWhiteSpace(rawDate) && string.IsNullOrWhiteSpace(row.At(iArchive)) && !IsCardNumber(row.At(iAccount)))
                 continue;
 
             if (!DateOnly.TryParseExact(rawDate, "dd.MM.yyyy", CultureInfo.InvariantCulture,
@@ -127,7 +127,11 @@ public sealed partial class SebCsvParser : IStatementParser
             });
         }
         if (gaps.Count > 0)
-            transactions = transactions.Select(t => t.IsCard && gaps.Any(g => g is null || g == YearMonth.Of(t.Date)) ? t.AsDoubtful() : t).ToList();
+        {
+            var read = transactions.Select(t => t.Reference).ToHashSet();
+            var unread = string.Join('\n', gaps.Select(g => CardGaps.Line(g.Month, read.Contains(g.Reference) ? "" : g.Reference)));
+            transactions = transactions.Select(t => t.IsCard ? t.WithUnread(unread) : t).ToList();
+        }
 
         // SEB exports carry no balances, so there is nothing to check the rows against.
         return new StatementParseResult(transactions, problems, []);

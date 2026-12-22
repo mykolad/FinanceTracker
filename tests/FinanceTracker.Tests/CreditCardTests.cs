@@ -79,6 +79,46 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void It_beats_a_rule_for_pockets_and_keeps_that_for_another_transfer()
+    {
+        Add(Repayment(122m));
+        _workspace.SaveRules([TestWorkspace.Rule("Krediitkaardi", CategoryTree.PocketTransfer, -1)]);
+        Assert.Equal(CategoryTree.CardPayment, _workspace.Row(6).CategoryId);
+        _workspace.SetCategory(["r6"], CategoryTree.PocketTransfer);
+        Assert.Equal(CategoryTree.PocketTransfer, _workspace.Row(6).CategoryId);
+        using var other = TestWorkspace.With([.. Card, Repayment(122m)]);
+        other.SaveRules([TestWorkspace.Rule("Krediitkaardi", CategoryTree.OwnAccounts, -1)]);
+        Assert.Equal(CategoryTree.OwnAccounts, other.Row(6).CategoryId);
+    }
+
+    [Fact]
+    public void What_an_event_leaves_out_does_not_count_twice()
+    {
+        Add(Repayment(100m));
+        _workspace.SetCategory(["r5"], CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+        _workspace.SetCategory(["r6"], LoanPrincipal);
+        int Twice(bool leaveOutEvents) => MonthSummary.For(_workspace, new YearMonth(2026, 2), leaveOutEvents: leaveOutEvents).CardCountedTwice.Count;
+        Assert.Equal((1, 1), (Twice(false), Twice(true)));
+        // Either side of it. The card's fee is spending too, by a rule.
+        foreach (string[] ids in new string[][] { ["r0", "r5"], ["r6"] })
+        {
+            var step = _workspace.SetEvent(ids, _workspace.AddEvent("Trip").Item2);
+            Assert.Equal((1, 0), (Twice(false), Twice(true)));
+            _workspace.Undo(step);
+        }
+    }
+
+    [Fact]
+    public void A_top_up_by_card_does_not_stand_in_for_a_transfer_of_the_same_amount()
+    {
+        const string seb = "EE000000000000000001", revolut = "LT000000000000000002";
+        // The card has two of the day, and both came in.
+        Add(TopUp(12).WithIbans(revolut, ""), TopUp(12).WithIbans(revolut, ""), TopUp(12, "Payment from Your Name").WithIbans(revolut, ""),
+            Tx(-50m, "To Revolut", account: "SEB …0001", date: new DateOnly(2026, 1, 12)).WithIbans(seb, revolut));
+        Assert.All(new[] { 2, 3, 6, 7, 8, 9 }, i => Assert.True(_workspace.Row(i).IsTransfer));
+    }
+
+    [Fact]
     public void One_that_does_not_add_up_stays_open_and_counts_twice_as_spending()
     {
         Add(Repayment(100m));
@@ -237,26 +277,54 @@ public sealed class CreditCardTests : IDisposable
         Assert.True(IsProven(lines, 122m));
         Assert.False(IsProven(broken, 72m));
         Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "?") : l), 72m));
+        // Without anything that tells which payment it is, also not when it looks like a line of an account's balance.
+        Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "").Replace("\"9000000003\";\"(50", "\"\";\"(50") : l), 72m));
         // Only its own month.
         Assert.True(IsProven(broken.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "12.02.2026") : l), 72m));
 
-        // A file that has it all puts that right.
-        var path = Path.Combine(Directory.CreateTempSubdirectory("card").FullName, "card.csv");
+        // In a month of which this file has nothing else, but another one does.
+        Assert.False(Read(broken.Select(l => l.Replace("21.01.2026", "21.02.2026")), r => CreditCards.Repayments([.. r.Transactions.Where(t => t.Date.Month != 1), .. Card.Where(t => t.Date.Month == 1 && t.Reference != "9000000003"), Repayment(72m)]).Single(p => p.Month.Month == 1).IsProven));
+    }
+
+    [Fact]
+    public void Only_the_payment_itself_closes_the_gap_it_left()
+    {
+        var folder = Directory.CreateTempSubdirectory("card").FullName;
         try
         {
+            var lines = File.ReadLines(Fixture("seb-card-sample.csv")).Where(l => l != "").ToList();
             var importer = new StatementImporter(_workspace);
-            File.WriteAllLines(path, broken);
-            importer.Import(path);
-            Assert.All(_workspace.Rows, r => Assert.True(r.Tx.IsDoubtful));
-            File.WriteAllLines(path, lines);
-            importer.Import(path);
-            Assert.Equal(6, _workspace.Rows.Count);
-            Assert.All(_workspace.Rows, r => Assert.False(r.Tx.IsDoubtful));
+            void Import(string name, IEnumerable<string> file)
+            {
+                var path = Path.Combine(folder, name);
+                File.WriteAllLines(path, file);
+                importer.Import(path);
+            }
+            bool IsProven(decimal amount) => Assert.Single(CreditCards.Repayments([.. _workspace.Rows.Select(r => r.Tx), Repayment(amount)])).IsProven;
+            var others = lines.Where((_, i) => i != 3).ToList();
+            // First without a sign of it.
+            Import("part.csv", others);
+            Assert.True(IsProven(72m));
+            Import("broken.csv", lines.Select((l, i) => i == 3 ? l.Replace("50,00;", "?;") : l));
+            Assert.False(IsProven(72m));
+            // One that has all the others, and not this one.
+            Import("again.csv", others);
+            Assert.Equal((5, false), (_workspace.Rows.Count, IsProven(72m)));
+            Import("all.csv", lines);
+            Assert.Equal((6, true), (_workspace.Rows.Count, IsProven(122m)));
         }
         finally
         {
-            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+            Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [Fact]
+    public void A_repayment_that_does_not_add_up_is_not_offered_as_the_other_side_of_an_equal_amount()
+    {
+        Add(Repayment(77m), Tx(77m, "FRIEND EXAMPLE", account: "Account B", date: new DateOnly(2026, 2, 5)), Tx(-88m, "QUIBBLE", account: "SEB …0001", date: new DateOnly(2026, 2, 5)), Tx(88m, "FRIEND EXAMPLE", account: "Account B", date: new DateOnly(2026, 2, 5)));
+        Assert.NotNull(_workspace.Row(6).RepaysCard);
+        Assert.Equal([true, true, false, false], new[] { 6, 7, 8, 9 }.Select(i => _workspace.Row(i).LikelyTransfer is null));
     }
 
     [Fact]

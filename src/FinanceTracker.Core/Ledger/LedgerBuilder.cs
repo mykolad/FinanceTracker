@@ -43,7 +43,7 @@ public static class LedgerBuilder
         // First, as paying back is never a side of a transfer, and what the two pay each other says nothing about how else money from that name is filed.
         MarkPayingBack(rows, input);
         var topUps = FileCards(rows, input, repayments);
-        FileOtherSides(rows, input, own);
+        FileOtherSides(rows, input, own, topUps);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
         FileOwnName(rows, input);
@@ -296,7 +296,9 @@ public static class LedgerBuilder
         foreach (var repayment in repayments)
         {
             var row = rows[index[repayment.Payment]];
-            if (repayment.IsProven && category is not null && !row.IsTransfer && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
+            // A rule that has it among the transfers may have a place of its own for it. Only between pockets it is surely wrong, as those add up to nothing.
+            var isFiled = row.IsTransfer && (row.IsUserCategory || row.CategoryId != CategoryTree.PocketTransfer);
+            if (repayment.IsProven && category is not null && !isFiled && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
                 rows[index[repayment.Payment]] = row = AsTransfer(row, $"It is exactly what you paid with your credit card in {repayment.Month.Label}, and those payments are here themselves.", input, category);
             // Also as a transfer that doesn't add up: its other side is the card's payments all the same, and not an equal amount elsewhere.
             (row.RepaysCard, row.RepaidCards) = (repayment.Month, repayment.Cards);
@@ -324,19 +326,26 @@ public static class LedgerBuilder
     /// <summary>Last, as it goes by what every row ended up as: a card's payments that nobody has filed yet are in no total.</summary>
     private static void FindCardsCountedTwice(List<LedgerRow> rows)
     {
-        static bool IsSpent(LedgerRow row) => row.Parts.Any(p => p.SectionId == CategoryTree.Spending);
-        var spent = rows.Where(r => r.Tx.IsCard && IsSpent(r)).Select(r => (r.Month, r.Tx.Currency, r.Tx.Account)).ToHashSet();
-        foreach (var row in rows)
-            row.CountsCardTwice = row.RepaysCard is { } month && IsSpent(row) && row.RepaidCards.Any(c => spent.Contains((month, row.Tx.Currency, c)));
+        Find(p => p.SectionId == CategoryTree.Spending, (row, isTwice) => row.CountsCardTwice = isTwice);
+        Find(p => p.SectionId == CategoryTree.Spending && p.EventId is null, (row, isTwice) => row.CountsCardTwiceWithoutEvents = isTwice);
+
+        void Find(Func<LedgerPart, bool> counts, Action<LedgerRow, bool> set)
+        {
+            var spent = rows.Where(r => r.Tx.IsCard && r.Parts.Any(counts)).Select(r => (r.Month, r.Tx.Currency, r.Tx.Account)).ToHashSet();
+            foreach (var row in rows)
+                set(row, row.RepaysCard is { } month && row.Parts.Any(counts) && row.RepaidCards.Any(c => spent.Contains((month, row.Tx.Currency, c))));
+        }
     }
 
-    private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
+    private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own, List<(Transaction Out, Transaction In)> topUps)
     {
         if (!HasOwnAccounts(input.Tree))
             return;
+        // Those have their other side already.
+        var settled = topUps.SelectMany(p => new[] { p.Out, p.In }).ToHashSet();
         bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || row.IsPayingBack || (row.IsUserCategory && !row.IsTransfer);
         var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
-        foreach (var (leg, other) in OtherSides.Find(rows.Where(r => r.IsTransfer && r.RepaysCard is null).Select(r => r.Tx).ToList(), rows.Where(r => !IsRuledOut(r) && r.RepaysCard is null).Select(r => r.Tx).ToList(), own))
+        foreach (var (leg, other) in OtherSides.Find(rows.Where(r => r.IsTransfer && r.RepaysCard is null && !settled.Contains(r.Tx)).Select(r => r.Tx).ToList(), rows.Where(r => !IsRuledOut(r) && r.RepaysCard is null && !settled.Contains(r.Tx)).Select(r => r.Tx).ToList(), own))
         {
             if (rows[index[other]] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false } row)
                 rows[index[other]] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);
@@ -399,10 +408,11 @@ public static class LedgerBuilder
         if (open.Count == 0)
             return;
         var matcher = new TransferMatcher(own: own);
-        var candidates = rows.Where(r => r.IsOneSided || (CreditCards.IsArrived(r.Tx) && r is { IsTransfer: false, CategoryId: not null, IsUserCategory: false })).Concat(open).ToLookup(r => Math.Abs(r.Tx.Amount));
+        // What was paid for a card has the card's payments as its other side, also when they don't add up.
+        var candidates = rows.Where(r => r.IsOneSided || (CreditCards.IsArrived(r.Tx) && r is { IsTransfer: false, CategoryId: not null, IsUserCategory: false })).Concat(open).Where(r => r.RepaysCard is null).ToLookup(r => Math.Abs(r.Tx.Amount));
         foreach (var row in open)
         {
-            var other = candidates[Math.Abs(row.Tx.Amount)].Where(r => matcher.IsOtherSide(row.Tx, r.Tx) && (r.CategoryId is null || r.IsOneSided || CreditCards.CanBeTopUp(row.Tx, r.Tx)))
+            var other = row.RepaysCard is not null ? null : candidates[Math.Abs(row.Tx.Amount)].Where(r => matcher.IsOtherSide(row.Tx, r.Tx) && (r.CategoryId is null || r.IsOneSided || CreditCards.CanBeTopUp(row.Tx, r.Tx)))
                 .MinBy(r => Math.Abs(r.Tx.Date.DayNumber - row.Tx.Date.DayNumber));
             if (other is not null)
             {

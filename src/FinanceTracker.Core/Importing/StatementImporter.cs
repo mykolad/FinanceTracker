@@ -227,13 +227,15 @@ public sealed class StatementImporter(Workspace workspace)
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList());
         // The balance is what tells a row from others. When this file's own balances add up, one worked out since
         // the row first came in is added to it, and one that was wrong is replaced.
-        // So is a card's row, which has no balance, once a file has all of its month.
-        var completed = file.Rows.Where(r => !r.IsDoubtful && (r.BalanceAfter is not null || r.IsCard) && workspace.Transaction(r.Id) is { } known
+        var completed = file.Rows.Where(r => r is { BalanceAfter: not null, IsDoubtful: false } && workspace.Transaction(r.Id) is { } known
             && (known.BalanceAfter != r.BalanceAfter || known.IsDoubtful));
-        // So are account numbers, for rows from before the app kept them.
+        // So are account numbers, for rows from before the app kept them, and what couldn't be read in this file of a card.
         var completedIds = (completed = completed.ToList()).Select(r => r.Id).ToHashSet();
         var numbered = file.Rows.Where(r => !completedIds.Contains(r.Id)).Select(r => (Row: r, Known: workspace.Transaction(r.Id)))
-            .Where(r => r.Known is { AccountIban: "", CounterpartyIban: "" } && (r.Row.AccountIban != "" || r.Row.CounterpartyIban != "")).Select(r => r.Known!.WithIbans(r.Row.AccountIban, r.Row.CounterpartyIban));
+            .Select(r => (r.Row, r.Known, HasNumbers: r.Known is { AccountIban: "", CounterpartyIban: "" } && (r.Row.AccountIban != "" || r.Row.CounterpartyIban != ""),
+                HasUnread: r.Known is not null && r.Known.WithUnread(r.Row.Unread).Unread != r.Known.Unread))
+            .Where(r => r.HasNumbers || r.HasUnread)
+            .Select(r => (r.HasNumbers ? r.Known!.WithIbans(r.Row.AccountIban, r.Row.CounterpartyIban) : r.Known!).WithUnread(r.Row.Unread));
         file.ImportNumber = Interlocked.Increment(ref _imports);
         file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
     }

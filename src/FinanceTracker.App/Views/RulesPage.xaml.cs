@@ -284,11 +284,11 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private void ShowGroups()
     {
         // It is in one of the cards that are about to go.
-        (_editor.Parent as Panel)?.Children.Remove(_editor);
+        PutEditor(null);
         Groups.Children.Clear();
         _shownGroups.Clear();
         if (_editedId is not null && _editor.IsNew)
-            Groups.Children.Add(_editor);
+            PutEditor(Groups);
         var words = SearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var rowsOf = Data.Rows.ToLookup(r => r.RuleId);
         var section = "";
@@ -311,6 +311,16 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         if (section == "")
             Groups.Children.Add(Ui.Text(words.Length == 0 ? "No rules yet. Choose a category in Review, and the app offers to make one."
                 : $"No rule for “{SearchBox.Text.Trim()}”. Add it to a category with “Add merchant”, or file one of its payments in Review.", "MutedTextStyle"));
+    }
+
+    private Panel? _editorIn;
+
+    // It can only be in one place. Where it is is remembered, and not asked of its Parent: the click test once found it still in a card after that.
+    private void PutEditor(Panel? into)
+    {
+        _editorIn?.Children.Remove(_editor);
+        _editorIn = into;
+        into?.Children.Add(_editor);
     }
 
     private Border Card(Group group, List<(AppRule Rule, IReadOnlyList<RuleChip> Chips)> chips, ILookup<string, LedgerRow> rowsOf)
@@ -741,7 +751,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         {
             if (rule.Id == _editedId)
             {
-                content.Children.Add(_editor);
+                PutEditor(content);
                 continue;
             }
             if (group.Rules.Count == 1)

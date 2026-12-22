@@ -857,7 +857,7 @@ public sealed partial class Workspace : IDisposable
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
         decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw,
-        string? BookedAt = null, bool? Doubtful = null, string? Iban = null, string? OtherIban = null)
+        string? BookedAt = null, bool? Doubtful = null, string? Iban = null, string? OtherIban = null, string? Unread = null)
     {
         /// <summary>What a newer version of the app, on another PC, stored with the row. Kept when this one writes it again.</summary>
         [JsonExtensionData]
@@ -866,7 +866,7 @@ public sealed partial class Workspace : IDisposable
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
             t.SourceFile, t.SourceLine, t.RawLine, t.BookedAt?.ToString("s", CultureInfo.InvariantCulture), t.IsDoubtful ? true : null,
-            NullIfEmpty(t.AccountIban), NullIfEmpty(t.CounterpartyIban));
+            NullIfEmpty(t.AccountIban), NullIfEmpty(t.CounterpartyIban), NullIfEmpty(t.Unread));
 
         public Transaction ToTransaction(string id, bool isBrief)
         {
@@ -894,6 +894,7 @@ public sealed partial class Workspace : IDisposable
             IsBrief = isBrief,
             BookedAt = BookedAt is null ? null : DateTime.ParseExact(BookedAt, "s", CultureInfo.InvariantCulture),
             IsDoubtful = Doubtful == true,
+            Unread = Unread ?? "",
         };
 
         private static string? NullIfEmpty(string value) => value == "" ? null : value;
