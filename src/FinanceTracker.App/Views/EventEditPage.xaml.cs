@@ -222,7 +222,7 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
     private void ShowFigures()
     {
         var chosen = Chosen();
-        var figures = EventSummary.Of(chosen, Data.Tree, Data.BaseCurrency, _eventId);
+        var figures = EventSummary.Of(chosen.Select(Data.Counted), Data.Tree, Data.BaseCurrency, _eventId);
         var known = Data.Events.Find(_eventId);
         var name = known?.Name ?? NameBox.Text.Trim();
         var problem = known is null ? Data.Events.NameProblem(name) : null;

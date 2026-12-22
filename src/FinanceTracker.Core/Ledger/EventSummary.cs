@@ -5,8 +5,15 @@ namespace FinanceTracker.Ledger;
 /// <summary>What of one transaction is in an event: all of it, or some of the lines it is split into.</summary>
 public sealed record EventPayment(LedgerRow Row, IReadOnlyList<LedgerPart> Parts)
 {
-    /// <summary>Negative for money out, like the transaction.</summary>
+    /// <summary>Negative for money out, like the transaction. In <see cref="Currency"/>.</summary>
     public decimal Amount => Parts.Sum(p => p.Amount);
+
+    /// <summary>What it is counted in: the currency of the totals, or its own when there is no rate for it.</summary>
+    public string Currency => Parts[0].Currency;
+
+    /// <summary>The amount as the bank has it.</summary>
+    public decimal Original => Parts.Sum(p => p.Original);
+    public bool IsConverted => Parts[0].Converted is not null;
     public DateOnly Date => Row.Tx.Date;
 }
 
@@ -18,7 +25,7 @@ public sealed record EventCategory(string Name, SpendingSplit Split, IReadOnlyLi
 
 /// <summary>
 /// Everything about an event, worked out from its payments. Money that came in is taken off the total, be it a refund
-/// or a friend's share. Another currency can't be added to it, so those payments are counted apart.
+/// or a friend's share. Another currency can't be added to it without a rate, so those payments are counted apart.
 /// </summary>
 public sealed class EventSummary
 {
@@ -40,10 +47,10 @@ public sealed class EventSummary
     public DateOnly? First => Payments.Count == 0 ? null : Payments[0].Date;
     public DateOnly? Last => Payments.Count == 0 ? null : Payments[^1].Date;
 
-    public IReadOnlyList<EventPayment> OtherCurrency => Payments.Where(p => p.Row.Tx.Currency != Currency).ToList();
+    public IReadOnlyList<EventPayment> OtherCurrency => Payments.Where(p => p.Currency != Currency).ToList();
 
     /// <summary>What no category has been chosen for, and so isn't in its month's spending yet.</summary>
-    public decimal Uncategorized => Payments.Where(p => p.Row.Tx.Currency == Currency).SelectMany(p => p.Parts).Where(p => p.CategoryId is null).Sum(p => -p.Amount);
+    public decimal Uncategorized => Payments.Where(p => p.Currency == Currency).SelectMany(p => p.Parts).Where(p => p.CategoryId is null).Sum(p => -p.Amount);
 
     /// <summary>How many days a date is from the event's payments: none inside their span.</summary>
     public int DaysFrom(DateOnly date) => First is not { } first || Last is not { } last ? int.MaxValue
@@ -52,15 +59,16 @@ public sealed class EventSummary
     /// <summary>The events, the one with the latest payment first, after those that have none yet.</summary>
     public static IReadOnlyList<EventSummary> All(Workspace workspace)
     {
-        var parts = workspace.Rows.SelectMany(r => r.Parts).Where(p => p.EventId is not null).ToLookup(p => p.EventId!);
+        var parts = workspace.CountedRows.SelectMany(r => r.Parts).Where(p => p.EventId is not null).ToLookup(p => p.EventId!);
         return workspace.Events.All.Select(e => For(e, parts[e.Id], workspace.Tree, workspace.BaseCurrency))
             .OrderByDescending(s => s.Payments.Count == 0).ThenByDescending(s => s.Last).ThenByDescending(s => s.Event.CreatedAt, StringComparer.Ordinal).ToList();
     }
 
     public static EventSummary? For(Workspace workspace, string? eventId) => workspace.Events.Find(eventId) is not { } found ? null
-        : For(found, workspace.Rows.SelectMany(r => r.Parts).Where(p => p.EventId == found.Id), workspace.Tree, workspace.BaseCurrency);
+        : For(found, workspace.CountedRows.SelectMany(r => r.Parts).Where(p => p.EventId == found.Id), workspace.Tree, workspace.BaseCurrency);
 
     /// <summary>What an event with just these rows would be, whichever one they are in now. Transfers can't be in it.</summary>
+    /// <param name="rows">As they are counted: <see cref="Workspace.Counted"/>.</param>
     /// <param name="addedTo">An event the rows are added to: lines that are in it already add nothing.</param>
     public static EventSummary Of(IEnumerable<LedgerRow> rows, CategoryTree tree, string currency, string? addedTo = null) =>
         For(new LedgerEvent("", ""), rows.SelectMany(r => r.Parts).Where(p => p.SectionId != CategoryTree.Transfers && (addedTo is null || p.EventId != addedTo)), tree, currency);
@@ -69,7 +77,7 @@ public sealed class EventSummary
     {
         var payments = parts.GroupBy(p => p.Row).Select(g => new EventPayment(g.Key, g.ToList()))
             .OrderBy(p => p.Date).ThenBy(p => p.Row.Tx.Account, StringComparer.Ordinal).ThenBy(p => p.Row.Tx.SourceLine).ToList();
-        var counted = payments.Where(p => p.Row.Tx.Currency == currency).ToList();
+        var counted = payments.Where(p => p.Currency == currency).ToList();
         var countedParts = counted.SelectMany(p => p.Parts).ToList();
         var byMonth = payments.ToLookup(p => p.Row.Month);
         return new EventSummary
@@ -82,7 +90,7 @@ public sealed class EventSummary
                     SpendingSplit.Of(g), g.GroupBy(p => p.CategoryId).OrderBy(s => s.Sum(p => p.Amount)).Select(s => tree.Find(s.Key)?.Name).OfType<string>().ToList()))
                 .OrderByDescending(c => c.Split.Total).ThenBy(c => c.Name, StringComparer.Ordinal).ToList(),
             Months = payments.Count == 0 ? [] : HistorySummary.MonthsBetween(payments[0].Row.Month, payments[^1].Row.Month)
-                .Select(m => new EventMonth(m, -byMonth[m].Where(p => p.Row.Tx.Currency == currency).Sum(p => p.Amount), byMonth[m].Count())).ToList(),
+                .Select(m => new EventMonth(m, -byMonth[m].Where(p => p.Currency == currency).Sum(p => p.Amount), byMonth[m].Count())).ToList(),
         };
     }
 

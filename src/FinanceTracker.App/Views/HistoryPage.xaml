@@ -281,8 +281,10 @@
 
         <Border x:Name="Foot" Grid.Row="2" Style="{StaticResource PageFootStyle}">
             <StackPanel Orientation="Horizontal">
+                <TextBlock x:Name="ConvertedText" Margin="0,0,6,0" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
                 <TextBlock x:Name="NotIncludedText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
-                <HyperlinkButton Content="Show them" Style="{StaticResource LinkStyle}" Click="OnNotIncluded" />
+                <HyperlinkButton x:Name="NotIncludedLink" Content="Show them" Style="{StaticResource LinkStyle}" Click="OnNotIncluded" />
+                <HyperlinkButton x:Name="RatesLink" Content="Get exchange rates…" Style="{StaticResource LinkStyle}" Click="OnRates" />
             </StackPanel>
         </Border>
 

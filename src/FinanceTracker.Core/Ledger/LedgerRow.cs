@@ -92,6 +92,16 @@ public sealed record LedgerPart(LedgerRow Row, string? CategoryId, string? Secti
     /// <summary>All of it, also where <see cref="Amount"/> is only the user's share.</summary>
     public decimal Whole => WholeAmount ?? Amount;
     internal decimal? WholeAmount { get; init; }
+
+    /// <summary>All of it as the bank has it, also where the amounts here are converted into the currency of the totals.</summary>
+    public decimal Original => OriginalAmount ?? Whole;
+    internal decimal? OriginalAmount { get; init; }
+
+    /// <summary>What was made of the whole transaction, where its amounts here are converted. Its <see cref="Row"/> is the one that isn't.</summary>
+    public Conversion? Converted { get; init; }
+
+    /// <summary>What the amounts here are in.</summary>
+    public string Currency => Converted?.Currency ?? Row.Tx.Currency;
 }
 
 /// <summary>A transaction with everything worked out about it.</summary>
@@ -200,6 +210,33 @@ public sealed class LedgerRow
 
     /// <summary>The amounts this row adds to the totals.</summary>
     public IReadOnlyList<LedgerPart> Parts { get; internal set; } = [];
+
+    /// <summary>What the bank's amount was converted into for the totals, or null.</summary>
+    public Conversion? Converted { get; private set; }
+
+    /// <summary>Whether any of it counts in the totals, which leave out transfers and what the two who share pay each other.</summary>
+    public bool IsInTotals => Parts.Any(p => p.SectionId != CategoryTree.Transfers);
+
+    /// <summary>What the amounts of its parts are in, except for a split's lines that are transfers: those are never converted.</summary>
+    public string Currency => Converted?.Currency ?? Tx.Currency;
+
+    /// <summary>The same row with its parts in the currency of the totals. The transaction stays as the bank has it.</summary>
+    /// <param name="factor">What one of its currency comes to, not rounded: the whole can be a cent, or nothing, while its lines are not.</param>
+    internal LedgerRow As(Conversion conversion, decimal factor)
+    {
+        var row = (LedgerRow)MemberwiseClone();
+        row.Converted = conversion;
+        // Twice, as the factor was rounded itself, and half a cent has to stay half a cent.
+        decimal In(decimal amount) => Math.Round(Math.Round(amount * factor, 12), 2);
+        var amounts = Parts.Select(p => In(p.Amount)).ToList();
+        var counted = Enumerable.Range(0, amounts.Count).Where(i => Parts[i].SectionId != CategoryTree.Transfers).ToList();
+        // Rounded one by one, the lines of a split can miss the whole by a cent. So can a single amount, as the factor was rounded too.
+        if (counted.Count > 0)
+            amounts[counted.MaxBy(i => Math.Abs(amounts[i]))] += (counted.Count == Parts.Count ? conversion.Amount : In(counted.Sum(i => Parts[i].Amount))) - counted.Sum(i => amounts[i]);
+        // A line that is a transfer stays as it is, like a whole transfer.
+        row.Parts = Parts.Select((p, i) => p.SectionId == CategoryTree.Transfers ? p : p with { Amount = amounts[i], OriginalAmount = p.Amount, Converted = conversion }).ToList();
+        return row;
+    }
 
     /// <summary>The same row with only the user's share of what is shared in it.</summary>
     internal LedgerRow AsMine(Sharing sharing)

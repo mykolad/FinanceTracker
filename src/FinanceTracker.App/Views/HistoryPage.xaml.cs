@@ -280,13 +280,19 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         ShowPicked();
 
         var (open, other) = (history.Uncategorized.Count, history.OtherCurrency.Count);
-        Foot.Visibility = Ui.Show(open + other > 0);
+        var converted = history.Converted.Count;
+        Foot.Visibility = Ui.Show(open + other + converted > 0);
+        ConvertedText.Text = converted == 0 ? "" : $"{Ui.Transactions(converted)} converted to {Data.BaseCurrency}{(open + other == 0 ? "" : " ·")}";
+        NotIncludedText.Visibility = NotIncludedLink.Visibility = Ui.Show(open + other > 0);
+        RatesLink.Visibility = Ui.Show(other > 0);
         NotIncludedText.Text = "Not included: " + string.Join(" and ", new[]
         {
             open == 0 ? "" : $"{open:N0} Uncategorized {(open == 1 ? "row" : "rows")}",
             other == 0 ? "" : $"{Ui.Rows(other)} not in {Data.BaseCurrency}",
         }.Where(t => t != "")) + " ·";
     }
+
+    private async void OnRates(object sender, RoutedEventArgs e) => await RatesDialog.ShowAsync();
 
     private void ShowEvents(HistorySummary history)
     {
