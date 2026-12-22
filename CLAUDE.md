@@ -443,7 +443,7 @@ payments are the spending, and the repayment would count them again. The bank ta
 included, early in the next month, so a repayment that is exactly that is a transfer, and beats the rules, which were written for
 a card without a statement. The card's statement names no agreement: repayments of two agreements are never added up, and where two could
 be the one, neither is taken. It never pairs: its other side is the payments themselves (`LedgerRow.RepaysCard`). One that doesn't
-add up needs review, also when a rule filed it. What the user filed as spending by hand stays too, and Summary says it counts twice. Money put on Revolut with
+add up needs review, also when a rule filed it. One for a month without any card payments is left to the rules, as nothing counts twice then. What the user filed as spending by hand stays too, and Summary says it counts twice. Money put on Revolut with
 the card is a transfer only when the same amount came in there by card within a day, and as many times as it left (`TopUps`), as it can
 be a friend's account. Rows imported before the app knew cards are put right as they are read (`SebCsvParser.AsCard`), and a card's row
 keeps the id it had then (`Before`).

@@ -26,7 +26,8 @@ public sealed class Transaction
     public string CounterpartyIban { get => _counterpartyIban; init => _counterpartyIban = value; }
     private string _counterpartyIban = "";
 
-    public required string Description { get; init; }
+    public required string Description { get => _description; init => _description = value; }
+    private string _description = "";
     public string Counterparty { get => _counterparty; init => _counterparty = value; }
     private string _counterparty = "";
     public required decimal Amount { get => _amount; init => _amount = value; }
@@ -114,10 +115,10 @@ public sealed class Transaction
         return copy;
     }
 
-    internal Transaction With(string account, string counterparty, decimal amount)
+    internal Transaction With(string account, string counterparty, string description, decimal amount)
     {
         var copy = (Transaction)MemberwiseClone();
-        (copy._account, copy._counterparty, copy._amount) = (account, counterparty, amount);
+        (copy._account, copy._counterparty, copy._description, copy._amount, copy._matchText) = (account, counterparty, description, amount, null);
         return copy;
     }
 

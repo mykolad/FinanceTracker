@@ -185,6 +185,9 @@ public sealed class LedgerRow
     /// <summary>The month whose credit card payments this pays for, when they were imported too. They are the other side.</summary>
     public YearMonth? RepaysCard { get; internal set; }
 
+    /// <summary>The accounts of the cards it pays for, or of all it could be for.</summary>
+    public IReadOnlySet<string> RepaidCards { get; internal set; } = new HashSet<string>();
+
     /// <summary>It pays for a card whose payments are here, but isn't what they add up to, and the user hasn't said what it is.</summary>
     public bool IsDoubtfulRepayment { get; internal set; }
 

@@ -155,6 +155,7 @@ categorizer.Apply(ordered);
 // A credit card whose own statement is here too: its payments are the spending, so the repayment that is exactly their total, and
 // what was put on Revolut with it, are transfers. The repayment beats the rules, which are for a card without a statement.
 var repaid = new HashSet<Transaction>();
+var topUps = new List<(Transaction Out, Transaction In)>();
 if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var transferKinds))
 {
     var repayments = CreditCards.Repayments(ordered);
@@ -171,7 +172,8 @@ if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, ou
         bool CanBeTopUp(Transaction t) => IsTransfer(t) || (t.HasMatchedRule
             ? t.Amount > 0 && categoriesConfig.SectionOfCategory.GetValueOrDefault(t.Category) == Categorizer.SpendingSection : t.Category == Categorizer.UncategorizedCategory);
         // Both sides or neither, or one would be left in Income or Spending on its own.
-        foreach (var tx in CreditCards.TopUps(ordered).Where(p => CanBeTopUp(p.Card) && CanBeTopUp(p.Arrived)).SelectMany(p => new[] { p.Card, p.Arrived }).Where(t => !IsTransfer(t)))
+        topUps.AddRange(CreditCards.TopUps(ordered).Where(p => CanBeTopUp(p.Card) && CanBeTopUp(p.Arrived)));
+        foreach (var tx in topUps.SelectMany(p => new[] { p.Out, p.In }).Where(t => !IsTransfer(t)))
             (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Top-up by card");
     }
     foreach (var open in repayments.Where(r => !repaid.Contains(r.Payment)))
@@ -199,7 +201,7 @@ new Tagger(tagsConfig.Rules, tagsConfig.DefaultTag).Apply(ordered);
 
 // Pair the two legs of each internal transfer. Runs last: it only considers rows
 // the Categorizer marked Internal.
-var transfers = new TransferMatcher(own: own).Match(ordered, repaid);
+var transfers = new TransferMatcher(own: own).Match(ordered, repaid, topUps);
 
 WarnAboutUnknownCategories(ordered, categoriesConfig);
 WarnAboutUnknownTags(ordered, tagsConfig);

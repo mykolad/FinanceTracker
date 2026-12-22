@@ -38,14 +38,14 @@ public static class LedgerBuilder
         var rows = input.Transactions
             .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own))
             .ToList();
-        FileCards(rows, input);
+        var topUps = FileCards(rows, input);
         FileOtherSides(rows, input, own);
         // Before past choices: what the two pay each other says nothing about how else money from that name is filed.
         MarkPayingBack(rows, input);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
         FileOwnName(rows, input);
-        PairTransfers(rows, own);
+        PairTransfers(rows, own, topUps);
         FindLikelyTransfers(rows, input, own);
         FindCardsCountedTwice(rows);
         return rows;
@@ -193,7 +193,9 @@ public static class LedgerBuilder
         }
 
         var sectionId = categoryId is null ? null : tree.SectionOf(categoryId);
-        var split = assignment.Split is { Count: > 1 } lines && lines.Sum(l => l.Amount) == tx.Amount ? lines : [];
+        var split = assignment.Split is { Count: > 1 } lines && lines.Sum(l => l.Amount) is var sum && sum == tx.Amount ? lines
+            // Split when money back on a card was still read as a payment.
+            : assignment.Split is { Count: > 1 } old && tx is { IsCard: true, Amount: > 0 } && old.Sum(l => l.Amount) == -tx.Amount ? old.Select(l => l with { Amount = -l.Amount }).ToList() : [];
         var (tag, tagRule) = TagFor(tx, assignment, tree, matcher, tagRules, categoryId, sectionId);
 
         var row = new LedgerRow
@@ -281,7 +283,8 @@ public static class LedgerBuilder
     /// to beats the rules: they were written for a card whose own payments aren't there, and would count it all twice. What the
     /// user said of the row stays, and Summary warns when that counts twice.
     /// </summary>
-    private static void FileCards(List<LedgerRow> rows, LedgerInput input)
+    /// <returns>What was put on Revolut with a card, with its other side.</returns>
+    private static List<(Transaction Out, Transaction In)> FileCards(List<LedgerRow> rows, LedgerInput input)
     {
         var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
         bool IsRuledOut(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer || row.IsLeftOpen || row.IsSplit || (row.IsUserCategory && !row.IsTransfer);
@@ -293,13 +296,14 @@ public static class LedgerBuilder
                 rows[index[repayment.Payment]] = row = AsTransfer(row, $"It is exactly what you paid with your credit card in {repayment.Month.Label}, and those payments are here themselves.", input, category);
             // Filed by hand it can also be one that doesn't add up, and then some of it counts twice.
             if (repayment.IsProven || !row.IsTransfer)
-                row.RepaysCard = repayment.Month;
+                (row.RepaysCard, row.RepaidCards) = (repayment.Month, repayment.Cards);
             // A rule can have filed it, such as one for loans, and nobody would look at it again.
             row.IsDoubtfulRepayment = !repayment.IsProven && !row.IsTransfer && !IsRuledOut(row);
         }
+        var topUps = new List<(Transaction Out, Transaction In)>();
         if (!HasOwnAccounts(input.Tree))
-            return;
-        foreach (var (card, arrived) in CreditCards.TopUps(rows.Where(r => !IsRuledOut(r)).Select(r => r.Tx)))
+            return topUps;
+        foreach (var (card, arrived) in CreditCards.TopUps(input.Transactions).Where(p => !IsRuledOut(rows[index[p.Card]]) && !IsRuledOut(rows[index[p.Arrived]])))
         {
             // Both or neither: with one side left in Income, the other wouldn't be spending any more.
             if (!CanBeTopUp(rows[index[card]]) || !CanBeTopUp(rows[index[arrived]]))
@@ -307,7 +311,9 @@ public static class LedgerBuilder
             foreach (var (leg, other) in new[] { (card, arrived), (arrived, card) })
                 if (!rows[index[leg]].IsTransfer)
                     rows[index[leg]] = AsTransfer(rows[index[leg]], string.Create(CultureInfo.InvariantCulture, $"The same amount {(other == arrived ? "arrived in" : "left")} {other.Account} on {other.Date:d MMM}, by card."), input);
+            topUps.Add((card, arrived));
         }
+        return topUps;
     }
 
     // A rule for Apple would take "Apple Pay top-up" coming in for money back from there.
@@ -318,9 +324,9 @@ public static class LedgerBuilder
     private static void FindCardsCountedTwice(List<LedgerRow> rows)
     {
         static bool IsSpent(LedgerRow row) => row.Parts.Any(p => p.SectionId == CategoryTree.Spending);
-        var spent = rows.Where(r => r.Tx.IsCard && IsSpent(r)).Select(r => (r.Month, r.Tx.Currency)).ToHashSet();
+        var spent = rows.Where(r => r.Tx.IsCard && IsSpent(r)).Select(r => (r.Month, r.Tx.Currency, r.Tx.Account)).ToHashSet();
         foreach (var row in rows)
-            row.CountsCardTwice = row.RepaysCard is { } month && IsSpent(row) && spent.Contains((month, row.Tx.Currency));
+            row.CountsCardTwice = row.RepaysCard is { } month && IsSpent(row) && row.RepaidCards.Any(c => spent.Contains((month, row.Tx.Currency, c)));
     }
 
     private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
@@ -371,11 +377,11 @@ public static class LedgerBuilder
 
     // Only rows filed as transfers may pair: two unrelated payments of the same round amount are
     // common in a month, and they would match each other.
-    private static void PairTransfers(List<LedgerRow> rows, OwnAccounts own)
+    private static void PairTransfers(List<LedgerRow> rows, OwnAccounts own, List<(Transaction Out, Transaction In)> topUps)
     {
         var transfers = rows.Where(r => r.IsTransfer && r.RepaysCard is null).ToDictionary(r => r.Tx);
         var number = 0;
-        foreach (var (left, right) in new TransferMatcher(own: own).Pair(transfers.Keys.ToList()).OrderBy(p => p.Out.Date))
+        foreach (var (left, right) in new TransferMatcher(own: own).Pair(transfers.Keys.ToList(), topUps).OrderBy(p => p.Out.Date))
         {
             var (a, b) = (transfers[left], transfers[right]);
             a.PairId = b.PairId = $"T{++number:D3}";

@@ -190,6 +190,105 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void On_an_account_the_mark_alone_says_which_way_it_went()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, File.ReadLines(Fixture("seb-card-sample.csv")).Select(l => l.Replace("**** **** **00 0001", "EE000000000000000001")));
+            var rows = new SebCsvParser().Read(path).Transactions;
+            Assert.All(rows.Where(t => !t.IsCard), t => Assert.True(t.Amount < 0));
+            Assert.Contains(rows, t => t.IsCard && t.Amount > 0);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void A_payment_without_number_and_text_keeps_the_id_it_had()
+    {
+        // The bank's line with both left out. Then the name stood in for the text, price and town included.
+        var card = Card[1];
+        var fields = DelimitedReader.Parse(card.RawLine, ';')[0];
+        (fields[10], fields[11]) = ("", "");
+        Transaction Row(string account, string name) => new()
+        {
+            Date = card.Date, Bank = card.Bank, Account = account, Description = name, Counterparty = name, Amount = card.Amount, Currency = card.Currency,
+            RawLine = string.Join(';', fields.Select(f => $"\"{f}\"")),
+        };
+        var (before, now) = (Row(card.Account.Replace(" card", ""), fields[4]), Row(card.Account, "QUIBBLE TOURS"));
+        var id = Assert.Single(TransactionId.ForFile([before]));
+        Assert.Equal(id, Assert.Single(TransactionId.ForFile([now])));
+        var stored = Workspace.StoredTransaction.From(before).ToTransaction(id, false);
+        Assert.Equal(("QUIBBLE TOURS", "QUIBBLE TOURS"), (stored.Description, stored.Counterparty));
+        Assert.Equal(id, Assert.Single(TransactionId.ForFile([now], [stored])));
+    }
+
+    [Fact]
+    public void A_split_from_when_money_back_was_read_as_a_payment_is_turned_round()
+    {
+        var groceries = CategoryTree.SeedId("Spending", "Groceries", "Supermarket");
+        // Row 4 is 1234.50 back.
+        Add();
+        _workspace.Split(_workspace.Row(4), [new(groceries, null, 1000m), new(LoanPrincipal, null, 234.5m)]);
+        var input = _workspace.Input;
+        var old = new Dictionary<string, Assignment>(input.Assignments) { ["r4"] = new Assignment { Split = [new(groceries, null, -1000m), new(LoanPrincipal, null, -234.5m)] } };
+        var row = LedgerBuilder.Build(input with { Assignments = old }).Single(r => r.Id == "r4");
+        Assert.Equal([(groceries, 1000m), (LoanPrincipal, 234.5m)], row.Parts.Select(p => (p.CategoryId!, p.Amount)));
+    }
+
+    [Fact]
+    public void Filing_one_side_does_not_prove_which_the_other_is()
+    {
+        Add(TopUp(12));
+        _workspace.SetCategory(["r2"], CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+        Assert.False(_workspace.Row(3).IsTransfer);
+        Assert.False(_workspace.Row(6).IsTransfer);
+    }
+
+    [Fact]
+    public void A_top_up_keeps_its_other_side_from_an_equal_transfer()
+    {
+        Add(TopUp(13), TopUp(13), Tx(50m, "Own", account: "SEB …0002", date: Card[2].Date));
+        _workspace.SetCategory(["r8"], CategoryTree.OwnAccounts);
+        Assert.Equal(["Personal Account (EUR)", "Personal Account (EUR)"], new[] { 2, 3 }.Select(i => _workspace.Row(i).OtherSide!.Tx.Account));
+        Assert.True(_workspace.Row(8).IsOneSided);
+    }
+
+    [Fact]
+    public void Top_ups_go_by_the_order_of_their_dates()
+    {
+        Transaction Left(int day) => Tx(-7m, "", "Revolut**0000*", "SEB card …0001", date: new DateOnly(2026, 1, day));
+        Assert.Equal(2, CreditCards.TopUps([Left(2), Left(3), TopUp(1, amount: 7m), TopUp(2, amount: 7m)]).Count);
+        Assert.Empty(CreditCards.TopUps([Left(2), Left(4), TopUp(1, amount: 7m), TopUp(2, amount: 7m)]));
+    }
+
+    [Fact]
+    public void Only_the_card_a_repayment_is_for_can_count_twice()
+    {
+        // The repayment is all of the second card, whose payment nobody has filed. Only the first one's fee is.
+        TestWorkspace.Add(_workspace, Card[0], Card[1], Repayment(1234.5m));
+        _workspace.SetCategory(["r0"], CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+        _workspace.SetCategory(["r2"], LoanPrincipal);
+        Assert.Equal([Card[1].Account], _workspace.Row(2).RepaidCards);
+        Assert.Empty(MonthSummary.For(_workspace, new YearMonth(2026, 2)).CardCountedTwice);
+        // One that adds up to nothing can be for either.
+        using var open = TestWorkspace.With(Card[0], Card[1], Repayment(100m));
+        open.SetCategory(["r0"], CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+        open.SetCategory(["r2"], LoanPrincipal);
+        Assert.Single(MonthSummary.For(open, new YearMonth(2026, 2)).CardCountedTwice);
+    }
+
+    [Fact]
+    public void A_third_agreement_does_not_settle_what_two_leave_open()
+    {
+        Assert.All(CreditCards.Repayments([.. Card, Repayment(122m), Repayment(2m, agreement: "0001")]), r => Assert.False(r.IsProven));
+        Assert.All(CreditCards.Repayments([.. Card, Repayment(122m), Repayment(2m, agreement: "0001"), Repayment(2m, agreement: "0002")]), r => Assert.False(r.IsProven));
+    }
+
+    [Fact]
     public void Without_a_card_statement_the_repayment_is_left_to_the_user()
     {
         TestWorkspace.Add(_workspace, Repayment(122m));

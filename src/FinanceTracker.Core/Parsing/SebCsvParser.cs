@@ -89,11 +89,12 @@ public sealed partial class SebCsvParser : IStatementParser
                 problems.Add(new RowProblem(row.Line, "debit/credit mark", row.At(iDc), row.Raw, "Expected D or C."));
                 continue;
             }
-            // Money back on a card is a debit with a minus.
-            var signed = dc == "D" ? -amount : amount;
+            // Money back on a card is a debit with a minus. On an account the mark alone says which way it went.
+            var isCard = IsCardNumber(row.At(iAccount));
+            var size = isCard ? amount : Math.Abs(amount);
+            var signed = dc == "D" ? -size : size;
 
             var description = row.At(iDescription);
-            var isCard = IsCardNumber(row.At(iAccount));
             var counterparty = isCard ? Shop(row.At(iName)) : row.At(iName);
 
             transactions.Add(new Transaction
@@ -134,11 +135,20 @@ public sealed partial class SebCsvParser : IStatementParser
     /// </summary>
     internal static Transaction AsCard(Transaction row) =>
         row.Bank != Name || row.IsCard || CardLine(row) is not { } fields ? row
-            : row.With(CardLabel(fields[0]), Shop(row.Counterparty), fields[7].ToUpperInvariant() == "D" && fields[8].TrimStart().StartsWith('-') ? Math.Abs(row.Amount) : row.Amount);
+            : row.With(CardLabel(fields[0]), Shop(row.Counterparty), row.Description == row.Counterparty ? Shop(row.Counterparty) : row.Description,
+                fields[8].TrimStart().StartsWith('-') ? IsDebit(fields) ? Math.Abs(row.Amount) : -Math.Abs(row.Amount) : row.Amount);
 
-    /// <summary>What a card's row had for its account and amount before the app knew cards. Its id is made of those, so that it stays the same row.</summary>
-    internal static (string Account, decimal Amount) Before(Transaction card) =>
-        ($"{Name}{card.Account[CardName.Length..]}", CardLine(card) is { } fields && fields[7].ToUpperInvariant() == "D" ? -Math.Abs(card.Amount) : card.Amount);
+    /// <summary>A card's row as it was before the app knew cards. Its id is made of that, so that it stays the same row.</summary>
+    internal static Transaction Before(Transaction card)
+    {
+        var account = $"{Name}{card.Account[CardName.Length..]}";
+        if (CardLine(card) is not { } fields)
+            return card.With(account, card.Counterparty, card.Description, card.Amount);
+        var name = fields[4].Trim();
+        return card.With(account, name, string.IsNullOrWhiteSpace(fields[11]) ? name : fields[11].Trim(), IsDebit(fields) ? -Math.Abs(card.Amount) : Math.Abs(card.Amount));
+    }
+
+    private static bool IsDebit(string[] fields) => fields[7].Trim().ToUpperInvariant() == "D";
 
     private static string[]? CardLine(Transaction row) =>
         DelimitedReader.Parse(row.RawLine, ';').FirstOrDefault() is { Length: 15 } fields && IsCardNumber(fields[0].TrimStart('\uFEFF')) && fields[10] == row.Reference ? fields : null;
