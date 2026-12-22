@@ -157,9 +157,45 @@ public sealed partial class Workspace
     /// </summary>
     public UndoStep Join(LedgerRow row)
     {
-        var line = row.Split.MaxBy(l => Math.Abs(l.Amount)) ?? throw new ArgumentException("The transaction isn't split.", nameof(row));
-        return Decide([row.Id], _ => [.. Writes(row, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)), Set(Assign, row.Id, "kind", line.Kind)]);
+        if (!row.IsSplit)
+            throw new ArgumentException("The transaction isn't split.", nameof(row));
+        return Decide([row.Id], _ => Joined(row));
     }
+
+    private static IEnumerable<(Entry, string?)> Joined(LedgerRow row)
+    {
+        var line = row.Split.MaxBy(l => Math.Abs(l.Amount))!;
+        return [.. Writes(row, new PastChoice(line.CategoryId ?? Assignment.Uncategorized, line.Tag, [], 1)), Set(Assign, row.Id, "kind", line.Kind)];
+    }
+
+    // ---------------------------------------------------------------- transactions typed in
+
+    /// <summary>Adds a transaction that is in no statement, such as cash.</summary>
+    /// <param name="categoryId">Null to leave it to the rules and to Review.</param>
+    public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null) =>
+        Commit([.. Writes(typed), .. categoryId is null ? [] : new[] { Set(Assign, typed.Id, "category", categoryId), Set(Assign, typed.Id, DecidedAt, _store.NextStamp()) }]);
+
+    /// <summary>
+    /// Changes one that was typed in. What was said about it stays, except a split: its lines don't add up to another
+    /// amount, so it becomes whole again, as with <see cref="Join"/>.
+    /// </summary>
+    public UndoStep ChangeByHand(TransactionByHand typed)
+    {
+        var isSplitGone = Stored(typed.Id).Split is not null && Rows.FirstOrDefault(r => r.Id == typed.Id) is { IsSplit: true } row && row.Tx.Amount != typed.Amount ? row : null;
+        return Commit([.. Writes(typed), .. isSplitGone is null ? [] : Joined(isSplitGone).Append(Set(Assign, typed.Id, DecidedAt, _store.NextStamp()))]);
+    }
+
+    private IEnumerable<(Entry, string?)> Writes(TransactionByHand typed)
+    {
+        if (typed.Amount == 0)
+            throw new ArgumentException("The amount can't be zero.", nameof(typed));
+        return [Set(ByHand, typed.Id, Doc, new StoredByHand(Day(typed.Date), typed.What.Trim(), typed.Amount, typed.Currency) { Unknown = Read<StoredByHand>(ByHand, typed.Id, Doc)?.Unknown }),
+            // It can have been deleted on another PC while it was open here.
+            Set<bool?>(ByHand, typed.Id, Deleted, null)];
+    }
+
+    /// <summary>Deletes one that was typed in. What was said about it stays stored, so undoing this brings that back too.</summary>
+    public UndoStep DeleteByHand(string id) => Commit([Delete(ByHand, id)]);
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
     private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => !row.Events.IsPerLine ? []

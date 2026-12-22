@@ -61,7 +61,7 @@ public sealed partial class Workspace : IDisposable
     // Rows of a single-account statement have a kind of their own. A version of the app that doesn't know
     // they can stand for another row would count both.
     private const string BriefTx = "briefTx";
-    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event", Kind = "sharedKind", Step = "ratio", Paid = "partnerPaid", Settled = "settled";
+    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event", Kind = "sharedKind", Step = "ratio", Paid = "partnerPaid", Settled = "settled", ByHand = "byHand";
     private const string Doc = "doc", Deleted = "deleted";
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
@@ -70,6 +70,7 @@ public sealed partial class Workspace : IDisposable
 
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
+    private readonly Dictionary<string, Transaction> _byHand = [];
     private readonly Dictionary<string, Assignment> _assignments = [];
     private readonly Dictionary<string, CategoryNode> _nodes = [];
     private readonly Dictionary<string, AppRule> _rules = [];
@@ -271,7 +272,7 @@ public sealed partial class Workspace : IDisposable
     private IEnumerable<Transaction> Shown()
     {
         var covered = Pairs.Select(p => p.Brief.Id).ToHashSet();
-        return _transactions.Values.Where(t => !covered.Contains(t.Id));
+        return _transactions.Values.Where(t => !covered.Contains(t.Id)).Concat(_byHand.Values);
     }
 
     // What the user said about either of the two counts for the one shown.
@@ -528,7 +529,7 @@ public sealed partial class Workspace : IDisposable
         bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
         // Something made by the step, such as a ratio or a mark that the two settled up, stays as a whole once another PC has changed
         // anything in it. Without its date or its kind the rest of it would be there and count nowhere.
-        var made = step.Previous.Where(p => p.Entry.Kind is Kind or Step or Paid or Settled or Node or Event or RuleEntry or Format
+        var made = step.Previous.Where(p => p.Entry.Kind is Kind or Step or Paid or Settled or Node or Event or RuleEntry or Format or ByHand
                 && (p.Entry.Field == Deleted ? p.Value is not null : p.Value is null && p.Entry.Field is "date" or "mine" or "name" or Doc))
             .Select(p => (p.Entry.Kind, p.Entry.Id)).ToHashSet();
         var changedSince = made.Where(m => _store.Fields(m.Kind, m.Id).Select(f => new Entry(m.Kind, m.Id, f))
@@ -546,7 +547,8 @@ public sealed partial class Workspace : IDisposable
             if (made.Contains(kind) && (changedSince.Contains(its) || changedSince.Contains(kind) || inUse.Contains(kind.Item2)))
                 changedSince.UnionWith([its, kind]);
         }
-        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id)) && IsTogether(entry);
+        // What was said about a transaction typed in when it was added stays with it.
+        bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind == Assign ? ByHand : entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id)) && IsTogether(entry);
         bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
         // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
         var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
@@ -729,6 +731,9 @@ public sealed partial class Workspace : IDisposable
                 Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(kind, id, Doc)?.ToTransaction(id, isBrief: kind == BriefTx));
                 (_pairs, _covered) = (null, null);
                 break;
+            case ByHand:
+                Update(_byHand, id, isDeleted ? null : Read<StoredByHand>(ByHand, id, Doc)?.ToTransaction(id));
+                break;
             case Assign:
                 Update(_assignments, id, ReadAssignment(id, Own));
                 break;
@@ -817,6 +822,17 @@ public sealed partial class Workspace : IDisposable
     }
 
     public void Dispose() => _store.Dispose();
+
+    /// <summary>What the user typed in, as one value, so that two PCs can't each change another half of it.</summary>
+    private sealed record StoredByHand(string? Date, string? What, decimal Amount, string? Currency)
+    {
+        /// <summary>What a newer version of the app, on another PC, stored with it. Kept when this one writes it again.</summary>
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? Unknown { get; init; }
+
+        public Transaction? ToTransaction(string id) => Date is null || !IsDay(Date) || Amount == 0 ? null
+            : new TransactionByHand(id, DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), What ?? "", Amount, Currency ?? "EUR").ToTransaction();
+    }
 
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,

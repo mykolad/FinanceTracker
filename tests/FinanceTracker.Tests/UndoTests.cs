@@ -14,7 +14,7 @@ public class UndoTests
     // All that a change can be seen by.
     private static string Look(Workspace w) => string.Join("\n",
     [
-        .. w.Rows.OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => $"{r.Id} {r.CategoryId} {r.Tag} {r.Source} {r.IsReviewed} {r.NeedsReview} {r.IsPayingBack} {string.Join(",", r.Split)} {string.Join(",", r.EventIds)} {string.Join(",", r.Parts.Select(p => p.KindId))}"),
+        .. w.Rows.OrderBy(r => r.Id, StringComparer.Ordinal).Select(r => $"{r.Id} {r.Tx.Date} {r.Tx.Description} {r.Tx.Amount} {r.CategoryId} {r.Tag} {r.Source} {r.IsReviewed} {r.NeedsReview} {r.IsPayingBack} {string.Join(",", r.Split)} {string.Join(",", r.EventIds)} {string.Join(",", r.Parts.Select(p => p.KindId))}"),
         .. w.Tree.Sections.SelectMany(s => w.Tree.LeavesUnder(s.Id)).Select(l => $"{w.Tree.Path(l.Id)} {w.Tree.DefaultTag(l.Id)} {w.Tree.DefaultKind(l.Id)}"),
         .. w.Rules.OrderBy(r => r.Order).ThenBy(r => r.Id, StringComparer.Ordinal).Select(r => $"{r.Id} {r.Name} {r.CategoryId} {r.Tag} {r.ChangedAt}"),
         .. w.Events.All.Select(e => $"{e.Id} {e.Name} {e.Kind}"),
@@ -698,12 +698,14 @@ public class UndoTests
 
     private static Models.Transaction[] Rows() => [.. Enumerable.Range(0, 12).Select(i => Tx(i == 11 ? 40 : -10 - i, new[] { "QUIBBLE", "ZORBLE", "WIMBLE" }[i % 3], counterparty: i == 11 ? "FRIEND EXAMPLE" : "", date: new(2026, 1, 1 + i)))];
 
+    private static TransactionByHand ByHand(int number, decimal paid) => new($"cash{number}", new(2026, 1, 8), "FLEA MARKET", -paid, "EUR");
+
     private static void ChangeSomething(Workspace w, Random random, int i)
     {
         string Some() => $"r{random.Next(12)}";
         string Leaf() => w.Tree.LeavesUnder(CategoryTree.Spending).ElementAt(random.Next(w.Tree.LeavesUnder(CategoryTree.Spending).Count())).Id;
         string Category() => w.Tree.Children(CategoryTree.Spending).ElementAt(random.Next(w.Tree.Children(CategoryTree.Spending).Count())).Id;
-        switch (random.Next(25))
+        switch (random.Next(29))
         {
             case 0: w.SetCategory([Some(), Some()], Leaf()); break;
             case 1: w.SetTag([Some(), Some(), Some()], random.Next(2) == 0 ? Tags.Shared : Tags.Private); break;
@@ -729,6 +731,10 @@ public class UndoTests
             case 22 when w.Tree.Children(CategoryTree.Spending).Count() > 3: w.DeleteNode(Category(), null, keepRules: false); break;
             case 23: w.AddNode(Category(), $"Under {i}"); break;
             case 24: w.SetInvestedOutside(random.Next(4) * 100, random.Next(3) == 0 ? null : new YearMonth(2026, 1 + random.Next(4))); break;
+            case 25: w.AddByHand(ByHand(random.Next(3), 10 + i), random.Next(2) == 0 ? null : Leaf()); break;
+            case 26 when w.Rows.FirstOrDefault(r => r.Tx.IsByHand) is { } cash: w.ChangeByHand(TransactionByHand.Of(cash.Tx) with { Amount = -100 - i }); break;
+            case 28 when w.Rows.FirstOrDefault(r => r.Tx.IsByHand) is { IsPayingBack: false } whole: w.Split(whole, [new SplitLine(Leaf(), Tags.Shared, whole.Tx.Amount + 1), new SplitLine(Leaf(), Tags.Private, -1)]); break;
+            case 27 when w.Rows.FirstOrDefault(r => r.Tx.IsByHand) is { } old: w.DeleteByHand(old.Id); break;
             case 20: w.SetUsualTag(EatingOut, random.Next(2) == 0 ? Tags.Shared : Tags.Private, alsoExisting: true); break;
         }
     }

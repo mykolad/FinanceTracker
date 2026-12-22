@@ -220,10 +220,13 @@
 
         <StackPanel Padding="24,12,24,12" Spacing="10">
             <controls:MonthPicker x:Name="Months" Changed="OnMonthChanged" />
-            <StackPanel Spacing="2">
-                <TextBlock Text="Review" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
-            </StackPanel>
+            <Grid>
+                <StackPanel Spacing="2">
+                    <TextBlock Text="Review" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
+                </StackPanel>
+                <Button Content="Add transaction…" Click="OnAddByHand" HorizontalAlignment="Right" VerticalAlignment="Bottom" ToolTipService.ToolTip="Type in one that no bank statement has, such as cash" />
+            </Grid>
             <!-- What another page opened Review with. Closing it goes back to the month. -->
             <Button x:Name="RequestChip" Click="OnCloseRequest" CornerRadius="14" Padding="12,4" HorizontalAlignment="Left" ToolTipService.ToolTip="Stop showing only these">
                 <StackPanel Orientation="Horizontal" Spacing="8">

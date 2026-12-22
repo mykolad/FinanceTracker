@@ -1,0 +1,180 @@
+using FinanceTracker.Excel;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Storage;
+using static FinanceTracker.Tests.TestData;
+using static FinanceTracker.Tests.TestWorkspace;
+
+namespace FinanceTracker.Tests;
+
+/// <summary>Transactions the user types in, such as cash.</summary>
+public class ByHandTests
+{
+    private static readonly string OtherIncome = CategoryTree.SeedId("Income", "Income", "Other income");
+    private static readonly YearMonth January = new(2026, 1), February = new(2026, 2), March = new(2026, 3);
+
+    private static TransactionByHand Cash(decimal amount, string id = "c1", int month = 1, int day = 20, string what = "WIMBLE", string currency = "EUR") => new(id, new(2026, month, day), what, amount, currency);
+
+    private static LedgerRow Of(Workspace w, string id = "c1") => w.Rows.Single(r => r.Id == id);
+
+    // Something every other day, so that it shows how far the statement goes.
+    private static Transaction[] Daily(DateOnly from, DateOnly to) => [.. Enumerable.Range(0, 400).Select(i => from.AddDays(i * 2)).TakeWhile(d => d <= to).Select(d => Tx(-10, "SHOP", date: d))];
+
+    [Fact]
+    public void Cash_counts_in_the_month_like_any_other_and_goes_with_an_undo()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.SetCategory(["r0"], Supermarket);
+        var added = w.AddByHand(Cash(50), OtherIncome);
+        w.AddByHand(Cash(-5, "c2"), Supermarket);
+        var month = MonthSummary.For(w, January);
+        Assert.Equal((50m, -15m), (month.Income, month.Spending));
+        Assert.Equal((true, "Cash", "", false), (Of(w).Tx.IsByHand, Of(w).Tx.Account, Of(w).Tx.Bank, Of(w).NeedsReview));
+        // Apart from the bank's accounts, whose change is still what the bank says.
+        Assert.Equal([("Account A", -10m), ("Cash", 45m)], HistorySummary.For(w, January, January).Accounts(null, "EUR").Select(a => (a.Account, a.Change)).Order());
+        Assert.Equal(UndoResult.All, w.Undo(added));
+        Assert.DoesNotContain(w.Rows, r => r.Id == "c1");
+        Assert.Equal(Assignment.None, w.Stored("c1") with { DecidedAt = "", Events = EventNames.None });
+    }
+
+    [Fact]
+    public void Without_a_category_the_rules_decide_or_it_waits_for_review()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.AddByHand(Cash(-5));
+        Assert.True(Of(w).NeedsReview);
+        w.SaveRules([Rule("WIMBLE", Supermarket)]);
+        Assert.Equal((Supermarket, RowSource.Rule), (Of(w).CategoryId, Of(w).Source));
+    }
+
+    [Fact]
+    public void A_change_keeps_what_was_said_and_a_deleted_one_comes_back_with_it()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.AddByHand(Cash(-5), Supermarket);
+        w.SetTag(["c1"], Tags.Private);
+        w.ChangeByHand(Cash(-7, day: 21, what: "ZORBLE"));
+        Assert.Equal((-7m, new DateOnly(2026, 1, 21), "ZORBLE", Supermarket, Tags.Private), (Of(w).Tx.Amount, Of(w).Tx.Date, Of(w).Tx.Description, Of(w).CategoryId, Of(w).Tag));
+        var deleted = w.DeleteByHand("c1");
+        Assert.Single(w.Rows);
+        w.Undo(deleted);
+        Assert.Equal((-7m, Supermarket, Tags.Private), (Of(w).Tx.Amount, Of(w).CategoryId, Of(w).Tag));
+        Assert.Throws<ArgumentException>(() => w.AddByHand(Cash(0, "c3")));
+    }
+
+    [Fact]
+    public void Another_amount_makes_a_split_one_whole_again()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.AddByHand(Cash(-10));
+        w.Split(Of(w), [new SplitLine(Supermarket, Tags.Shared, -8), new SplitLine(Restaurant, Tags.Private, -2)]);
+        w.ChangeByHand(Cash(-10, day: 22));
+        Assert.True(Of(w).IsSplit);
+        var change = w.ChangeByHand(Cash(-12));
+        Assert.Equal((false, Supermarket, Tags.Shared), (Of(w).IsSplit, Of(w).CategoryId, Of(w).Tag));
+        w.Undo(change);
+        Assert.Equal((true, -10m), (Of(w).IsSplit, Of(w).Tx.Amount));
+    }
+
+    [Fact]
+    public void It_says_nothing_about_how_far_the_statements_go()
+    {
+        using var w = With(Daily(new(2026, 1, 1), new(2026, 2, 28)));
+        w.AddByHand(Cash(-5, month: 3), Supermarket);
+        Assert.Equal((new DateOnly(2026, 2, 28), new DateOnly(2026, 2, 28)), (w.Coverage.End, w.Repeats.End));
+        Assert.Equal((true, false), (MonthSentences.IsComplete(w, February), MonthSentences.IsComplete(w, March)));
+        Assert.Equal([March, February, January], w.Months);
+        // The day with the cash is shown all the same.
+        var days = MonthCalendar.For(w, MonthSummary.For(w, March)).Days;
+        Assert.DoesNotContain(days, d => d.IsKnown);
+        Assert.Equal([20], days.Where(d => d.IsShown).Select(d => d.Date.Day));
+    }
+
+    [Fact]
+    public void A_month_with_cash_alone_between_statements_has_none()
+    {
+        using var w = With([.. Daily(new(2026, 1, 1), new(2026, 1, 31)), .. Daily(new(2026, 3, 1), new(2026, 3, 31))]);
+        w.AddByHand(Cash(-5, month: 2), Supermarket);
+        Assert.False(MonthSentences.IsComplete(w, February));
+        Assert.Equal("February 2026", SharedExport.For(w, new(2026, 1, 1), new(2026, 3, 31)).MissingStatements);
+    }
+
+    [Fact]
+    public void Cash_that_was_not_typed_in_is_not_a_missing_payment()
+    {
+        Transaction[] rent = [.. Enumerable.Range(1, 5).Select(m => Tx(-900, "RENT", date: new(2026, m, 3)))];
+        using var w = With([.. rent, Tx(-10, "SHOP", date: new(2026, 8, 30))]);
+        for (var m = 1; m <= 5; m++)
+            w.AddByHand(Cash(-60, $"c{m}", m, 5, "CLEANER"));
+        w.AddByHand(Cash(-3, "c9", 8, 28));
+        Assert.Equal(RepeatState.Active, w.Repeats.All.Single(p => p.Merchant == "CLEANER").State);
+        Assert.NotEqual(RepeatState.Active, w.Repeats.All.Single(p => p.Merchant == "RENT").State);
+    }
+
+    [Fact]
+    public void With_nothing_imported_cash_is_all_there_is()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        w.AddByHand(Cash(-5), Supermarket);
+        Assert.Equal((new DateOnly(2026, 1, 20), "EUR", -5m), (w.Coverage.End, w.BaseCurrency, MonthSummary.For(w, January).Spending));
+    }
+
+    [Fact]
+    public void Cash_put_in_the_bank_is_a_transfer_with_two_sides()
+    {
+        using var w = With(Tx(100, "DEPOSIT", date: new(2026, 1, 21)));
+        w.AddByHand(Cash(-100), CategoryTree.OwnAccounts);
+        w.SetCategory(["r0"], CategoryTree.OwnAccounts);
+        Assert.Equal("r0", Of(w).OtherSide?.Id);
+    }
+
+    [Fact]
+    public void It_goes_to_the_other_PC_and_what_changed_there_stays_when_adding_it_is_undone()
+    {
+        var folder = Directory.CreateTempSubdirectory("ft-byhand").FullName;
+        try
+        {
+            using var a = With(Tx(-10, "SHOP"));
+            using var b = new Workspace(new StateStore(":memory:"));
+            void Sync()
+            {
+                foreach (var w in new[] { a, b, a, b })
+                {
+                    var job = w.Sync.Prepare()!;
+                    job.Run();
+                    w.FinishSync(job);
+                }
+            }
+            a.Sync.Connect(folder);
+            b.Sync.Connect(folder);
+            var first = a.AddByHand(Cash(-5), Supermarket);
+            var second = a.AddByHand(Cash(-6, "c2"), Supermarket);
+            Sync();
+            Assert.Equal((-5m, Supermarket), (Of(b).Tx.Amount, Of(b).CategoryId));
+            b.ChangeByHand(Cash(-8));
+            Sync();
+            a.Undo(first);
+            a.Undo(second);
+            Sync();
+            foreach (var w in new[] { a, b })
+            {
+                // With its category: without one it would wait for review again.
+                Assert.Equal((-8m, Supermarket), (Of(w).Tx.Amount, Of(w).CategoryId));
+                Assert.DoesNotContain(w.Rows, r => r.Id == "c2");
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
+    public void Importing_the_statement_later_never_takes_it_for_a_bank_row()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.AddByHand(Cash(-5));
+        Assert.DoesNotContain(w.Transactions, t => t.Id == "c1");
+        Assert.False(w.HasTransaction("c1"));
+    }
+}
