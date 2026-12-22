@@ -93,7 +93,7 @@ public sealed partial class FirstRunPage : Page
     private void OnBankSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         // The box says so a moment after the typing, when the page can have been left already.
-        if (!IsLoaded)
+        if (!this.IsStillShown())
             return;
         var text = sender.Text.Trim();
         var found = _banks.Where(b => b.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase)).ToList();

@@ -763,7 +763,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         // The box says so a moment after the typing, when the page can have been left already.
-        if (IsOrdering || !IsLoaded)
+        if (!this.IsStillShown() || IsOrdering)
             return;
         ShowGroups();
         ShowDone();
