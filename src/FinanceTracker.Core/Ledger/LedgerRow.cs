@@ -156,6 +156,12 @@ public sealed class LedgerRow
     /// <summary>The category the user chose no longer exists, such as one deleted on another PC.</summary>
     public bool LostCategory { get; init; }
 
+    /// <summary>
+    /// Typed in, and split into lines that don't add up to it any more: one PC changed the amount while another one split it. Neither is
+    /// wrong by itself, so the user decides again.
+    /// </summary>
+    public bool HasLostSplit { get; init; }
+
     /// <summary>The user decided about this row and it ended up Uncategorized, so no rule or suggestion may step in.</summary>
     public bool IsLeftOpen { get; init; }
 

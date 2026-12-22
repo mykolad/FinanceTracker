@@ -481,6 +481,8 @@ public sealed partial class Workspace : IDisposable
             var other = entry with { Field = entry.Field == "split" ? "event" : "split" };
             undo.Beside[other] = _store.Get(other);
         }
+        foreach (var other in changes.Select(c => c.Entry).Where(IsAmountOrSplit).Select(OtherOfAmountAndSplit).ToList())
+            undo.Beside[other] = _store.Get(other);
         foreach (var other in changes.SelectMany(c => Together(c.Entry)).Distinct())
             undo.Beside[other] = _store.Get(other);
         foreach (var change in written)
@@ -597,6 +599,11 @@ public sealed partial class Workspace : IDisposable
     private static IEnumerable<Entry> Together(Entry entry) => entry.Kind != Setting ? []
         : SettingsTogether.Where(g => g.Contains(entry.Id)).SelectMany(g => g).Select(id => entry with { Id = id });
 
+    // The two values of a transaction typed in that have to add up.
+    private static bool IsAmountOrSplit(Entry entry) => entry is { Kind: ByHand, Field: Doc } or { Kind: Assign, Field: "split" };
+
+    private static Entry OtherOfAmountAndSplit(Entry entry) => entry.Kind == ByHand ? new Entry(Assign, entry.Id, "split") : new Entry(ByHand, entry.Id, Doc);
+
     // Takes out of an undo what can't be as it was any more next to what has changed since, so that it stays as it is now.
     private void KeepWhatWouldNotFit(UndoStep step, List<(Entry Entry, string? Value)> writes)
     {
@@ -673,12 +680,14 @@ public sealed partial class Workspace : IDisposable
         }
 
         // The amount of a transaction typed in and the lines of its split. Where one of them has changed since, the other would no
-        // longer add up to it, and a split that doesn't add up isn't used at all.
-        foreach (var id in writes.Where(w => w.Entry is { Kind: ByHand, Field: Doc } or { Kind: Assign, Field: "split" }).Select(w => w.Entry.Id).Distinct().ToList())
+        // longer add up to it, and a split that doesn't add up isn't used at all. Where they were apart before the change, that is how it was.
+        string? Before(Entry entry) => step.Previous.FirstOrDefault(p => p.Entry == entry) is { Entry.Kind: not null } was ? was.Value
+            : step.Beside.TryGetValue(entry, out var then) ? then : _store.Get(entry);
+        foreach (var id in writes.Where(w => IsAmountOrSplit(w.Entry)).Select(w => w.Entry.Id).Distinct().ToList())
         {
             var (doc, split) = (new Entry(ByHand, id, Doc), new Entry(Assign, id, "split"));
             static bool IsApart(string? doc, string? split) => Parse<StoredByHand>(doc) is { } typed && Parse<List<SplitLine>>(Plain(split)) is { Count: > 0 } lines && lines.Sum(l => l.Amount) != typed.Amount;
-            if (IsApart(Value(doc), Value(split)) && !IsApart(_store.Get(doc), _store.Get(split)))
+            if (IsApart(Value(doc), Value(split)) && !IsApart(Before(doc), Before(split)))
                 Drop(e => e.Kind is ByHand or Assign && e.Id == id);
         }
     }

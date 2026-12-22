@@ -67,9 +67,9 @@
 
                         <!-- The tick in front of the date, on the row's own line. -->
                         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <CheckBox IsChecked="{x:Bind IsTicked, Mode=TwoWay}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" Visibility="{x:Bind Layout.IsGrouped, Mode=OneWay}" AutomationProperties.Name="{x:Bind TickName}" />
+                            <CheckBox IsChecked="{x:Bind IsTicked, Mode=TwoWay}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center" Visibility="{x:Bind Layout.IsGrouped, Mode=OneWay}" AutomationProperties.Name="{x:Bind TickName, Mode=OneWay}" />
                             <StackPanel VerticalAlignment="Center">
-                                <TextBlock Text="{x:Bind Date}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" />
+                                <TextBlock Text="{x:Bind Date, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" />
                                 <FontIcon Glyph="&#xE73E;" FontSize="11" HorizontalAlignment="Left" Foreground="{ThemeResource SystemFillColorSuccessBrush}"
                                           Visibility="{x:Bind IsDone, Mode=OneWay}" AutomationProperties.Name="Reviewed" />
                             </StackPanel>
@@ -82,8 +82,8 @@
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Description}" MaxWidth="{x:Bind NameWidth(Layout.DescriptionWidth), Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Description}" />
+                                <TextBlock Text="{x:Bind Description, Mode=OneWay}" MaxWidth="{x:Bind NameWidth(Layout.DescriptionWidth), Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Description, Mode=OneWay}" />
                                 <Border Grid.Column="1" Style="{StaticResource PillStyle}" Padding="6,0" Visibility="{x:Bind HasPair, Mode=OneWay}">
                                     <StackPanel Orientation="Horizontal" Spacing="4">
                                         <FontIcon Glyph="&#xE71B;" FontSize="11" />
@@ -110,7 +110,7 @@
                         <TextBlock Grid.Column="2" Text="{x:Bind Account}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center"
                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Account}" />
                         <StackPanel Grid.Column="3" VerticalAlignment="Center">
-                            <TextBlock Text="{x:Bind Amount}" Style="{x:Bind AmountStyle}" />
+                            <TextBlock Text="{x:Bind Amount, Mode=OneWay}" Style="{x:Bind AmountStyle, Mode=OneWay}" />
                             <TextBlock Text="{x:Bind TheirShare, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" FontSize="11" HorizontalAlignment="Right" TextWrapping="NoWrap" Visibility="{x:Bind HasTheirShare, Mode=OneWay}" />
                         </StackPanel>
 
@@ -156,7 +156,7 @@
                             </StackPanel>
                         </Button>
 
-                        <Button Grid.Column="7" Style="{StaticResource IconButtonStyle}" Width="28" Click="OnMoreClick" Tag="{x:Bind}" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind MoreName}" ToolTipService.ToolTip="Split, make a rule, see the bank's own line">
+                        <Button Grid.Column="7" Style="{StaticResource IconButtonStyle}" Width="28" Click="OnMoreClick" Tag="{x:Bind}" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind MoreName, Mode=OneWay}" ToolTipService.ToolTip="Split, make a rule, see the bank's own line">
                             <FontIcon Glyph="&#xE712;" FontSize="14" />
                         </Button>
 

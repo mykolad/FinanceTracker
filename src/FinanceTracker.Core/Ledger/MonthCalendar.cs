@@ -35,7 +35,8 @@ public sealed class MonthCalendar
         // A day that any account has something of is shown, also when another one's statement is behind. Of the last two, days with
         // something still due aren't taken for quiet ones.
         var expectedThen = ExpectedPayment.In(workspace, month, summary.Tag, summary.IsWithoutEvents, summary.IsMine);
-        var end = workspace.Coverage.End;
+        // With no statement at all, no day is known. Those with something typed in are shown all the same.
+        var end = workspace.Coverage.IsEmpty ? default : workspace.Coverage.End;
         // One with only what was typed in has nothing imported yet, but a gap between statements isn't waited for.
         var last = YearMonth.Of(end).CompareTo(month) < 0 ? end : YearMonth.Of(end) != month || MonthSentences.IsComplete(workspace, month) ? first.AddMonths(1).AddDays(-1) : end;
         var parts = workspace.RowsAs(summary.IsMine).Where(r => r.Month == month && r.Tx.Currency == summary.Currency).SelectMany(r => r.Parts)

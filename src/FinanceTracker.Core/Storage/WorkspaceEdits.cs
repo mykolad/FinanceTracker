@@ -47,7 +47,17 @@ public sealed partial class Workspace
     private UndoStep Decide(IEnumerable<string> rowIds, Func<string, IEnumerable<(Entry, string?)>> writes)
     {
         var now = _store.NextStamp();
-        return Commit(rowIds.SelectMany(id => writes(id).Append(Set(Assign, id, DecidedAt, now))).ToList());
+        var lost = Rows.Where(r => r.HasLostSplit).ToDictionary(r => r.Id);
+        return Commit(rowIds.SelectMany(id => (lost.TryGetValue(id, out var row) ? WithoutLostSplit(row, writes(id)) : writes(id)).Append(Set(Assign, id, DecidedAt, now))).ToList());
+    }
+
+    // Whatever the user decides about it settles that its lines don't add up. Marked as reviewed it stays without a category, as it was shown.
+    private static IEnumerable<(Entry, string?)> WithoutLostSplit(LedgerRow row, IEnumerable<(Entry Entry, string? Value)> writes)
+    {
+        var all = writes.ToList();
+        bool Has(string field) => all.Any(w => w.Entry.Field == field);
+        return Has("split") ? all : [.. all, Set<List<SplitLine>>(Assign, row.Id, "split", null), .. KeptEvent(row),
+            .. Has("category") ? [] : new[] { Set(Assign, row.Id, "category", Assignment.Uncategorized) }];
     }
 
     public UndoStep MarkReviewed(IEnumerable<string> rowIds)

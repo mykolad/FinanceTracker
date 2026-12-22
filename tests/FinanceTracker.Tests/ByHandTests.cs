@@ -120,6 +120,9 @@ public class ByHandTests
         // But no statement, also when it is from the last days of the month.
         w.AddByHand(Cash(-5, "c2", day: 30), Supermarket);
         Assert.Equal((true, false), (w.Coverage.IsEmpty, MonthSentences.IsComplete(w, January)));
+        var days = MonthCalendar.For(w, MonthSummary.For(w, January)).Days;
+        Assert.DoesNotContain(days, d => d.IsKnown);
+        Assert.Equal([20, 30], days.Where(d => d.IsShown).Select(d => d.Date.Day));
         Assert.Equal("January 2026", SharedExport.For(w, new(2026, 1, 1), new(2026, 1, 31)).MissingStatements);
     }
 
@@ -195,6 +198,36 @@ public class ByHandTests
             Assert.Equal((-15m, false, Supermarket), (Of(w, "c2").Tx.Amount, Of(w, "c2").IsSplit, Of(w, "c2").CategoryId));
             Assert.Null(w.Stored("c2").Split);
         }
+    });
+
+    [Fact]
+    public void One_split_on_one_PC_while_its_amount_changed_on_another_waits_for_review() => OnTwoPCs((a, b, Sync) =>
+    {
+        for (var i = 1; i <= 5; i++)
+            a.AddByHand(Cash(-10, $"c{i}"), Supermarket);
+        Sync();
+        for (var i = 1; i <= 5; i++)
+        {
+            b.Split(Of(b, $"c{i}"), [new SplitLine(Restaurant, Tags.Shared, -8), new SplitLine(Supermarket, Tags.Private, -2)]);
+            a.ChangeByHand(Cash(-12, $"c{i}"));
+        }
+        Sync();
+        foreach (var w in new[] { a, b })
+        {
+            foreach (var row in w.Rows.Where(r => r.Tx.IsByHand))
+                Assert.Equal((-12m, true, true, null), (row.Tx.Amount, row.HasLostSplit, row.NeedsReview, row.CategoryId));
+        }
+        // Each way to decide settles it, and undoing that asks again.
+        a.SetCategory(["c1"], Restaurant);
+        a.FileAlike([Of(a, "c2")], Restaurant, null, false);
+        a.Split(Of(a, "c3"), [new SplitLine(Supermarket, Tags.Shared, -11), new SplitLine(Restaurant, Tags.Private, -1)]);
+        a.MarkReviewed(["c4"]);
+        a.ChangeByHand(Cash(-10, "c5"));
+        Assert.DoesNotContain(a.Rows, r => r.HasLostSplit || (r.Tx.IsByHand && r.NeedsReview));
+        Assert.Equal([Restaurant, Restaurant, null], new[] { "c1", "c2", "c4" }.Select(id => Of(a, id).CategoryId));
+        Assert.Equal((true, true), (Of(a, "c3").IsSplit, Of(a, "c5").IsSplit));
+        while (a.Rows.Count(r => r.HasLostSplit) < 5)
+            Assert.Equal(UndoResult.All, a.Undo(a.LastChange!));
     });
 
     private static void OnTwoPCs(Action<Workspace, Workspace, Action> test)
