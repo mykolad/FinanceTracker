@@ -45,23 +45,26 @@ public sealed record RowSearch
     public bool IsEmpty => this with { Text = Text.Trim() } == new RowSearch();
 
     /// <summary>The rows that fit, newest first.</summary>
-    public SearchResult Find(Workspace workspace)
+    /// <param name="among">Other rows than those of the statements, such as with what the partner paid.</param>
+    /// <param name="leaveOutTransfers">Nothing between the user's own accounts, nor paying back, and of a split payment only the other lines.</param>
+    public SearchResult Find(Workspace workspace, IEnumerable<LedgerRow>? among = null, bool leaveOutTransfers = false)
     {
         if (NeedsNewerApp)
             return new SearchResult([]);
         var words = Words(Text);
         var leaves = CategoryId is null or None ? null : workspace.Tree.LeavesUnder(CategoryId).Select(l => l.Id).ToHashSet();
         var anEvent = EventId is null or None or Any ? EventId : workspace.Events.Resolve(EventId) ?? EventId;
-        var isOfParts = CategoryId is not null || Tag is not null || EventId is not null;
+        var isOfParts = CategoryId is not null || Tag is not null || EventId is not null || leaveOutTransfers;
 
         bool IsPart(LedgerPart part) =>
-            (CategoryId is null || (leaves is null ? part.CategoryId is null : part.CategoryId is { } id && leaves.Contains(id)))
+            !(leaveOutTransfers && part.SectionId == CategoryTree.Transfers)
+            && (CategoryId is null || (leaves is null ? part.CategoryId is null : part.CategoryId is { } id && leaves.Contains(id)))
             && (Tag is null || (Tag == None ? part.Tag is null && (part.SectionId == CategoryTree.Spending || (part.SectionId is null && part.Amount < 0)) : part.Tag == Tag))
             && (anEvent is null || (anEvent == Any ? part.EventId is not null : anEvent == None ? part.EventId is null && part.SectionId != CategoryTree.Transfers : part.EventId == anEvent));
         bool IsAmount(decimal amount) => (AmountFrom is not { } from || Math.Abs(amount) >= from) && (AmountTo is not { } to || Math.Abs(amount) <= to);
 
         var hits = new List<SearchHit>();
-        foreach (var row in workspace.Rows)
+        foreach (var row in among ?? workspace.Rows)
         {
             if ((From is { } first && row.Tx.Date < first) || (To is { } last && row.Tx.Date > last) || (Account is not null && row.Tx.Account != Account))
                 continue;

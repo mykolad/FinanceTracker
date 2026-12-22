@@ -176,14 +176,36 @@ public class TeachingTests
     public void Only_the_user_s_whole_name_makes_a_transfer(string description, string counterparty, bool isOwn)
     {
         using var w = TestWorkspace.With(On(1, 1, -50m, description, counterparty));
-        w.OwnName = "Ann";
+        w.OwnNames = ["Ann"];
         Assert.Null(w.Row(0).CategoryId);
-        w.OwnName = "Ann Example";
+        w.OwnNames = ["Ann Example"];
         Assert.Equal(isOwn ? (CategoryTree.OwnAccounts, RowSource.OwnAccount) : (null, RowSource.None), (w.Row(0).CategoryId, w.Row(0).Source));
         // Its other side was never imported, which is for the user to look at.
         Assert.True(w.Row(0).NeedsReview);
-        w.OwnName = null;
+        w.OwnNames = [];
         Assert.Null(w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void Banks_can_write_the_name_in_more_than_one_way()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -50m, "", "ANN EXAMPLE"), On(1, 2, -60m, "", "SAMPLE, ANNA MARIA"), On(1, 3, -70m, "", "TOM EXAMPLE"));
+        string?[] Categories() => w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId).ToArray();
+        // A first name alone and the same name the other way round add nothing.
+        w.OwnNames = FinanceTracker.Matching.OwnName.Lines("Ann Example\r Anna Maria Sample \r\n\rexample ann\rAnn\r-");
+        Assert.Equal(["Ann", "Ann Example", "Anna Maria Sample"], w.OwnNames);
+        Assert.Equal([CategoryTree.OwnAccounts, CategoryTree.OwnAccounts, null], Categories());
+
+        w.OwnNames = ["Anna Maria Sample"];
+        Assert.Equal(["Anna Maria Sample"], w.OwnNames);
+        Assert.Equal([null, CategoryTree.OwnAccounts, null], Categories());
+        Assert.Equal(["Ann Example", "Example Ann", "Anna Maria Sample", "Sample Anna Maria"], RuleAnalysis.OwnNameCondition(["Ann Example", "Anna Maria Sample", "ANN EXAMPLE"]).Values);
+        // Of two spellings of one name, the one that can be used.
+        w.OwnNames = ["A.Example", "A. Example"];
+        Assert.Equal(["A. Example"], w.OwnNames);
+        w.OwnNames = [];
+        Assert.Empty(w.OwnNames);
+        Assert.Equal([null, null, null], Categories());
     }
 
     [Fact]
@@ -192,13 +214,13 @@ public class TeachingTests
         using var w = TestWorkspace.With(On(1, 1, -50m, "", "ANN EXAMPLE"), On(1, 2, -60m, "", "EXAMPLE ANN"));
         w.SetSuggestions([("r0", new Suggestion(Takeaway, Confidence.High, "", []))]);
         w.MarkReviewed(["r0"]);
-        w.OwnName = "Ann Example";
+        w.OwnNames = ["Ann Example"];
         Assert.Equal([Takeaway, CategoryTree.OwnAccounts], Rows(w, 0, 1).Select(r => r.CategoryId));
 
         // Approved by the user as a transfer: another name doesn't take it back.
         var approved = w.MarkReviewed(["r1"]);
         Assert.Equal((CategoryTree.OwnAccounts, false), (w.Row(1).CategoryId, w.Row(1).NeedsReview));
-        w.OwnName = null;
+        w.OwnNames = [];
         Assert.Equal((CategoryTree.OwnAccounts, false), (w.Row(1).CategoryId, w.Row(1).NeedsReview));
         w.Undo(approved);
         Assert.Null(w.Row(1).CategoryId);
@@ -209,7 +231,7 @@ public class TeachingTests
     {
         var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
         using var w = TestWorkspace.With(On(1, 1, -50m, "SAVINGS", "ANN EXAMPLE"), On(1, 2, -60m, "", "ANN EXAMPLE"), On(1, 3, -70m, "", "ANN EXAMPLE"));
-        w.OwnName = "Ann Example";
+        w.OwnNames = ["Ann Example"];
         w.SetNotTransfer("r2");
         Assert.Equal([CategoryTree.OwnAccounts, null], Rows(w, 1, 2).Select(r => r.CategoryId));
         w.SetCategoryAndTag(["r1"], pension, Tags.Private);

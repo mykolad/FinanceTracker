@@ -118,7 +118,7 @@ public sealed partial class Workspace : IDisposable
 
     public LedgerInput Input => _input ??= new LedgerInput(
         Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnName = OwnName };
+        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames };
 
     /// <summary>Every transaction, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
@@ -371,12 +371,36 @@ public sealed partial class Workspace : IDisposable
 
     public void SetSetting(string name, string? value) => CommitQuietly([Set(Setting, name, "value", value)]);
 
-    /// <summary>The user's name as the bank writes it, which is what tells their own transfers from payments.</summary>
-    public string? OwnName
+    // Each name is a setting of its own and stays in it, so what two PCs add or take away at the same time all counts.
+    // The one without a key is from when there could be only one.
+    private const string OldOwnName = "ownName", OwnNameKey = OldOwnName + ":";
+
+    /// <summary>The user's name as their banks write it, which is what tells their own transfers from payments. More than one where banks differ.</summary>
+    public IReadOnlyList<string> OwnNames
     {
-        get => GetSetting("ownName");
-        set => SetSetting("ownName", string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+        get => Matching.OwnName.Distinct(StoredNames().Select(s => s.Name));
+        set => ChangeOwnNames(OwnNames, value);
     }
+
+    /// <summary>Changes only what the user changed in the names they were shown: another PC can have changed others meanwhile.</summary>
+    public void ChangeOwnNames(IReadOnlyList<string> shown, IReadOnlyList<string> typed)
+    {
+        var names = Matching.OwnName.Distinct(typed);
+        var kept = names.Select(Matching.OwnName.Key).ToHashSet();
+        var gone = shown.Select(Matching.OwnName.Key).Where(k => !kept.Contains(k)).ToHashSet();
+        var stored = StoredNames().ToLookup(s => Matching.OwnName.Key(s.Name), s => s.Id);
+        var changes = gone.SelectMany(k => stored[k]).Select(id => (Id: id, Name: (string?)null)).ToList();
+        foreach (var name in names.Except(shown))
+        {
+            var key = Matching.OwnName.Key(name);
+            changes.AddRange(stored[key].DefaultIfEmpty(OwnNameKey + key).Select(id => (id, (string?)name)));
+        }
+        CommitQuietly(changes.Where(c => c.Name != GetSetting(c.Id)).Select(c => Set(Setting, c.Id, "value", c.Name)).ToList());
+    }
+
+    private List<(string Id, string Name)> StoredNames() =>
+        _store.Ids(Setting).Where(id => id == OldOwnName || id.StartsWith(OwnNameKey, StringComparison.Ordinal)).Order(StringComparer.Ordinal)
+            .Where(id => GetSetting(id) is not null).Select(id => (id, GetSetting(id)!)).ToList();
 
     /// <summary>Whether a transaction is split by itself when the user split the same merchant and amount before.</summary>
     public bool SplitsLikeBefore

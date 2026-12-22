@@ -337,12 +337,13 @@ internal static class RowDialogs
         return Ui.ShowAsync(dialog);
     }
 
-    /// <summary>The user's name as banks write it: asked once, then kept.</summary>
-    public static async Task<string?> OwnNameAsync()
+    /// <summary>The user's names as banks write them: asked once, then kept. Null when there are none that can be told from others.</summary>
+    public static async Task<IReadOnlyList<string>?> OwnNamesAsync()
     {
-        if (AppServices.Workspace.OwnName is { } known)
+        static List<string> Usable() => AppServices.Workspace.OwnNames.Where(n => new Matching.OwnName(n).IsUsable).ToList();
+        if (Usable() is { Count: > 0 } known)
             return known;
-        var box = new TextBox();
+        var box = new TextBox { PlaceholderText = "First and last name" };
         var dialog = Ui.Dialog("Your name", new StackPanel
         {
             Spacing = 12,
@@ -350,11 +351,12 @@ internal static class RowDialogs
             Children = { Ui.Text("Write it the way it appears on your bank statements."), Ui.Labelled("Name", box) },
         }, "Save");
         dialog.IsPrimaryButtonEnabled = false;
-        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = box.Text.Trim().Length > 2;
+        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = new Matching.OwnName(box.Text).IsUsable;
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
-        AppServices.Workspace.OwnName = box.Text;
-        return AppServices.Workspace.OwnName;
+        // In place of what can't be used, such as a first name alone.
+        AppServices.Workspace.ChangeOwnNames(AppServices.Workspace.OwnNames.Where(n => !new Matching.OwnName(n).IsUsable).ToList(), [box.Text]);
+        return Usable();
     }
 }
 
