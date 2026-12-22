@@ -715,6 +715,233 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.Single(RevolutAccounts.Added([full], [brief, second]));
     }
 
+    private const string RenamedCsv = Header
+        + "Card Payment,Current,2026-01-04 10:00:00,2026-01-05 10:00:00,The Quibble Shop,-5.00,0.00,EUR,COMPLETED,995.00\n"
+        + "Card Payment,Current,2026-01-06 10:00:00,2026-01-06 10:00:00,BOOKNOOK,-20.00,0.00,EUR,COMPLETED,975.00\n";
+
+    private static readonly (string, string, decimal)[] Renamed = [("Jan 5, 2026", "Quibble Shop", -5m), ("Jan 6, 2026", "Booknook", -20m)];
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_payment_whose_merchant_has_another_name_in_the_other_layout_counts_once(bool consolidatedFirst)
+    {
+        var files = new[] { Consolidated("full.csv", Renamed), Write("flat.csv", RenamedCsv) };
+        if (!consolidatedFirst)
+            Array.Reverse(files);
+        Import(files[0]);
+        _workspace.SetTag([_workspace.Rows.Single(r => r.Tx.Amount == -5m).Id], "Private");
+        var second = Import(files[1]);
+
+        Assert.Equal((0, 2), (second.NewRowIds.Count, second.DuplicateRows));
+        Assert.Equal(["Booknook", "Quibble Shop"], _workspace.Rows.Select(r => r.Tx.Description).Order());
+        // What was said about the row before it was replaced still counts.
+        Assert.Equal("Private", _workspace.Rows.Single(r => r.Tx.Amount == -5m).Tag);
+    }
+
+    [Fact]
+    public void A_merchant_with_another_name_in_a_later_export_is_the_same_payment()
+    {
+        Import(Consolidated("first.csv", Renamed));
+        var id = _workspace.Rows.Single(r => r.Tx.Amount == -5m).Id;
+        var later = Import(Consolidated("later.csv", [.. Renamed.Select(r => (r.Item1, r.Item2.ToUpperInvariant(), r.Item3)), ("Jan 7, 2026", "NEW", -5m)]));
+        Assert.Single(later.NewRowIds);
+        Assert.Equal((3, true), (_workspace.Rows.Count, _workspace.HasTransaction(id)));
+        // And the first one again brings nothing either.
+        Assert.Empty(Import(Consolidated("first-again.csv", Renamed)).NewRowIds);
+
+        using var flat = new Workspace(new StateStore(":memory:"));
+        new StatementImporter(flat).Import(Write("flat.csv", RenamedCsv));
+        Assert.Empty(new StatementImporter(flat).Import(Write("flat-later.csv", RenamedCsv.Replace("The Quibble", "Quibble"))).NewRowIds);
+    }
+
+    [Fact]
+    public void Payments_with_other_names_are_only_one_when_the_balance_says_so()
+    {
+        static Transaction Named(string id, string name, string account, bool isBrief, decimal? balance, decimal amount = -5m) => new()
+        {
+            Id = id, Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = $"Revolut {account} (EUR)", Description = name, Counterparty = name,
+            Amount = amount, Currency = "EUR", IsBrief = isBrief, BalanceAfter = balance,
+        };
+        // With the payment before it in both, or only in one.
+        static List<StatementPair> Pair(params Transaction[] rows) => RevolutAccounts.Pair([.. rows, Named("b0", "SAME", rows[0].Account[8..^6], true, 95m, -1m), Named("f0", "SAME", rows[0].Account[8..^6], false, 95m, -1m)])
+            .Where(p => p.Brief.Id != "b0").ToList();
+        var brief = Named("b1", "The Shop", "Personal Account", true, 90m);
+        var full = Named("f1", "Shop", "Personal Account", false, 90m);
+        Assert.True(Assert.Single(Pair(brief, full)) is { IsSure: true });
+        Assert.Empty(RevolutAccounts.Pair([brief, full]));
+        Assert.Empty(RevolutAccounts.Pair([brief, full, Named("b0", "SAME", "Personal Account", true, 95m, -1m)]));
+        Assert.Empty(Pair(brief, Named("f1", "Shop", "Personal Account", false, 85m)));
+        Assert.Empty(Pair(brief, Named("f1", "Shop", "Personal Account", false, null)));
+        Assert.Empty(Pair(brief, Named("f1", "Shop", "Joint Account", false, 90m)));
+        Assert.Empty(Pair(brief, full.AsDoubtful()));
+        // One partner for two that leave the same balance: it can't be told whose it is, so neither goes.
+        var other = Named("b2", "Booknook", "Personal Account", true, 90m);
+        Assert.Empty(Pair(brief, other, full));
+        Assert.Empty(Pair(brief, other, full, Named("f2", "The Booknook", "Personal Account", false, 90m)));
+        // A pocket's balance is of all pockets together in the other layout.
+        Assert.Empty(Pair(Named("b1", "The Shop", "Pockets", true, 90m), Named("f1", "Shop", "Holiday", false, 90m)));
+    }
+
+    [Fact]
+    public void A_renamed_payment_never_shares_an_id_with_another_one_of_its_file()
+    {
+        static Transaction Row(int day, string name, decimal amount, decimal balance, DateTime? bookedAt = null) => new()
+        {
+            Date = new DateOnly(2026, 1, day), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = name, Counterparty = name,
+            Amount = amount, Currency = "EUR", BalanceAfter = balance, BookedAt = bookedAt, IsBrief = bookedAt is not null,
+        };
+        static List<Transaction> Stored(params Transaction[] rows) => rows.Zip(TransactionId.ForFile(rows), (t, id) => t.WithId(id)).ToList();
+
+        // In the middle of the file, where a stored one with another balance counts as the same.
+        var one = Stored(Row(4, "A", -1m, 1000m), Row(5, "SHOP", -5m, 995m));
+        var ids = TransactionId.ForFile([Row(4, "A", -1m, 1000m), Row(5, "The Shop", -5m, 995m), Row(5, "SHOP", -5m, 990m), Row(6, "B", -1m, 989m)], one);
+        Assert.Equal((one[1].Id, 4), (ids[1], ids.Distinct().Count()));
+
+        // Two of one name that leave the same balance, and only one of them renamed. The other stays what it is.
+        Transaction[] twice = [Row(5, "SHOP", -5m, 995m), Row(5, "FRIEND EXAMPLE", 5m, 1000m), Row(5, "SHOP", -5m, 995m)];
+        var two = Stored(twice);
+        var again = TransactionId.ForFile([Row(5, "The Shop", -5m, 995m), twice[1], twice[2]], two);
+        Assert.Equal((3, 2), (again.Distinct().Count(), again.Intersect(two.Select(t => t.Id)).Count()));
+
+        // More of them on one side than on the other: which is the renamed one can't be told, so all stay.
+        Assert.DoesNotContain(one[1].Id, TransactionId.ForFile([Row(5, "BOOKNOOK", -5m, 995m), Row(5, "FRIEND EXAMPLE", 5m, 1000m), Row(5, "The Shop", -5m, 995m)], one));
+        Assert.DoesNotContain(TransactionId.ForFile([Row(5, "The Shop", -5m, 995m)], two)[0], two.Select(t => t.Id));
+
+        // The new one has the old name of the renamed one, at another time.
+        var (morning, noon) = (new DateTime(2026, 1, 5, 8, 0, 0), new DateTime(2026, 1, 5, 10, 0, 0));
+        var brief = Stored(Row(5, "SHOP", -5m, 995m, morning));
+        var later = TransactionId.ForFile([Row(5, "The Shop", -5m, 995m, morning), Row(5, "FRIEND EXAMPLE", 5m, 1000m, noon), Row(5, "SHOP", -5m, 995m, noon)], brief);
+        Assert.Equal((brief[0].Id, 3), (later[0], later.Distinct().Count()));
+    }
+
+    [Fact]
+    public void Two_payments_that_leave_the_same_balance_stay_two()
+    {
+        // The money that came in between brings the second one to the balance of the first.
+        (string, string, decimal)[] day = [("Jan 5, 2026", "QUIBBLE", -5m), ("Jan 5, 2026", "FRIEND EXAMPLE", 5m), ("Jan 5, 2026", "BOOKNOOK", -5m)];
+        var flat = Write("flat.csv", Header + "Card Payment,Current,2026-01-05 08:00:00,2026-01-05 08:00:00,QUIBBLE,-5.00,0.00,EUR,COMPLETED,995.00\n"
+            + "Transfer,Current,2026-01-05 09:00:00,2026-01-05 09:00:00,FRIEND EXAMPLE,5.00,0.00,EUR,COMPLETED,1000.00\n"
+            + "Card Payment,Current,2026-01-05 10:00:00,2026-01-05 10:00:00,BOOKNOOK,-5.00,0.00,EUR,COMPLETED,995.00\n");
+        Import(Consolidated("day.csv", day));
+        Assert.Equal(3, _workspace.Rows.Count);
+        Assert.Empty(Import(flat).NewRowIds);
+        Assert.Empty(Import(Consolidated("day-again.csv", day)).NewRowIds);
+        Assert.Equal(["BOOKNOOK", "FRIEND EXAMPLE", "QUIBBLE"], _workspace.Rows.Select(r => r.Tx.Description).Order());
+
+        // An export that ends before the second one, and a later one that has both.
+        using var other = new Workspace(new StateStore(":memory:"));
+        new StatementImporter(other).Import(Consolidated("morning.csv", day[..2]));
+        Assert.Single(new StatementImporter(other).Import(Consolidated("whole-day.csv", day)).NewRowIds);
+        Assert.Equal(3, other.Rows.Count);
+    }
+
+    [Fact]
+    public void Taking_all_files_of_an_import_back_leaves_what_was_there_before()
+    {
+        Import(Consolidated("before.csv", Renamed));
+        var before = _workspace.Rows.Select(r => (r.Id, r.Tx.BalanceAfter)).Order().ToList();
+        // One that has the earlier rows too, the same in the other layout, one file twice and one that can't be read.
+        ImportedFile[] files = [Import(Consolidated("more.csv", [.. Renamed, ("Jan 7, 2026", "NEW", -5m)])), Import(Write("flat.csv", RenamedCsv)),
+            Import(SebSample), Import(SebSample), Import(Write("other.csv", "nothing"))];
+        Assert.True(_workspace.Rows.Count > before.Count);
+
+        new StatementImporter(_workspace).UndoImports(files);
+        Assert.Equal(before, _workspace.Rows.Select(r => (r.Id, r.Tx.BalanceAfter)).Order());
+        Assert.Equal(before.Count, _workspace.Transactions.Count);
+        Assert.Equal("before.csv", Assert.Single(_workspace.Imports).FileName);
+    }
+
+    [Fact]
+    public void Taking_an_import_back_takes_a_row_that_a_later_file_added_the_account_number_to()
+    {
+        var text = File.ReadAllText(RevolutSample).ReplaceLineEndings("\n");
+        var numbered = text.Replace("Balance summary\n", "Current Accounts Summaries\n\nPersonal Account (EUR)\nAccount Number (IBAN),LT000000000000000000\n\nBalance summary\n");
+        ImportedFile[] files = [Import(RevolutSample), Import(Write("numbered.csv", numbered)), Import(Write("numbered.csv", numbered))];
+        Assert.Contains(_workspace.Transactions, t => t.AccountIban != "");
+        Assert.Empty(files[1].StoredRowIds);
+        new StatementImporter(_workspace).UndoImports(files);
+        Assert.Empty(_workspace.Transactions);
+        Assert.Empty(_workspace.Imports);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Payments_in_exports_of_different_parts_of_a_day_stay_two(bool isOtherLayout)
+    {
+        // The money that came in between is in one of the files, or in each is another, or it is in neither.
+        static Transaction Row(string id, string name, decimal amount, decimal balance, bool isBrief = false) => new()
+        {
+            Id = id, Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = name, Counterparty = name,
+            Amount = amount, Currency = "EUR", BalanceAfter = balance, IsBrief = isBrief,
+        };
+        var (shop, back, other) = (Row("f1", "SHOP", -5m, 995m), Row("f2", "FRIEND EXAMPLE", 5m, 1000m), Row("f3", "BOOKNOOK", -5m, 995m));
+        foreach (var (morning, afternoon) in new[] { (new[] { shop }, new[] { back, other }), ([shop, back], [other]), ([Row("f4", "YOUR NAME", 5m, 1000m), shop], [back, other]),
+            ([Row("f5", "EARLIER", -1m, 1000m), shop], [other, Row("f6", "LATER", -1m, 994m)]) })
+        {
+            if (isOtherLayout)
+                Assert.Empty(RevolutAccounts.Pair([.. morning.Select(t => Row("b" + t.Id, t.Description, t.Amount, t.BalanceAfter!.Value, true)), .. afternoon]));
+            else
+            {
+                var stored = morning.Zip(TransactionId.ForFile(morning), (t, id) => t.WithId(id)).ToList();
+                Assert.Empty(TransactionId.ForFile(afternoon, stored).Intersect(stored.Select(t => t.Id)));
+            }
+        }
+    }
+
+    [Fact]
+    public void Money_back_within_a_second_or_in_the_other_layout_keeps_payments_apart()
+    {
+        static Transaction Row(string name, decimal amount, decimal balance, bool isBrief) => new()
+        {
+            Date = new DateOnly(2026, 1, 5), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = name, Counterparty = name,
+            Amount = amount, Currency = "EUR", BalanceAfter = balance, IsBrief = isBrief, BookedAt = isBrief ? new DateTime(2026, 1, 5, 10, 0, 0) : null,
+        };
+        static List<Transaction> Stored(params Transaction[] rows) => rows.Zip(TransactionId.ForFile(rows), (t, id) => t.WithId(id)).ToList();
+
+        var second = Stored(Row("SHOP", -5m, 995m, true));
+        Assert.DoesNotContain(second[0].Id, TransactionId.ForFile([Row("FRIEND EXAMPLE", 5m, 1000m, true), Row("BOOKNOOK", -5m, 995m, true)], second));
+
+        // Two of one second, and the money in between is only in the other layout, which has no times.
+        var untimed = Stored(Row("SHOP", -5m, 995m, true), Row("FRIEND EXAMPLE", 5m, 1000m, false));
+        Assert.DoesNotContain(untimed[0].Id, TransactionId.ForFile([Row("BOOKNOOK", -5m, 995m, true)], untimed));
+
+        var both = Stored(Row("SHOP", -5m, 995m, false), Row("FRIEND EXAMPLE", 5m, 1000m, true));
+        Assert.DoesNotContain(both[0].Id, TransactionId.ForFile([Row("BOOKNOOK", -5m, 995m, false)], both));
+    }
+
+    [Fact]
+    public void A_row_that_is_shown_again_is_not_counted_as_new_in_the_file_that_did_it()
+    {
+        Import(Consolidated("shop.csv", ("Jan 4, 2026", "SAME", -1m), ("Jan 5, 2026", "SHOP", -5m)));
+        Import(Write("flat.csv", Header + "Card Payment,Current,2026-01-04 08:00:00,2026-01-04 08:00:00,SAME,-1.00,0.00,EUR,COMPLETED,999.00\n"
+            + "Card Payment,Current,2026-01-05 08:00:00,2026-01-05 08:00:00,The Shop,-5.00,0.00,EUR,COMPLETED,994.00\n"));
+        Assert.Equal(2, _workspace.Rows.Count);
+        var day = Import(Consolidated("day.csv", ("Jan 4, 2026", "SAME", -1m), ("Jan 5, 2026", "SHOP", -5m), ("Jan 5, 2026", "FRIEND EXAMPLE", 5m), ("Jan 5, 2026", "BOOKNOOK", -5m)));
+        Assert.Equal((2, 2), (day.NewRowIds.Count, day.DuplicateRows));
+        // Which of the two "The Shop" is can't be told, so it is there as well.
+        Assert.Equal(5, _workspace.Rows.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Files_imported_in_another_order_than_they_are_listed_all_go(bool rightIsLast)
+    {
+        var importer = new StatementImporter(_workspace);
+        var text = File.ReadAllText(RevolutSample);
+        // Both held back: one for a balance, the other for the total of another account. Each has the balance of Spotify differently.
+        var wrong = Import(Write("wrong.csv", text.Replace("Entertainment,-€10.99,\"€1,243.81\"", "Entertainment,-€10.99,\"€1,243.18\"")));
+        var right = Import(Write("right.csv", text.Replace("$35.00", "$36.00")));
+        Assert.All([wrong, right], f => Assert.Equal(ImportStatus.Blocked, f.Status));
+        foreach (var file in rightIsLast ? new[] { wrong, right } : [right, wrong])
+            importer.ImportAnyway(file);
+        importer.UndoImports([right, wrong]);
+        Assert.Empty(_workspace.Transactions);
+        Assert.Empty(_workspace.Imports);
+    }
+
     [Fact]
     public void A_file_without_one_readable_row_stays_blocked()
     {
