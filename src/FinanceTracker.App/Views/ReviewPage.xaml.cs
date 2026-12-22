@@ -1064,7 +1064,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 _ = SplitAsync(_shown[0]);
                 break;
             case "note":
-                _ = NoteAsync(_shown[0], step[5..].Split('|', StringSplitOptions.RemoveEmptyEntries));
+                _ = NoteAsync(_shown[0], step[4..].Trim().Split('|', StringSplitOptions.RemoveEmptyEntries));
                 break;
             case "putnote":
                 Data.SetNoteAndFiles(_shown[0].Id, "Warranty until 2028", [("lamp.pdf", new byte[250_000])], [], DateOnly.FromDateTime(DateTime.Today));
