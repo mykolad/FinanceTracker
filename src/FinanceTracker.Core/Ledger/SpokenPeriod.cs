@@ -18,7 +18,10 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     public static IReadOnlyList<SpokenPeriod> Find(string question, DateOnly today) => Read(question, today).Periods;
 
     /// <summary>The question without its words about time.</summary>
-    public static string Without(string question, DateOnly today) => Read(question, today).Others;
+    public static string Without(string question, DateOnly today) => Read(question, today).Others.Replace('#', ' ');
+
+    /// <summary>Whether it only says when something begins or ends, such as "before June", which isn't a period.</summary>
+    public static bool IsOpen(string question, DateOnly today) => OpenRead().IsMatch(Read(question, today).Others);
 
     /// <summary>Whether the time in it is a season, as in "the summer trip".</summary>
     public static bool IsSeason(string question, DateOnly today) => Find(question, today) is [{ Label: var label }] && Season().IsMatch(label);
@@ -53,11 +56,18 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
 
         Take(MonthToMonth(), m =>
         {
+            // "January and March" is two months, and not February too.
+            if (m.Groups["and"].Success && !m.Groups["between"].Success)
+                return null;
             var to = MonthOf(m, "m2", "y2");
+            // From March 2025 to May is all in that year, unless it goes past December.
+            if (m.Groups["y"].Success && !m.Groups["y2"].Success)
+                to = new YearMonth(Number(m.Groups["y"]), to.Month) is var same && same.Month < MonthOf(m, "m", "y").Month ? same.Add(12) : same;
             var from = MonthOf(m, "m", "y", to.Year);
             return Over(to.CompareTo(from) < 0 && !m.Groups["y"].Success ? from.Add(-12) : from, to);
         });
         Take(YearToYear(), m => Between(new(Number(m.Groups["y"]), 1, 1), new(Number(m.Groups["y2"]), 12, 31)));
+        Take(SinceDay(), m => Day(m) is { } day && day <= today ? new(day, today, $"since {day:d MMMM yyyy}") : null);
         Take(SinceMonth(), m => MonthOf(m, "m", "y") is var from && from.CompareTo(thisMonth) <= 0 ? new(First(from), today, $"since {from.Label}") : null);
         Take(SinceYear(), m => Number(m.Groups["y"]) <= today.Year ? new(new(Number(m.Groups["y"]), 1, 1), today, $"since {m.Groups["y"].Value}") : null);
         Take(DayMonth(), m => Day(m) is { } day ? One(day) : null);
@@ -102,7 +112,10 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
         });
         Take(NearDay(), m => One(m.Value == "today" ? today : today.AddDays(-1)));
         Take(OneYear(), m => WholeYear(Number(m.Groups["y"])));
-        return (found.OrderBy(f => f.At).Select(f => f.Period).Distinct().ToList(), text.Replace('#', ' '));
+        // Since last summer, or last month.
+        if (SinceRead().IsMatch(text) && found is [var start] && start.Period.From <= today)
+            found[0] = (start.At, new(start.Period.From, today, $"since {start.Period.Label}"));
+        return (found.OrderBy(f => f.At).Select(f => f.Period).Distinct().ToList(), text);
     }
 
     private static bool IsWeekend(DateOnly day) => day.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
@@ -128,10 +141,17 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     private static SpokenPeriod One(DateOnly day) => new(day, day, day.ToString("d MMM yyyy", CultureInfo.InvariantCulture));
     private static SpokenPeriod? Between(DateOnly from, DateOnly to) => to < from ? null : new(from, to, $"{from.ToString("d MMM yyyy", CultureInfo.InvariantCulture)} to {to.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}");
 
-    [GeneratedRegex($@"\b(?:from|between)?\s*(?<m>{Months})\b(?:\s+(?<y>{Year}))?\s*(?:to|until|till|through|and|-|–)\s*(?<m2>{Months})\b(?:\s+(?<y2>{Year}))?")]
+    [GeneratedRegex($@"\b(?:from|(?<between>between))?\s*(?<m>{Months})\b(?:\s+(?<y>{Year}))?\s*(?:to|until|till|through|(?<and>and)|-|–)\s*(?<m2>{Months})\b(?:\s+(?<y2>{Year}))?")]
     private static partial Regex MonthToMonth();
     [GeneratedRegex($@"\b(?:from|between)\s+(?<y>{Year})\s+(?:to|until|till|and)\s+(?<y2>{Year})\b")]
     private static partial Regex YearToYear();
+    [GeneratedRegex($@"\b(?:since|from)\s+(?:the\s+)?(?:(?<d>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?<m>{Months})\b|(?<m>{Months})\s+(?:the\s+)?(?<d>\d{{1,2}})(?:st|nd|rd|th)?\b)(?:\s*,?\s*(?<y>{Year}))?")]
+    private static partial Regex SinceDay();
+    // What was read has become a row of #.
+    [GeneratedRegex(@"\bsince\s+(?:the\s+)?#")]
+    private static partial Regex SinceRead();
+    [GeneratedRegex(@"\b(?:before|after|until|till|by|up to)\s+(?:the\s+)?#")]
+    private static partial Regex OpenRead();
     [GeneratedRegex($@"\bsince\s+{Month}")]
     private static partial Regex SinceMonth();
     [GeneratedRegex($@"\bsince\s+(?<y>{Year})\b")]

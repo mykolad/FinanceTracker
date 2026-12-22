@@ -360,6 +360,8 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         (AskButton.IsEnabled, Thinking.Visibility, AnswerPanel.Visibility) = (false, Visibility.Visible, Visibility.Collapsed);
         // The answer has to be to what is in the box.
         QuestionBox.IsReadOnly = true;
+        // Nor may a change of the data bring the last one back meanwhile.
+        _measure = null;
         ThinkingText.Text = "Reading the question. The first one takes some seconds longer.";
         try
         {

@@ -48,6 +48,13 @@ public sealed class QuestionTests : IDisposable
     [InlineData("last year", "2025-01-01", "2025-12-31")]
     [InlineData("in 2024", "2024-01-01", "2024-12-31")]
     [InlineData("since August", "2026-08-01", "2026-12-22")]
+    [InlineData("since 5 November", "2026-11-05", "2026-12-22")]
+    [InlineData("since November 5th, 2025", "2025-11-05", "2026-12-22")]
+    [InlineData("from 5 November", "2026-11-05", "2026-12-22")]
+    [InlineData("since last summer", "2026-06-01", "2026-12-22")]
+    [InlineData("since last month", "2026-11-01", "2026-12-22")]
+    [InlineData("from March 2025 to May", "2025-03-01", "2025-05-31")]
+    [InlineData("from November 2025 to February", "2025-11-01", "2026-02-28")]
     [InlineData("since 2025", "2025-01-01", "2026-12-22")]
     [InlineData("from March to May", "2026-03-01", "2026-05-31")]
     [InlineData("between November and February 2026", "2025-11-01", "2026-02-28")]
@@ -115,6 +122,21 @@ public sealed class QuestionTests : IDisposable
     }
 
     [Fact]
+    public void Transfers_never_count_and_what_is_left_out_is_said()
+    {
+        _workspace.Split(_workspace.Row(3), [new SplitLine(CategoryTree.OwnAccounts, null, -80m), new SplitLine(TestWorkspace.Restaurant, null, -20m)]);
+        var question = Ask("How much did I pay for Zorble?", Says("spent", "", "Zorble"))!;
+        Assert.Equal(20m, Answer.For(_workspace, question).Amount);
+        Assert.Equal(0m, Answer.For(_workspace, question with { Search = new RowSearch { CategoryId = CategoryTree.OwnAccounts } }).Amount);
+        // What was left after one kind of spending isn't that spending.
+        Assert.Null(Ask("What was left after groceries in November?", Says("left", "Groceries")));
+
+        _workspace.SetCategory(["r4"], null);
+        var received = Answered("How much income did we have in November?", Says("received"));
+        Assert.Equal((0m, 1), (received.Amount, received.Uncategorized));
+    }
+
+    [Fact]
     public void Counts_and_averages_keep_which_money_they_are_of()
     {
         Assert.Equal((2000m, 1, Wanted.Received), Answered("How much do I earn per month in November?", Says("average")) is var a ? (a.PerMonth, a.Hits.Count, a.Of) : default);
@@ -157,6 +179,9 @@ public sealed class QuestionTests : IDisposable
     [Theory]
     [InlineData("Did we spend more in October than in November?", "spent")]
     [InlineData("Spending in October and in July", "spent")]
+    [InlineData("How much did we spend in January and March?", "spent")]
+    [InlineData("How much did we spend before June?", "spent")]
+    [InlineData("How much did we spend from 5 March to 10 March?", "spent")]
     [InlineData("How much will we spend next year?", "spent")]
     [InlineData("How much did we spend in January 2027?", "spent")]
     [InlineData("What is my balance?", "left")]

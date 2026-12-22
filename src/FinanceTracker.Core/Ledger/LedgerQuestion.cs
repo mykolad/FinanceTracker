@@ -14,8 +14,8 @@ public sealed record LedgerQuestion(Wanted Wanted, RowSearch Search, Wanted Of =
     /// <returns>Null when it can't be answered from the transactions, or not surely enough.</returns>
     public static LedgerQuestion? Understand(string? modelAnswer, string question, Workspace workspace, DateOnly today)
     {
-        // Two periods are a comparison.
-        if (SpokenPeriod.Find(question, today) is { Count: > 1 })
+        // Two periods are a comparison, and "before June" isn't June.
+        if (SpokenPeriod.Find(question, today) is { Count: > 1 } || SpokenPeriod.IsOpen(question, today))
             return null;
         var daysOf = EventSummary.All(workspace).Where(e => e.First is not null).ToDictionary(e => e.Event.Id, e => new SpokenPeriod(e.First!.Value, e.Last!.Value, ""));
         var asked = QuestionPrompt.Parse(modelAnswer, question, workspace.Tree, workspace.Events.All, daysOf, today, name => new RowSearch { Text = name }.Find(workspace).Hits.Count > 0);
@@ -82,7 +82,7 @@ public sealed record Answer(Wanted Wanted, string Currency, decimal Amount, deci
         var (search, measure, currency) = (question.Search, question.Wanted, workspace.BaseCurrency);
         var months = workspace.Months.Where(m => (search.From is not { } from || m.CompareTo(YearMonth.Of(from)) >= 0) && (search.To is not { } to || m.CompareTo(YearMonth.Of(to)) <= 0)).ToList();
         // Also what the partner paid, as in every total.
-        SearchResult Find(RowSearch of) => of.Find(workspace, workspace.RowsAs(mine: false));
+        SearchResult Find(RowSearch of) => of.Find(workspace, workspace.RowsAs(mine: false), leaveOutTransfers: true);
         if (measure == Wanted.Left)
         {
             // As Summary has it, with the user's own share, or it would be nobody's.
@@ -94,10 +94,8 @@ public sealed record Answer(Wanted Wanted, string Currency, decimal Amount, deci
             return new Answer(measure, currency, sums.Sum(s => s.Net), 0, counted, months.Count, sums.Sum(s => s.OtherCurrency.Count), sums.Sum(s => s.Uncategorized.Count),
                 sums.Sum(s => s.Income), -sums.Sum(s => s.Spending), sums.Sum(s => s.Invested));
         }
-        var found = Find(search).Hits.Where(h => !h.Row.IsTransfer && !h.Row.IsPayingBack).ToList();
-        // The line of a split payment that went to another own account isn't spent either.
-        var hits = found.Where(h => h.Row.Tx.Currency == currency)
-            .Select(h => search is { CategoryId: null, Tag: null, EventId: null } && h.Row.IsSplit ? h with { Amount = h.Row.Parts.Where(p => p.SectionId != CategoryTree.Transfers).Sum(p => p.Whole) } : h).ToList();
+        var found = Find(search).Hits;
+        var hits = found.Where(h => h.Row.Tx.Currency == currency).ToList();
         // The category says so where there is one, also one that was chosen afterwards.
         var of = search.CategoryId is { } id && workspace.Tree.Find(id) is not null
             ? workspace.Tree.SectionOf(id) switch { CategoryTree.Income => Wanted.Received, CategoryTree.Investments => Wanted.Invested, _ => Wanted.Spent } : question.Of;
@@ -109,6 +107,6 @@ public sealed record Answer(Wanted Wanted, string Currency, decimal Amount, deci
         var shown = measure is Wanted.Count or Wanted.Largest || isByName ? forward : hits;
         return new Answer(measure, currency, isByName || measure is Wanted.Count or Wanted.Largest ? Sum(forward) : Sum(forward) - Sum(back), isByName ? Sum(back) : 0,
             measure == Wanted.Largest ? shown.OrderByDescending(h => Math.Abs(h.Amount)).ToList() : shown, months.Count, found.Count - hits.Count,
-            search.CategoryId is null or RowSearch.None || isIn ? 0 : Find(search with { CategoryId = RowSearch.None }).Hits.Count(h => h.Amount < 0 && h.Row.Tx.Currency == currency)) { Of = of };
+            search.CategoryId is null or RowSearch.None ? 0 : Find(search with { CategoryId = RowSearch.None }).Hits.Count(h => (isIn ? h.Amount > 0 : h.Amount < 0) && h.Row.Tx.Currency == currency)) { Of = of };
     }
 }

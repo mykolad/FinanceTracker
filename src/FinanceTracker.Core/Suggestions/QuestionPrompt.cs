@@ -145,7 +145,7 @@ public static partial class QuestionPrompt
             if ((name != "" || eventId is not null) && categoryId is not null && !Shares(tree.Find(categoryId)!.Name))
                 categoryId = null;
             // What kind of money it is follows from the category, which the model gets right more often.
-            if (said is null && categoryId is not null)
+            if (said is null && categoryId is not null && meant != Wanted.Left)
             {
                 var ofCategory = tree.SectionOf(categoryId) switch { CategoryTree.Income => Wanted.Received, CategoryTree.Investments => Wanted.Invested, _ => Wanted.Spent };
                 if (meant is Wanted.Received && ofCategory == Wanted.Spent)
