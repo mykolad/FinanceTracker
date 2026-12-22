@@ -147,7 +147,13 @@ public sealed partial class SebCsvParser : IStatementParser
     {
         var account = LabelBefore(card.Account);
         if (CardLine(card) is not { } fields)
-            return card.With(account, card.Counterparty, card.Description, card.Amount);
+        {
+            // The columns are in another order. What is needed is told by what it says.
+            var all = (DelimitedReader.Parse(card.RawLine, ';').FirstOrDefault() ?? []).Select(f => f.Trim()).ToList();
+            var isDebit = all.Where(f => f.ToUpperInvariant() is "D" or "C").ToList() is [var mark] && mark.ToUpperInvariant() == "D";
+            var full = all.FirstOrDefault(f => f != "" && Shop(f) == card.Counterparty) ?? card.Counterparty;
+            return card.With(account, full, all.Contains(card.Description) ? card.Description : full, isDebit ? -Math.Abs(card.Amount) : card.Amount);
+        }
         var name = fields[4].Trim();
         return card.With(account, name, string.IsNullOrWhiteSpace(fields[11]) ? name : fields[11].Trim(), IsDebit(fields) ? -Math.Abs(card.Amount) : Math.Abs(card.Amount));
     }

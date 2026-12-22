@@ -39,10 +39,11 @@ public static partial class CreditCards
             var all = agreements.Where(a => a.Sum(p => -p.Amount) == cards.Sum(c => c.Total)).ToList();
             var some = Sums(cards.Select(c => c.Total));
             bool CanBeSome(IEnumerable<Transaction> others) => some is null || Sums(others.Select(p => -p.Amount)) is not { } sums || sums.Keys.Any(some.ContainsKey);
-            // Not when others can be for that card too: several that are its total together, or some that are what it and more cards add up to.
+            // Not when others can be for that card too: several that are its total together, or some that are what it and more cards add up to. Nor when it can be for
+            // other cards: a part of what they add up to.
             bool IsOneCard(Transaction p) => cards.Count(c => c.Total == -p.Amount) is > 0 and var count && payments.Count(o => o.Amount == p.Amount) <= count
                 && Sums(payments.Where(o => o != p).Select(o => -o.Amount)) is { } others && others.GetValueOrDefault(-p.Amount) < 2
-                && Sums(cards.Except(cards.Where(c => c.Total == -p.Amount).Take(1)).Select(c => c.Total)) is { } rest && !rest.Keys.Any(s => others.ContainsKey(s - p.Amount));
+                && Sums(cards.Except(cards.Where(c => c.Total == -p.Amount).Take(1)).Select(c => c.Total)) is { } rest && !rest.Keys.Any(s => others.ContainsKey(s - p.Amount) || others.ContainsKey(s + p.Amount));
             var proven = (all.Count switch
             {
                 0 => payments.Where(IsOneCard),
@@ -76,7 +77,8 @@ public static partial class CreditCards
     /// or the one next to it. Neither side names the other, so where more left than arrived, or the other way round, nobody can
     /// tell which are the user's own, and none is taken. Give it every row, also those the user filed otherwise: they still count here.
     /// </summary>
-    public static IReadOnlyList<(Transaction Card, Transaction Arrived)> TopUps(IEnumerable<Transaction> transactions)
+    /// <param name="canBe">Whether a row may be filed as one. When one may not, nobody can tell which of the others it would have gone with, and none is taken.</param>
+    public static IReadOnlyList<(Transaction Card, Transaction Arrived)> TopUps(IEnumerable<Transaction> transactions, Func<Transaction, bool>? canBe = null)
     {
         var found = new List<(Transaction Card, Transaction Arrived)>();
         foreach (var equal in transactions.Where(t => t.Amount < 0
@@ -99,7 +101,7 @@ public static partial class CreditCards
             // In the order of their dates: the nearest one first could leave the last two too far apart.
             var pairs = near.Where(t => t.Amount < 0).Zip(near.Where(t => t.Amount > 0)).ToList();
             // Nor where a statement had gaps: the row it lacks could be one of these.
-            if (pairs.Count * 2 == near.Count && !near.Any(t => t.IsDoubtful) && pairs.All(p => IsNextDay(p.First, p.Second)))
+            if (pairs.Count * 2 == near.Count && !near.Any(t => t.IsDoubtful || canBe?.Invoke(t) == false) && pairs.All(p => IsNextDay(p.First, p.Second)))
                 found.AddRange(pairs);
             near.Clear();
         }

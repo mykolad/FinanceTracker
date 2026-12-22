@@ -5,6 +5,7 @@ using FinanceTracker.Matching;
 using FinanceTracker.Models;
 using FinanceTracker.Parsing;
 using FinanceTracker.Storage;
+using FinanceTracker.Suggestions;
 using static FinanceTracker.Tests.TestData;
 
 namespace FinanceTracker.Tests;
@@ -193,7 +194,9 @@ public sealed class CreditCardTests : IDisposable
                 var cut = l.IndexOf(';');
                 return l[(cut + 1)..] + ";" + l[..cut];
             }));
-            Assert.All(new SebCsvParser().Read(path).Transactions, t => Assert.True(t.IsCard));
+            var rows = new SebCsvParser().Read(path).Transactions;
+            Assert.All(rows, t => Assert.True(t.IsCard));
+            Assert.Equal(TransactionId.ForFile(Card), TransactionId.ForFile(rows));
         }
         finally
         {
@@ -320,8 +323,28 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal([true, false], Proven(Repayment(220m), Repayment(55m, agreement: "0001")));
         Assert.Equal([false, false], Proven(Repayment(30m), Repayment(100m, agreement: "0001")));
         Assert.Equal([true, true, true], Proven(Repayment(30m), Repayment(70m, agreement: "0001"), Repayment(120m, agreement: "0002")));
+        // The first can be a part of the second card's.
+        Assert.Equal([false, false], CreditCards.Repayments([Paid(30m, "000001"), Paid(120m, "000002"), Repayment(30m), Repayment(90m)]).Select(r => r.IsProven));
         // One card's total, which two others add up to as well.
         Assert.Equal([false, false, false], Proven(Repayment(120m), Repayment(80m, agreement: "0001"), Repayment(40m, agreement: "0001")));
+    }
+
+    [Fact]
+    public void The_users_own_name_does_not_settle_a_repayment()
+    {
+        Add(Tx(-100m, "Krediitkaardi leping 0000/põhiosa/L0000", "FRIEND EXAMPLE", "SEB …0001", date: new DateOnly(2026, 2, 5)), Tx(-7m, "Move", "FRIEND EXAMPLE", "SEB …0001", date: new DateOnly(2026, 2, 5)));
+        _workspace.OwnName = "Friend Example";
+        Assert.Equal((false, true, true), (_workspace.Row(6).IsTransfer, _workspace.Row(6).NeedsReview, _workspace.Row(7).IsTransfer));
+    }
+
+    [Fact]
+    public void An_approved_suggestion_is_not_filed_as_a_top_up_later()
+    {
+        Add(TopUp(12), TopUp(13));
+        var input = _workspace.Input;
+        var groceries = CategoryTree.SeedId("Spending", "Groceries", "Supermarket");
+        var approved = new Dictionary<string, Assignment>(input.Assignments) { ["r2"] = new Assignment { Suggestion = new Suggestion(groceries, Confidence.High, "", []), Reviewed = true } };
+        Assert.Equal(groceries, LedgerBuilder.Build(input with { Assignments = approved }).Single(r => r.Id == "r2").CategoryId);
     }
 
     [Fact]
@@ -361,9 +384,8 @@ public sealed class CreditCardTests : IDisposable
         _workspace.StartSharing("Sam", Ratio.Half);
         Assert.True(_workspace.Row(2).IsTransfer);
         _workspace.SetPayingBack(["r6"], true);
-        Assert.Equal((false, true), (_workspace.Row(6).IsTransfer, _workspace.Row(7).IsTransfer));
-        // What left for it is open, and the other one keeps its own side.
-        Assert.Single(new[] { 2, 3 }, i => _workspace.Row(i).IsTransfer);
+        // Nothing says which of the two that left was the other one's.
+        Assert.All(new[] { 2, 3, 6, 7 }, i => Assert.False(_workspace.Row(i).IsTransfer));
     }
 
     [Fact]
@@ -432,6 +454,9 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal([false, true, false], Joint());
         // Each card is said for itself, so that two PCs can each change one.
         var both = _workspace.SetJoint("SEB", "SEB card …010001", false);
+        // Also when the old name's setting only arrives later.
+        _workspace.SetJoint("SEB", "SEB …0001", false);
+        _workspace.SetJoint("SEB", "SEB …0001", true);
         Assert.Equal([false, false, false], Joint());
         _workspace.Undo(both);
         _workspace.Undo(undo);

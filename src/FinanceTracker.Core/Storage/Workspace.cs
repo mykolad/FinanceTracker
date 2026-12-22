@@ -199,7 +199,7 @@ public sealed partial class Workspace : IDisposable
     /// <summary>Whether the user said that a row is paying back, or that it isn't.</summary>
     public bool HasSaidPayingBack(string rowId) => Parse<bool?>(Current(new Entry(Assign, rowId, "paysBack"))) is not null;
 
-    // The second is only said of a card that would be joint by the name it had before.
+    // The second is said of a card, as it can be joint by the name it had before, also when another PC tells that only later.
     private const string Joint = "joint:", NotJoint = "no";
 
     /// <summary>

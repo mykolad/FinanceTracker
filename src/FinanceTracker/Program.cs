@@ -82,15 +82,16 @@ foreach (var file in files.OrderBy(f => f))
     }
 
     // The same row in two files, as in overlapping exports, counts once.
-    var ids = TransactionId.ForFile(result.Transactions, known.Values);
-    var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).ToList();
-    // A copy from an account that adds up can have the balance that the first one was left without. It is what
-    // tells the row from an equal payment in the next file.
     var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
-    foreach (var copy in parsed.Where(t => t.BalanceAfter is not null && !failed.Contains((t.Account, t.Currency)) && known.GetValueOrDefault(t.Id) is { BalanceAfter: null }))
+    var read = result.Transactions.Select(t => failed.Contains((t.Account, t.Currency)) ? t.AsDoubtful() : t).ToList();
+    var ids = TransactionId.ForFile(read, known.Values);
+    var parsed = read.Select((t, i) => t.WithId(ids[i])).ToList();
+    // A copy from an account that adds up can have the balance that the first one was left without, or that is right where
+    // the first one's can be wrong. It is what tells the row from an equal payment in the next file.
+    foreach (var copy in parsed.Where(t => t is { BalanceAfter: not null, IsDoubtful: false } && known.GetValueOrDefault(t.Id) is { BalanceAfter: null } or { IsDoubtful: true }))
     {
         var first = known[copy.Id];
-        transactions[transactions.IndexOf(first)] = known[copy.Id] = first.WithBalance(copy.BalanceAfter!.Value);
+        transactions[transactions.IndexOf(first)] = known[copy.Id] = first.IsDoubtful ? copy : first.WithBalance(copy.BalanceAfter!.Value);
     }
     if (RepeatedStatement.Find(parsed, known.Values) is { } repeats)
     {
@@ -175,7 +176,7 @@ if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, ou
         bool CanBeTopUp(Transaction t) => IsTransfer(t) || (t.HasMatchedRule
             ? t.Amount > 0 && categoriesConfig.SectionOfCategory.GetValueOrDefault(t.Category) == Categorizer.SpendingSection : t.Category == Categorizer.UncategorizedCategory);
         // Both sides or neither, or one would be left in Income or Spending on its own.
-        topUps.AddRange(CreditCards.TopUps(ordered).Where(p => CanBeTopUp(p.Card) && CanBeTopUp(p.Arrived)));
+        topUps.AddRange(CreditCards.TopUps(ordered, CanBeTopUp));
         foreach (var tx in topUps.SelectMany(p => new[] { p.Out, p.In }).Where(t => !IsTransfer(t)))
             (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Top-up by card");
     }

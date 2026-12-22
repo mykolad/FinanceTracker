@@ -306,11 +306,9 @@ public static class LedgerBuilder
         var topUps = new List<(Transaction Out, Transaction In)>();
         if (!HasOwnAccounts(input.Tree))
             return topUps;
-        foreach (var (card, arrived) in CreditCards.TopUps(input.Transactions).Where(p => !IsRuledOut(rows[index[p.Card]]) && !IsRuledOut(rows[index[p.Arrived]])))
+        // Both or neither: with one side left in Income, the other wouldn't be spending any more.
+        foreach (var (card, arrived) in CreditCards.TopUps(input.Transactions, t => rows[index[t]] is var row && !IsRuledOut(row) && CanBeTopUp(row)))
         {
-            // Both or neither: with one side left in Income, the other wouldn't be spending any more.
-            if (!CanBeTopUp(rows[index[card]]) || !CanBeTopUp(rows[index[arrived]]))
-                continue;
             foreach (var (leg, other) in new[] { (card, arrived), (arrived, card) })
                 if (!rows[index[leg]].IsTransfer)
                     rows[index[leg]] = AsTransfer(rows[index[leg]], string.Create(CultureInfo.InvariantCulture, $"The same amount {(other == arrived ? "arrived in" : "left")} {other.Account} on {other.Date:d MMM}, by card."), input);
@@ -320,8 +318,8 @@ public static class LedgerBuilder
     }
 
     // A rule for Apple would take "Apple Pay top-up" coming in for money back from there.
-    private static bool CanBeTopUp(LedgerRow row) => row.IsTransfer || row is { Source: RowSource.None or RowSource.Suggested, RuleId: "" }
-        or { Tx.Amount: > 0, SectionId: CategoryTree.Spending, IsUserCategory: false, IsReviewed: false };
+    private static bool CanBeTopUp(LedgerRow row) => row.IsTransfer || (row is { Source: RowSource.None or RowSource.Suggested, RuleId: "" } && !(row.IsReviewed && row.CategoryId is not null))
+        || row is { Tx.Amount: > 0, SectionId: CategoryTree.Spending, IsUserCategory: false, IsReviewed: false };
 
     /// <summary>Last, as it goes by what every row ended up as: a card's payments that nobody has filed yet are in no total.</summary>
     private static void FindCardsCountedTwice(List<LedgerRow> rows)
@@ -354,7 +352,7 @@ public static class LedgerBuilder
             return;
         for (var i = 0; i < rows.Count; i++)
         {
-            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsReviewed: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false } row
+            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsReviewed: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
                 && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
                 && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && name.IsOtherSide(row.Tx))
                 rows[i] = AsTransfer(row, "The statement has your own name on the other side.", input, isFromOwnName: true);
