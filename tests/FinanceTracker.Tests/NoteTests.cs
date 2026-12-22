@@ -294,6 +294,13 @@ public sealed class NoteTests : IDisposable
             var store = new StateStore(":memory:");
             foreach (var changes in order)
                 store.Apply(changes);
+            // A PC that emptied it has nothing of it any more, and gets it from this one.
+            var cleaner = new StateStore(":memory:");
+            foreach (var changes in (Change[][])[[rest[0], new("file", "f", "deleted", "true", Stamp(2))], emptied, content, rest])
+                cleaner.Apply(changes);
+            cleaner.Apply(store.ReadOutbox().Changes);
+            using var other = new Workspace(cleaner);
+            Assert.Equal(!isRemoved, other.HasFile("f"));
             using var w = new Workspace(store);
             w.EmptyRemovedFiles();
             Assert.Equal(!isRemoved, w.HasFile("f"));

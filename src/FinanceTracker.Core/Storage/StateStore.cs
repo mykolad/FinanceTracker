@@ -250,6 +250,16 @@ public sealed class StateStore : IDisposable
             if (IsFileInUse(entry.Id, newer))
                 isAgain.Add(entry);
         }
+        // Or this PC kept what is in it for when more would be heard of it. That was written here and not sent, and others may have none of it.
+        foreach (var id in newer.Where(c => c.Kind == Workspace.FileEntry).Select(c => c.Id).Distinct().Where(id => !IsFileInUse(id, []) && IsFileInUse(id, newer)).ToList())
+        {
+            var entry = new Entry(Content, id, Workspace.Data);
+            if (newer.All(c => c.Entry != entry) && StampOf(entry)?.Contains($"-{DeviceId}-", StringComparison.Ordinal) == true && Get(entry) is { } content)
+            {
+                newer.Add(new Change(entry.Kind, entry.Id, entry.Field, content, NextStamp()));
+                isAgain.Add(entry);
+            }
+        }
         Save(newer, c => passOn || isAgain.Contains(c.Entry), appliedFile);
         return newer;
 
