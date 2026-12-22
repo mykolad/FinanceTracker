@@ -209,7 +209,8 @@ public sealed partial class FirstRunPage : Page
                 break;
             case 2:
                 AppServices.Workspace.ChangeOwnNames(Matching.OwnName.Lines(_shownNames), Matching.OwnName.Lines(OwnNameBox.Text));
-                _shownNames = OwnNameBox.Text;
+                // As they were stored: two ways to write one name become one.
+                OwnNameBox.Text = _shownNames = string.Join("\r", AppServices.Workspace.OwnNames);
                 SaveSharing();
                 break;
             case 3:
