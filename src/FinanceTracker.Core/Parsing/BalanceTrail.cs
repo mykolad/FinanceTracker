@@ -36,13 +36,13 @@ internal sealed class BalanceTrail
 
     /// <summary>
     /// Whether both have the payment right before or right after this one, whatever they call it. Otherwise nothing says that they are
-    /// of the same time: each can end where the other hasn't begun.
+    /// of the same time: each can end where the other hasn't begun. A payment whose balance doesn't add up is no proof of that.
     /// </summary>
     public bool OverlapsAt(Transaction t, BalanceTrail other) => Previous(t).Intersect(other.Previous(t)).Any() || Next(t).Intersect(other.Next(t)).Any();
 
-    private IEnumerable<(DateOnly, decimal)> Previous(Transaction t) => _byAfter[(t.Account, t.Currency, Before(t))].Where(r => r.Date <= t.Date)
+    private IEnumerable<(DateOnly, decimal)> Previous(Transaction t) => _byAfter[(t.Account, t.Currency, Before(t))].Where(r => !r.IsDoubtful && r.Date <= t.Date)
         .GroupBy(r => r.Date).MaxBy(g => g.Key)?.Select(r => (r.Date, r.Amount)) ?? [];
 
-    private IEnumerable<(DateOnly, decimal)> Next(Transaction t) => _byBefore[(t.Account, t.Currency, t.BalanceAfter!.Value)].Where(r => r.Date >= t.Date)
+    private IEnumerable<(DateOnly, decimal)> Next(Transaction t) => _byBefore[(t.Account, t.Currency, t.BalanceAfter!.Value)].Where(r => !r.IsDoubtful && r.Date >= t.Date)
         .GroupBy(r => r.Date).MinBy(g => g.Key)?.Select(r => (r.Date, r.Amount)) ?? [];
 }

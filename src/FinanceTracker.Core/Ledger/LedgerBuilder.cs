@@ -131,6 +131,7 @@ public static class LedgerBuilder
             RepeatEnds = row.RepeatEnds,
             RepeatKind = row.RepeatKind,
             RepaysCard = row.RepaysCard,
+            RepaidCards = row.RepaidCards,
             IsDoubtfulRepayment = row.IsDoubtfulRepayment,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,

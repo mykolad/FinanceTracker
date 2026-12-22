@@ -135,7 +135,7 @@ public sealed partial class SebCsvParser : IStatementParser
     /// </summary>
     internal static Transaction AsCard(Transaction row) =>
         row.Bank != Name || row.IsCard || CardLine(row) is not { } fields ? row
-            : row.With(CardLabel(fields[0]), Shop(row.Counterparty), row.Description == row.Counterparty ? Shop(row.Counterparty) : row.Description,
+            : row.With(CardLabel(fields[0]), Shop(row.Counterparty), string.IsNullOrWhiteSpace(fields[11]) ? Shop(row.Counterparty) : row.Description,
                 fields[8].TrimStart().StartsWith('-') ? IsDebit(fields) ? Math.Abs(row.Amount) : -Math.Abs(row.Amount) : row.Amount);
 
     /// <summary>A card's row as it was before the app knew cards. Its id is made of that, so that it stays the same row.</summary>

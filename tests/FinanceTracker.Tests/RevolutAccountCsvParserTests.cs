@@ -808,6 +808,11 @@ public sealed class RevolutAccountCsvParserTests : IDisposable
         Assert.DoesNotContain(one[1].Id, TransactionId.ForFile([Row(5, "BOOKNOOK", -5m, 995m), Row(5, "FRIEND EXAMPLE", 5m, 1000m), Row(5, "The Shop", -5m, 995m)], one));
         Assert.DoesNotContain(TransactionId.ForFile([Row(5, "The Shop", -5m, 995m)], two)[0], two.Select(t => t.Id));
 
+        // A payment whose balance doesn't add up doesn't say that both are of the same time.
+        Transaction[] renamed = [Row(4, "A", -1m, 1000m), Row(5, "The Shop", -5m, 995m)];
+        Assert.Contains(one[1].Id, TransactionId.ForFile(renamed, one));
+        Assert.DoesNotContain(one[1].Id, TransactionId.ForFile(renamed, [one[0].AsDoubtful(), one[1]]));
+
         // The new one has the old name of the renamed one, at another time.
         var (morning, noon) = (new DateTime(2026, 1, 5, 8, 0, 0), new DateTime(2026, 1, 5, 10, 0, 0));
         var brief = Stored(Row(5, "SHOP", -5m, 995m, morning));

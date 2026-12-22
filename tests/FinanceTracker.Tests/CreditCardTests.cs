@@ -93,6 +93,18 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void It_still_counts_twice_when_it_is_filed_as_earlier_ones_were()
+    {
+        Add(Repayment(100m), Repayment(90m, month: 1));
+        _workspace.SetCategory(["r1"], CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+        _workspace.SetCategory(["r7"], LoanPrincipal);
+        Assert.NotEmpty(_workspace.Row(6).PastChoices);
+        Assert.NotEmpty(_workspace.Row(6).RepaidCards);
+        _workspace.SetCategory(["r6"], LoanPrincipal);
+        Assert.Equal(["r6"], MonthSummary.For(_workspace, new YearMonth(2026, 2)).CardCountedTwice.Select(r => r.Id));
+    }
+
+    [Fact]
     public void A_repayment_never_pairs_with_an_equal_amount()
     {
         Add(Repayment(122m), Tx(122m, "Transfer to own account", account: "SEB …0002", date: new DateOnly(2026, 2, 6)));
@@ -164,7 +176,7 @@ public sealed class CreditCardTests : IDisposable
         var ids = TransactionId.ForFile(before);
         Assert.Equal(ids, TransactionId.ForFile(Card));
         var stored = before.Zip(ids, (t, id) => Workspace.StoredTransaction.From(t).ToTransaction(id, false)).ToList();
-        Assert.Equal(Card.Select(t => (t.Account, t.Counterparty, t.Amount, t.IsCard)), stored.Select(t => (t.Account, t.Counterparty, t.Amount, t.IsCard)));
+        Assert.Equal(Card.Select(t => (t.Account, t.Counterparty, t.Description, t.Amount, t.IsCard)), stored.Select(t => (t.Account, t.Counterparty, t.Description, t.Amount, t.IsCard)));
         Assert.Equal(ids, TransactionId.ForFile(Card, stored));
         // Reading a row that is right already changes nothing.
         Assert.Equal(Card.Select(t => t.Amount), Card.Zip(ids, (t, id) => Workspace.StoredTransaction.From(t).ToTransaction(id, false).Amount));
