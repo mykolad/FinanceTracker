@@ -268,7 +268,7 @@ account "Cash". Its category, tag, event and split are stored as for any row, an
 looks at it (`_byHand`, not `_transactions`), so it is neither taken for a payment in a statement nor for a
 duplicate of one. It says nothing about how far the statements go (`StatementCoverage`), or one cash payment would make a
 month look complete and a regular payment look missing. Only these rows can be changed or deleted. A split one becomes whole when its amount changes, as the
-lines wouldn't add up. Cash from an ATM that is spent and typed in counts twice unless the withdrawal is a transfer, and
+lines wouldn't add up. Undo keeps the two together as well (`KeepWhatWouldNotFit`). Cash from an ATM that is spent and typed in counts twice unless the withdrawal is a transfer, and
 the dialog says so.
 
 **The export of shared spending is for two people to put together in Excel** (`SharedExport`): both export the same

@@ -532,7 +532,11 @@ public sealed partial class Workspace : IDisposable
         var made = step.Previous.Where(p => p.Entry.Kind is Kind or Step or Paid or Settled or Node or Event or RuleEntry or Format or ByHand
                 && (p.Entry.Field == Deleted ? p.Value is not null : p.Value is null && p.Entry.Field is "date" or "mine" or "name" or Doc))
             .Select(p => (p.Entry.Kind, p.Entry.Id)).ToHashSet();
-        var changedSince = made.Where(m => _store.Fields(m.Kind, m.Id).Select(f => new Entry(m.Kind, m.Id, f))
+        // For a transaction typed in, that is also what the user said about it since it was added, but not what was only suggested.
+        // One that was only brought back from being deleted can have had all of that before.
+        IEnumerable<Entry> PartsOf((string Kind, string Id) m) => _store.Fields(m.Kind, m.Id).Select(f => new Entry(m.Kind, m.Id, f))
+            .Concat(m.Kind == ByHand && step.Previous.Contains((new Entry(ByHand, m.Id, Doc), null)) ? _store.Fields(Assign, m.Id).Where(f => f != "suggestion").Select(f => new Entry(Assign, m.Id, f)) : []);
+        var changedSince = made.Where(m => PartsOf(m)
             .Any(e => _store.Get(e) is var now && (step.Values.TryGetValue(e, out var ours) ? now != ours : now is not null && !step.Previous.Any(p => p.Entry == e) && IsNewerThanStep(e)))).ToHashSet();
         // What a rule says goes together with when that was decided: one that another PC changed would lose to a choice it outranks.
         var rules = step.Previous.Where(p => p.Entry is { Kind: RuleEntry, Field: Doc or ChangedAt } && !IsStillThere(p.Entry)).Select(p => p.Entry.Id).ToHashSet();
@@ -666,6 +670,16 @@ public sealed partial class Workspace : IDisposable
             bool IsPerLine(string? events) => Plain(events) is { } text && text.StartsWith('[');
             if (entry.Field == "split" ? IsPerLine(_store.Get(other)) : IsPerLine(value))
                 Drop(e => e.Kind == Assign && e.Id == entry.Id);
+        }
+
+        // The amount of a transaction typed in and the lines of its split. Where one of them has changed since, the other would no
+        // longer add up to it, and a split that doesn't add up isn't used at all.
+        foreach (var id in writes.Where(w => w.Entry is { Kind: ByHand, Field: Doc } or { Kind: Assign, Field: "split" }).Select(w => w.Entry.Id).Distinct().ToList())
+        {
+            var (doc, split) = (new Entry(ByHand, id, Doc), new Entry(Assign, id, "split"));
+            static bool IsApart(string? doc, string? split) => Parse<StoredByHand>(doc) is { } typed && Parse<List<SplitLine>>(Plain(split)) is { Count: > 0 } lines && lines.Sum(l => l.Amount) != typed.Amount;
+            if (IsApart(Value(doc), Value(split)) && !IsApart(_store.Get(doc), _store.Get(split)))
+                Drop(e => e.Kind is ByHand or Assign && e.Id == id);
         }
     }
 

@@ -14,16 +14,21 @@ public sealed class StatementCoverage
 
     public StatementCoverage(IReadOnlyList<LedgerRow> rows)
     {
-        // Cash typed in today doesn't mean the statements go up to today. Where there is nothing else, it is all there is to know.
-        if (rows.Any(r => !r.Tx.IsByHand))
-            rows = rows.Where(r => !r.Tx.IsByHand).ToList();
+        // Where there is nothing else, what was typed in is the newest there is, but still no statement of anything.
+        End = rows.Count == 0 ? default : rows.Max(r => r.Tx.Date);
+        // Cash typed in today doesn't mean the statements go up to today.
+        rows = rows.Where(r => !r.Tx.IsByHand).ToList();
         _months = rows.Select(r => r.Month).ToHashSet();
         _accounts = rows.GroupBy(r => (r.Tx.Bank, r.Tx.Account)).Select(g => (g.GroupBy(r => r.Month).ToDictionary(m => m.Key, m => m.Count()), g.Max(r => r.Tx.Date))).ToList();
-        End = rows.Count == 0 ? default : rows.Max(r => r.Tx.Date);
+        if (rows.Count > 0)
+            End = rows.Max(r => r.Tx.Date);
     }
 
-    /// <summary>The newest date of any statement.</summary>
+    /// <summary>The newest date of any statement. While there is none, that of what was typed in.</summary>
     public DateOnly End { get; }
+
+    /// <summary>Whether no statement was imported yet, also when something was typed in.</summary>
+    public bool IsEmpty => _months.Count == 0;
 
     /// <summary>Whether any statement has something of a month, and not only what was typed in.</summary>
     public bool Has(YearMonth month) => _months.Contains(month);

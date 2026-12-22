@@ -117,6 +117,10 @@ public class ByHandTests
         using var w = new Workspace(new StateStore(":memory:"));
         w.AddByHand(Cash(-5), Supermarket);
         Assert.Equal((new DateOnly(2026, 1, 20), "EUR", -5m), (w.Coverage.End, w.BaseCurrency, MonthSummary.For(w, January).Spending));
+        // But no statement, also when it is from the last days of the month.
+        w.AddByHand(Cash(-5, "c2", day: 30), Supermarket);
+        Assert.Equal((true, false), (w.Coverage.IsEmpty, MonthSentences.IsComplete(w, January)));
+        Assert.Equal("January 2026", SharedExport.For(w, new(2026, 1, 1), new(2026, 1, 31)).MissingStatements);
     }
 
     [Fact]
@@ -129,14 +133,80 @@ public class ByHandTests
     }
 
     [Fact]
-    public void It_goes_to_the_other_PC_and_what_changed_there_stays_when_adding_it_is_undone()
+    public void It_goes_to_the_other_PC_and_what_changed_there_stays_when_adding_it_is_undone() => OnTwoPCs((a, b, Sync) =>
+    {
+        var first = a.AddByHand(Cash(-5), Supermarket);
+        var second = a.AddByHand(Cash(-6, "c2"), Supermarket);
+        Sync();
+        Assert.Equal((-5m, Supermarket), (Of(b).Tx.Amount, Of(b).CategoryId));
+        b.ChangeByHand(Cash(-8));
+        Sync();
+        a.Undo(first);
+        a.Undo(second);
+        Sync();
+        foreach (var w in new[] { a, b })
+        {
+            // With its category: without one it would wait for review again.
+            Assert.Equal((-8m, Supermarket), (Of(w).Tx.Amount, Of(w).CategoryId));
+            Assert.DoesNotContain(w.Rows, r => r.Id == "c2");
+        }
+    });
+
+    [Fact]
+    public void One_that_was_filed_on_the_other_PC_stays_when_adding_it_is_undone() => OnTwoPCs((a, b, Sync) =>
+    {
+        var filed = a.AddByHand(Cash(-5));
+        var split = a.AddByHand(Cash(-10, "c2"));
+        var suggested = a.AddByHand(Cash(-7, "c3"));
+        Sync();
+        b.SetCategory(["c1"], Supermarket);
+        b.Split(Of(b, "c2"), [new SplitLine(Supermarket, Tags.Shared, -8), new SplitLine(Restaurant, Tags.Private, -2)]);
+        b.SetSuggestions([("c3", new Suggestions.Suggestion(Restaurant, Suggestions.Confidence.High, "", []))]);
+        Sync();
+        foreach (var step in new[] { filed, split, suggested })
+            a.Undo(step);
+        Sync();
+        foreach (var w in new[] { a, b })
+        {
+            Assert.Equal((Supermarket, true), (Of(w).CategoryId, Of(w, "c2").IsSplit));
+            // Nobody said anything about this one.
+            Assert.DoesNotContain(w.Rows, r => r.Id == "c3");
+        }
+    });
+
+    [Fact]
+    public void Undoing_a_change_never_takes_the_amount_and_a_newer_split_apart() => OnTwoPCs((a, b, Sync) =>
+    {
+        a.AddByHand(Cash(-10), Supermarket);
+        a.AddByHand(Cash(-10, "c2"));
+        a.Split(Of(a, "c2"), [new SplitLine(Supermarket, Tags.Shared, -8), new SplitLine(Restaurant, Tags.Private, -2)]);
+        // One is split by the other PC after its amount changed. The other was split, and gets yet another amount there.
+        var (first, second) = (a.ChangeByHand(Cash(-12)), a.ChangeByHand(Cash(-12, "c2")));
+        Sync();
+        b.Split(Of(b), [new SplitLine(Supermarket, Tags.Shared, -8), new SplitLine(Restaurant, Tags.Private, -4)]);
+        b.ChangeByHand(Cash(-15, "c2"));
+        Sync();
+        a.Undo(first);
+        a.Undo(second);
+        Sync();
+        foreach (var w in new[] { a, b })
+        {
+            Assert.Equal((-12m, true), (Of(w).Tx.Amount, Of(w).IsSplit));
+            Assert.Equal((-15m, false, Supermarket), (Of(w, "c2").Tx.Amount, Of(w, "c2").IsSplit, Of(w, "c2").CategoryId));
+            Assert.Null(w.Stored("c2").Split);
+        }
+    });
+
+    private static void OnTwoPCs(Action<Workspace, Workspace, Action> test)
     {
         var folder = Directory.CreateTempSubdirectory("ft-byhand").FullName;
         try
         {
             using var a = With(Tx(-10, "SHOP"));
             using var b = new Workspace(new StateStore(":memory:"));
-            void Sync()
+            a.Sync.Connect(folder);
+            b.Sync.Connect(folder);
+            test(a, b, () =>
             {
                 foreach (var w in new[] { a, b, a, b })
                 {
@@ -144,24 +214,7 @@ public class ByHandTests
                     job.Run();
                     w.FinishSync(job);
                 }
-            }
-            a.Sync.Connect(folder);
-            b.Sync.Connect(folder);
-            var first = a.AddByHand(Cash(-5), Supermarket);
-            var second = a.AddByHand(Cash(-6, "c2"), Supermarket);
-            Sync();
-            Assert.Equal((-5m, Supermarket), (Of(b).Tx.Amount, Of(b).CategoryId));
-            b.ChangeByHand(Cash(-8));
-            Sync();
-            a.Undo(first);
-            a.Undo(second);
-            Sync();
-            foreach (var w in new[] { a, b })
-            {
-                // With its category: without one it would wait for review again.
-                Assert.Equal((-8m, Supermarket), (Of(w).Tx.Amount, Of(w).CategoryId));
-                Assert.DoesNotContain(w.Rows, r => r.Id == "c2");
-            }
+            });
         }
         finally
         {
