@@ -217,9 +217,11 @@ public sealed class RepeatPayments
         (_tree, _sameService) = (workspace.Tree, workspace.SameService);
         var rows = workspace.Rows;
         // By account: what another one's statements say nothing about is whether this one paid.
-        _months = rows.Select(r => (Account(r.Tx), r.Month)).ToHashSet();
-        _known = rows.GroupBy(r => Account(r.Tx)).ToDictionary(g => g.Key, g => (g.Min(r => r.Tx.Date), g.Max(r => r.Tx.Date)));
-        _end = rows.Count == 0 ? default : rows.Max(r => r.Tx.Date);
+        // What was left out says how far a statement goes, too.
+        var imported = workspace.Imported;
+        _months = imported.Select(t => (Account(t), YearMonth.Of(t.Date))).ToHashSet();
+        _known = imported.GroupBy(Account).ToDictionary(g => g.Key, g => (g.Min(t => t.Date), g.Max(t => t.Date)));
+        _end = workspace.Coverage.End;
         // What is moved between the user's accounts, or put aside, isn't a cost.
         // One that names nobody is on its own, and only here when the user said something about it.
         var merchants = rows.Where(r => Cost(r) > 0 && (Merchant.IsNamed(r.Tx) || r.Repeats is not null)).GroupBy(r => (Key: KeyOf(r), r.Tx.Currency)).Select(g => (g.Key.Key, Rows: g.ToList())).ToList();

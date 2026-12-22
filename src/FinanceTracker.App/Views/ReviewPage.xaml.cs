@@ -116,6 +116,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Empty.Visibility = Ui.Show(isEmpty);
         ListCard.Visibility = Foot.Visibility = Filters.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
         EmptyTitle.Text = $"Nothing to review for {month.Label}";
+        LeftOutLink.Content = EmptyLeftOutLink.Content = $"{Data.LeftOut.Count:N0} left out";
+        LeftOutLink.Visibility = EmptyLeftOutLink.Visibility = Ui.Show(Data.LeftOut.Count > 0);
         Months.IsAnyMonth = isAnyMonth;
         RequestChip.Visibility = Ui.Show(_request is not null);
         RequestText.Text = _request is null ? "" : _request.IsAnyMonth ? $"{_request.Label} · All months" : _request.Label;
@@ -282,6 +284,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 EventLabel = chosen.All(r => r.EventIds.Count > 0) ? "Change event…" : "Add to event…",
                 EventTip = chosen.All(r => r.EventIds.Count > 0) ? $"Move {which} to another event, or take {(count == 1 ? "it" : "them")} out."
                     : $"Add {which} to an event. {(count == 1 ? "Its category and month stay" : "Their categories and months stay")} the same.",
+                LeaveOutTip = $"Leave out {which}, so {(count == 1 ? "it counts" : "they count")} nowhere.",
                 ConfirmTip = $"Files {which} under {Data.Tree.Path(CategoryTree.OwnAccounts)}, so {(count == 1 ? "it is" : "they are")} left out of spending.",
             };
         }
@@ -621,6 +624,34 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TellAbove($"{Ui.Rows(rows.Count)} of {NameOf(first.Row)} {(rows.Count == 1 ? "isn't a transfer" : "aren't transfers")}. Choose a category for {(rows.Count == 1 ? "it" : "them")}.", Data.SetNotTransfer(rows.Select(r => r.Id)));
     }
 
+    // -------------------------------------------------------------------- leaving out
+
+    // Only what is ticked, split rows too. All of a merchant is seldom a mistake of the bank's.
+    private async void OnGroupLeaveOut(object sender, RoutedEventArgs e)
+    {
+        var first = RowOf(sender);
+        var key = Merchant.GroupKey(first.Row.Tx);
+        var ids = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).Select(r => r.Id).ToHashSet();
+        if (ids.Count > 1 && !await Question.BulkChange.AskAsync($"Leave out {ids.Count:N0} rows?",
+                $"The {ids.Count:N0} ticked {NameOf(first.Row)} rows disappear from Review and count in no total and no export. You can bring them back at any time.", $"Leave out {ids.Count:N0} rows"))
+            return;
+        // As they are now: something can have changed while the question was open.
+        LeaveOut(Data.Rows.Where(r => ids.Contains(r.Id)).ToList());
+    }
+
+    private void LeaveOut(List<LedgerRow> rows)
+    {
+        if (rows.Count == 0)
+            return;
+        var undo = Data.SetLeftOut(rows.Select(r => r.Id), true);
+        TellAbove(rows is [var row] ? $"Left out '{row.Tx.Description}' of {Ui.ShortDate(row.Tx.Date)}. It counts in no total and no export."
+            : $"Left out {Ui.Rows(rows.Count)} of {NameOf(rows[0])}. They count in no total and no export.", undo, ("Show left out", ShowLeftOut));
+    }
+
+    private void OnLeftOut(object sender, RoutedEventArgs e) => ShowLeftOut();
+
+    private static void ShowLeftOut() => _ = LeftOutDialog.ShowAsync();
+
     private void OnShowGroup(object sender, RoutedEventArgs e)
     {
         _open.Add(Merchant.GroupKey(RowOf(sender).Row.Tx));
@@ -890,6 +921,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         {
             Add("Not paying back", OwesText.Glyph, () => TellPayBack(OwesText.NotPayBack(row.Row)));
             Add("Show the bank's own line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
+            Add("Leave out", LeftOutDialog.Glyph, () => LeaveOut([row.Row]));
             return menu;
         }
         if (OwesText.CanPayBack(row.Row))
@@ -935,6 +967,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             row.Say("Marked as reviewed.", Data.MarkReviewed([row.Id]));
         }, row.Row.NeedsReview);
         Add("Show the bank's own line", "", () => _ = RowDialogs.ShowCsvLineAsync(row.Row));
+        Add("Leave out", LeftOutDialog.Glyph, () => LeaveOut([row.Row]));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Make a rule from this", "", () => App.MainWindow.Go("rules", new RulesRequest(FromRow: row.Row)));
         return menu;
@@ -1045,6 +1078,15 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "outevent":
                 TakeOut(EventRows(_shown[0]), Data.Events.All.First(x => x.Name == step[9..]).Id, null);
+                break;
+            case "leaveout":
+                LeaveOut([_shown.First(r => r.Description.StartsWith(step[9..], StringComparison.Ordinal)).Row]);
+                break;
+            case "leaveticked":
+                OnGroupLeaveOut(new FrameworkElementTag(_shown.First(r => r.IsTicked)).Element, new RoutedEventArgs());
+                break;
+            case "leftout":
+                ShowLeftOut();
                 break;
             case "split":
                 _ = SplitAsync(_shown[0]);

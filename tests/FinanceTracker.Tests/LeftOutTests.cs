@@ -1,0 +1,140 @@
+using FinanceTracker.Excel;
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Storage;
+using static FinanceTracker.Tests.TestData;
+using static FinanceTracker.Tests.TestWorkspace;
+
+namespace FinanceTracker.Tests;
+
+/// <summary>Payments the user left out: they count nowhere, and stay known.</summary>
+public class LeftOutTests
+{
+    private static readonly YearMonth January = new(2026, 1);
+
+    private static decimal Spent(Workspace w) => MonthSummary.For(w.RowsAs(false), w.Tree, January, w.BaseCurrency).Spending;
+
+    [Fact]
+    public void A_payment_left_out_counts_nowhere_until_it_is_brought_back()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"), Tx(-10, "QUIBBLE"), Tx(-7, "WIMBLE"));
+        w.SetCategory(["r0", "r1", "r2"], Supermarket);
+        var undo = w.SetLeftOut(["r1"], true);
+        Assert.Equal(["r0", "r2"], w.Rows.Select(r => r.Id).Order());
+        Assert.Equal("r1", Assert.Single(w.LeftOut).Id);
+        Assert.Equal(-17, Spent(w));
+        Assert.Equal((2, -17), HistorySummary.For(w, January, January).Accounts(null, "EUR").Select(a => (a.Transactions, a.Change)).Single());
+
+        Assert.Equal(UndoResult.All, w.Undo(undo));
+        Assert.Equal((3, -27, 0), (w.Rows.Count, Spent(w), w.LeftOut.Count));
+
+        w.SetLeftOut(["r0", "r1"], true);
+        w.SetLeftOut(["r1"], false);
+        // As it was filed before.
+        Assert.Equal((Supermarket, true), (w.Row(1).CategoryId, w.Row(1).IsUserCategory));
+        Assert.Equal("r0", Assert.Single(w.LeftOut).Id);
+        w.Undo(w.LastChange!);
+        Assert.Equal(["r2"], w.Rows.Select(r => r.Id));
+    }
+
+    [Fact]
+    public void Importing_the_statement_again_does_not_bring_it_back()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        new StatementImporter(w).Import(SebSample);
+        var (count, id) = (w.Rows.Count, w.Rows[0].Id);
+        w.SetLeftOut([id], true);
+        Assert.Empty(new StatementImporter(w).Import(SebSample).NewRowIds);
+        Assert.Equal(count - 1, w.Rows.Count);
+        Assert.DoesNotContain(w.Rows, r => r.Id == id);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void It_stays_out_when_its_other_layout_is_imported(bool isBriefFirst)
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var files = isBriefFirst ? new[] { RevolutAccountSample, RevolutSample } : [RevolutSample, RevolutAccountSample];
+        new StatementImporter(w).Import(files[0]);
+        var left = w.Rows.First(r => r.Tx.Description == "Booking.com");
+        w.SetLeftOut([left.Id], true);
+        new StatementImporter(w).Import(files[1]);
+        Assert.Equal(8, w.Rows.Count);
+        Assert.DoesNotContain(w.Rows, r => r.Tx.Description == "Booking.com");
+        w.SetLeftOut([Assert.Single(w.LeftOut).Id], false);
+        Assert.Equal(9, w.Rows.Count);
+    }
+
+    private static Transaction Equal(string id, bool isBrief) => new()
+    {
+        Id = id, Date = new(2026, 1, 5), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = "SHOP", Counterparty = "SHOP",
+        Amount = -5m, Currency = "EUR", IsBrief = isBrief, BalanceAfter = 90m,
+    };
+
+    private static void Import(Workspace w, string name, params Transaction[] rows) =>
+        w.AddImport(new ImportRecord(name, name, "Revolut", "", "2026-01-01", "2026-01-31", rows.Length, rows.Length, 0, []), rows);
+
+    // The bank has one payment twice in one export and once in the other: whichever of the two was left out, one stays.
+    [Theory]
+    [InlineData("b1")]
+    [InlineData("b2")]
+    public void Of_a_payment_the_bank_has_twice_one_stays_when_the_other_layout_has_it_once(string left)
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        Import(w, "brief", Equal("b1", true), Equal("b2", true));
+        w.SetLeftOut([left], true);
+        Import(w, "full", Equal("f1", false));
+        Assert.Single(w.Rows);
+        var out1 = Assert.Single(w.LeftOut).Id;
+
+        w.SetLeftOut([out1], false);
+        Assert.Equal((2, 0), (w.Rows.Count, w.LeftOut.Count));
+        // Another equal one, with which they pair the other way round.
+        w.Undo(w.LastChange!);
+        Assert.Equal((1, out1), (w.Rows.Count, Assert.Single(w.LeftOut).Id));
+        w.SetLeftOut([out1], false);
+        Import(w, "full2", Equal("f0", false));
+        Assert.Equal((2, 0), (w.Rows.Count, w.LeftOut.Count));
+    }
+
+    [Fact]
+    public void The_statement_still_goes_as_far_and_its_account_is_still_the_users()
+    {
+        static Transaction Day(int day, decimal amount = -10) => Tx(amount, "QUIBBLE", date: new(2026, 1, day));
+        using var w = With([.. Enumerable.Range(1, 9).Select(i => Day(i)), Day(31)]);
+        var end = w.Coverage.End;
+        w.SetLeftOut(["r9"], true);
+        Assert.Equal((end, new DateOnly(2026, 1, 31)), (w.Coverage.End, w.Coverage.KnownUntil(January)));
+
+        const string mine = "EE000000000000000001", savings = "EE000000000000000002";
+        using var two = With(Tx(-100, "SAVINGS", account: "Main").WithIbans(mine, savings), Tx(100, "SAVINGS", account: "Savings", date: new(2026, 1, 11)).WithIbans(savings, mine));
+        Assert.True(two.Row(0).IsTransfer);
+        two.SetLeftOut(["r1"], true);
+        Assert.True(two.Row(0).IsTransfer);
+        Assert.Null(two.Row(0).OtherSide);
+    }
+
+    [Fact]
+    public void Sharing_that_counts_from_a_day_works_with_a_payment_left_out()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"), Tx(-20, "QUIBBLE"));
+        w.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
+        w.SetTag(["r0", "r1"], Tags.Shared);
+        w.SetCategory(["r0", "r1"], Supermarket);
+        w.SetLeftOut(["r1"], true);
+        Assert.Equal(5, Owed.For(w)!.Total);
+    }
+
+    [Fact]
+    public void Everything_left_out_leaves_nothing()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"));
+        w.SetLeftOut(["r0"], true);
+        Assert.Empty(w.Rows);
+        Assert.Empty(w.Months);
+        Assert.Empty(w.Repeats.All);
+        Assert.Equal("EUR", w.BaseCurrency);
+    }
+}

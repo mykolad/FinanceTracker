@@ -44,6 +44,9 @@
                             <TextBlock Text="These look like transfers to your own account." Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" />
                             <Button Content="{x:Bind Header.Confirm, Mode=OneWay}" FontSize="12" Padding="10,4" Style="{StaticResource AccentButtonStyle}" Click="OnGroupTransfer" Tag="{x:Bind}" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.ConfirmTip, Mode=OneWay}" />
                             <Button Content="Not transfers" FontSize="12" Padding="10,4" Click="OnGroupNotTransfer" Tag="{x:Bind}" Visibility="{x:Bind Header.AsksTransfer, Mode=OneWay}" ToolTipService.ToolTip="Treat them as ordinary payments. They stay in Needs review until you choose a category." />
+                            <Button Padding="8,4" Click="OnGroupLeaveOut" Tag="{x:Bind}" Visibility="{x:Bind Header.CanClear, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.LeaveOutTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.LeaveOutTip, Mode=OneWay}">
+                                <FontIcon Glyph="&#xED1A;" FontSize="14" />
+                            </Button>
                             <HyperlinkButton Content="Clear" FontSize="12" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnClearTicks" Tag="{x:Bind}" Visibility="{x:Bind Header.CanClear, Mode=OneWay}" ToolTipService.ToolTip="Untick these rows. Nothing is changed." />
                         </StackPanel>
                     </Grid>
@@ -303,7 +306,10 @@
 
         <Border x:Name="Foot" Grid.Row="2" Style="{StaticResource PageFootStyle}">
             <Grid>
-                <TextBlock x:Name="FootText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock x:Name="FootText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                    <HyperlinkButton x:Name="LeftOutLink" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnLeftOut" ToolTipService.ToolTip="Payments you left out, of every month. You can bring them back." />
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                     <Button x:Name="ApproveButton" ToolTipService.ToolTip="Accept the suggestions the app is sure of. You can undo it." Click="OnApprove" />
                     <Button Content="See summary" Style="{StaticResource AccentButtonStyle}" Click="OnSeeSummary" />
@@ -318,6 +324,7 @@
                 <Button Content="Import bank files" Style="{StaticResource AccentButtonStyle}" Click="OnImport" />
                 <Button Content="Set up rules first" Click="OnRules" />
             </StackPanel>
+            <HyperlinkButton x:Name="EmptyLeftOutLink" Style="{StaticResource LinkStyle}" HorizontalAlignment="Center" Click="OnLeftOut" />
         </StackPanel>
     </Grid>
 </Page>

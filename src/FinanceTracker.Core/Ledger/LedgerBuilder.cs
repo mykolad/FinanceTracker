@@ -19,6 +19,9 @@ public sealed record LedgerInput(
 
     /// <summary>The user's name as the bank writes it, or null.</summary>
     public string? OwnName { get; init; }
+
+    /// <summary>What the user left out. It gets no row, but its account is still the user's own.</summary>
+    public IReadOnlyList<Transaction> LeftOut { get; init; } = [];
 }
 
 /// <summary>
@@ -34,7 +37,7 @@ public static class LedgerBuilder
         var matcher = new RuleMatcher();
         var categoryRules = Compile(input.Rules, RuleKind.Category);
         var tagRules = Compile(input.Rules, RuleKind.Tag);
-        var own = new OwnAccounts(input.Transactions);
+        var own = new OwnAccounts(input.Transactions.Concat(input.LeftOut));
         var rows = input.Transactions
             .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own))
             .ToList();

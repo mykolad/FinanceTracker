@@ -294,6 +294,15 @@ public sealed partial class Workspace
     private static (Entry, string?)[] StartWrites(OweStart? start) =>
         [Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null), Set(Setting, "oweCurrency", "value", start?.Currency)];
 
+    /// <summary>
+    /// Takes payments out of everything, such as one the bank has twice in its export, or brings them back. They stay stored, so
+    /// importing the statement again doesn't add them again.
+    /// </summary>
+    public UndoStep SetLeftOut(IEnumerable<string> rowIds, bool isLeftOut) =>
+        // Of equal payments in two layouts, which is which can change with the next import. What was brought back may not go then.
+        Commit(rowIds.SelectMany(id => isLeftOut || !LeftOutAsOneOf.TryGetValue(id, out var brief) ? [id] : new[] { id, brief })
+            .Select(id => Set<bool?>(Assign, id, "leftOut", isLeftOut)));
+
     /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
     /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>
     /// <param name="isSure">From now on, money from and to that name is paying back without asking.</param>

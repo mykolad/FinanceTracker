@@ -80,6 +80,7 @@ public sealed partial class Workspace : IDisposable
     private CategoryTree? _tree;
     private List<LedgerRow>? _rows;
     private LedgerInput? _input;
+    private List<Transaction>? _imported;
     private RepeatPayments? _repeats, _repeatIncome;
     private StatementCoverage? _coverage;
     private Sharing? _sharing;
@@ -88,7 +89,7 @@ public sealed partial class Workspace : IDisposable
     private Dictionary<string, LedgerRow>? _byId;
     private string? _baseCurrency;
     private List<StatementPair>? _pairs;
-    private Dictionary<string, string>? _covered;
+    private Dictionary<string, string>? _covered, _leftOutAsOneOf;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
@@ -116,17 +117,30 @@ public sealed partial class Workspace : IDisposable
 
     public IReadOnlyDictionary<string, CsvFormat> Formats => _formats;
 
-    public LedgerInput Input => _input ??= new LedgerInput(
-        Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList(),
-        Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnName = OwnName };
+    public LedgerInput Input => _input ??= BuildInput();
 
-    /// <summary>Every transaction, newest first.</summary>
+    private LedgerInput BuildInput()
+    {
+        var assignments = Assignments();
+        // What the user left out gets no row at all, so nothing that goes over the rows has to know about it.
+        var all = Imported.ToLookup(t => IsLeftOut(t.Id, assignments));
+        return new LedgerInput(all[false].ToList(), Tree, _rules.Values.ToList(), assignments, SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnName = OwnName, LeftOut = all[true].ToList() };
+    }
+
+    /// <summary>What the user left out of everything, newest first.</summary>
+    public IReadOnlyList<Transaction> LeftOut => Input.LeftOut;
+
+    /// <summary>What the statements hold, newest first: every transaction once, those that were left out too.</summary>
+    internal IReadOnlyList<Transaction> Imported => _imported ??=
+        Shown().OrderByDescending(t => t.Date).ThenBy(t => t.Account, StringComparer.Ordinal).ThenBy(t => t.SourceLine).ToList();
+
+    /// <summary>Every transaction that wasn't left out, newest first.</summary>
     public IReadOnlyList<LedgerRow> Rows => _rows ??= LedgerBuilder.Build(Input);
 
     /// <summary>The payments that come again and again.</summary>
     public RepeatPayments Repeats => _repeats ??= new RepeatPayments(this);
 
-    public StatementCoverage Coverage => _coverage ??= new StatementCoverage(Rows);
+    public StatementCoverage Coverage => _coverage ??= new StatementCoverage(Imported);
 
     /// <summary>What comes in again and again, such as a salary.</summary>
     public RepeatPayments RepeatIncome => _repeatIncome ??= new RepeatPayments(this, isIncome: true);
@@ -284,6 +298,14 @@ public sealed partial class Workspace : IDisposable
         return assignments;
     }
 
+    // Equal payments in both layouts, where it can't be told which is which: the id of the row shown, and of the one it stands for
+    // that was left out. Whichever of them the user meant, one of them doesn't count.
+    private Dictionary<string, string> LeftOutAsOneOf => _leftOutAsOneOf ??=
+        Pairs.Where(p => !p.IsSure && Stored(p.Brief.Id).LeftOut == true).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+
+    private bool IsLeftOut(string id, Dictionary<string, Assignment> assignments) =>
+        assignments.GetValueOrDefault(id, Assignment.None).LeftOut ?? LeftOutAsOneOf.ContainsKey(id);
+
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
 
@@ -314,7 +336,7 @@ public sealed partial class Workspace : IDisposable
 
     /// <summary>The currency totals are in: the one most rows have.</summary>
     public string BaseCurrency => _baseCurrency ??=
-        Shown().GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
+        Imported.GroupBy(t => t.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key ?? "EUR";
 
     public string? GetSetting(string name) => Read<string>(Setting, name, "value");
 
@@ -761,7 +783,7 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null);
+        (_imported, _leftOutAsOneOf, _rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
@@ -773,6 +795,7 @@ public sealed partial class Workspace : IDisposable
             Tag = Value<string>("tag"),
             Kind = Value<string>("kind"),
             PaysBack = Value<bool?>("paysBack"),
+            LeftOut = Value<bool?>("leftOut"),
             Reviewed = Value<bool?>("reviewed") == true,
             NotTransfer = Value<bool?>("notTransfer") == true,
             Suggestion = Value<Suggestion>("suggestion"),

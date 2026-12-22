@@ -53,6 +53,9 @@ public sealed record Assignment
 
     /// <summary>Whether the user said this is, or isn't, the two who share paying each other back. Null when nothing was said.</summary>
     public bool? PaysBack { get; init; }
+
+    /// <summary>Whether the user left the row out, or brought it back. Null when nothing was said.</summary>
+    public bool? LeftOut { get; init; }
     public bool Reviewed { get; init; }
 
     /// <summary>The user answered "Not a transfer".</summary>
