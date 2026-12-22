@@ -261,10 +261,10 @@ public sealed partial class Workspace : IDisposable
         if ((value.Currency == BaseCurrency ? (new Conversion(BaseCurrency, value.Amount, null), 1) : AtRates(value.Amount, value.Currency, tx.Date)) is not var (worth, factor))
             return atRates;
         // The bank rounds its value to the cent, which says too little about lines of a split that are much larger than what is left of them.
-        if (row.IsSplit && row.Parts.Max(p => Math.Abs(p.Amount)) > 2 * Math.Abs(tx.Amount) && atRates is { } rates)
-            return (worth, rates.Factor);
-        // Lines that come to nothing together can't be converted without a rate. They are left out then, which the app says.
-        return tx.Amount == 0 ? row.IsSplit ? null : (worth, 0) : (worth, value.Amount * factor / tx.Amount);
+        // Without a rate they are left out, which the app says.
+        if (row.IsSplit && row.Parts.Max(p => Math.Abs(p.Amount)) > 2 * Math.Abs(tx.Amount))
+            return atRates is { } rates ? (worth, rates.Factor) : null;
+        return tx.Amount == 0 ? (worth, 0) : (worth, value.Amount * factor / tx.Amount);
     }
 
     private (Conversion Conversion, decimal Factor)? AtRates(decimal amount, string currency, DateOnly date) => RateOf(currency, date) is { } from && RateOf(BaseCurrency, date) is { } to

@@ -266,8 +266,8 @@ public class CurrencyTests
         using var w = TestWorkspace.With(On(9, -1m), On(9, -1m), On(9, -1m), Worth(-0.10m, -0.09m), Worth(0m, 0m));
         w.Split(w.Row(3), [new(TestWorkspace.Supermarket, Tags.Private, -100m), new(TestWorkspace.Takeaway, Tags.Private, 99.90m)]);
         w.Split(w.Row(4), [new(TestWorkspace.Supermarket, Tags.Private, -12m), new(TestWorkspace.Takeaway, Tags.Private, 12m)]);
-        // Nothing says yet what the $12 are.
-        Assert.Contains("r4", w.WithoutRate.Select(r => r.Id));
+        // Nothing says yet what the $12 are, and too little what the $100 are.
+        Assert.Equal(["r3", "r4"], w.WithoutRate.Select(r => r.Id).Order());
         w.UseRates(Rates());
         // The whole stays what the bank says, and the largest line takes the cent.
         Assert.Equal([-83.34m, 83.25m], w.Counted(w.Row(3)).Parts.Select(p => p.Amount));
