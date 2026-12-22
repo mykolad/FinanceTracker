@@ -294,6 +294,26 @@ public sealed partial class Workspace
     private static (Entry, string?)[] StartWrites(OweStart? start) =>
         [Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null), Set(Setting, "oweCurrency", "value", start?.Currency)];
 
+    /// <summary>
+    /// Takes payments out of everything, such as one the bank has twice in its export, or brings them back. They stay stored, so
+    /// importing the statement again doesn't add them again.
+    /// </summary>
+    public UndoStep SetLeftOut(IEnumerable<string> rowIds, bool isLeftOut)
+    {
+        if (isLeftOut)
+            // The other version can still name another payment, of before the two were paired. That one stays out as well.
+            return Commit(rowIds.SelectMany(id => Covered.TryGetValue(id, out var brief) && SaidLeftOut(brief) is null ? new[] { (Id: id, Said: id), (Id: brief, Said: id) } : [(Id: id, Said: id)])
+                .Select(c => Set(Assign, c.Id, "leftOut", c.Said)));
+        // Everywhere it is stored, also with a row that isn't here now: its statement can be imported again. Nothing says "not left
+        // out", as that would hold against whatever the row stands for later.
+        var said = rowIds.SelectMany(id => LeftOutBy[id]).ToHashSet();
+        // The other version is told first, so that Undo leaves the payment out there too when an import is taken back in between.
+        var passOn = LeftOutToPassOn().Where(c => said.Contains(c.Said)).Select(c => Set(Assign, c.To, "leftOut", c.Said)).ToList();
+        if (passOn.Count > 0)
+            CommitQuietly(passOn);
+        return Commit(_assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => Set<string>(Assign, a.Key, "leftOut", null)).ToList());
+    }
+
     /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
     /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>
     /// <param name="isSure">From now on, money from and to that name is paying back without asking.</param>

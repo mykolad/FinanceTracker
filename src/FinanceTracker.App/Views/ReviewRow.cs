@@ -66,6 +66,8 @@ public sealed class GroupHeader
     public string EventLabel { get; init; } = "";
     public string EventTip { get; init; } = "";
 
+    public string LeaveOutTip { get; init; } = "";
+
     public Visibility HasMore => Ui.Show(More != "");
     public Visibility CanClear => Ui.Show(HasTicks);
     public Visibility HasActions => Ui.Show(!IsTransfer);

@@ -438,7 +438,13 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             Refresh();
         })).ToList();
         AccountNote.Text = "Everything that moved, transfers between your own accounts included" + (_isWithoutEvents ? ", except the payments of events." : ".") + (_tag is null ? "" : $" Not only what is tagged {_tag}.");
+        var (from, to) = (Picked?.From ?? _history.From, Picked?.To ?? _history.To);
+        var leftOut = Data.LeftOut.Count(t => YearMonth.Of(t.Date) is var month && month.CompareTo(from) >= 0 && month.CompareTo(to) <= 0);
+        LeftOutNote.Visibility = Ui.Show(leftOut > 0);
+        LeftOutText.Text = $"Without {Ui.Transactions(leftOut)} you left out, so a change here can differ from the bank's.";
     }
+
+    private void OnLeftOut(object sender, RoutedEventArgs e) => _ = LeftOutDialog.ShowAsync();
 
     private void ShowTransactions()
     {

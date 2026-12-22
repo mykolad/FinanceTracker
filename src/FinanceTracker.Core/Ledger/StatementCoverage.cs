@@ -1,3 +1,5 @@
+using FinanceTracker.Models;
+
 namespace FinanceTracker.Ledger;
 
 /// <summary>How far the statements go, account by account. A month is only complete once every account in use has all of it.</summary>
@@ -11,10 +13,11 @@ public sealed class StatementCoverage
 
     private readonly List<(Dictionary<YearMonth, int> Rows, DateOnly End)> _accounts;
 
-    public StatementCoverage(IReadOnlyList<LedgerRow> rows)
+    /// <param name="transactions">Those that were left out too: the statement has them.</param>
+    public StatementCoverage(IReadOnlyList<Transaction> transactions)
     {
-        _accounts = rows.GroupBy(r => (r.Tx.Bank, r.Tx.Account)).Select(g => (g.GroupBy(r => r.Month).ToDictionary(m => m.Key, m => m.Count()), g.Max(r => r.Tx.Date))).ToList();
-        End = rows.Count == 0 ? default : rows.Max(r => r.Tx.Date);
+        _accounts = transactions.GroupBy(t => (t.Bank, t.Account)).Select(g => (g.GroupBy(t => YearMonth.Of(t.Date)).ToDictionary(m => m.Key, m => m.Count()), g.Max(t => t.Date))).ToList();
+        End = transactions.Count == 0 ? default : transactions.Max(t => t.Date);
     }
 
     /// <summary>The newest date of any statement.</summary>

@@ -107,6 +107,9 @@ public static partial class RevolutAccounts
     private static (DateOnly, decimal, string, string, string, decimal?) Key(Transaction t) =>
         IsPocket(t) ? (t.Date, t.Amount, t.Currency, t.Description, "", null) : (t.Date, t.Amount, t.Currency, t.Description, t.Account, t.BalanceAfter);
 
+    /// <summary>Whether nothing tells the two payments apart.</summary>
+    internal static bool AreEqual(Transaction one, Transaction other) => one is { Bank: Bank, IsXml: false } && other is { Bank: Bank, IsXml: false } && Key(one) == Key(other);
+
     private static (DateOnly, decimal, string, string, string, decimal?) LooseKey(Transaction t) => Key(t) with { Item6 = null };
 
     /// <summary>
