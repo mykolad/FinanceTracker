@@ -343,6 +343,9 @@ and the app goes on (`App.GoOnAfter`), which is safe because edits are stored as
 the errors in its own events, so use `DispatcherQueue.Later` and not `TryEnqueue`, and `Problems.Guard` in a timer.
 After a crash `CrashWatcher`, a second process, opens the app again.
 
+**Closing the window ends the process at once** (`Problems.EndProcess`), after the last sync and `RunLog.End`. When Windows takes the
+interface apart first, .NET crashes if it happens to clean up a control after that. So nothing can run after the window's `Closed`.
+
 **The click test** (`ClickTest`, `tests/ClickTest/run.ps1`) uses the real app at random with invented statements, in CI and on
 a PC. A run it fails says which seed and what was clicked last. Whatever opens something outside the app, such as a file
 dialog, has to answer by itself while it runs (`ClickTest.IsRunning`), or the test stops there.

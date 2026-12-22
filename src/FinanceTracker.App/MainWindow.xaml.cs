@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window
             IsClosed = true;
             AppServices.Sync.Finish();
             Problems.Log.End();
+            Problems.EndProcess();
         };
 
         if (AppServices.Workspace.GetLocal("setupDone") is null)
