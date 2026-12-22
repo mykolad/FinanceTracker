@@ -192,6 +192,8 @@ public class ImportTests : IDisposable
         // The same rows in another account are that account's own, not duplicates.
         Assert.Equal(2, importer.Import(path, "Other Savings").NewRowIds.Count);
         Assert.Equal(["Other Everyday", "Other Savings"], Import(path).AccountChoices.Order());
+        _workspace.SetLeftOut(_workspace.Rows.Select(r => r.Id).ToList(), true);
+        Assert.Equal(["Other Everyday", "Other Savings"], Import(path).AccountChoices.Order());
     }
 
     [Fact]

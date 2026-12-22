@@ -300,9 +300,9 @@ public sealed partial class Workspace
     /// </summary>
     public UndoStep SetLeftOut(IEnumerable<string> rowIds, bool isLeftOut) =>
         // Also in the other layout: which of several equal payments is which can change with the next import, and then it would take
-        // another one out.
+        // another one out. Nothing is stored that says "not left out": it would hold against whatever the row stands for later.
         Commit(rowIds.SelectMany(id => isLeftOut || !LeftOutBriefs.TryGetValue(id, out var brief) ? [id] : new[] { id, brief })
-            .Select(id => Set<bool?>(Assign, id, "leftOut", isLeftOut)));
+            .Select(id => Set<bool?>(Assign, id, "leftOut", isLeftOut ? true : null)));
 
     /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
     /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>

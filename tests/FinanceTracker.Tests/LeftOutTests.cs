@@ -168,6 +168,22 @@ public class LeftOutTests
     }
 
     [Fact]
+    public void One_brought_back_before_and_undone_after_keeps_no_other_one_in()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        Import(w, "full", Equal("f1", false));
+        w.SetLeftOut(["f1"], true);
+        w.SetLeftOut(["f1"], false);
+        w.SetLeftOut(["f1"], true);
+        w.Undo(w.LastChange!);
+        Assert.Single(w.Rows);
+        Import(w, "brief", Equal("b1", true), Equal("b2", true));
+        w.SetLeftOut(["b2"], true);
+        Import(w, "full2", Equal("f0", false));
+        Assert.Equal(("f0", "f1"), (Assert.Single(w.Rows).Id, Assert.Single(w.LeftOut).Id));
+    }
+
+    [Fact]
     public void Everything_left_out_leaves_nothing()
     {
         using var w = With(Tx(-10, "QUIBBLE"));

@@ -301,18 +301,11 @@ public sealed partial class Workspace : IDisposable
 
     // Rows that stand for one that was left out, with the id of that one.
     private Dictionary<string, string> LeftOutBriefs => _leftOutBriefs ??=
-        Pairs.Where(p => Stored(p.Brief.Id).LeftOut == true).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+        Pairs.Where(p => Stored(p.Brief.Id).LeftOut).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
 
-    private bool IsLeftOut(string id)
-    {
-        var entry = new Entry(Assign, id, "leftOut");
-        var said = Parse<bool?>(Current(entry));
-        if (said == true || Covered.ContainsKey(id) || !LeftOutBriefs.TryGetValue(id, out var brief))
-            return said == true;
-        // Of equal payments it can't be told which is which, but one of them was left out. That this one was brought back can have
-        // been before, when it stood for another.
-        return said is null || string.CompareOrdinal(_store.StampOf(entry with { Id = brief }), _store.StampOf(entry)) > 0;
-    }
+    // Of equal payments it can't be told which is which, but where one of them was left out one doesn't count.
+    private bool IsLeftOut(string id) => Parse<bool?>(Current(new Entry(Assign, id, "leftOut"))) == true
+        || (!Covered.ContainsKey(id) && LeftOutBriefs.ContainsKey(id));
 
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
@@ -804,7 +797,7 @@ public sealed partial class Workspace : IDisposable
             Tag = Value<string>("tag"),
             Kind = Value<string>("kind"),
             PaysBack = Value<bool?>("paysBack"),
-            LeftOut = Value<bool?>("leftOut"),
+            LeftOut = Value<bool?>("leftOut") == true,
             Reviewed = Value<bool?>("reviewed") == true,
             NotTransfer = Value<bool?>("notTransfer") == true,
             Suggestion = Value<Suggestion>("suggestion"),

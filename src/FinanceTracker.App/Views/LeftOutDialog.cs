@@ -53,8 +53,11 @@ internal static class LeftOutDialog
             }
             for (var i = 0; i < left.Count; i++)
             {
-                if (i == lines.Count || (string)lines[i].Tag != left[i].Id)
+                var at = lines.ToList().FindIndex(l => (string)l.Tag == left[i].Id);
+                if (at < 0)
                     lines.Insert(i, Line(left[i], text => SharingDialogs.Say(done, text)));
+                else if (at != i)
+                    lines.Move(at, i);
             }
             list.Visibility = Ui.Show(Data.LeftOut.Count > 0);
             none.Visibility = Ui.Show(Data.LeftOut.Count == 0);
