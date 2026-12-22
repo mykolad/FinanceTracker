@@ -18,7 +18,9 @@ internal sealed partial class UnlockWindow : Window
     private readonly PasswordBox _box = new() { PasswordRevealMode = PasswordRevealMode.Peek, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly Button _button = new() { Content = "Open", IsEnabled = false };
     private readonly TextBlock _problem = Ui.Text("", "BadTextStyle");
+    private readonly HyperlinkButton _forgotten = new() { Content = "Don't know it any more?", Padding = new(0) };
     private readonly Grid _root;
+    // Opened, or closed by the user.
     private bool _isDone;
 
     /// <param name="open">Opens the app. This window closes after it.</param>
@@ -31,8 +33,7 @@ internal sealed partial class UnlockWindow : Window
         AutomationProperties.SetName(_box, "Passphrase");
         AutomationProperties.SetLiveSetting(_problem, AutomationLiveSetting.Assertive);
         _button.Style = Ui.Style("AccentButtonStyle");
-        var forgotten = new HyperlinkButton { Content = "Don't know it any more?", Padding = new(0) };
-        forgotten.Click += async (_, _) => await StartOverAsync();
+        _forgotten.Click += async (_, _) => await StartOverAsync();
         _button.Click += async (_, _) => await TryAsync();
         _box.PasswordChanged += (_, _) => (_button.IsEnabled, _problem.Text) = (_box.Password != "", "");
         _box.KeyDown += async (_, e) =>
@@ -42,10 +43,10 @@ internal sealed partial class UnlockWindow : Window
         };
         var content = new StackPanel
         {
-            Spacing = 12, Width = 380, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
-            Children = { Ui.Text("Your data is encrypted", "SubtitleTextBlockStyle"), Ui.Text("Enter your passphrase to open it."), _box, _problem, _button, forgotten },
+            Spacing = 12, MaxWidth = 380, Padding = new(24), VerticalAlignment = VerticalAlignment.Center,
+            Children = { Ui.Text("Your data is encrypted", "SubtitleTextBlockStyle"), Ui.Text("Enter your passphrase to open it."), _box, _problem, _button, _forgotten },
         };
-        _root = new Grid { Padding = new(24), Children = { content } };
+        _root = new Grid { Children = { new ScrollViewer { Content = content } } };
         Content = _root;
         _root.Loaded += (_, _) =>
         {
@@ -60,6 +61,7 @@ internal sealed partial class UnlockWindow : Window
         {
             if (!_isDone)
                 Problems.Log.End();
+            _isDone = true;
         };
 #if DEBUG
         DebugCapture.StartUnlock(this, _root, async passphrase =>
@@ -83,12 +85,15 @@ internal sealed partial class UnlockWindow : Window
         if (AppServices.DataFile.Note is not { } note)
             return;
         var passphrase = _box.Password;
-        _box.IsEnabled = _button.IsEnabled = false;
+        // Nor starting over meanwhile: only one of the two may open the app.
+        _box.IsEnabled = _button.IsEnabled = _forgotten.IsEnabled = false;
         _problem.Text = "";
         var key = await Task.Run(() => DataFile.Try(note, passphrase));
+        if (_isDone)
+            return;
         if (key is null)
         {
-            _box.IsEnabled = _button.IsEnabled = true;
+            _box.IsEnabled = _button.IsEnabled = _forgotten.IsEnabled = true;
             SharingDialogs.Say(_problem, "That isn't the passphrase.");
             _box.Focus(FocusState.Programmatic);
             _box.SelectAll();
@@ -120,7 +125,7 @@ internal sealed partial class UnlockWindow : Window
         }, "Start empty");
         dialog.DefaultButton = ContentDialogButton.Close;
         dialog.XamlRoot = _root.XamlRoot;
-        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary || _isDone)
             return;
         try
         {
