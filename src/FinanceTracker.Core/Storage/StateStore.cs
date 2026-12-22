@@ -234,28 +234,35 @@ public sealed class StateStore : IDisposable
         var isAgain = new HashSet<Entry>();
         // What is in a file never changes, so what comes in is right however old it is.
         var contents = changes.Where(c => c is { Kind: Content, Value: not null }).DistinctBy(c => c.Entry).ToDictionary(c => c.Entry, c => c.Value);
-        foreach (var emptied in newer.Where(c => c is { Kind: Content, Value: null } && IsFileInUse(c.Id, newer)).ToList())
+        foreach (var emptied in newer.Where(c => c is { Kind: Content, Value: null } && (IsFileInUse(c.Id, newer) || CanBeInUse(c.Id, newer))).ToList())
         {
             if ((Get(emptied.Entry) ?? contents.GetValueOrDefault(emptied.Entry)) is not { } content)
                 continue;
             HaveSeen(emptied.Stamp);
             newer[newer.IndexOf(emptied)] = emptied with { Value = content, Stamp = NextStamp() };
-            isAgain.Add(emptied.Entry);
+            if (IsFileInUse(emptied.Id, newer))
+                isAgain.Add(emptied.Entry);
         }
         // Or it was cleaned up before what is in it ever got here.
-        foreach (var (entry, content) in contents.Where(c => newer.All(n => n.Entry != c.Key) && IsFileInUse(c.Key.Id, newer) && !HasContent(c.Key)).ToList())
+        foreach (var (entry, content) in contents.Where(c => newer.All(n => n.Entry != c.Key) && (IsFileInUse(c.Key.Id, newer) || CanBeInUse(c.Key.Id, newer)) && !HasContent(c.Key)).ToList())
         {
             newer.Add(new Change(entry.Kind, entry.Id, entry.Field, content, NextStamp()));
-            isAgain.Add(entry);
+            if (IsFileInUse(entry.Id, newer))
+                isAgain.Add(entry);
         }
         Save(newer, c => passOn || isAgain.Contains(c.Entry), appliedFile);
         return newer;
 
         // As it is with what came in too.
-        bool IsFileInUse(string id, List<Change> comingIn)
+        bool IsFileInUse(string id, List<Change> comingIn) => Now(id, Workspace.Doc, comingIn) is { Value: not null } && Now(id, Workspace.Deleted, comingIn)?.Value != "true";
+
+        // Nothing was heard of the file itself yet. It can have been put back, so what is in it stays here until that is known, and isn't sent.
+        bool CanBeInUse(string id, List<Change> comingIn) => Now(id, Workspace.Doc, comingIn) is null && Now(id, Workspace.Deleted, comingIn)?.Value != "true";
+
+        (string? Value, string Stamp)? Now(string id, string field, List<Change> comingIn)
         {
-            string? Now(string field) => comingIn.FirstOrDefault(c => c.Entry == new Entry(Workspace.FileEntry, id, field)) is { } change ? change.Value : Get(new Entry(Workspace.FileEntry, id, field));
-            return Now(Workspace.Doc) is not null && Now(Workspace.Deleted) != "true";
+            var entry = new Entry(Workspace.FileEntry, id, field);
+            return comingIn.FirstOrDefault(c => c.Entry == entry) is { } change ? (change.Value, change.Stamp) : _state.TryGetValue(entry, out var cell) ? cell : null;
         }
     }
 

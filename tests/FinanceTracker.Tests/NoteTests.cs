@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using FinanceTracker.Excel;
+using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
 using FinanceTracker.Storage;
 using static FinanceTracker.Tests.TestData;
@@ -276,6 +277,45 @@ public sealed class NoteTests : IDisposable
                 isMore = pc.FinishSync(job).IsMore;
             }
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void What_is_in_a_file_waits_for_the_rest_after_it_was_cleaned_up(bool isRemoved)
+    {
+        static string Stamp(int day) => $"{new DateTimeOffset(2026, 1, day, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds():D15}-00000-other";
+        Change[] content = [new("content", "f", "data", "\"AQI\"", Stamp(1))], emptied = [new("content", "f", "data", null, Stamp(10))];
+        Change[] rest = [new("file", "f", "doc", """{"row":"r0","name":"a.pdf","size":2,"added":"2026-01-01"}""", Stamp(1)), new("file", "f", "deleted", isRemoved ? "true" : null, Stamp(9))];
+        Change[][][] orders = [[content, emptied, rest], [content, rest, emptied], [emptied, content, rest], [emptied, rest, content], [rest, content, emptied], [rest, emptied, content],
+            [[.. content, .. emptied], rest], [emptied, [.. content, .. rest]], [[.. content, .. emptied, .. rest]], [emptied, content, [rest[1]], [rest[0]]]];
+        foreach (var order in orders)
+        {
+            var store = new StateStore(":memory:");
+            foreach (var changes in order)
+                store.Apply(changes);
+            using var w = new Workspace(store);
+            w.EmptyRemovedFiles();
+            Assert.Equal(!isRemoved, w.HasFile("f"));
+        }
+    }
+
+    [Fact]
+    public void An_unchanged_note_stays_with_the_version_of_the_row_it_came_from()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var brief = new StatementImporter(w).Import(Fixture("revolut-account-sample.csv")).Rows.Single(r => r.Description == "Lidl").Id;
+        Put(w, brief, "A note");
+        new StatementImporter(w).Import(Fixture("revolut-sample.csv"));
+        var full = w.Rows.Single(r => r.Tx.Description == "Lidl").Id;
+        Assert.Equal((false, "A note"), (full == brief, w.NoteOf(full)));
+        var step = Put(w, full, " A note ", ("a.pdf", [1]));
+        Assert.DoesNotContain(step.Written.Keys, e => e.Field == "note");
+        // So a change to it that was made elsewhere still counts.
+        Put(w, brief, "Changed");
+        Assert.Equal("Changed", w.NoteOf(full));
+        Put(w, full, "");
+        Assert.Null(w.NoteOf(full));
     }
 
     [Fact]

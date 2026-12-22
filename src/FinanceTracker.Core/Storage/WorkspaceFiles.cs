@@ -80,8 +80,10 @@ public sealed partial class Workspace
         var files = added.Select(f => (Id: Guid.NewGuid().ToString("N"), f.Name, f.Content)).ToList();
         if (files.Count > 0)
             WriteContent(files.Select(f => (f.Id, f.Content)).ToList());
+        var text = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         var step = Commit([
-            Set(Assign, rowId, Note, string.IsNullOrWhiteSpace(note) ? null : note.Trim()),
+            // One that comes from the row's other version and wasn't changed keeps coming from there.
+            .. text == NoteOf(rowId) ? [] : new[] { Set(Assign, rowId, Note, text) },
             .. files.Select(f => Set(FileEntry, f.Id, Doc, new StoredFile(rowId, f.Name, f.Content.LongLength, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)))),
             .. removed.Select(id => Set<bool?>(FileEntry, id, Deleted, true)),
         ]);
@@ -120,7 +122,9 @@ public sealed partial class Workspace
             && (Read<bool?>(FileEntry, id, Deleted) == true ? IsLongAgo(new Entry(FileEntry, id, Deleted)) : _store.Get(new Entry(FileEntry, id, Doc)) is null && IsLongAgo(new Entry(FileEntry, id, Doc)))
             && HasFile(id)).Union(Unfinished().Where(HasFile)).ToList();
         if (gone.Count > 0)
-            _store.Write(gone.Select(id => (new Entry(StateStore.Content, id, Data), (string?)null)));
+            // Another PC may never have heard of one whose adding was stopped, and would wait for the rest of it.
+            _store.Write(gone.Where(id => _store.StampOf(new Entry(FileEntry, id, Doc)) is null).Select(id => Set<bool?>(FileEntry, id, Deleted, true))
+                .Concat(gone.Select(id => (new Entry(StateStore.Content, id, Data), (string?)null))));
         _store.SetMeta(Adding, null);
         return gone.Count;
     }

@@ -454,16 +454,17 @@ public sealed class SealJob(string folder, SyncSeal? seal, SyncSeal? ahead, IRea
     {
         // The notes come last, as OneDrive may have to fetch the files first.
         var files = SyncJob.DataFiles(folder).ToList();
-        var lines = files.ConvertAll(f => File.ReadLines(f).FirstOrDefault());
+        // Of each only what it says about itself: the line can be a whole receipt.
+        var lines = files.ConvertAll(f => File.ReadLines(f).FirstOrDefault() is var line ? (Head: SyncEncryption.HeadOf(line), IsUnclear: SyncEncryption.IsUnclear(line)) : default);
         var (seals, coming) = SyncJob.Notes(folder);
         if (ahead is { IsExpected: true })
             coming.Add(ahead);
         var last = SyncSeal.Last(seals.Append(seal).Append(ahead is { IsExpected: true } ? null : ahead));
         var isKnown = (last is null || (!last.NeedsNewerApp && (last.Key is null || (keys.ContainsKey(last.Key) && !last.IsExpected))))
             // One can have arrived since this one got its number.
-            && next.IsAfter(last) && !coming.Concat(lines.Select(SyncEncryption.HeadOf).OfType<SyncEncryption.Head>().Select(h => SyncSeal.Expected(h.Number, h.Key))).Any(s => s.IsAfter(last) && !s.IsSameKey(next));
+            && next.IsAfter(last) && !coming.Concat(lines.Select(l => l.Head).OfType<SyncEncryption.Head>().Select(h => SyncSeal.Expected(h.Number, h.Key))).Any(s => s.IsAfter(last) && !s.IsSameKey(next));
         // Here in part, or seen in part earlier and gone for now.
-        IsWaitingForFiles = isKnown && unclear is not null && (lines.Any(SyncEncryption.IsUnclear) || unclear.Except(files.Select(f => SyncJob.NameOf(folder, f))).Any());
+        IsWaitingForFiles = isKnown && unclear is not null && (lines.Any(l => l.IsUnclear) || unclear.Except(files.Select(f => SyncJob.NameOf(folder, f))).Any());
         return isKnown && !IsWaitingForFiles;
     }
 }
