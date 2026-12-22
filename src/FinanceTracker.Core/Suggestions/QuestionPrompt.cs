@@ -10,7 +10,11 @@ public enum Wanted { Spent, Received, Invested, Left, Count, Largest, Average }
 
 /// <summary>A question as the model understood it. The app works out the answer from it.</summary>
 /// <param name="Name">A shop, a person or another word to look for in the payments.</param>
-public sealed record AskedFor(Wanted Wanted, string? CategoryId = null, string? Name = null, string? EventId = null, string? Tag = null);
+public sealed record AskedFor(Wanted Wanted, string? CategoryId = null, string? Name = null, string? EventId = null, string? Tag = null)
+{
+    /// <summary>Which money a count, an average or the largest is of: <see cref="Wanted.Spent"/>, <see cref="Wanted.Received"/> or <see cref="Wanted.Invested"/>.</summary>
+    public Wanted Of { get; init; } = Wanted is Wanted.Received or Wanted.Invested ? Wanted : Wanted.Spent;
+}
 
 /// <summary>
 /// Has the model turn a question into a search, never into an answer: what it says is only used to choose rows, and the app adds them up.
@@ -153,7 +157,13 @@ public static partial class QuestionPrompt
             // "How much" is an amount.
             if (said is null && measure is Wanted.Count or Wanted.Average or Wanted.Largest)
                 measure = Wanted.Spent;
-            return new AskedFor(measure, categoryId, name == "" ? null : name, eventId, IsShared().IsMatch(question) ? Tags.Shared : IsPrivate().IsMatch(question) ? Tags.Private : null);
+            return new AskedFor(measure, categoryId, name == "" ? null : name, eventId, IsShared().IsMatch(question) ? Tags.Shared : IsPrivate().IsMatch(question) ? Tags.Private : null)
+            {
+                Of = categoryId is not null ? tree.SectionOf(categoryId) switch { CategoryTree.Income => Wanted.Received, CategoryTree.Investments => Wanted.Invested, _ => Wanted.Spent }
+                    : said is not null && IsIn().IsMatch(question) ? Wanted.Received
+                    : said is not null && IsInvesting().IsMatch(question) ? Wanted.Invested
+                    : meant is Wanted.Received or Wanted.Invested ? meant.Value : Wanted.Spent,
+            };
 
             // "flight" for flights and "eat" for eating.
             bool Has(string word) => words.Any(q => q.StartsWith(word.TrimEnd('s'), StringComparison.Ordinal) || word == q + "ing");
@@ -200,6 +210,10 @@ public static partial class QuestionPrompt
     private static partial Regex NotAName();
     [GeneratedRegex(@"\b(?:all|any|everything|general|total|spending|none)\b", RegexOptions.IgnoreCase)]
     private static partial Regex IsEverything();
+    [GeneratedRegex(@"\b(?:earn(?:s|ed|ings)?|income|salary|salaries|wages?|receiv\w*|c[ao]me in|coming in|(?:get|got) (?:paid|money)|(?:pay|pays|paid) (?:me|us))\b", RegexOptions.IgnoreCase)]
+    private static partial Regex IsIn();
+    [GeneratedRegex(@"\b(?:invest\w*|save|saved|saving|(?:put|set) (?:aside|away))\b", RegexOptions.IgnoreCase)]
+    private static partial Regex IsInvesting();
     [GeneratedRegex(@"[^\p{L}\p{N}&+]+")]
     private static partial Regex Punctuation();
     [GeneratedRegex(@"\{[^{}]*\}", RegexOptions.Singleline)]

@@ -62,7 +62,8 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
         Take(SinceYear(), m => Number(m.Groups["y"]) <= today.Year ? new(new(Number(m.Groups["y"]), 1, 1), today, $"since {m.Groups["y"].Value}") : null);
         Take(DayMonth(), m => Day(m) is { } day ? One(day) : null);
         Take(MonthDay(), m => Day(m) is { } day ? One(day) : null);
-        Take(OneMonth(), m => MonthOf(m, "m", "y") is var month ? Over(month, month) : null);
+        // Last December, said in December, is the one before.
+        Take(OneMonth(), m => MonthOf(m, "m", "y") is var month && m.Groups["last"].Success && !m.Groups["y"].Success && month == thisMonth ? Over(month.Add(-12), month.Add(-12)) : Over(month, month));
         Take(LastSome(), m =>
         {
             var count = Count(m.Groups["n"].Value);
@@ -140,7 +141,7 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     [GeneratedRegex($@"\b(?:on\s+)?(?<m>{Months})\s+(?:the\s+)?(?<d>\d{{1,2}})(?:st|nd|rd|th)?\b(?!\d)(?:\s*,?\s*(?<y>{Year}))?")]
     private static partial Regex MonthDay();
     // "may" and "march" are other words too.
-    [GeneratedRegex($@"\b(?!may\s+(?:i|we|be|have|you)\b)(?!mar(?:ch)?\s+(?:to|into)\b){Month}")]
+    [GeneratedRegex($@"\b(?!may\s+(?:i|we|be|have|you)\b)(?!mar(?:ch)?\s+(?:to|into)\b)(?:(?<last>last)\s+)?{Month}")]
     private static partial Regex OneMonth();
     [GeneratedRegex(@"\b(?:the\s+)?(?:last|past|previous)\s+(?<n>\d{1,3}|couple of|few|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?<unit>day|week|month|year)s?\b|\b(?:the\s+)?past\s+(?<n>)(?<unit>day|week|month|year)\b")]
     private static partial Regex LastSome();

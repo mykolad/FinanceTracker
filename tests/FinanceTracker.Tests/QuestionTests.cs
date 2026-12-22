@@ -40,6 +40,8 @@ public sealed class QuestionTests : IDisposable
     [InlineData("in October", "2026-10-01", "2026-10-31")]
     [InlineData("in october 2024", "2024-10-01", "2024-10-31")]
     [InlineData("last March", "2026-03-01", "2026-03-31")]
+    [InlineData("last December", "2025-12-01", "2025-12-31")]
+    [InlineData("in December", "2026-12-01", "2026-12-31")]
     [InlineData("last month", "2026-11-01", "2026-11-30")]
     [InlineData("this month", "2026-12-01", "2026-12-31")]
     [InlineData("this year so far", "2026-01-01", "2026-12-31")]
@@ -113,6 +115,33 @@ public sealed class QuestionTests : IDisposable
     }
 
     [Fact]
+    public void Counts_and_averages_keep_which_money_they_are_of()
+    {
+        Assert.Equal((2000m, 1, Wanted.Received), Answered("How much do I earn per month in November?", Says("average")) is var a ? (a.PerMonth, a.Hits.Count, a.Of) : default);
+        Assert.Equal((1, 2000m), Answered("How often did Work pay me?", Says("count", "", "Work")) is var b ? (b.Hits.Count, b.Amount) : default);
+        Assert.Equal("WORK", Answered("What was the largest amount that came in?", Says("largest")).Hits[0].Row.Tx.Description);
+        Assert.Equal(CategoryTree.Investments, Ask("How much do we save per month?", Says("average"))!.Search.CategoryId);
+        // A category chosen afterwards says it itself.
+        var question = Ask("How much do I earn per month in November?", Says("average"))!;
+        Assert.Equal((Wanted.Spent, 30m), Answer.For(_workspace, question with { Search = question.Search with { CategoryId = TestWorkspace.Supermarket } }) is var c ? (c.Of, c.Amount) : default);
+    }
+
+    [Fact]
+    public void Shared_costs_and_what_the_partner_paid_add_up_to_the_answer()
+    {
+        _workspace.SharesCosts = true;
+        _workspace.SetCategoryAndTag(["r3"], TestWorkspace.Restaurant, Tags.Shared);
+        _workspace.StartSharing("Anna", Ratio.Half);
+        _workspace.SavePartnerPayment(new PartnerPayment("p1", new(2026, 11, 12), "Shoes", 96, null, TestWorkspace.Supermarket));
+        var left = Answered("What was left in November?", Says("left"));
+        Assert.Equal((MonthSummary.For(_workspace, new(2026, 11), mine: true).Net, 1887m), (left.Amount, left.Amount));
+        Assert.Equal(left.Amount, left.Hits.Sum(h => h.Amount));
+        var spent = Answered("How much did we spend in November?", Says("spent"));
+        Assert.Equal((-MonthSummary.For(_workspace, new(2026, 11)).Spending, 226m), (spent.Amount, spent.Amount));
+        Assert.Equal(-spent.Amount, spent.Hits.Sum(h => h.Amount));
+    }
+
+    [Fact]
     public void An_event_is_found_by_its_name_or_by_when_it_was()
     {
         foreach (var (text, model) in new[] { ("What did Lake Garda cost?", Says("spent", "Travel")), ("How much was the summer trip?", Says("spent", "Travel > Other travel")), ("How much was the trip?", Says("spent", "", "", "Lake Garda")) })
@@ -129,6 +158,7 @@ public sealed class QuestionTests : IDisposable
     [InlineData("Did we spend more in October than in November?", "spent")]
     [InlineData("Spending in October and in July", "spent")]
     [InlineData("How much will we spend next year?", "spent")]
+    [InlineData("How much did we spend in January 2027?", "spent")]
     [InlineData("What is my balance?", "left")]
     [InlineData("How is the weather?", "other")]
     [InlineData("What was left from 5 November?", "nonsense")]

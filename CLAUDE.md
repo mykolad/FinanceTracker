@@ -25,6 +25,7 @@ dotnet run --project src\FinanceTracker         # input\*.csv -> output\finance-
 dotnet run --project src\FinanceTracker -- --dump-csv dump.csv   # flat CSV of parsed rows
 dotnet test FinanceTracker.CrossPlatform.slnf   # tests; the filter leaves out the Windows app
 dotnet run --project src\FinanceTracker.App     # the Windows app
+tests\ClickTest\run.ps1                        # uses the Windows app at random, looking for crashes
 ```
 
 Options: `--input <dir>`, `--output <file>`, `--config-dir <dir>`, `--rules <file>`,
@@ -131,6 +132,11 @@ in more than one way, each row gets a decision, which is learned from as well.
 **The model works in the background** (`BackgroundSorter`) and never holds the user
 up. It looks again at what is open before each merchant; don't hand it a fixed
 list, or it keeps asking about what the user has just filed.
+
+**The model runs in a process of its own** (`ModelProcess`, `ModelRunner`), as a crash in native code can't be caught: it
+is this same program started with `--model`, and all of Foundry Local stays in it. The app asks through `ModelClient`,
+starts another process when it stops or hangs, and leaves a merchant that stopped it twice (`ModelRetry`). Unloading the
+model ends the process. Nothing in it may touch the database or `Problems.Log`, which are the app's.
 
 **Every edit goes through `Workspace.Commit`**, which makes it undoable and
 synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
@@ -313,6 +319,10 @@ The user sees the whole report and sends it from their own email; the app sends 
 and the app goes on (`App.GoOnAfter`), which is safe because edits are stored as they are made. WinUI passes on only
 the errors in its own events, so use `DispatcherQueue.Later` and not `TryEnqueue`, and `Problems.Guard` in a timer.
 After a crash `CrashWatcher`, a second process, opens the app again.
+
+**The click test** (`ClickTest`, `tests/ClickTest/run.ps1`) uses the real app at random with invented statements, in CI and on
+a PC. A run it fails says which seed and what was clicked last. Whatever opens something outside the app, such as a file
+dialog, has to answer by itself while it runs (`ClickTest.IsRunning`), or the test stops there.
 
 Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
 (use it whenever you try something out), `FINANCETRACKER_SIMULATE_TRIAL=1` acts

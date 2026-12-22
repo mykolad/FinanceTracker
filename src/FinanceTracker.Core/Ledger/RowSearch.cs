@@ -45,7 +45,8 @@ public sealed record RowSearch
     public bool IsEmpty => this with { Text = Text.Trim() } == new RowSearch();
 
     /// <summary>The rows that fit, newest first.</summary>
-    public SearchResult Find(Workspace workspace)
+    /// <param name="among">Other rows than those of the statements, such as with what the partner paid.</param>
+    public SearchResult Find(Workspace workspace, IEnumerable<LedgerRow>? among = null)
     {
         if (NeedsNewerApp)
             return new SearchResult([]);
@@ -61,7 +62,7 @@ public sealed record RowSearch
         bool IsAmount(decimal amount) => (AmountFrom is not { } from || Math.Abs(amount) >= from) && (AmountTo is not { } to || Math.Abs(amount) <= to);
 
         var hits = new List<SearchHit>();
-        foreach (var row in workspace.Rows)
+        foreach (var row in among ?? workspace.Rows)
         {
             if ((From is { } first && row.Tx.Date < first) || (To is { } last && row.Tx.Date > last) || (Account is not null && row.Tx.Account != Account))
                 continue;
