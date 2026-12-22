@@ -340,10 +340,13 @@ public sealed partial class Workspace : IDisposable
         : stored[InheritedStart.Length..^InheritedEnd.Length] is var own && own != "null" ? own : null;
 
     // Whether what counts for the user is stored with the version of the row that isn't shown: it is the later one.
-    private bool IsInherited(Entry entry) => entry.Kind == Assign && Covered.ContainsKey(entry.Id)
+    private bool IsInherited(Entry entry) => IsOfBoth(entry) && Covered.ContainsKey(entry.Id)
         && (IsMarked(_store.Get(entry)) || IsOutranked(entry, _store.StampOf(entry)));
 
-    private bool IsOutranked(Entry entry, string? stamp) => entry.Kind == Assign && Covered.TryGetValue(entry.Id, out var covered)
+    // Being left out isn't: it names the row it was said of, and each version keeps its own word.
+    private static bool IsOfBoth(Entry entry) => entry.Kind == Assign && entry.Field != "leftOut";
+
+    private bool IsOutranked(Entry entry, string? stamp) => IsOfBoth(entry) && Covered.TryGetValue(entry.Id, out var covered)
         && string.CompareOrdinal(_store.StampOf(entry with { Id = covered }), stamp) > 0;
 
     private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Covered[entry.Id] } : entry);

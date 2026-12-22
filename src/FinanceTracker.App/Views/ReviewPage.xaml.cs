@@ -116,6 +116,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Empty.Visibility = Ui.Show(isEmpty);
         ListCard.Visibility = Foot.Visibility = Filters.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
         EmptyTitle.Text = $"Nothing to review for {month.Label}";
+        var isAllLeftOut = Data.Months.Contains(month);
+        EmptyText.Text = isAllLeftOut ? "You left out every payment of this month. Open the list to bring one back." : "Import a bank statement to start.";
+        EmptyButtons.Visibility = Ui.Show(!isAllLeftOut);
         LeftOutLink.Content = EmptyLeftOutLink.Content = $"{Data.LeftOut.Count:N0} left out";
         LeftOutLink.Visibility = EmptyLeftOutLink.Visibility = Ui.Show(Data.LeftOut.Count > 0);
         Months.IsAnyMonth = isAnyMonth;

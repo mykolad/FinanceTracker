@@ -158,6 +158,24 @@ public class LeftOutTests
     }
 
     [Fact]
+    public void Leaving_out_and_bringing_back_with_both_layouts_undo_one_by_one()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var importer = new StatementImporter(w);
+        importer.Import(RevolutSample);
+        importer.Import(RevolutAccountSample);
+        var count = w.Rows.Count;
+        var id = w.Rows.First(r => r.Tx.Description == "Booking.com").Id;
+        var steps = new[] { true, false, true, false }.Select(o => w.SetLeftOut([id], o)).ToList();
+        for (var i = steps.Count - 1; i >= 0; i--)
+        {
+            w.Undo(steps[i]);
+            Assert.Equal(i % 2, w.LeftOut.Count);
+            Assert.Equal(count - i % 2, w.Rows.Count);
+        }
+    }
+
+    [Fact]
     public void Undoing_that_it_was_brought_back_works_after_its_layout_was_taken_back()
     {
         using var w = new Workspace(new StateStore(":memory:"));
