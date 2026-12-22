@@ -139,6 +139,11 @@ is this same program started with `--model`, and all of Foundry Local stays in i
 starts another process when it stops or hangs, and leaves a merchant that stopped it twice (`ModelRetry`). Unloading the
 model ends the process. Nothing in it may touch the database or `Problems.Log`, which are the app's.
 
+**A payment the user left out gets no row at all** (`Workspace.SetLeftOut`), so no total, export or list has to know about it. It
+stays stored, or importing its statement again would bring it back, and what is said of it holds for both of Revolut's layouts.
+Only what the statements cover (`Workspace.Imported`: how far they go, which accounts are the user's) still counts it. History's
+Accounts view says how many are left out, as an account's change then differs from the bank's.
+
 **Every edit goes through `Workspace.Commit`**, which makes it undoable and
 synced. Values carry a timestamp and the latest wins (`StateStore`), so changes
 from another PC can be applied in any order, any number of times.
@@ -352,6 +357,9 @@ The user sees the whole report and sends it from their own email; the app sends 
 and the app goes on (`App.GoOnAfter`), which is safe because edits are stored as they are made. WinUI passes on only
 the errors in its own events, so use `DispatcherQueue.Later` and not `TryEnqueue`, and `Problems.Guard` in a timer.
 After a crash `CrashWatcher`, a second process, opens the app again.
+
+**Closing the window ends the process at once** (`Problems.EndProcess`), after the last sync and `RunLog.End`. When Windows takes the
+interface apart first, .NET crashes if it happens to clean up a control after that. So nothing can run after the window's `Closed`.
 
 **The click test** (`ClickTest`, `tests/ClickTest/run.ps1`) uses the real app at random with invented statements, in CI and on
 a PC. A run it fails says which seed and what was clicked last. Whatever opens something outside the app, such as a file

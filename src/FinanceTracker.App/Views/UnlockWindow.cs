@@ -59,8 +59,12 @@ internal sealed partial class UnlockWindow : Window
         Problems.WatchForShutdown(WinRT.Interop.WindowNative.GetWindowHandle(this));
         Closed += (_, _) =>
         {
+            // Otherwise the main window has taken its place.
             if (!_isDone)
+            {
                 Problems.Log.End();
+                Problems.EndProcess();
+            }
             _isDone = true;
         };
 #if DEBUG

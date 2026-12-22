@@ -149,7 +149,7 @@ public sealed class StatementImporter(Workspace workspace)
                     Path = path,
                     Bank = parser.Bank,
                     Status = ImportStatus.NeedsAccount,
-                    AccountChoices = workspace.Rows.Where(r => r.Tx.Bank == format.Bank).Select(r => r.Tx.Account).Prepend(format.Account).Distinct().ToList(),
+                    AccountChoices = workspace.Imported.Where(t => t.Bank == format.Bank).Select(t => t.Account).Prepend(format.Account).Distinct().ToList(),
                 };
             }
 

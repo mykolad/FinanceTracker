@@ -177,6 +177,18 @@ internal static class Problems
 
     private delegate nint SubclassProc(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data);
 
+    /// <summary>
+    /// Ends the app's process, once its window has closed and everything is stored. Leaving it to Windows takes the
+    /// interface apart first, and .NET crashes when it cleans up one of its controls after that.
+    /// </summary>
+    public static void EndProcess() => TerminateProcess(GetCurrentProcess(), 0);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetCurrentProcess();
+
+    [DllImport("kernel32.dll")]
+    private static extern bool TerminateProcess(nint process, uint exitCode);
+
     [DllImport("comctl32.dll")]
     private static extern bool SetWindowSubclass(nint window, SubclassProc proc, nuint id, nuint data);
 

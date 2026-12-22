@@ -271,6 +271,20 @@ public class ByHandTests
     }
 
     [Fact]
+    public void Next_to_a_statement_that_is_left_out_it_is_still_no_statement()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.AddByHand(Cash(-5, month: 3), Restaurant);
+        w.SetLeftOut(["r0"], true);
+        Assert.Equal((true, false, January), (w.Coverage.Has(January), w.Coverage.Has(March), YearMonth.Of(w.Coverage.End)));
+        Assert.Equal([March, January], w.Months);
+        w.SetLeftOut(["c1"], true);
+        Assert.Empty(w.Rows);
+        w.SetLeftOut(["c1"], false);
+        Assert.Equal(-5, MonthSummary.For(w, March).Spending);
+    }
+
+    [Fact]
     public void In_another_currency_it_counts_at_the_rate_of_its_day()
     {
         using var w = With(Tx(-10, "SHOP"));
