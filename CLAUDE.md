@@ -287,6 +287,14 @@ uses the same words (`RowSearch.HasWords`). What is asked of a category, a tag a
 of a split payment, and only the lines that fit are added up. A saved search is a setting (`Workspace.SavedSearches`). One with a
 condition this version doesn't know finds nothing, as without it it would find too much.
 
+**A question's answer is worked out from the transactions, never said by the model** (`LedgerQuestion`, `Answer`). The model only names
+a category, a shop or an event (`QuestionPrompt`); the time (`SpokenPeriod`), counts, averages, Shared or Private and what can't be
+answered are read by the code, which also drops what the model names and the question doesn't. The model sees the question and the names of categories
+and events, and no payments. The page always says how the question was understood and fills in the search form with it, so the
+user can put it right: on 40 questions it wasn't tuned on, over a real year, Phi-3.5-mini with these checks got 31 right (23 with the checks alone), and
+most of the others came out as another category. The other models weren't measured for questions. Measure on new questions again
+before changing the prompt or the checks, as those used for tuning come out better (38 of 40).
+
 **What the user invests outside the imported accounts is what they typed in** (`Workspace.InvestedOutside`, an amount a month
 from a month on). It counts only in the Investing card and toward the goal (`InvestingProgress`), never in Income, Invested, Net,
 History or the report: it never came into the accounts, so those would no longer add up. The goal is a share of income or an
