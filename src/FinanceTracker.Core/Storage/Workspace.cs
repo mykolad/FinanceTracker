@@ -304,8 +304,12 @@ public sealed partial class Workspace : IDisposable
         Pairs.Where(p => Stored(p.Brief.Id).LeftOut).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
 
     // Of equal payments it can't be told which is which, but where one of them was left out one doesn't count.
-    private bool IsLeftOut(string id) => Parse<bool?>(Current(new Entry(Assign, id, "leftOut"))) == true
-        || (!Covered.ContainsKey(id) && LeftOutBriefs.ContainsKey(id));
+    // Only a yes is ever stored, so which of the two layouts it was said of, and when, makes no difference.
+    private bool IsLeftOut(string id) => Stored(id).LeftOut || LeftOutBriefs.ContainsKey(id);
+
+    // Taking an import back can bring the other layout's row back into view. What was left out stays out.
+    private void KeepLeftOut(List<KeyValuePair<string, string>> pairs) => CommitQuietly(pairs
+        .Where(p => !_transactions.ContainsKey(p.Key) && _transactions.ContainsKey(p.Value)).Select(p => Set<bool?>(Assign, p.Value, "leftOut", true)).ToList());
 
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
@@ -600,7 +604,9 @@ public sealed partial class Workspace : IDisposable
                     other.Amended[change.Entry] = change.Stamp;
             }
         }
+        var leftOut = written.Any(c => c.Kind is Tx or BriefTx) ? Covered.Where(p => Stored(p.Key).LeftOut).ToList() : [];
         Refresh(written);
+        KeepLeftOut(leftOut);
         var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
         if (step.Earlier is { } first && UndoUnlessUsed(first) != result)
             result = UndoResult.Part;

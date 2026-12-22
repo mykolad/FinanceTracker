@@ -67,6 +67,26 @@ public class LeftOutTests
         Assert.Equal(9, w.Rows.Count);
     }
 
+    [Fact]
+    public void It_stays_out_when_the_layout_it_was_left_out_in_is_taken_back()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var importer = new StatementImporter(w);
+        importer.Import(RevolutAccountSample);
+        var count = w.Rows.Count;
+        var full = importer.Import(RevolutSample);
+        var row = w.Rows.First(r => r.Tx.Description == "Booking.com");
+        Assert.False(row.Tx.IsBrief);
+        w.SetLeftOut([row.Id], true);
+        importer.UndoImports([full]);
+        Assert.Equal(count - 1, w.Rows.Count);
+        Assert.True(Assert.Single(w.LeftOut).IsBrief);
+        importer.Import(RevolutSample);
+        Assert.Single(w.LeftOut);
+        w.SetLeftOut([w.LeftOut[0].Id], false);
+        Assert.Empty(w.LeftOut);
+    }
+
     private static Transaction Equal(string id, bool isBrief) => new()
     {
         Id = id, Date = new(2026, 1, 5), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = "SHOP", Counterparty = "SHOP",
