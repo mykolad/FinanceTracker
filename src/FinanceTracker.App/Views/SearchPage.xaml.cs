@@ -340,7 +340,7 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         ReviewButton.Visibility = Head.Visibility = Ui.Show(_hits.Count > 0);
         // Finding it goes through every transaction, so once rather than for each row.
         var currency = Data.BaseCurrency;
-        Lines.ItemsSource = _hits.Select(h => new SearchLine(h, currency)).ToList();
+        Lines.SetItems(_hits.Select(h => new SearchLine(h, currency)).ToList());
     }
 
     private static string SumOf(SearchResult result) => string.Join(" · ", result.Totals.SelectMany(t => new[]

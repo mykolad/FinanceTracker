@@ -186,7 +186,7 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
                 ShowFigures();
             });
         }).ToList();
-        InDates.ItemsSource = _inDates;
+        InDates.SetItems(_inDates);
         NoneInDates.Text = from is null || to is null ? "Pick the first and the last day to see the payments in between." : to < from ? "The last day is before the first." : "No payments on these days.";
         NoneInDates.Visibility = Ui.Show(_inDates.Count == 0);
         TickedText.Visibility = Ui.Show(_inDates.Count > 0);
@@ -198,7 +198,7 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
             _ticks[c.Row.Id] = false;
             Refresh();
         })).ToList();
-        AddedRows.ItemsSource = added;
+        AddedRows.SetItems(added);
         AddedHead.Visibility = Ui.Show(added.Count > 0);
 
         var words = SearchBox.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -210,7 +210,7 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
             _added.Add(c.Row.Id);
             Refresh();
         })).ToList();
-        FoundRows.ItemsSource = found;
+        FoundRows.SetItems(found);
         FoundHead.Visibility = Ui.Show(isSearching);
         FoundHead.Text = found.Count > 0 ? $"{found.Count:N0} found{(_inDates.Count > 0 ? " on other days" : "")}"
             : matches.Count > 0 ? "All payments that match are listed above." : $"No payments match “{SearchBox.Text.Trim()}”.";
