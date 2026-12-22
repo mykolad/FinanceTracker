@@ -60,7 +60,10 @@
                 </Grid.ColumnDefinitions>
                 <FontIcon Glyph="&#xE73E;" FontSize="13" Foreground="{ThemeResource SystemFillColorSuccessBrush}" Visibility="{x:Bind IsGood}" VerticalAlignment="Top" Margin="0,3,0,0" />
                 <FontIcon Glyph="&#xE7BA;" FontSize="13" Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="{x:Bind IsBad}" VerticalAlignment="Top" Margin="0,3,0,0" />
-                <TextBlock Grid.Column="1" Text="{x:Bind Text}" Style="{StaticResource BodyTextBlockStyle}" />
+                <StackPanel Grid.Column="1">
+                    <TextBlock Text="{x:Bind Text}" Style="{StaticResource BodyTextBlockStyle}" />
+                    <HyperlinkButton Content="{x:Bind ActionText}" Click="{x:Bind Act}" Visibility="{x:Bind HasAction}" Style="{StaticResource LinkStyle}" Padding="0,2" />
+                </StackPanel>
                 <HyperlinkButton Grid.Column="2" Content="{x:Bind LinkText}" Click="{x:Bind Open}" Visibility="{x:Bind HasLink}" Style="{StaticResource LinkStyle}" VerticalAlignment="Top" Margin="0,-3,0,-3" />
             </Grid>
         </DataTemplate>
@@ -173,6 +176,7 @@
                         <TextBlock x:Name="OwesOpen" Grid.Column="3" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                     </Grid>
                 </Button>
+                <TextBlock x:Name="ConvertedNote" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" Visibility="Collapsed" />
                 <controls:DoneBar x:Name="Done" />
                 <controls:SentenceCard x:Name="Sentences" />
 

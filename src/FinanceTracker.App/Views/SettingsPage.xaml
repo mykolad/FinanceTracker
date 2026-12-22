@@ -132,7 +132,7 @@
                     <FontIcon Glyph="&#xEA80;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="AI suggestions" />
-                        <TextBlock Text="For rows your rules and past choices don't cover. You confirm each one. With AI off, rules and past choices still work." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="For rows your rules and past choices don't cover. You confirm each one. The model also reads the questions you ask on Search. With AI off, rules and past choices still work." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch x:Name="ModelSwitch" Grid.Column="2" VerticalAlignment="Center" OnContent="On" OffContent="Off" Toggled="OnModelToggled" AutomationProperties.Name="AI suggestions" />
                 </Grid>
@@ -304,6 +304,22 @@
                         <TextBlock x:Name="OutsideText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <Button x:Name="OutsideButton" Grid.Column="2" Click="OnInvestedOutside" VerticalAlignment="Center" AutomationProperties.Name="Invested outside your bank accounts" />
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE8C7;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Other currencies" />
+                        <TextBlock x:Name="RatesText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="Exchange rates…" Click="OnRates" VerticalAlignment="Center" />
                 </Grid>
             </Border>
 

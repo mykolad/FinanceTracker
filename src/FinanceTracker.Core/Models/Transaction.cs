@@ -30,6 +30,9 @@ public sealed class Transaction
     public required decimal Amount { get; init; }
     public string Currency { get; init; } = "EUR";
 
+    /// <summary>What the statement says the amount is in another currency, where it does, and which one: Revolut gives euros next to dollars.</summary>
+    public (decimal Amount, string Currency)? BankValue { get; init; }
+
     /// <summary>Bank's own category, when it ships one (Revolut does, SEB does not).</summary>
     public string BankCategory { get; init; } = "";
 
@@ -88,6 +91,10 @@ public sealed class Transaction
 
     /// <summary>All of a shared cost, where <see cref="Amount"/> is only the user's share.</summary>
     public decimal? WholeAmount { get; init; }
+
+    /// <summary>What the bank has, where <see cref="Amount"/> was converted into the currency of the totals. Only the Windows app converts.</summary>
+    public decimal? OriginalAmount { get; init; }
+    public string OriginalCurrency { get; init; } = "";
 
     /// <summary>What the user wrote about it.</summary>
     public string Notes { get; init; } = "";

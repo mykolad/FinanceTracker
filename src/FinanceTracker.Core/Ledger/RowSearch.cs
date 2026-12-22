@@ -45,23 +45,26 @@ public sealed record RowSearch
     public bool IsEmpty => this with { Text = Text.Trim() } == new RowSearch();
 
     /// <summary>The rows that fit, newest first.</summary>
-    public SearchResult Find(Workspace workspace)
+    /// <param name="among">Other rows than those of the statements, such as with what the partner paid.</param>
+    /// <param name="leaveOutTransfers">Nothing between the user's own accounts, nor paying back, and of a split payment only the other lines.</param>
+    public SearchResult Find(Workspace workspace, IEnumerable<LedgerRow>? among = null, bool leaveOutTransfers = false)
     {
         if (NeedsNewerApp)
             return new SearchResult([]);
         var words = Words(Text);
         var leaves = CategoryId is null or None ? null : workspace.Tree.LeavesUnder(CategoryId).Select(l => l.Id).ToHashSet();
         var anEvent = EventId is null or None or Any ? EventId : workspace.Events.Resolve(EventId) ?? EventId;
-        var isOfParts = CategoryId is not null || Tag is not null || EventId is not null;
+        var isOfParts = CategoryId is not null || Tag is not null || EventId is not null || leaveOutTransfers;
 
         bool IsPart(LedgerPart part) =>
-            (CategoryId is null || (leaves is null ? part.CategoryId is null : part.CategoryId is { } id && leaves.Contains(id)))
+            !(leaveOutTransfers && part.SectionId == CategoryTree.Transfers)
+            && (CategoryId is null || (leaves is null ? part.CategoryId is null : part.CategoryId is { } id && leaves.Contains(id)))
             && (Tag is null || (Tag == None ? part.Tag is null && (part.SectionId == CategoryTree.Spending || (part.SectionId is null && part.Amount < 0)) : part.Tag == Tag))
             && (anEvent is null || (anEvent == Any ? part.EventId is not null : anEvent == None ? part.EventId is null && part.SectionId != CategoryTree.Transfers : part.EventId == anEvent));
         bool IsAmount(decimal amount) => (AmountFrom is not { } from || Math.Abs(amount) >= from) && (AmountTo is not { } to || Math.Abs(amount) <= to);
 
         var hits = new List<SearchHit>();
-        foreach (var row in workspace.Rows)
+        foreach (var row in among ?? workspace.Rows)
         {
             if ((From is { } first && row.Tx.Date < first) || (To is { } last && row.Tx.Date > last) || (Account is not null && row.Tx.Account != Account))
                 continue;
@@ -69,7 +72,8 @@ public sealed record RowSearch
             var parts = isOfParts ? row.Parts.Where(IsPart).ToList() : [];
             if (isOfParts && parts.Count == 0)
                 continue;
-            var amount = isOfParts && row.IsSplit ? parts.Sum(p => p.Whole) : row.Tx.Amount;
+            // Among rows that count in the totals, an amount in another currency is what it was converted into.
+            var amount = isOfParts && (row.IsSplit || row.Converted is not null) ? parts.Sum(p => p.Whole) : row.Tx.Amount;
             if (!IsAmount(row.Tx.Amount) && !(row.IsSplit && (isOfParts ? parts : row.Parts).Any(p => IsAmount(p.Whole))))
                 continue;
             if (words.Length > 0 && !HasWords(workspace, row, words))
@@ -127,13 +131,16 @@ public sealed record RowSearch
 }
 
 /// <param name="Amount">What of the row fits: all of it, or the lines of a split one that do.</param>
-public sealed record SearchHit(LedgerRow Row, decimal Amount);
+public sealed record SearchHit(LedgerRow Row, decimal Amount)
+{
+    public string Currency => Row.Currency;
+}
 
 /// <param name="Hits">Newest first.</param>
 public sealed record SearchResult(IReadOnlyList<SearchHit> Hits)
 {
     /// <summary>What went out and came in, for each currency, the one with most rows first.</summary>
-    public IReadOnlyList<(string Currency, decimal Out, decimal In)> Totals { get; } = Hits.GroupBy(h => h.Row.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+    public IReadOnlyList<(string Currency, decimal Out, decimal In)> Totals { get; } = Hits.GroupBy(h => h.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
         .Select(g => (g.Key, g.Where(h => h.Amount < 0).Sum(h => h.Amount), g.Where(h => h.Amount > 0).Sum(h => h.Amount))).ToList();
 
     /// <summary>Between the user's own accounts, so neither spent nor earned although the totals have them.</summary>

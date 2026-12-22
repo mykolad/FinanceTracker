@@ -119,9 +119,10 @@ internal static class ExportDialog
         var mine = CountChoice.IsMine;
         var (rows, tree, events, sharing) = (AppServices.Workspace.RowsAs(mine), AppServices.Workspace.Tree, AppServices.Workspace.Events, AppServices.Workspace.Sharing);
         var notes = AppServices.Workspace.NotesOf(rows.Where(r => r.Month == month));
+        var currency = AppServices.Workspace.BaseCurrency;
         try
         {
-            await Task.Run(() => MonthExport.Write(path, rows, tree, month, events, sharing, mine, notes));
+            await Task.Run(() => MonthExport.Write(path, rows, tree, month, events, sharing, mine, currency, notes));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -129,7 +130,7 @@ internal static class ExportDialog
             return false;
         }
 
-        Tell($"Exported {month.Label}", path, !sharing.HasRatio ? "" : mine ? " Shared costs are counted as your share." : " Shared costs are counted in full.");
+        Tell($"Exported {month.Label}", path, (!sharing.HasRatio ? "" : mine ? " Shared costs are counted as your share." : " Shared costs are counted in full.") + (rows.Any(r => r.Month == month && r.Converted is not null) ? " Amounts in other currencies are converted, with the original next to them." : ""));
         return true;
     }
 

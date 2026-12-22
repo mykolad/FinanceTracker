@@ -38,10 +38,13 @@ internal static class EventText
 
     /// <summary>The total, and what can't be added to it.</summary>
     public static string Total(EventSummary summary) => Money.Spent(summary.Total)
-        + (summary.OtherCurrency.Count == 0 ? "" : " + " + string.Join(" + ", summary.OtherCurrency.GroupBy(p => p.Row.Tx.Currency).Select(g => Money.Format(-g.Sum(p => p.Amount), g.Key))));
+        + (summary.OtherCurrency.Count == 0 ? "" : " + " + string.Join(" + ", summary.OtherCurrency.GroupBy(p => p.Currency).Select(g => Money.Format(-g.Sum(p => p.Amount), g.Key))));
 
     /// <summary>An amount of a payment: without a sign when it was paid, with a plus when it came in.</summary>
     public static string Amount(decimal amount, string currency) => amount > 0 ? "+" + Money.Format(amount, currency) : Money.Format(-amount, currency);
+
+    /// <summary>What the bank has, after an amount that was converted. Empty for the others.</summary>
+    public static string Converted(LedgerPart part) => part.Converted is null ? "" : $" · {Amount(part.Original, part.Row.Tx.Currency)}, converted";
 
     public static string Category(IReadOnlyList<LedgerPart> parts)
     {
@@ -210,7 +213,7 @@ internal static class EventDialogs
     /// <param name="transfers">How many more were chosen that can't be added.</param>
     public static Task<bool> MayAddAsync(IReadOnlyList<LedgerRow> rows, int transfers, string? toId, string toName)
     {
-        var added = EventSummary.Of(rows, Data.Tree, Data.BaseCurrency, toId);
+        var added = EventSummary.Of(rows.Select(Data.Counted), Data.Tree, Data.BaseCurrency, toId);
         var names = rows.Select(r => Suggestions.Merchant.Stem(Suggestions.Merchant.Text(r.Tx))).Distinct().ToList();
         var dates = rows.Select(r => r.Tx.Date).Distinct().Order().ToList();
         // "on 7, 13 and 18 Jul" while that is short.

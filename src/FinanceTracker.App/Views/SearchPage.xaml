@@ -43,6 +43,26 @@
             </StackPanel>
             <controls:DoneBar x:Name="Done" />
             <StackPanel x:Name="Form" Spacing="12">
+                <Border x:Name="AskCard" Style="{StaticResource CardStyle}" Padding="16,12">
+                    <StackPanel Spacing="8">
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="QuestionBox" PlaceholderText="Ask, such as: How much did we spend on groceries in November?" MaxLength="200" KeyDown="OnQuestionKey" AutomationProperties.Name="Ask about your numbers" />
+                            <Button x:Name="AskButton" Grid.Column="1" Content="Ask" Click="OnAsk" />
+                        </Grid>
+                        <StackPanel x:Name="Thinking" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                            <ProgressRing Width="16" Height="16" MinWidth="16" MinHeight="16" />
+                            <TextBlock x:Name="ThinkingText" Style="{StaticResource MutedTextStyle}" />
+                        </StackPanel>
+                        <StackPanel x:Name="AnswerPanel" Spacing="2" Visibility="Collapsed">
+                            <TextBlock x:Name="AnswerText" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                            <TextBlock x:Name="AnswerNote" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
                 <AutoSuggestBox x:Name="Box" PlaceholderText="Shop, account, category, event or amount" QueryIcon="Find" TextChanged="OnTextChanged" AutomationProperties.Name="Search all transactions" />
                 <Grid x:Name="Filters" ColumnSpacing="12" RowSpacing="10" />
                 <Grid ColumnSpacing="12">
