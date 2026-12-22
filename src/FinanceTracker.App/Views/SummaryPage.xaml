@@ -187,49 +187,24 @@
                     </Grid.ColumnDefinitions>
                     <Border Style="{StaticResource CardStyle}" Padding="18,16">
                         <StackPanel Spacing="12">
-                            <Grid>
-                                <TextBlock Text="Where your income went" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBlock x:Name="FlowTotal" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" />
-                            </Grid>
-                            <Grid x:Name="FlowBar" Height="28" ColumnSpacing="2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition x:Name="SpentColumn" />
-                                    <ColumnDefinition x:Name="EventsColumn" />
-                                    <ColumnDefinition x:Name="InvestedColumn" />
-                                    <ColumnDefinition x:Name="LeftColumn" />
-                                </Grid.ColumnDefinitions>
-                                <Rectangle Fill="{ThemeResource SpendBrush}" RadiusX="4" RadiusY="4" />
-                                <controls:HatchedBar Grid.Column="1" IsEvent="False" />
-                                <Rectangle Grid.Column="2" Fill="{ThemeResource SystemFillColorSuccessBrush}" RadiusX="4" RadiusY="4" />
-                                <Rectangle Grid.Column="3" Fill="{ThemeResource GrowSoftBrush}" RadiusX="4" RadiusY="4" />
-                            </Grid>
-                            <Grid ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
+                            <TextBlock Text="Money in and out" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <Grid x:Name="InOutMonths" ColumnSpacing="8" Height="172" />
+                            <StackPanel Orientation="Horizontal" Spacing="16">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <Rectangle Width="10" Height="10" Style="{StaticResource SpendBarStyle}" />
-                                    <TextBlock x:Name="SpentText" />
-                                    <TextBlock x:Name="SpentPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="SpentText" Style="{StaticResource CaptionTextBlockStyle}" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
                                     <Rectangle Width="10" Height="10" Style="{StaticResource IncomeBarStyle}" />
-                                    <TextBlock x:Name="InvestedText" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" />
-                                    <TextBlock x:Name="InvestedPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="InvestedText" Style="{StaticResource CaptionTextBlockStyle}" />
                                 </StackPanel>
-                                <StackPanel x:Name="LeftLegend" Grid.Column="2" Orientation="Horizontal" Spacing="6">
-                                    <Rectangle Width="10" Height="10" Style="{StaticResource GrowSoftBarStyle}" />
-                                    <TextBlock x:Name="LeftText" />
-                                    <TextBlock x:Name="LeftPercent" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <Rectangle Width="14" Height="2" Fill="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="IncomeText" Style="{StaticResource CaptionTextBlockStyle}" />
                                 </StackPanel>
-                            </Grid>
-                            <StackPanel x:Name="EventsLegend" Orientation="Horizontal" Spacing="6">
-                                <controls:HatchedBar Width="10" Height="10" IsEvent="False" />
-                                <TextBlock x:Name="EventsText" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" />
                             </StackPanel>
-                            <Border BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
+                            <TextBlock x:Name="InOutText" TextWrapping="Wrap" />
+                            <Border x:Name="ChecksPart" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="0,10,0,0">
                                 <ItemsRepeater x:Name="Checks" ItemTemplate="{StaticResource CheckTemplate}">
                                     <ItemsRepeater.Layout>
                                         <StackLayout Spacing="6" />

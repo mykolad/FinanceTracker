@@ -490,18 +490,18 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             Grid.SetColumn(card, Kpis.Children.Count);
             Kpis.Children.Add(card);
         }
-        // Where the income went is about what is the user's, also while the page shows whole costs.
+        // Investing is about what is the user's, also while the page shows whole costs.
         var own = s.IsMine || !Data.Sharing.HasRatio ? s : MonthSummary.For(Data, month, _tag, _leaveOut, mine: true);
         ShowOwes();
-        ShowFlow(own);
         ShowInvesting(own);
         ShowSplit(s.SpendingByCategory);
-        // What is fine takes one line; what isn't is worth reading.
-        var checks = SanityChecks(s).ToList();
-        var passed = checks.Count(c => c.IsGood == Visibility.Visible);
-        Checks.ItemsSource = (passed == 0 ? [] : new[] { new SanityCheck(passed == 1 ? "1 check passed" : $"{passed} checks passed", true) })
-            .Concat(checks.Where(c => c.IsBad == Visibility.Visible)).ToList();
-        Sentences.Show(MonthSentences.For(Data, month, _tag, _leaveOut, mine), month);
+        // What is fine needs no line; what isn't is worth reading.
+        var checks = SanityChecks(s).Where(c => c.IsBad == Visibility.Visible).ToList();
+        Checks.ItemsSource = checks;
+        ChecksPart.Visibility = Ui.Show(checks.Count > 0);
+        var said = MonthSentences.For(Data, month, _tag, _leaveOut, mine);
+        Sentences.Show(said, month);
+        ShowInOut(MonthsInOut.For(Data, month, _tag, _leaveOut, mine, said), s, isOwn);
         ShowView();
 
         ConvertedNote.Visibility = Ui.Show(s.Converted.Count > 0);
@@ -536,32 +536,49 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             : $"Private {Money.Spent(line.Private)} + your share {Money.Spent(line.Shared)}" + (line.Untagged == 0 ? "" : $" + not tagged {Money.Spent(line.Untagged)}"));
     }
 
-    private void ShowFlow(MonthSummary s)
+    /// <param name="isOwn">Whether every amount is the user's own, so that what went out can be set against the income.</param>
+    private void ShowInOut(MonthsInOut months, MonthSummary s, bool isOwn)
     {
-        var (spent, invested, left) = (Math.Max(0, -s.Spending), Math.Max(0, s.Invested), Math.Max(0, s.Net));
-        // Money also comes from what was taken out of investments, or when shops gave back more than was spent.
-        // Then it is part of what there was to spend, or the parts would add up to more than the income.
-        var (withdrawn, refunded) = (Math.Max(0, -s.Invested), Math.Max(0, s.Spending));
-        var available = Math.Max(0, s.Income) + withdrawn + refunded;
-        FlowTotal.Text = $"{Money.Signed(s.Income, s.Currency)} in" + (withdrawn == 0 ? "" : $", {Money.Signed(withdrawn, s.Currency)} from investments")
-            + (refunded == 0 ? "" : $", {Money.Signed(refunded, s.Currency)} refunded");
-        // What the events took of it. One that only got money back takes nothing.
-        // Of all spending, whatever the tag, as the income is for all of it.
-        var events = s.IsWithoutEvents ? [] : s.AllEvents.Events;
-        var onEvents = Math.Min(spent, Math.Max(0, events.Sum(e => e.Amount)));
-        SpentColumn.Width = SummaryLine.Star((double)(spent - onEvents));
-        EventsColumn.Width = SummaryLine.Star((double)onEvents);
-        EventsLegend.Visibility = Ui.Show(onEvents > 0);
-        EventsText.Text = $"of which {(events is [var only] ? Data.Events.Find(only.EventId)!.Name : "events")} {Money.Base(onEvents)}";
-        InvestedColumn.Width = SummaryLine.Star((double)invested);
-        LeftColumn.Width = SummaryLine.Star((double)left);
-        FlowBar.Visibility = Ui.Show(spent + invested + left > 0);
-        string Percent(decimal part) => available <= 0 ? "" : part / available < 0.1m && part > 0 ? $"{part / available:P1}" : $"{part / available:P0}";
-        (SpentText.Text, SpentPercent.Text) = ($"Spent {Money.Base(spent)}", Percent(spent));
-        (InvestedText.Text, InvestedPercent.Text) = ($"Invested {Money.Base(invested)}", Percent(invested));
-        (LeftText.Text, LeftPercent.Text) = ($"Left over {Money.Base(left)}", Percent(left));
-        LeftLegend.Visibility = Ui.Show(left > 0);
-        AutomationProperties.SetName(FlowBar, $"{FlowTotal.Text}: {SpentText.Text}{(onEvents > 0 ? $" ({EventsText.Text})" : "")}, {InvestedText.Text}, {LeftText.Text}.");
+        const double tall = 118;
+        var now = months.Months[^1];
+        // A bar has no part below zero, such as when more was taken out of investments than put in.
+        static decimal Part(decimal amount) => Math.Max(0, amount);
+        var most = months.Months.Max(m => Math.Max(Part(m.Income), Part(m.Spent) + Part(m.Invested)));
+        double Height(decimal amount) => most == 0 ? 0 : (double)(Part(amount) / most) * tall;
+        InOutMonths.Children.Clear();
+        InOutMonths.ColumnDefinitions.Clear();
+        foreach (var m in months.Months)
+        {
+            var isShown = m.Month == s.Month;
+            var amount = Ui.Text(m.HasData ? Money.Whole(Part(m.Spent) + Part(m.Invested)) : "–", "MutedCaptionStyle");
+            var name = Ui.Text(m.Month.Name[..3], isShown ? "BodyStrongTextBlockStyle" : "MutedCaptionStyle");
+            (amount.FontSize, name.FontSize) = (11, 11);
+            (amount.HorizontalAlignment, name.HorizontalAlignment) = (HorizontalAlignment.Center, HorizontalAlignment.Center);
+            var bars = new StackPanel
+            {
+                VerticalAlignment = VerticalAlignment.Bottom, Width = 44,
+                Children =
+                {
+                    new Microsoft.UI.Xaml.Shapes.Rectangle { Style = Ui.Style("IncomeBarStyle"), Height = Height(m.Invested) },
+                    new Microsoft.UI.Xaml.Shapes.Rectangle { Style = Ui.Style("SpendBarStyle"), Height = Height(m.Spent) },
+                },
+            };
+            var plot = new Grid { Height = tall + 2, Width = 60, Children = { bars } };
+            if (m.HasData)
+                plot.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorPrimaryBrush"], Height = 2, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, Height(m.Income)) });
+            var column = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 2, Children = { amount, plot, name } };
+            if (m.HasData)
+                ToolTipService.SetToolTip(column, $"{m.Month.Label}: {Money.Base(m.Spent)} spent, {Money.Base(m.Invested)} invested, {Money.Base(m.Income)} income");
+            Grid.SetColumn(column, InOutMonths.ColumnDefinitions.Count);
+            InOutMonths.ColumnDefinitions.Add(new ColumnDefinition());
+            InOutMonths.Children.Add(column);
+        }
+        (SpentText.Text, InvestedText.Text, IncomeText.Text) = ($"{(_tag is null ? "Spent" : $"{_tag} spending")} {Money.Base(now.Spent)}", $"Invested {Money.Base(now.Invested)}", $"Income {Money.Base(now.Income)}");
+        var balance = !isOwn || !now.HasData ? "" : s.Net < 0 ? $"{Money.Base(-s.Net)} more out than in." : s.Net > 0 ? $"{Money.Base(s.Net)} left over." : "As much out as in.";
+        var change = months.Change is not { } c ? "" : $"Biggest change since {months.Months[^2].Month.Name}: {c.Name}, {Money.Base(Math.Abs(c.By))} {(c.By > 0 ? "more" : "less")}.";
+        InOutText.Text = balance + change == "" ? "" : $"{s.Month.Name}: {string.Join(" ", new[] { balance, change }.Where(t => t != ""))}";
+        InOutText.Visibility = Ui.Show(InOutText.Text != "");
+        AutomationProperties.SetName(InOutMonths, "Money in and out per month: " + string.Join("; ", months.Months.Select(m => $"{m.Month.Name} {(m.HasData ? $"{Money.Base(m.Spent)} spent, {Money.Base(m.Invested)} invested, {Money.Base(m.Income)} income" : "no data")}")));
     }
 
     private void ShowInvesting(MonthSummary s)

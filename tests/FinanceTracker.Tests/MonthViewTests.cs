@@ -151,6 +151,24 @@ public class MonthViewTests
     }
 
     [Fact]
+    public void The_months_side_by_side_add_up_as_the_summary_and_name_the_biggest_change()
+    {
+        using var w = With(Year());
+        var shown = MonthsInOut.For(w, November);
+        Assert.Equal(Enumerable.Range(6, 6).Select(m => new YearMonth(2026, m)), shown.Months.Select(m => m.Month));
+        var s = MonthSummary.For(w, November);
+        Assert.Equal((s.Income, -s.Spending, s.Invested, true), (shown.Months[^1].Income, shown.Months[^1].Spent, shown.Months[^1].Invested, shown.Months[^1].HasData));
+        Assert.Equal(("Groceries", 133m), (shown.Change!.Value.Name, shown.Change.Value.By));
+        // The card above says it of Groceries already.
+        Assert.Null(MonthsInOut.For(w, November, said: MonthSentences.For(w, November)).Change);
+        // December isn't complete.
+        Assert.Null(MonthsInOut.For(w, December).Change);
+        // The first month there is stands alone.
+        var first = MonthsInOut.For(w, new(2026, 1));
+        Assert.Equal((1, null), (first.Months.Count, first.Change));
+    }
+
+    [Fact]
     public void Regular_payments_of_an_event_are_left_out_with_it()
     {
         using var w = With(Year());

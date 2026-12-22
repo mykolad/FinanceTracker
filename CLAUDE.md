@@ -265,6 +265,10 @@ no advice, and none that compares a month whose statements aren't complete
 investing have no tag: `MonthSummary.Spending` stays that of everything, and
 `SpendingByCategory` is the part shown.
 
+**"Money in and out" shows up to six months and follows the page's choices** (`MonthsInOut`). What went out is set against the income in words only
+where every amount is the user's own. The biggest change needs both months complete, and isn't told when the card above says it of the same category.
+Checks that pass aren't shown.
+
 **How far a statement goes is what the bank says, where it does** (`StatementParseResult.Until`, `StatementCoverage`): the period in
 Revolut's consolidated statement, and that or the closing balance's day in CAMT.053. In the other formats it is the last payment, and an account may
 be quiet at the end of a month for as long as it was before, up to a week. The card on Summary names the accounts that stop earlier, and is
