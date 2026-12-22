@@ -82,6 +82,9 @@ internal static class DebugCapture
                 window.GoForward();
                 await Task.Delay(700);
                 break;
+            case "finish":
+                window.FinishFirstRun();
+                break;
             case "click":
                 // The seed, for how many seconds, and the folder with statements to import.
                 var click = step[1].Split(' ', 3);
