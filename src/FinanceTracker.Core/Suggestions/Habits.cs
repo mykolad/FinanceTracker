@@ -146,7 +146,8 @@ internal sealed class Habits
         if (rule is { IsLearned: false })
             return null;
         var amount = Math.Abs(tx.Amount);
-        var decided = seen.Where(o => o.IsDecision && (rule is null || !IsOverruled(o.Choice, rule))).ToList();
+        // Only what came before, as anywhere a row is filed without asking.
+        var decided = seen.Where(o => o.IsDecision && o.Date <= tx.Date && (rule is null || !IsOverruled(o.Choice, rule))).ToList();
         var same = decided.Where(o => o.Amount == amount && o.Date < new DateOnly(tx.Date.Year, tx.Date.Month, 1)).ToList();
         if (same.Count == 0 || same[0].Choice.IsSplit || same.Any(o => o.Choice.Key != same[0].Choice.Key) || _repeatedInMonth.Contains((Key(tx), amount)))
             return null;
@@ -154,7 +155,7 @@ internal sealed class Habits
         // Where the merchant has only gone one way so far, that is for the rest of what is learned to say.
         if (decided.All(o => o.Choice.CategoryId == best.CategoryId) && (rule is null || rule.Choice.CategoryId == best.CategoryId))
             return null;
-        return WithRuleTag(new Habit(Ranked(decided, best), true, $"You chose this {Times(same.Count)} for exactly {amount:0.00} {tx.Currency}."), decided.Where(o => o.Date <= tx.Date).ToList(), tx);
+        return WithRuleTag(new Habit(Ranked(decided, best), true, $"You chose this {Times(same.Count)} for exactly {amount:0.00} {tx.Currency}."), decided, tx);
     }
 
     private Habit? Learned(Transaction tx, RuleChoice? rule, bool splitByItself, List<Observation> all)

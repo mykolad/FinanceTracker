@@ -183,6 +183,11 @@ public class TeachingTests
         w.SetCategory(["r3"], Takeaway, onlyThese: true);
         w.SetCategory(["r4"], Fuel, onlyThese: true);
         Assert.All(Rows(w, 5, 6), r => Assert.True(r.NeedsReview));
+        // What is filed later doesn't file an earlier one.
+        using var late = TestWorkspace.With(On(1, 1, -30m, "QUIBBLE"), On(2, 1, -30m, "QUIBBLE"), On(3, 1, -20m, "QUIBBLE"), On(4, 1, -30m, "QUIBBLE"));
+        late.SetCategory(["r0"], Fuel, onlyThese: true);
+        late.SetCategory(["r2"], Takeaway, onlyThese: true);
+        Assert.Equal((true, false), (late.Row(1).NeedsReview, late.Row(3).NeedsReview));
     }
 
     [Theory]
