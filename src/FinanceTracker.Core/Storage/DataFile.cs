@@ -11,7 +11,8 @@ namespace FinanceTracker.Storage;
 /// <param name="File">The name of the database. Each time it is encrypted there is another one, so that a stop halfway leaves the old one as it was.</param>
 /// <param name="Wrapped">The key, encrypted with one made from the passphrase.</param>
 /// <param name="Kept">The key again, encrypted by Windows for this account. Null when the app asks for the passphrase at every start.</param>
-public sealed record DataNote(int Version, string File, int Iterations, string Salt, string Nonce, string Wrapped, string? Kept);
+/// <param name="SyncKey">The name of the sync folder's key whose passphrase this one is too, or null when it was chosen for this database alone.</param>
+public sealed record DataNote(int Version, string File, int Iterations, string Salt, string Nonce, string Wrapped, string? Kept, string? SyncKey = null);
 
 /// <summary>The note can't be used, so there is no telling what the data is. Nothing is touched then.</summary>
 public sealed class DataNoteException(string message) : Exception(message);
@@ -27,6 +28,8 @@ public sealed class DataFile(string folder)
 {
     public const string Readable = "data.db", NoteFile = "data.key";
     private const string Encrypted = "data-*.db";
+    /// <summary>There while the database is switched from one to the other. Only then can both be there without a note and the readable one count.</summary>
+    private const string Switching = "data.switch";
     private const int Known = 1, KeySize = 32;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
@@ -47,17 +50,23 @@ public sealed class DataFile(string folder)
     public bool AsksAtStart => Note is { Kept: null };
 
     /// <summary>Whether the readable database from before is still there, as something else had it open. It goes at the next start.</summary>
-    public bool HasReadableCopy => IsEncrypted && File.Exists(PathOf(Readable));
+    public bool HasReadableCopy => IsEncrypted && Parts(Readable).Any(File.Exists);
 
     private string PathOf(string name) => Path.Combine(folder, name);
+
+    // What was written last is in a file of its own next to the database, and can be read like it.
+    private IEnumerable<string> Parts(string name) => new[] { "-wal", "-shm", "" }.Select(end => PathOf(name + end));
 
     private static DataNote? Read(string folder)
     {
         var path = Path.Combine(folder, NoteFile);
+        // One that was never finished can hold the key, though the note says that only the passphrase opens it.
+        TryDelete(path + ".tmp");
         if (!File.Exists(path))
         {
             // Starting with an empty database would look as if everything were gone.
-            return File.Exists(Path.Combine(folder, Readable)) || !Directory.Exists(folder) || !Directory.EnumerateFiles(folder, Encrypted).Any() ? null
+            // Neither is a readable one of any use that only stayed because it couldn't be removed: it is old, and the other would go.
+            return !Directory.Exists(folder) || (File.Exists(Path.Combine(folder, Readable)) && File.Exists(Path.Combine(folder, Switching))) || !Directory.EnumerateFiles(folder, Encrypted).Any() ? null
                 : throw new DataNoteException($"The data is encrypted, and {NoteFile} with the key is missing.");
         }
         DataNote? note;
@@ -135,8 +144,11 @@ public sealed class DataFile(string folder)
             throw new InvalidOperationException("It needs the passphrase.");
         _store = new StateStore(PathOf(Note?.File ?? Readable), now, _key);
         // Only now that the one that counts did open.
+        var areGone = true;
         foreach (var file in Directory.GetFiles(folder, Encrypted).Select(Path.GetFileName).OfType<string>().Append(Readable).Where(f => f != (Note?.File ?? Readable)))
-            Remove(file);
+            areGone &= Remove(file);
+        if (areGone || IsEncrypted)
+            TryDelete(PathOf(Switching));
         return _store;
     }
 
@@ -151,6 +163,7 @@ public sealed class DataFile(string folder)
         if (!Remove(Readable))
             throw new IOException($"{Readable} is in use.");
         // An empty one first, then the note: stopped in between, the locked one still counts. What is left of it goes with the next Open.
+        File.Create(PathOf(Switching)).Dispose();
         File.Create(PathOf(Readable)).Dispose();
         File.Delete(PathOf(NoteFile));
         (Note, _key) = (null, null);
@@ -174,13 +187,17 @@ public sealed class DataFile(string folder)
 
     /// <summary>Writes the database anew, encrypted, and removes the readable one.</summary>
     /// <param name="asks">Whether the passphrase is needed at every start. Otherwise Windows keeps the key.</param>
-    public void Encrypt((DataNote Note, byte[] Key) made, bool asks)
+    /// <param name="syncKey">The sync folder's key, when the passphrase is that one's.</param>
+    public void Encrypt((DataNote Note, byte[] Key) made, bool asks, string? syncKey = null)
     {
         if (IsEncrypted || _store is null)
             throw new InvalidOperationException("It is encrypted already, or not open.");
-        var note = made.Note with { Kept = asks ? null : Keep(made.Key) };
+        var note = made.Note with { Kept = asks ? null : Keep(made.Key), SyncKey = syncKey };
+        File.Create(PathOf(Switching)).Dispose();
         _store.MoveTo(PathOf(note.File), made.Key, () => Write(note));
         _key = made.Key;
+        // Before the readable one goes, as that can fail.
+        TryDelete(PathOf(Switching));
         Remove(Readable);
     }
 
@@ -192,9 +209,11 @@ public sealed class DataFile(string folder)
         // One that couldn't be removed when it was encrypted.
         if (!Remove(Readable))
             throw new IOException($"{Readable} is in use.");
+        File.Create(PathOf(Switching)).Dispose();
         _store.MoveTo(PathOf(Readable), null, () => File.Delete(PathOf(NoteFile)));
         (Note, _key) = (null, null);
-        Remove(note.File);
+        if (Remove(note.File))
+            TryDelete(PathOf(Switching));
     }
 
     /// <summary>The note with another passphrase to the same key, for <see cref="Use"/>. Takes a moment, and changes nothing.</summary>
@@ -202,12 +221,13 @@ public sealed class DataFile(string folder)
         Note is { } note && _key is { } key ? Wrap(passphrase, key, note.File) : throw new InvalidOperationException("It isn't encrypted, or not open.");
 
     /// <summary>From now on this passphrase opens it. Whether the app asks for it stays as it is.</summary>
+    /// <param name="syncKey">The sync folder's key, when the passphrase is that one's.</param>
     /// <returns>False when the database was switched meanwhile, and the note is for one that is gone.</returns>
-    public bool Use(DataNote made)
+    public bool Use(DataNote made, string? syncKey = null)
     {
         if (Note is not { } note || note.File != made.File)
             return false;
-        Write(made with { Kept = note.Kept });
+        Write(made with { Kept = note.Kept, SyncKey = syncKey });
         return true;
     }
 
@@ -224,13 +244,33 @@ public sealed class DataFile(string folder)
     private void Write(DataNote note)
     {
         var (path, draft) = (PathOf(NoteFile), PathOf(NoteFile + ".tmp"));
-        using (var file = File.Create(draft))
+        try
         {
-            file.Write(JsonSerializer.SerializeToUtf8Bytes(note, Json));
-            file.Flush(flushToDisk: true);
+            using (var file = File.Create(draft))
+            {
+                file.Write(JsonSerializer.SerializeToUtf8Bytes(note, Json));
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(draft, path, overwrite: true);
         }
-        File.Move(draft, path, overwrite: true);
+        catch
+        {
+            TryDelete(draft);
+            throw;
+        }
         Note = note;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The next start tries again.
+        }
     }
 
     /// <summary>
@@ -240,7 +280,7 @@ public sealed class DataFile(string folder)
     private bool Remove(string name)
     {
         var isGone = true;
-        foreach (var path in new[] { "-wal", "-shm", "" }.Select(end => PathOf(name + end)).Where(File.Exists))
+        foreach (var path in Parts(name).Where(File.Exists))
         {
             try
             {

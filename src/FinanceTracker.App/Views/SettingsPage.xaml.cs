@@ -141,8 +141,8 @@ public sealed partial class SettingsPage : Page
         DataEncryptionOffButton.Visibility = AsksCard.Visibility = Ui.Show(file.IsEncrypted);
         // While the sync folder is encrypted the passphrase is changed there, for both.
         DataEncryptionButton.Visibility = Ui.Show(!file.IsEncrypted || !DataEncryptionDialogs.IsSyncs);
-        DataEncryptionButton.Content = file.IsEncrypted ? "Change passphrase…" : "Turn on…";
-        AutomationProperties.SetName(DataEncryptionButton, file.IsEncrypted ? "Change the passphrase of the data on this PC" : "Encrypt the data on this PC");
+        DataEncryptionButton.Content = DataEncryptionDialogs.IsAnother ? "Use sync passphrase…" : file.IsEncrypted ? "Change passphrase…" : "Turn on…";
+        AutomationProperties.SetName(DataEncryptionButton, DataEncryptionDialogs.IsAnother ? "Use the sync folder's passphrase for the data on this PC" : file.IsEncrypted ? "Change the passphrase of the data on this PC" : "Encrypt the data on this PC");
         if (AsksSwitch.IsOn != file.AsksAtStart)
             AsksSwitch.IsOn = file.AsksAtStart;
     }
@@ -574,7 +574,9 @@ public sealed partial class SettingsPage : Page
             _ = EncryptionDialogs.UnlockAsync();
         else if (step.StartsWith("unlock ", StringComparison.Ordinal))
         {
-            await EncryptionDialogs.TryAsync(Data.Sync.Locked!, step[7..]);
+            var seal = Data.Sync.Locked!;
+            await EncryptionDialogs.TryAsync(seal, step[7..]);
+            await DataEncryptionDialogs.FollowAsync(step[7..], seal.Key);
             await AppServices.Sync.SyncAsync();
             ShowSync();
         }
