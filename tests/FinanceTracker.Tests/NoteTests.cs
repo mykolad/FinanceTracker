@@ -47,14 +47,29 @@ public sealed class NoteTests : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         using var w = new Workspace(new StateStore(":memory:", () => now));
+        using var other = new Workspace(new StateStore(":memory:", () => now));
         TestWorkspace.Add(w, Tx(-20m, "QUIBBLE", date: Today));
         Put(w, "r0", null, ("a.pdf", [1]));
+        w.Sync.Connect(_folder);
+        other.Sync.Connect(_folder);
         w.WriteContent([("lost", [2])]);
+        Sync(w);
+        Sync(other);
+        // The other PC can't know that the rest isn't only late.
         now += TimeSpan.FromDays(8);
-        Assert.True(w.HasFile("lost"));
-        Assert.Equal(1, w.EmptyRemovedFiles());
-        Assert.False(w.HasFile("lost"));
+        Assert.Equal((true, 0, true), (other.HasFile("lost"), other.EmptyRemovedFiles(), other.HasFile("lost")));
+        Assert.Equal((true, 1, false), (w.HasFile("lost"), w.EmptyRemovedFiles(), w.HasFile("lost")));
         Assert.Equal([1], w.ReadFile(Assert.Single(w.FilesOf("r0")).Id));
+        Sync(w);
+        Sync(other);
+        Assert.False(other.HasFile("lost"));
+
+        static void Sync(Workspace pc)
+        {
+            var job = pc.Sync.Prepare()!;
+            job.Run();
+            pc.FinishSync(job);
+        }
     }
 
     [Fact]

@@ -79,21 +79,33 @@ public sealed partial class Workspace
             throw new ArgumentException("Not a file that can be kept.", nameof(added));
         var files = added.Select(f => (Id: Guid.NewGuid().ToString("N"), f.Name, f.Content)).ToList();
         if (files.Count > 0)
-            WriteContent(files.Select(f => (f.Id, f.Content)));
-        return Commit([
+            WriteContent(files.Select(f => (f.Id, f.Content)).ToList());
+        var step = Commit([
             Set(Assign, rowId, Note, string.IsNullOrWhiteSpace(note) ? null : note.Trim()),
             .. files.Select(f => Set(FileEntry, f.Id, Doc, new StoredFile(rowId, f.Name, f.Content.LongLength, today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)))),
-            .. files.Select(f => Set<bool?>(FileEntry, f.Id, Deleted, null)),
             .. removed.Select(id => Set<bool?>(FileEntry, id, Deleted, true)),
         ]);
+        _store.SetMeta(Adding, null);
+        return step;
     }
+
+    // Of this PC only: another one can have what is in a file long before it hears of the rest, and mustn't take that for a file nobody has.
+    private const string Adding = "addingFiles";
 
     /// <summary>
     /// Writes what is in new files, before the change that adds them and not as a part of it, as all of it would be in memory for as long as
-    /// it can be undone. Until that change they count as taken out, so that <see cref="EmptyRemovedFiles"/> finds them if the app stops in between.
+    /// it can be undone. Their ids are kept until then, so that <see cref="EmptyRemovedFiles"/> finds them if the app stops in between.
     /// </summary>
-    internal void WriteContent(IEnumerable<(string Id, byte[] Content)> files) =>
-        _store.Write(files.SelectMany(f => new[] { Set<bool?>(FileEntry, f.Id, Deleted, true), Set(StateStore.Content, f.Id, Data, Base64Url.EncodeToString(f.Content)) }));
+    internal void WriteContent(IReadOnlyCollection<(string Id, byte[] Content)> files)
+    {
+        // With those of a save before this one that failed.
+        _store.SetMeta(Adding, string.Join(' ', Unfinished().Concat(files.Select(f => f.Id))));
+        _store.Write(files.Select(f => Set(StateStore.Content, f.Id, Data, Base64Url.EncodeToString(f.Content))));
+    }
+
+    /// <summary>Files whose adding was stopped halfway: none of them is with a transaction.</summary>
+    private IEnumerable<string> Unfinished() =>
+        (_store.GetMeta(Adding) ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(id => _store.Get(new Entry(FileEntry, id, Doc)) is null);
 
     /// <summary>
     /// Empties files that were taken out a while ago, or whose adding was undone. One that nothing is known of stays: it can have
@@ -105,9 +117,10 @@ public sealed partial class Workspace
         bool IsLongAgo(Entry entry) => _store.StampOf(entry) is { } stamp && DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(stamp.AsSpan(0, 15), CultureInfo.InvariantCulture)) < before;
         var gone = _store.Ids(StateStore.Content).Where(id => !_files.ContainsKey(id)
             && (Read<bool?>(FileEntry, id, Deleted) == true ? IsLongAgo(new Entry(FileEntry, id, Deleted)) : _store.Get(new Entry(FileEntry, id, Doc)) is null && IsLongAgo(new Entry(FileEntry, id, Doc)))
-            && HasFile(id)).ToList();
+            && HasFile(id)).Union(Unfinished().Where(HasFile)).ToList();
         if (gone.Count > 0)
             _store.Write(gone.Select(id => (new Entry(StateStore.Content, id, Data), (string?)null)));
+        _store.SetMeta(Adding, null);
         return gone.Count;
     }
 
