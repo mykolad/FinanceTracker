@@ -79,6 +79,32 @@ public class OwedTests
     }
 
     [Fact]
+    public void Money_from_somebody_called_like_the_partner_is_worth_a_question()
+    {
+        using var w = With();
+        bool IsAsked(string name, decimal amount = 80, string text = "Private transfer") => w.Sharing.IsLikelyPartner(Tx(amount, text, counterparty: name));
+        Assert.True(IsAsked("EXAMPLE ANNA") && IsAsked("Anna Example") && IsAsked("", text: "Payment from Anna Example"));
+        // Going out it can be a shop, until the user has said what the partner is called at the bank.
+        Assert.False(IsAsked("EXAMPLE ANNA", -80) || IsAsked("ANNABEL EXAMPLE") || IsAsked("ANNA & CO") || IsAsked("ANNA 24"));
+        w.SetPayee("EXAMPLE ANNA");
+        Assert.True(IsAsked("EXAMPLE ANNA", -80));
+        w.SharesCosts = false;
+        Assert.False(IsAsked("EXAMPLE ANNA"));
+    }
+
+    [Fact]
+    public void What_was_owed_at_the_start_and_paid_back_after_it_leaves_the_rest_as_it_was()
+    {
+        using var w = With();
+        w.SetOweStart(new OweStart(new(2026, 11, 1), 0));
+        var before = Owed.For(w)!.Total;
+        w.SetCategory(["r5"], CategoryTree.OwnAccounts);
+        w.SetPayingBack(["r5"], true);
+        w.SetOweStart(new OweStart(new(2026, 11, 1), 50));
+        Assert.Equal(before, Owed.For(w)!.Total);
+    }
+
+    [Fact]
     public void The_name_at_the_bank_is_only_enough_once_the_user_is_sure()
     {
         using var w = With();

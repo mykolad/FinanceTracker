@@ -18,7 +18,11 @@ public sealed record PastChoice(string? CategoryId, string? Tag, IReadOnlyList<S
 }
 
 /// <summary>What the rules say about a row: the category and tag, the rule that gave the category, and when that was last saved.</summary>
-internal sealed record RuleChoice(PastChoice Choice, string RuleId, string ChangedAt);
+internal sealed record RuleChoice(PastChoice Choice, string RuleId, string ChangedAt)
+{
+    /// <summary>Made from a choice in Review, rather than written.</summary>
+    public bool IsLearned { get; init; }
+}
 
 /// <summary>What the user's past choices say about a row.</summary>
 /// <param name="Choices">Up to three to offer, the likeliest first.</param>
@@ -59,6 +63,7 @@ internal sealed class Habits
 
     /// <summary>Every row of a merchant, looked at or not: what corrections are a share of.</summary>
     private readonly Dictionary<(string, bool, string), List<DateOnly>> _dates;
+    private readonly HashSet<((string, bool, string), decimal)> _repeatedInMonth;
     private readonly Func<Transaction, string?, AppRule?> _tagRule;
 
     /// <param name="rows">The rows as the user and the rules have them.</param>
@@ -68,6 +73,7 @@ internal sealed class Habits
     {
         var all = rows.Where(r => !r.IsPayingBack && Merchant.IsNamed(r.Tx)).ToList();
         _dates = all.GroupBy(r => Key(r.Tx)).ToDictionary(g => g.Key, g => g.Select(r => r.Tx.Date).Order().ToList());
+        _repeatedInMonth = all.GroupBy(r => (Key(r.Tx), Math.Abs(r.Tx.Amount), r.Month)).Where(g => g.Count() > 1).Select(g => (g.Key.Item1, g.Key.Item2)).ToHashSet();
         _tagRule = tagRule;
         // A month in which the user decided nothing may never have been looked at, so what the rules
         // did there isn't evidence that it was right.
@@ -122,12 +128,34 @@ internal sealed class Habits
     {
         if (!Merchant.IsNamed(tx) || !_byMerchant.TryGetValue(Key(tx), out var seen))
             return null;
+        if (SameEveryMonth(tx, rule, seen) is { } same)
+            return same;
         var habit = Learned(tx, rule, splitByItself, seen.Where(o => !o.IsOnlyThat).ToList());
         var single = rule is null && habit is null or { IsOnlyOffered: true } ? seen.Where(o => o.IsOnlyThat).ToList() : [];
         if (single.Count == 0)
             return habit;
         IReadOnlyList<PastChoice> others = habit?.Choices ?? [];
         return new Habit([.. Ranked(single, Nearest(single, Math.Abs(tx.Amount), 1)[0].Choice).Take(ChoicesOffered - others.Count), .. others], false, "") { IsOnlyOffered = true };
+    }
+
+    // One insurer for the car and the home, each at its own price: where a merchant goes different ways, the very same amount goes the way it
+    // went in an earlier month, after being filed once. Only for an amount that comes once a month at most, as coffee at one price doesn't.
+    private Habit? SameEveryMonth(Transaction tx, RuleChoice? rule, List<Observation> seen)
+    {
+        // A rule somebody wrote stands against one exception. One made from a single payment only knew that one.
+        if (rule is { IsLearned: false })
+            return null;
+        var amount = Math.Abs(tx.Amount);
+        // Only what came before, as anywhere a row is filed without asking.
+        var decided = seen.Where(o => o.IsDecision && o.Date <= tx.Date && (rule is null || !IsOverruled(o.Choice, rule))).ToList();
+        var same = decided.Where(o => o.Amount == amount && o.Date < new DateOnly(tx.Date.Year, tx.Date.Month, 1)).ToList();
+        if (same.Count == 0 || same[0].Choice.IsSplit || same.Any(o => o.Choice.Key != same[0].Choice.Key) || _repeatedInMonth.Contains((Key(tx), amount)))
+            return null;
+        var best = same[0].Choice;
+        // Where the merchant has only gone one way so far, that is for the rest of what is learned to say.
+        if (decided.All(o => o.Choice.CategoryId == best.CategoryId) && (rule is null || rule.Choice.CategoryId == best.CategoryId))
+            return null;
+        return WithRuleTag(new Habit(Ranked(decided, best), true, $"You chose this {Times(same.Count)} for exactly {amount:0.00} {tx.Currency}."), decided, tx);
     }
 
     private Habit? Learned(Transaction tx, RuleChoice? rule, bool splitByItself, List<Observation> all)
@@ -243,6 +271,8 @@ internal sealed class Habits
         var alike = seen.Where(o => o.Choice.Key == best.Key).ToList();
         var isCertain = nearest.Count == TimesToBeCertain && right * 10 >= seen.Count * 9
             && nearest.All(o => o.Choice.Key == best.Key && Ratio(o.Amount, amount) <= AlikeRatio)
+            // A new price of one thing can be close to that of another, so then it takes an amount that was there before.
+            && (nearest[0].Amount == amount || seen.All(o => o.Choice.CategoryId == best.CategoryId || Ratio(o.Amount, amount) > AlikeRatio))
             // Nor may another choice be just as close as the last of them.
             && seen.All(o => o.Choice.Key == best.Key || Ratio(o.Amount, amount) > Ratio(nearest[^1].Amount, amount));
         var (from, to) = (alike.Min(o => o.Amount), alike.Max(o => o.Amount));

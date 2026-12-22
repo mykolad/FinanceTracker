@@ -53,7 +53,6 @@ public sealed class MonthSummary
     /// <summary>Shared costs count for the user's share only. Otherwise in full.</summary>
     public bool IsMine { get; init; }
 
-    public required decimal PocketTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
     /// <summary>Repayments of a credit card filed as spending although the card's own payments count too.</summary>
     public required IReadOnlyList<LedgerRow> CardCountedTwice { get; init; }
@@ -100,8 +99,7 @@ public sealed class MonthSummary
             Spending = Section(CategoryTree.Spending),
             Investments = Section(CategoryTree.Investments),
             SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending && (tag is null || p.Tag == tag)).ToList()),
-            PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
-            OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
+            OneSidedTransfers = rows.Where(r => r.IsSideMissing).ToList(),
             CardCountedTwice = counted.Where(r => leaveOutEvents ? r.CountsCardTwiceWithoutEvents : r.CountsCardTwice).ToList(),
             OtherCurrency = rows.Where(r => r.Currency != currency && r.IsInTotals).ToList(),
             // Only those in the totals as they are shown. Income and investing have no tag.

@@ -32,6 +32,13 @@ public sealed partial class OwnName(string? name)
     /// <summary>The same for two ways to write one name, such as with the surname first.</summary>
     public static string Key(string name) => string.Join(' ', Words(name));
 
+    /// <summary>Whether a person's name on the other side has the given one in it, such as a first name. Good for a question only: others can be called that too.</summary>
+    public static bool IsPartOfOtherSide(string name, Transaction tx)
+    {
+        var (part, whole) = (Words(name), Words(Lead().Replace(Merchant.Text(tx), "")));
+        return part.Length > 0 && whole.Length <= 4 && whole.All(w => w.All(char.IsLetter)) && part.All(whole.Contains);
+    }
+
     private bool IsSame(string text) => Key(text) == _key;
 
     // By spaces and commas only: "Anne-Marie" and "O'Connor" are one part of a name, though two words below.

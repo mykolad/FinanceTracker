@@ -143,7 +143,22 @@ public sealed partial class Workspace : IDisposable
     /// <summary>The payments that come again and again.</summary>
     public RepeatPayments Repeats => _repeats ??= new RepeatPayments(this);
 
-    public StatementCoverage Coverage => _coverage ??= new StatementCoverage(Imported);
+    public StatementCoverage Coverage
+    {
+        get
+        {
+            // The app can stay open into the next month, and then the last one is over.
+            var today = DateOnly.FromDateTime(DateTime.Now);
+            if (_coverage is null || _coverageDay != today)
+                (_coverage, _coverageDay) = (CoverageOn(today), today);
+            return _coverage;
+        }
+    }
+
+    private DateOnly _coverageDay;
+
+    private StatementCoverage CoverageOn(DateOnly today) => new(Imported,
+        _imports.Values.SelectMany(i => (i.Until ?? []).Select(u => (i.Bank, Account: u.Key, u.Value))).GroupBy(u => (u.Bank, u.Account)).ToDictionary(g => g.Key, g => g.Max(u => u.Value)), today);
 
     /// <summary>What comes in again and again, such as a salary.</summary>
     public RepeatPayments RepeatIncome => _repeatIncome ??= new RepeatPayments(this, isIncome: true);

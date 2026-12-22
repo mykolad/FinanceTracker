@@ -67,13 +67,13 @@ public sealed class MonthSentences
 
     public required bool IsIncomplete { get; init; }
 
-    /// <summary>Months up to this one that there is data for, when they are too few to compare with. Empty otherwise.</summary>
-    public required IReadOnlyList<YearMonth> TooFew { get; init; }
+    /// <summary>It would be compared with the months before if it were complete. Without enough of them there is nothing to wait for.</summary>
+    public required bool IsWaiting { get; init; }
 
-    public bool IsEmpty => Sentences.Count == 0 && !IsIncomplete && TooFew.Count == 0;
+    /// <summary>The accounts whose statements stop before the month does, and where.</summary>
+    public required IReadOnlyList<(string Account, DateOnly End)> Behind { get; init; }
 
-    /// <summary>How far everything is known. The last day of a complete month.</summary>
-    public required DateOnly KnownUntil { get; init; }
+    public bool IsEmpty => Sentences.Count == 0 && !IsWaiting;
 
     /// <summary>Whether nothing more is to come for a month: every account in use has all of it, and nothing is still due in its last days.</summary>
     public static bool IsComplete(Workspace workspace, YearMonth month) =>
@@ -129,8 +129,8 @@ public sealed class MonthSentences
             ComparesWhole = isWhole,
             Sentences = found.Where(s => workspace.IsTold(s.Kind)).OrderBy(s => s.Kind).ThenBy(s => s is ExpectedSentence).ThenByDescending(s => s.PerYear).Take(Most).ToList(),
             IsIncomplete = !isComplete,
-            KnownUntil = workspace.Coverage.KnownUntil(month),
-            TooFew = isComplete && months.Count < FewestMonths && (workspace.IsTold(SentenceKind.Average) || workspace.IsTold(SentenceKind.Extreme)) ? [.. months.Order(), month] : [],
+            Behind = workspace.Coverage.Behind(month),
+            IsWaiting = !isComplete && months.Count >= FewestMonths && (workspace.IsTold(SentenceKind.Average) || workspace.IsTold(SentenceKind.Extreme)),
         };
     }
 

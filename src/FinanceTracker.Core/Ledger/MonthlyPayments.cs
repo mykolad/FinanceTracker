@@ -14,8 +14,7 @@ public sealed class MonthlyPayments
     private const decimal MostApart = 0.15m;
 
     private static readonly HashSet<string> RegularCategories = new(
-        new[] { "Rent", "Electricity", "Gas", "Water", "Waste", "Security", "Internet & TV" }.Select(s => CategoryTree.SeedId("Spending", "Home", s))
-            .Append(CategoryTree.SeedId("Spending", "Subscriptions")));
+        new[] { "Home loan & rent", "Utilities", "Subscriptions" }.Select(c => CategoryTree.SeedId("Spending", c)).Append(CategoryTree.SeedId("Spending", "Home", "Security")));
 
     private readonly ILookup<(string, string), LedgerRow> _byMerchant;
     private readonly HashSet<string> _ownRules;

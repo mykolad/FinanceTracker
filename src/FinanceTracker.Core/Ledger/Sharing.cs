@@ -115,6 +115,12 @@ public sealed class Sharing
     /// <summary>Whether the bank names the partner on the other side. Not for a joint account, where both put money in.</summary>
     public bool IsWithPayee(Transaction tx) => Words(Payee) != "" && !IsJoint(tx) && (IsPayee(tx.Counterparty) || IsPayee(tx.Description));
 
+    /// <summary>
+    /// Whether to ask if it is paying back: the name the user said, or money from somebody called like the partner. Banks write one name
+    /// differently, and until the first answer nobody has said how.
+    /// </summary>
+    public bool IsLikelyPartner(Transaction tx) => IsWithPayee(tx) || (HasRatio && tx.Amount > 0 && !IsJoint(tx) && Matching.OwnName.IsPartOfOtherSide(Partner, tx));
+
     private bool IsPayee(string name) => Words(name).Equals(Words(Payee), StringComparison.OrdinalIgnoreCase);
 
     private static string Words(string text) => string.Join(' ', text.Split([' ', ',', '.'], StringSplitOptions.RemoveEmptyEntries));

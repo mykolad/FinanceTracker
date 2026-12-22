@@ -46,10 +46,9 @@
       "subcategory": "Pension"
     },
     {
-      "$comment": "Revolut's own words, and only as the whole description: a payment to somebody else can mention an investment account.",
+      "$comment": "Only as the whole text, with nobody else named: a payment to somebody can mention an investment account.",
       "name": "Investment account top-up",
-      "bank": "Revolut",
-      "conditions": [ { "field": "description", "op": "is", "values": [ "To investment account", "From investment account" ] } ],
+      "conditions": [ { "field": "description", "op": "is", "values": [ "To investment account", "From investment account" ] }, { "field": "counterparty", "op": "is", "values": [ "To investment account", "From investment account" ] } ],
       "category": "Investments",
       "subcategory": "Securities"
     },
@@ -65,7 +64,14 @@
       "name": "Revolut pocket transfers",
       "any": [ "To pocket", "From pocket", "Pocket Withdrawal" ],
       "category": "Transfer",
-      "subcategory": "Pocket transfer"
+      "subcategory": "Between own accounts"
+    },
+    {
+      "$comment": "Revolut's own fund for spare cash. Its statement isn't read, so these have no other side.",
+      "name": "Revolut cash funds",
+      "conditions": [ { "field": "description", "op": "is", "values": [ "To EUR Flexible Cash Funds", "From EUR Flexible Cash Funds", "To USD Flexible Cash Funds", "From USD Flexible Cash Funds", "To GBP Flexible Cash Funds", "From GBP Flexible Cash Funds" ] } ],
+      "category": "Transfer",
+      "subcategory": "Between own accounts"
     },
     {
       "name": "SEB round-ups",
@@ -115,8 +121,12 @@
       "category": "Transport",
       "subcategory": "Parking"
     },
-    { "name": "Car lease", "any": [ "Liising", "Leasing" ], "category": "Transport", "subcategory": "Car lease" },
-    { "name": "Car insurance", "any": [ "Kindlustus", "Insurance" ], "direction": "out", "amountMax": 200, "category": "Transport", "subcategory": "Car insurance" },
+    { "name": "Car lease", "any": [ "Liising", "Leasing", "Autolaen", "Car loan" ], "category": "Transport", "subcategory": "Car lease" },
+    {
+      "$comment": "Only words that say what is insured. An insurer's name or 'policy' alone can be the car, the home or a life, so those wait for review.",
+      "name": "Car insurance", "any": [ "Kasko", "Casco", "Liikluskindlustus", "Autokindlustus", "Car insurance", "Motor insurance" ], "direction": "out", "category": "Transport", "subcategory": "Car insurance"
+    },
+    { "name": "Home insurance", "any": [ "Kodukindlustus", "Korterikindlustus", "Home insurance" ], "direction": "out", "category": "Home", "subcategory": "Home insurance" },
     { "name": "Car rental", "any": [ "Sixt", "Hertz", "Rent a car" ], "category": "Travel", "subcategory": "Car rental" },
 
     {
@@ -146,10 +156,10 @@
       "subcategory": "Takeaway"
     },
 
-    { "name": "Electricity", "any": [ "Enefit", "Eesti Energia" ], "category": "Home", "subcategory": "Electricity" },
-    { "name": "Gas", "any": [ "Elenger", "Gaas" ], "category": "Home", "subcategory": "Gas" },
-    { "name": "Water", "any": [ "Veevärk", "Water" ], "category": "Home", "subcategory": "Water" },
-    { "name": "Waste", "any": [ "Keskkonnateenused", "Waste" ], "category": "Home", "subcategory": "Waste" },
+    { "name": "Electricity", "any": [ "Enefit", "Eesti Energia" ], "category": "Utilities", "subcategory": "Electricity" },
+    { "name": "Gas", "any": [ "Elenger", "Gaas" ], "category": "Utilities", "subcategory": "Gas" },
+    { "name": "Water", "any": [ "Veevärk", "Water" ], "category": "Utilities", "subcategory": "Water" },
+    { "name": "Waste", "any": [ "Keskkonnateenused", "Waste" ], "category": "Utilities", "subcategory": "Waste" },
     { "name": "Security", "any": [ "G4S" ], "category": "Home", "subcategory": "Security" },
     { "name": "Home maintenance", "any": [ "Haldus", "Maintenance" ], "category": "Home", "subcategory": "Maintenance" },
     {
@@ -185,12 +195,17 @@
     { "name": "Pension fund", "any": [ "Pensionikeskus", "Pension Fund" ], "category": "Investments", "subcategory": "Pension" },
     {
       "name": "Insurance",
-      "any": [ "Life and Pension", "kindlustuse", "Poliis nr" ],
+      "any": [ "Life and Pension", "Laenukaitse", "Elukindlustus", "Tervisekindlustus", "Life insurance", "Health insurance" ],
       "category": "Financial",
       "subcategory": "Insurance"
     },
-    { "name": "Loan interest", "any": [ "/intress/" ], "category": "Financial", "subcategory": "Loan interest" },
-    { "name": "Loan principal", "any": [ "/põhiosa/" ], "category": "Financial", "subcategory": "Loan principal" },
+    {
+      "$comment": "The words of a loan's principal and interest, whatever it is for. If yours isn't for a home, use Financial with Loan principal and Loan interest instead.",
+      "name": "Home loan",
+      "any": [ "/intress/", "/põhiosa/" ],
+      "category": "Home loan & rent",
+      "subcategory": "Home loan"
+    },
     {
       "name": "Bank fees",
       "any": [ "Esmaklassiline pakett", "kuutasu", "Service fee", "Kaardi.." ],
@@ -203,9 +218,9 @@
     {
       "$comment": "Ferries and flights share one subcategory: both are getting there.",
       "name": "Flights & ferries",
-      "any": [ "Ryanair", "airBaltic", "Finnair", "Wizz", "Lufthansa", "Tallink", "Viking Line" ],
+      "any": [ "Ryanair", "airBaltic", "Finnair", "Wizz", "Lufthansa", "Tallink", "Viking Line", "Eckerö Line", "Eckero Line" ],
       "category": "Travel",
-      "subcategory": "Flights"
+      "subcategory": "Flights & ferries"
     },
     {
       "name": "Accommodation",

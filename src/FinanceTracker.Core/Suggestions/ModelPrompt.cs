@@ -90,13 +90,18 @@ public static partial class ModelPrompt
             if (about.Length > 80)
                 about = about[..79] + "…";
             return new Suggestion(id, isOdd ? Confidence.Low : Confidence.Medium,
-                about == "" ? $"Looks like {tree.ShortPath(id)}." : $"Looks like: {about}", []);
+                about == "" ? $"{LooksLike} {tree.ShortPath(id)}." : $"{LooksLike}: {about}", []);
         }
         catch (JsonException)
         {
             return null;
         }
     }
+
+    /// <summary>Whether a suggestion is the model's, and not from the user's own rows.</summary>
+    public static bool IsGuess(Suggestion suggestion) => suggestion.Reason.StartsWith(LooksLike, StringComparison.Ordinal);
+
+    private const string LooksLike = "Looks like";
 
     private static string Name(CategoryTree tree, string leafId) => tree.ShortPath(leafId).Replace('›', '>');
 

@@ -52,10 +52,18 @@ public static class LedgerBuilder
         FileInvestmentAccount(rows, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
         FileOwnName(rows, input);
         PairTransfers(rows, own, topUps);
+        var currency = CurrencyOwed(rows, input.Sharing);
+        foreach (var row in rows.Where(r => r.IsOneSided))
+            row.IsOtherSideElsewhere = IsWithinRevolut(row.Tx)
+                || (input.Sharing.IsLikelyPartner(row.Tx) && (input.Sharing.IsWithPayee(row.Tx) || row.Tx.Currency == currency) && input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack != false);
         FindLikelyTransfers(rows, input, own);
         FindCardsCountedTwice(rows);
         return rows;
     }
+
+    // Pockets and cash funds are in no statement of a single account.
+    private static bool IsWithinRevolut(Transaction tx) => tx.Bank == "Revolut" && tx.Description.Trim().ToLowerInvariant() is var text
+        && (text.StartsWith("to ", StringComparison.Ordinal) || text.StartsWith("from ", StringComparison.Ordinal) ? TransferMatcher.IsCashFund(tx) || text.StartsWith("to pocket", StringComparison.Ordinal) || text.StartsWith("from pocket", StringComparison.Ordinal) : text.StartsWith("pocket withdrawal", StringComparison.Ordinal));
 
     // Above every rule and choice of a category: the user said it of this very row, or of everything from this name.
     private static void MarkPayingBack(List<LedgerRow> rows, LedgerInput input)
@@ -64,7 +72,7 @@ public static class LedgerBuilder
         if (!sharing.HasRatio)
             return;
         // Only the main currency and the user's own accounts are in the balance. Anything else would leave the income without being counted anywhere.
-        var currency = sharing.Start?.Currency ?? rows.GroupBy(r => r.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
+        var currency = CurrencyOwed(rows, sharing);
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -73,6 +81,9 @@ public static class LedgerBuilder
                 rows[i] = row.AsPayingBack();
         }
     }
+
+    private static string? CurrencyOwed(List<LedgerRow> rows, Sharing sharing) =>
+        sharing.Start?.Currency ?? rows.GroupBy(r => r.Tx.Currency).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).FirstOrDefault()?.Key;
 
     private static readonly Dictionary<string, Assignment> NoAssignments = [];
 
@@ -84,8 +95,9 @@ public static class LedgerBuilder
     private static void ApplyPastChoices(List<LedgerRow> rows, LedgerInput input,
         Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule)
     {
-        static RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
-            ? new RuleChoice(new PastChoice(row.CategoryId, row.Tag, [], 0), row.RuleId, row.RuleChangedAt) : null;
+        var learned = input.Rules.Where(r => r.Learned).Select(r => r.Id).ToHashSet();
+        RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
+            ? new RuleChoice(new PastChoice(row.CategoryId, row.Tag, [], 0), row.RuleId, row.RuleChangedAt) { IsLearned = learned.Contains(row.RuleId) } : null;
 
         var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tagRule);
         for (var i = 0; i < rows.Count; i++)
@@ -198,7 +210,7 @@ public static class LedgerBuilder
             {
                 (categoryId, source, reason) = (securities.Id, RowSource.OwnAccount, $"{tx.Bank} says it is your investment account.");
             }
-            else if (assignment.Suggestion is { } suggestion && !suggestion.IsOnlyAHint(tree))
+            else if (Suggested(tx, assignment, tree) is { } suggestion && !suggestion.IsOnlyAHint(tree))
             {
                 (categoryId, source, confidence, reason) =
                     (suggestion.CategoryId, RowSource.Suggested, suggestion.Confidence, suggestion.Reason);
@@ -243,6 +255,10 @@ public static class LedgerBuilder
         Fill(row, input);
         return row;
     }
+
+    // The model's guess gives way to a plain word in the name. What the user's own rows say doesn't, nor what was approved.
+    private static Suggestion? Suggested(Transaction tx, Assignment assignment, CategoryTree tree) =>
+        assignment.Suggestion is { } stored && (assignment.Reviewed || !ModelPrompt.IsGuess(stored)) ? stored : PlainWords.Suggest(tx, tree) ?? assignment.Suggestion;
 
     // A kind that was deleted can have made its payments private, and then the row says so too.
     private static void Fill(LedgerRow row, LedgerInput input)
@@ -307,9 +323,8 @@ public static class LedgerBuilder
         foreach (var repayment in repayments)
         {
             var row = rows[index[repayment.Payment]];
-            // A rule that has it among the transfers may have a place of its own for it. Only between pockets it is surely wrong, as those add up to nothing.
-            var isFiled = row.IsTransfer && (row.IsUserCategory || row.CategoryId != CategoryTree.PocketTransfer);
-            if (repayment.IsProven && category is not null && !isFiled && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
+            // A rule that has it among the transfers may have a place of its own for it.
+            if (repayment.IsProven && category is not null && !row.IsTransfer && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
                 rows[index[repayment.Payment]] = row = AsTransfer(row, $"It is exactly what you paid with your credit card in {repayment.Month.Label}, and those payments are here themselves.", input, category);
             // Also as a transfer that doesn't add up: its other side is the card's payments all the same, and not an equal amount elsewhere.
             (row.RepaysCard, row.RepaidCards) = (repayment.Month, repayment.Cards);
@@ -369,9 +384,11 @@ public static class LedgerBuilder
     {
         for (var i = 0; i < rows.Count; i++)
         {
-            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null, Tx.Bank: "Revolut" } row
+            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
                 && !(row.IsReviewed && row.CategoryId is not null) && row.PastChoices.All(c => c.CategoryId == CategoryTree.Securities)
-                && row.Tx.Description.Trim().ToLowerInvariant() is "to investment account" or "from investment account")
+                && row.Tx.Description.Trim().ToLowerInvariant() is "to investment account" or "from investment account"
+                // To somebody who is named, it is a payment whatever the text says.
+                && (row.Tx.Counterparty.Trim() == "" || row.Tx.Counterparty.Trim().Equals(row.Tx.Description.Trim(), StringComparison.OrdinalIgnoreCase)))
                 rows[i] = asInvesting(row.Tx);
         }
     }

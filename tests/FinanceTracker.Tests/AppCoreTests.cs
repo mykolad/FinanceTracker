@@ -283,6 +283,24 @@ public class LedgerTests
     }
 
     [Fact]
+    public void Only_a_transfer_whose_other_side_can_be_imported_asks_for_it()
+    {
+        using var w = TestWorkspace.With(
+            Tx(-70m, "Transfer to own account", account: "A"), Tx(-80m, "Transfer to own account", account: "A"),
+            Tx(-800m, "To EUR Flexible Cash Funds", bank: "Revolut", account: "R"), Tx(20m, "From pocket", bank: "Revolut", account: "R"), Tx(-30m, "To pocket", bank: "Other", account: "O"));
+        w.SetCategory(["r1"], CategoryTree.OwnAccounts);
+        Assert.All(w.Rows, r => Assert.True(r.IsOneSided));
+        Assert.Equal(["r0", "r4"], w.Rows.Where(r => r.IsSideMissing).Select(r => r.Id).Order());
+        Assert.Equal(["r0", "r4"], w.Rows.Where(r => r.NeedsReview).Select(r => r.Id).Order());
+        Assert.Equal(2, MonthSummary.For(w, w.Rows[0].Month).OneSidedTransfers.Count);
+        w.MarkReviewed(["r0"]);
+        Assert.False(w.Row(0).IsSideMissing);
+        // A fund never takes the other side of another transfer.
+        using var fund = TestWorkspace.With(Tx(-800m, "To EUR Flexible Cash Funds", bank: "Revolut", account: "R"), Tx(800m, "Transfer to own account", account: "A"));
+        Assert.Equal((null, true), (fund.Row(0).OtherSide, fund.Row(1).IsSideMissing));
+    }
+
+    [Fact]
     public void An_unfiled_row_matching_a_lone_transfer_is_offered_not_filed()
     {
         using var w = TestWorkspace.With(Tx(-500m, "Transfer to own account", account: "A"), Tx(500m, "SOMEBODY", account: "B"));

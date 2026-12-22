@@ -34,8 +34,9 @@ public class PipelineTests
     {
         var (txs, _) = Run();
 
-        var pocket = txs.Where(t => t.Subcategory == "Pocket transfer").ToList();
+        var pocket = txs.Where(t => t.Description.Contains("pocket", StringComparison.OrdinalIgnoreCase)).ToList();
         Assert.Equal(2, pocket.Count);
+        Assert.All(pocket, t => Assert.Equal((Categorizer.TransferCategory, "Between own accounts"), (t.Category, t.Subcategory)));
         Assert.Equal(0m, pocket.Sum(t => t.Amount));
     }
 

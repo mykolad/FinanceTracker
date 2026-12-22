@@ -40,7 +40,7 @@
                                 <FontIcon Glyph="&#xE712;" FontSize="14" />
                                 <Button.Flyout>
                                     <MenuFlyout>
-                                        <MenuFlyoutItem Text="Change starting point…" Click="OnStart" />
+                                        <MenuFlyoutItem Text="Starting balance and date…" Click="OnStart" />
                                         <MenuFlyoutItem Text="Export shared spending…" Click="OnExport" />
                                         <MenuFlyoutItem Text="Ratios and accounts in Settings" Click="OnSettings" />
                                     </MenuFlyout>

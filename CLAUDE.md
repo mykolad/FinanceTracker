@@ -201,8 +201,8 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
 unnoticed. Review shows such a guess on the row, to confirm with one click.
 
-**Revolut's "To investment account" is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
-account" too: the whole text, from Revolut only, after rules and what the user did before. The money counts once, as the parser
+**"To investment account", as Revolut writes it, is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
+account" too: the whole text and nothing else, after rules and what the user did before. The money counts once, as the parser
 leaves the investment sections out. Should those be imported one day, this has to become a transfer.
 
 **The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
@@ -237,6 +237,11 @@ or Review. Subscriptions are told from bills and commitments by category, unless
 moved one. Try changes on years of random
 shopping too: with enough purchases some equal amounts are a month or a year apart by chance.
 
+**A plain word in a merchant's name beats the model's guess** (`PlainWords`): it filed a "Carwash" as event tickets and Estonian "Toidukaubad" (groceries) as clothing, though that word is in the prompt. Worked out by the
+builder and not stored, so it also puts right what the model said earlier, works without the model, and the model isn't asked about
+those rows. Only words that mean one thing and big chains that sell one, and only as a suggestion below every rule and choice. They are not in the
+prompt, as each change to that means measuring all models again.
+
 **The AI model's answers always need review.** Measured on a real month with no
 rules, Phi-3.5-mini got 51 of 122 spending rows into the right category and
 called nearly all of them certain, so its own confidence is never used
@@ -259,6 +264,26 @@ no advice, and none that compares a month whose statements aren't complete
 `SentenceCard`. With Shared or Private chosen only spending is filtered, as income and
 investing have no tag: `MonthSummary.Spending` stays that of everything, and
 `SpendingByCategory` is the part shown.
+
+**A rule that files payments goes by the words, not by the bank**, so the templates and built-in rules name none. Something more
+specific goes above it instead, as a car loan does above the home loan. Only the parsers, and what depends on a bank's format, know banks.
+
+**Where a merchant goes different ways, the very same amount goes the way it went in an earlier month** (`Habits.SameEveryMonth`), after
+being filed once: one insurer can have the car and the home. Only for an amount that comes once a month at most, and never against a rule
+the user wrote. A new amount between two known ones that are close waits for review. The template's insurance rules need a word that says what
+is insured, as an insurer's name doesn't.
+
+**No default group under Spending should normally take more than about 30% of it**, so that the shares in Summary say something. That is why
+"Home loan & rent", "Utilities" and "Home" are three. It is a guide for the defaults only: the app shows each group's share and judges nothing.
+
+**"Money in and out" shows up to six months and follows the page's choices** (`MonthsInOut`). What went out is set against the income in words only
+where every amount is the user's own. The biggest change needs both months complete, and isn't told when the card above says it of the same category.
+Checks that pass aren't shown.
+
+**How far a statement goes is what the bank says, where it does** (`StatementParseResult.Until`, `StatementCoverage`): the period in
+Revolut's consolidated statement, and that or the closing balance's day in CAMT.053. In the other formats it is the last payment, and an account may
+be quiet at the end of a month for as long as it was before, up to a week. The card on Summary names the accounts that stop earlier, and is
+hidden when there is nothing to compare the month with anyway.
 
 **A shared cost is divided at the ratio of its own date** (`Sharing`). Ratios are fractions
 with a date they apply from, and nothing before that date may change, so a correction to the
@@ -296,6 +321,13 @@ What goes to the sync folder is cut into files of about 8 MB, and about that muc
 leaves it out by itself; code that reads `Parts[0]` has to allow for that. It beats every rule and
 category. The partner's name at the bank is enough only once the user said "Always", as that takes
 money out of income unseen. In the report it is in Transfers, as every row there needs a category.
+
+**Money from the partner is asked about, not filed** (`Sharing.IsLikelyPartner`): the name the user confirmed, or money coming in from a
+person who has the partner's name. That is so for one filed as a transfer too, as the partner's account isn't the user's own. A repayment just after
+the count starts is often for the month before. That isn't a special kind of repayment: it was owed at the start, so the message offers the starting balance.
+
+**A transfer without its other side is only a warning where a statement can be missing** (`LedgerRow.IsSideMissing`): not for a pocket or
+fund within Revolut, not for the partner, and not once the user filed or accepted it. `IsOneSided` still says that there is no other side, which is what pairing goes by.
 
 **What the partner paid is in no statement**, so it is not in `Workspace.Rows` but only in
 `RowsAs`, which the totals use (`LedgerRow.Added`). It is left out of accounts, Review and the
@@ -425,7 +457,7 @@ rule) as much as in `rules.json`. Two live examples, both load-bearing:
 - `Credit card repayment (assign manually)` deliberately routes to
   `Uncategorized` and must precede the loan rules — SEB describes card
   repayments as `Krediitkaardi leping .../põhiosa/...`, so removing it files them
-  as `Financial / Loan principal`.
+  as `Home loan & rent / Home loan`.
 
 **Transactions and Transfers must each stay a real Excel table** (`TxTable` /
 `TfTable`). The `Month` column is a
@@ -508,8 +540,8 @@ it never reaches the family view.
 
 Revolut pockets appear twice (leaving the main account, entering the pocket).
 Both are imported so each account reconciles, and both are `Transfer`, so they
-cancel: **`Transfer / Pocket transfer` ≈ 0.00 in the Summary is a sanity check —
-if it drifts from zero, pocket parsing broke.**
+cancel. They are filed under `Between own accounts` like any other move, so
+**a one-sided transfer to or from a pocket is the sign that pocket parsing broke.**
 
 `TransferMatcher` pairs the legs (same amount/currency, opposite signs, different
 accounts, within 5 days) and gives each pair a shared `T00x` id. Both legs always

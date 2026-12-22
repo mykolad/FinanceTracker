@@ -188,19 +188,19 @@ public sealed class RepeatPayments
     ];
 
     // Going to the same shop once a month isn't a bill, unless it takes the same amount each time.
-    private static readonly HashSet<string> Visits = [.. new[] { "Groceries", "Eating out", "Shopping", "Travel", "Leisure", "Gifts", "Cash" }.Select(c => CategoryTree.SeedId("Spending", c)),
+    private static readonly HashSet<string> Visits = [.. new[] { "Groceries", "Eating out", "Shopping", "Travel", "Leisure", "Hobbies", "Gifts", "Cash" }.Select(c => CategoryTree.SeedId("Spending", c)),
         .. new[] { "Pharmacy", "Doctor", "Beauty" }.Select(c => CategoryTree.SeedId("Spending", "Health & Beauty", c)),
         CategoryTree.SeedId("Spending", "Transport", "Fuel"), CategoryTree.SeedId("Spending", "Transport", "Parking"), CategoryTree.SeedId("Spending", "Transport", "Public transport")];
 
-    private static readonly HashSet<string> Bills = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Transport", "Car lease"),
-        .. new[] { "Insurance", "Loan principal", "Loan interest" }.Select(c => CategoryTree.SeedId("Spending", "Financial", c)),
-        .. new[] { "Rent", "Electricity", "Gas", "Water", "Waste", "Security", "Internet & TV" }.Select(c => CategoryTree.SeedId("Spending", "Home", c))];
+    private static readonly HashSet<string> Bills = [CategoryTree.SeedId("Spending", "Home loan & rent"), CategoryTree.SeedId("Spending", "Utilities"), CategoryTree.SeedId("Spending", "Home", "Security"), CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Taxes"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Transport", "Car lease"),
+        .. new[] { "Insurance", "Loan principal", "Loan interest" }.Select(c => CategoryTree.SeedId("Spending", "Financial", c)), CategoryTree.SeedId("Spending", "Home", "Home insurance")];
 
     // What isn't cancelled with a click. Anything else is a subscription, also what isn't sorted yet.
-    private static readonly HashSet<string> Commitments = [.. new[] { "Home", "Transport", "Financial", "Kids", "Private debt" }.Select(c => CategoryTree.SeedId("Spending", c))];
+    private static readonly HashSet<string> Commitments = [.. new[] { "Home loan & rent", "Utilities", "Home", "Transport", "Financial", "Taxes", "Kids", "Private debt" }.Select(c => CategoryTree.SeedId("Spending", c))];
 
     // Paid once a year often enough to ask after the first time.
-    private static readonly HashSet<string> Yearly = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Financial", "Insurance")];
+    private static readonly HashSet<string> Yearly = [CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Financial", "Insurance"), CategoryTree.SeedId("Spending", "Home", "Home insurance"),
+        CategoryTree.SeedId("Spending", "Taxes", "Property tax"), CategoryTree.SeedId("Spending", "Taxes", "Road tax")];
 
     private readonly CategoryTree _tree;
     private readonly IReadOnlyDictionary<string, string> _sameService;
@@ -220,7 +220,7 @@ public sealed class RepeatPayments
         // What was left out says how far a statement goes, too. But cash the user didn't type in doesn't mean that it wasn't paid.
         var imported = workspace.Imported;
         _months = imported.Where(t => !t.IsByHand).Select(t => (Account(t), YearMonth.Of(t.Date))).ToHashSet();
-        _known = imported.GroupBy(Account).ToDictionary(g => g.Key, g => (g.Min(t => t.Date), g.Max(t => t.Date)));
+        _known = imported.GroupBy(Account).ToDictionary(g => g.Key, g => (g.Min(t => t.Date), g.Max(t => workspace.Coverage.EndOf(t) is { } end && end > t.Date ? end : t.Date)));
         _end = workspace.Coverage.End;
         // What is moved between the user's accounts, or put aside, isn't a cost.
         // One that names nobody is on its own, and only here when the user said something about it.

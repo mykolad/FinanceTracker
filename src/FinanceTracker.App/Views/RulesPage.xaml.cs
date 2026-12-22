@@ -104,6 +104,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     public RulesPage()
     {
         InitializeComponent();
+        // The box tells of its text a moment later. On a page that was left by then, that fails.
+        Unloaded += (_, _) => SearchBox.TextChanged -= OnSearchChanged;
         Ordered.ItemsSource = _ordered;
         // A closed bar still takes the space between its neighbours.
         foreach (var bar in new[] { FromReviewBar, DoneBar, OrderBar })

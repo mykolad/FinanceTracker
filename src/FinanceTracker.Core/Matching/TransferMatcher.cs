@@ -1,5 +1,6 @@
 using FinanceTracker.Categorization;
 using FinanceTracker.Models;
+using FinanceTracker.Parsing;
 
 namespace FinanceTracker.Matching;
 
@@ -94,10 +95,14 @@ public sealed class TransferMatcher
 
     /// <summary>Whether two rows could be the two sides of one transfer.</summary>
     public bool IsOtherSide(Transaction a, Transaction b) =>
-        a.Amount == -b.Amount && a.Currency == b.Currency && AreTwoAccounts(a, b)
+        a.Amount == -b.Amount && !IsCashFund(a) && !IsCashFund(b) && a.Currency == b.Currency && AreTwoAccounts(a, b)
         && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays && !_own.Contradict(a, b)
         // What was sent to an account by its number doesn't arrive by card.
         && !IsOfAnotherCard(a, b) && !IsOfAnotherCard(b, a);
+
+    /// <summary>Revolut's fund for spare cash. Its own statement isn't read, so the other side is never in the data.</summary>
+    internal static bool IsCashFund(Transaction tx) => tx.Bank == RevolutAccounts.Bank && tx.Description.Trim() is var text
+        && (text.StartsWith("To ", StringComparison.OrdinalIgnoreCase) || text.StartsWith("From ", StringComparison.OrdinalIgnoreCase)) && text.EndsWith(" Flexible Cash Funds", StringComparison.OrdinalIgnoreCase);
 
     // Nor from a credit card other than the one it names.
     private static bool IsOfAnotherCard(Transaction arrived, Transaction other) =>

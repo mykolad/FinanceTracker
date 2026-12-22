@@ -23,6 +23,52 @@ public class TeachingTests
     private static void ImportLater(Workspace w, params Transaction[] rows) =>
         w.AddImport(new ImportRecord("later", "later.csv", "SEB", "", "2026-03-01", "2026-03-31", rows.Length, rows.Length, 0, []), rows.Select((r, i) => r.WithId($"later{i}")));
 
+    [Theory]
+    [InlineData("DECATHLON TALLINN 12", "Health & Beauty", "Sport")]
+    [InlineData("Quibbleapteek", "Health & Beauty", "Pharmacy")]
+    [InlineData("Maksu- ja Tolliamet", "Taxes", "Other taxes")]
+    [InlineData("Quibble Toidukaubad OÜ", "Groceries", "Supermarket")]
+    [InlineData("ZORBLE AUTOPESULA", "Transport", "Car maintenance")]
+    [InlineData("Quibble jalatsikauplus", "Shopping", "Clothing")]
+    [InlineData("Zorble mööblimaja", "Home", "Furniture & DIY")]
+    [InlineData("Quibble Leasing AS", "Transport", "Car lease")]
+    [InlineData("Zorble kodulaen", "Home loan & rent", "Home loan")]
+    [InlineData("ZORBLE FERRIES", "Travel", "Flights & ferries")]
+    public void A_known_chain_or_word_is_suggested_without_the_model(string name, string category, string subcategory)
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, name));
+        Assert.Equal(CategoryTree.SeedId("Spending", category, subcategory), PlainWords.Suggest(w.Row(0).Tx, w.Tree)?.CategoryId);
+        Assert.Null(PlainWords.Suggest(On(1, 2, 5m, name), w.Tree));
+    }
+
+    [Fact]
+    public void A_word_finds_a_category_the_user_added_by_its_name()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "Verohallinto"));
+        w.DeleteNode(CategoryTree.SeedId("Spending", "Taxes", "Other taxes"), null, keepRules: false);
+        Assert.Null(w.Row(0).CategoryId);
+        var (_, id) = w.AddNode(CategoryTree.SeedId("Spending", "Taxes"), "Other taxes");
+        Assert.Equal(id, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void A_plain_word_in_the_name_beats_the_models_guess()
+    {
+        var carwash = CategoryTree.SeedId("Spending", "Transport", "Car maintenance");
+        using var w = TestWorkspace.With(On(1, 1, -5m, "Carwash By Quibble"), On(1, 2, -5m, "KINO ZORBLE JUUKSUR"), On(1, 3, -5m, "KINOVA"), On(1, 4, -5m, "ZORBLE CAR WASH 12"));
+        var guess = new Suggestion(CategoryTree.SeedId("Spending", "Leisure", "Events & tickets"), Confidence.Medium, "Looks like: an event", []);
+        w.SetSuggestions([("r0", guess), ("r1", guess), ("r2", guess), ("r3", guess with { Reason = "Similar to 4 rows filed as Leisure" })]);
+        // Not where the name says two things, only holds the word inside another, or the user's own rows say something.
+        Assert.Equal([carwash, guess.CategoryId, guess.CategoryId, guess.CategoryId], w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId));
+        Assert.True(w.Row(0).NeedsReview);
+        // What was approved stays: the word is written down, and a guess approved before it was known isn't replaced.
+        w.MarkReviewed(["r0"]);
+        w.SetSuggestions([("r0", guess)]);
+        Assert.Equal((carwash, false), (w.Row(0).CategoryId, w.Row(0).NeedsReview));
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Equal(Takeaway, w.Row(0).CategoryId);
+    }
+
     [Fact]
     public void Filing_one_row_changes_no_other_until_the_user_says_so()
     {
@@ -87,6 +133,61 @@ public class TeachingTests
         Assert.Null(w.Remember("r1", w.SetCategory(["r1"], CategoryTree.OwnAccounts, onlyThese: true)).RuleId);
         Assert.Null(w.Remember("r2", w.SetCategory(["r2"], CategoryTree.Securities, onlyThese: true)).RuleId);
         Assert.DoesNotContain(w.Rules, r => r.Learned);
+    }
+
+    [Fact]
+    public void The_rule_made_from_a_payment_follows_it_into_a_new_category()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "ZORBLE"));
+        w.Remember("r0", w.SetCategory(["r0"], Fuel, onlyThese: true));
+        var (added, id) = w.AddNode(TestWorkspace.EatingOut, "New one");
+        var (undo, ruleId) = w.Remember("r0", w.After(added, () => w.SetCategory(["r0"], id, onlyThese: true)));
+        Assert.Equal((id, ruleId), (w.Rules.Single(r => r.Learned).CategoryId, w.Rules.Single(r => r.Learned).Id));
+        w.Undo(undo);
+        Assert.Equal((Fuel, Fuel, null), (w.Rules.Single(r => r.Learned).CategoryId, w.Row(0).CategoryId, w.Tree.Leaf(id)));
+    }
+
+    [Fact]
+    public void One_insurer_for_the_car_and_the_home_is_told_apart_by_the_amount_after_filing_each_once()
+    {
+        var car = CategoryTree.SeedId("Spending", "Transport", "Car insurance");
+        var home = CategoryTree.SeedId("Spending", "Home", "Home insurance");
+        using var w = TestWorkspace.With(On(1, 6, -31.62m, "QUIBBLE"), On(1, 14, -21.89m, "Quibble"), On(1, 22, -28.91m, "Quibble"));
+        foreach (var (id, category) in new[] { ("r0", car), ("r1", home), ("r2", home) })
+            Assert.Null(w.Remember(id, w.SetCategory([id], category, onlyThese: true)).RuleId);
+        ImportLater(w, On(2, 6, -31.62m, "QUIBBLE"), On(2, 14, -21.89m, "Quibble"), On(2, 22, -28.91m, "Quibble"), On(2, 25, -30.10m, "Quibble"));
+        var later = w.Rows.Where(r => r.Id.StartsWith("later")).OrderBy(r => r.Id).ToList();
+        Assert.Equal([car, home, home], later.Take(3).Select(r => r.CategoryId));
+        Assert.All(later.Take(3), r => Assert.False(r.NeedsReview));
+        Assert.True(later[3].NeedsReview);
+    }
+
+    [Fact]
+    public void A_new_price_close_to_both_waits_however_often_each_was_filed()
+    {
+        var home = CategoryTree.SeedId("Spending", "Home", "Home insurance");
+        var car = CategoryTree.SeedId("Spending", "Transport", "Car insurance");
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 5).SelectMany(m => new[] { On(m, 6, -31.62m, "QUIBBLE"), On(m, 22, -28.91m, "QUIBBLE") }), On(6, 6, -30.10m, "QUIBBLE"), On(6, 22, -28.91m, "QUIBBLE")]);
+        w.SetCategory(["r0", "r2", "r4", "r6", "r8"], car);
+        w.SetCategory(["r1", "r3", "r5", "r7", "r9"], home);
+        Assert.Equal((true, false, home), (w.Row(10).NeedsReview, w.Row(11).NeedsReview, w.Row(11).CategoryId));
+    }
+
+    [Fact]
+    public void The_same_amount_goes_against_a_learned_rule_once_the_user_did_but_not_when_it_comes_all_the_time()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -21.89m, "QUIBBLE"), On(2, 1, -21.89m, "QUIBBLE"), On(2, 5, -40m, "QUIBBLE"), On(1, 3, -4m, "ZORBLE"), On(1, 4, -60m, "ZORBLE"), On(2, 3, -4m, "ZORBLE"), On(2, 4, -4m, "ZORBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, 1) with { Learned = true }]);
+        w.SetCategory(["r0"], Takeaway, onlyThese: true);
+        Assert.Equal([Takeaway, Fuel], Rows(w, 1, 2).Select(r => r.CategoryId));
+        w.SetCategory(["r3"], Takeaway, onlyThese: true);
+        w.SetCategory(["r4"], Fuel, onlyThese: true);
+        Assert.All(Rows(w, 5, 6), r => Assert.True(r.NeedsReview));
+        // What is filed later doesn't file an earlier one.
+        using var late = TestWorkspace.With(On(1, 1, -30m, "QUIBBLE"), On(2, 1, -30m, "QUIBBLE"), On(3, 1, -20m, "QUIBBLE"), On(4, 1, -30m, "QUIBBLE"));
+        late.SetCategory(["r0"], Fuel, onlyThese: true);
+        late.SetCategory(["r2"], Takeaway, onlyThese: true);
+        Assert.Equal((true, false), (late.Row(1).NeedsReview, late.Row(3).NeedsReview));
     }
 
     [Theory]
@@ -161,7 +262,7 @@ public class TeachingTests
         var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
         using var w = TestWorkspace.With(On(11, 1, 3682.40m, "PAY"), On(11, 2, -3637.60m, "RENT"), On(11, 3, -60m, "SHIRT"), On(11, 4, 85m, "SHIRT"), On(11, 5, -400m, "FUND"), On(9, 5, -300m, "FUND"));
         w.SetCategoryAndTag(["r0"], CategoryTree.SeedId("Income", "Income", "Salary"), Tags.Private);
-        w.SetCategoryAndTag(["r1"], CategoryTree.SeedId("Spending", "Home", "Rent"), Tags.Shared);
+        w.SetCategoryAndTag(["r1"], CategoryTree.SeedId("Spending", "Home loan & rent", "Rent"), Tags.Shared);
         w.SetCategoryAndTag(["r2", "r3"], clothes, Tags.Private);
         w.SetCategoryAndTag(["r4", "r5"], pension, Tags.Private);
 
@@ -320,18 +421,21 @@ public class TeachingTests
     }
 
     [Fact]
-    public void Money_to_Revoluts_investment_account_is_invested_unless_the_user_says_otherwise()
+    public void Money_to_an_investment_account_is_invested_unless_the_user_says_otherwise()
     {
-        static Transaction Revolut(int day, decimal amount, string text) => Tx(amount, text, bank: "Revolut", date: new DateOnly(2026, 1, day));
+        static Transaction Revolut(int day, decimal amount, string text) => Tx(amount, text, text, bank: "Revolut", date: new DateOnly(2026, 1, day));
         using var w = TestWorkspace.With(Revolut(1, -50m, "To investment account"), Revolut(2, 20m, "From investment account"),
             Revolut(3, -60m, "To investment account of a friend"), On(1, 4, -70m, "To investment account"));
         // The rule the app comes with is about the same rows, and only those.
-        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, null], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
+        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, CategoryTree.Securities], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
         Assert.Equal([RowSource.Rule, RowSource.Rule], Rows(w, 0, 1).Select(r => r.Source));
         // As for somebody who brought rules of their own.
         foreach (var rule in w.Rules.ToList())
             w.DeleteRule(rule.Id);
-        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, null], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
+        Assert.Equal([CategoryTree.Securities, CategoryTree.Securities, null, CategoryTree.Securities], Rows(w, 0, 1, 2, 3).Select(r => r.CategoryId));
+        // To somebody who is named, it is a payment.
+        using var other = TestWorkspace.With(Tx(-50m, "To investment account", "ZORBLE"));
+        Assert.Null(other.Row(0).CategoryId);
         Assert.Equal((Tags.Private, false), (w.Row(0).Tag, w.Row(0).NeedsReview));
         w.MarkReviewed(["r1"]);
         Assert.Equal(CategoryTree.Securities, w.Row(1).CategoryId);

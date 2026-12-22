@@ -11,6 +11,13 @@ public sealed record StatementParseResult(
     /// <summary>The card payments that couldn't be read (<see cref="Matching.CardGaps"/>), when there is no row in the statement to carry them.</summary>
     public string Unread { get; init; } = "";
 
+    /// <summary>Up to which day the statement says it has everything, by account. Not in every format.</summary>
+    public IReadOnlyDictionary<string, DateOnly> Until { get; init; } = new Dictionary<string, DateOnly>();
+
+    /// <summary>The end of its period. The day it was made on isn't over yet, and the period can go on after that.</summary>
+    internal static DateOnly LastFullDay(DateOnly end, DateOnly? made) =>
+        (made ?? DateOnly.FromDateTime(DateTime.Today)).AddDays(-1) is var full && full < end ? full : end;
+
     public IEnumerable<BalanceCheck> FailedChecks => BalanceChecks.Where(c => !c.Passed);
 }
 

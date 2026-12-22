@@ -71,20 +71,11 @@
       "whenSubcategory": "Mobile & Internet",
       "tag": "Shared"
     },
-    {
-      "name": "Home loan is shared",
-      "whenCategory": "Financial",
-      "whenSubcategory": "Loan principal",
-      "tag": "Shared"
-    },
-    {
-      "name": "Home loan interest is shared",
-      "whenCategory": "Financial",
-      "whenSubcategory": "Loan interest",
-      "tag": "Shared"
-    },
     { "name": "Insurance is shared", "whenCategory": "Financial", "whenSubcategory": "Insurance", "tag": "Shared" },
     { "name": "Bank fees are personal", "whenCategory": "Financial", "whenSubcategory": "Bank fees", "tag": "Private" },
+    { "name": "Income tax is personal", "whenCategory": "Taxes", "whenSubcategory": "Income tax", "tag": "Private" },
+    { "name": "Property tax is shared", "whenCategory": "Taxes", "whenSubcategory": "Property tax", "tag": "Shared" },
+    { "name": "Road tax is shared", "whenCategory": "Taxes", "whenSubcategory": "Road tax", "tag": "Shared" },
     { "name": "Home goods are shared", "whenCategory": "Shopping", "whenSubcategory": "Home goods", "tag": "Shared" },
 
     {
@@ -93,6 +84,8 @@
       "whenCategory": "Home",
       "tag": "Shared"
     },
+    { "name": "Utilities are shared", "whenCategory": "Utilities", "tag": "Shared" },
+    { "name": "Home loan and rent are shared", "whenCategory": "Home loan & rent", "tag": "Shared" },
     { "name": "Groceries are shared", "whenCategory": "Groceries", "tag": "Shared" },
     { "name": "Kids are shared", "whenCategory": "Kids", "tag": "Shared" },
     { "name": "Family car and transport", "whenCategory": "Transport", "tag": "Shared" },
@@ -102,6 +95,7 @@
     { "name": "Personal care", "whenCategory": "Health & Beauty", "tag": "Private" },
     { "name": "Personal subscriptions", "whenCategory": "Subscriptions", "tag": "Private" },
     { "name": "Personal leisure", "whenCategory": "Leisure", "tag": "Private" },
+    { "name": "Personal hobbies", "whenCategory": "Hobbies", "tag": "Private" },
     { "name": "Gifts are personal", "whenCategory": "Gifts", "tag": "Private" },
 
     {
@@ -112,7 +106,7 @@
     }
 
     /* Deliberately left to defaultTag ("Untagged") because they are genuinely unknown,
-       and all of them are Spending: Shopping / Other shopping, Cash / ATM, and
+       and all of them are Spending: Shopping / Other shopping, Taxes / Other taxes, Cash / ATM, and
        whatever is still Uncategorized. Tag them by hand in Excel, or add rules here
        once you decide. */
   ]

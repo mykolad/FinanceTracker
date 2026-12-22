@@ -22,7 +22,7 @@ public sealed class QuestionTests : IDisposable
         _workspace.SetCategory(["r3"], TestWorkspace.Restaurant);
         _workspace.SetCategory(["r4"], CategoryTree.SeedId("Income", "Income", "Salary"));
         _workspace.SetCategory(["r8"], CategoryTree.SeedId("Spending", "Travel", "Hotels"));
-        _workspace.SetCategory(["r9"], CategoryTree.SeedId("Spending", "Travel", "Flights"));
+        _workspace.SetCategory(["r9"], CategoryTree.SeedId("Spending", "Travel", "Flights & ferries"));
         _workspace.SetCategory(["r10"], CategoryTree.OwnAccounts);
         _trip = _workspace.AddEvent("Lake Garda").Id;
         _workspace.SetEvent(["r8", "r9"], _trip);

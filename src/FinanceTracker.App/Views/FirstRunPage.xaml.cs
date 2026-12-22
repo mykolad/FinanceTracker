@@ -32,7 +32,7 @@ public sealed partial class FirstRunPage : Page
     private static readonly string[] StepNames = ["Data", "About you", "AI model"];
 
     // Ticked to begin with, until the user has said otherwise on this PC or another.
-    private static readonly string[] LikelyShared = [.. new[] { "Groceries", "Home", "Kids", "Eating out", "Transport", "Travel", "Subscriptions" }.Select(c => CategoryTree.SeedId("Spending", c))];
+    private static readonly string[] LikelyShared = [.. new[] { "Groceries", "Home loan & rent", "Utilities", "Home", "Kids", "Eating out", "Transport", "Travel", "Subscriptions" }.Select(c => CategoryTree.SeedId("Spending", c))];
 
     // Up to here the list of banks is all in view, and there is nothing to search.
     private const int BanksInView = 5;
@@ -52,6 +52,8 @@ public sealed partial class FirstRunPage : Page
     public FirstRunPage()
     {
         InitializeComponent();
+        // The box tells of its text a moment later. On a page that was left by then, that fails.
+        Unloaded += (_, _) => BankSearch.TextChanged -= OnBankSearch;
         Banks.ItemsSource = _banks;
         BankSearch.Visibility = Ui.Show(_banks.Count > BanksInView);
         FolderText.Text = _folder ?? "No folder picked";

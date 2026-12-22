@@ -213,13 +213,13 @@ public class CurrencyTests
     {
         using var w = With(On(9, -102m, "CASH", "USD"), On(9, -12m, "CASH", "USD"));
         w.Split(w.Row(5), [new(Transfer, null, -100m), new(TestWorkspace.Supermarket, Tags.Private, -2m)]);
-        w.Split(w.Row(6), [new(Transfer, null, -10m), new(CategoryTree.PocketTransfer, null, -2m)]);
+        w.Split(w.Row(6), [new(Transfer, null, -10m), new(CategoryTree.CardPayment, null, -2m)]);
         Assert.DoesNotContain("r6", w.WithoutRate.Select(r => r.Id));
         w.UseRates(Rates());
         var parts = w.RowsAs(false).Single(r => r.Id == "r5").Parts;
         Assert.Equal([(-100m, "USD"), (-1.67m, "EUR")], parts.Select(p => (p.Amount, p.Currency)));
         var month = MonthSummary.For(w, January);
-        Assert.Equal((-62.67m, 0m, 3), (month.Spending, month.PocketTransfers, month.Converted.Count));
+        Assert.Equal((-62.67m, 3), (month.Spending, month.Converted.Count));
         Assert.Equal(-62.67m, HistorySummary.For(w, January, January).Spending);
         Assert.Equal(["USD", "EUR"], MonthExport.ToTransactions([w.RowsAs(false).Single(r => r.Id == "r5")], w.Tree).Select(t => t.Currency));
     }

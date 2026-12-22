@@ -209,6 +209,32 @@ public sealed class LhvTests : IDisposable
     }
 
     [Fact]
+    public void A_statement_that_does_not_add_up_says_nothing_of_how_far_it_goes()
+    {
+        var file = Import(Write("wrong.xml", File.ReadAllText(Xml02).Replace("1305.45", "1300.45")));
+        Assert.NotEqual(ImportStatus.Imported, file.Status);
+        new StatementImporter(_workspace).ImportAnyway(file);
+        Assert.Equal((5, new DateOnly(2026, 1, 9)), (_workspace.Rows.Count, _workspace.Coverage.End));
+        // The same period from one that does counts.
+        Import(Xml02);
+        Assert.Equal(new DateOnly(2026, 1, 31), _workspace.Coverage.End);
+        Assert.Equal(new DateOnly(2026, 1, 31), _workspace.Coverage.EndOf(_workspace.Transactions.First()));
+    }
+
+    [Fact]
+    public void The_XML_says_how_far_it_goes()
+    {
+        Assert.All([Xml02, Xml08], file => Assert.Equal([new DateOnly(2026, 1, 31)], new Camt053Parser().Read(file).Until.Values));
+        Assert.Empty(new LhvCsvParser().Read(Csv).Until);
+        // Made on a day of its own period, which the file says once for all its statements.
+        var early = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xml");
+        File.WriteAllText(early, System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Xml02), "<CreDtTm>[^<]*", "<CreDtTm>2026-01-20T10:00:00"));
+        Assert.Equal([new DateOnly(2026, 1, 19)], new Camt053Parser().Read(early).Until.Values);
+        File.Delete(early);
+        Assert.Equal([new DateOnly(2026, 1, 31)], new RevolutCsvParser().Read(TestData.RevolutSample).Until.Values.Distinct());
+    }
+
+    [Fact]
     public void Revoluts_XML_never_stands_for_a_pocket_row()
     {
         var brief = new RevolutAccountCsvParser().Read(RevolutAccountSample).Transactions.Select((t, i) => t.WithId($"b{i}")).ToList();

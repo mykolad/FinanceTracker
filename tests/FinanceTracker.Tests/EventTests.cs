@@ -413,8 +413,8 @@ public class EventTests
         Assert.Null(monthly.Reason(w.Row(6)));
         Assert.Null(monthly.Reason(w.Row(8)));
         // One the user has written a rule for is, from the first time.
-        w.SaveRules([TestWorkspace.Rule("CITYWATER", CategoryTree.SeedId("Spending", "Home", "Water"))]);
-        Assert.Equal("Your rule 'CITYWATER' files it as Home › Water.", new MonthlyPayments(w).Reason(w.Row(8)));
+        w.SaveRules([TestWorkspace.Rule("CITYWATER", CategoryTree.SeedId("Spending", "Utilities", "Water"))]);
+        Assert.Equal("Your rule 'CITYWATER' files it as Utilities › Water.", new MonthlyPayments(w).Reason(w.Row(8)));
     }
 
     [Fact]

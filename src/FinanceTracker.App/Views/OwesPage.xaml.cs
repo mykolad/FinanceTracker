@@ -169,8 +169,10 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     {
         Span.Text = $"{Ui.ShortDate(owed.Start.From)} – {Ui.ShortDate(Data.Rows.Take(1).Select(r => r.Tx.Date).Append(owed.Moves[0].Date).Max())}";
         Sum.Children.Clear();
-        if (owed.Start.Owed != 0)
-            Line("", "", owed.Start.Owed > 0 ? $"{Partner} owed you at the start" : $"You owed {Partner} at the start", $"On {EventText.LongDate(owed.Start.From)}", "", OwesText.Sum(owed.Start.Owed));
+        Line("", "", owed.Start.Owed == 0 ? "Nothing was owed at the start" : owed.Start.Owed > 0 ? $"{Partner} owed you at the start" : $"You owed {Partner} at the start", $"On {EventText.LongDate(owed.Start.From)}", "", OwesText.Sum(owed.Start.Owed));
+        var change = new HyperlinkButton { Content = $"Change what was owed on {Ui.ShortDate(owed.Start.From)}…", Style = Ui.Style("LinkStyle"), Margin = new Thickness(30, 0, 0, 0) };
+        change.Click += OnStart;
+        Sum.Children.Add(change);
         Line("", "", "Shared costs you paid from your own accounts", owed.Payments == 0 ? "None yet" : $"{Count(owed.Payments, "payment", "payments")} from {Listed(owed.Accounts)}", OwesText.Sum(owed.Paid), "");
         Line("+", "plus", $"{Partner}'s share of them", Ratios(owed), "", OwesText.Sum(owed.Theirs));
         var added = owed.CountOf(OwedMoveKind.Added);
@@ -339,7 +341,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         else if (move.Mark is { } mark)
             Button("Undo", () => Task.FromResult<EventDone?>(Unsettle(mark)));
         else
-            Button("Change…", OwesDialogs.StartAsync);
+            Button("Change…", () => OwesDialogs.StartAsync());
         var words = new StackPanel { Children = { Ui.Text(title), Ui.Text(sub, "MutedCaptionStyle") } };
         var grid = Row([new(84), new(24), new(1, GridUnitType.Star), new(150), new(130)], Ui.Text(move.Date.Year == DateTime.Today.Year ? Ui.ShortDate(move.Date) : EventText.LongDate(move.Date), "CaptionTextBlockStyle"),
             new FontIcon { Glyph = glyph, FontSize = 14 }, words, figures, buttons);
@@ -384,6 +386,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             case "add": _ = OwesDialogs.PaidAsync(); break;
             case "edit": _ = OwesDialogs.PaidAsync(Data.PartnerPayments[0]); break;
             case "start": _ = OwesDialogs.StartAsync(); break;
+            case "owed": _ = OwesDialogs.StartAsync(370); break;
             case "settle": _ = OwesDialogs.SettleAsync(); break;
             case "settled": Tell(OwesDialogs.Settle(Data.Rows[0].Tx.Date, Owed.For(Data, until: Data.Rows[0].Tx.Date)!.Total, false)); break;
             case "delete": Tell(OwesDialogs.Delete(Data.PartnerPayments[0])); break;
