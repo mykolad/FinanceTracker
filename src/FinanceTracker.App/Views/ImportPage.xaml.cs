@@ -360,8 +360,9 @@ public sealed partial class ImportPage : Page
         var importer = new StatementImporter(AppServices.Workspace);
         foreach (var path in paths)
         {
-            // Dropped again, perhaps after a fix: the new reading replaces the old card.
-            AppServices.ImportSession.RemoveAll(f => f.Path == path && f.StoredRowIds.Count == 0);
+            // Dropped again, perhaps after a fix: the new reading replaces the old card. Not one that changed something, even if only
+            // rows of another file: without it they can't be taken out any more.
+            AppServices.ImportSession.RemoveAll(f => f.Path == path && f.Undo is null);
             AppServices.ImportSession.Add(importer.Import(path, account));
         }
         ShowNewestMonth();
@@ -388,8 +389,20 @@ public sealed partial class ImportPage : Page
             Add([path], account);
     }
 
-    private void OnClear(object sender, RoutedEventArgs e)
+    // A file's payments are in as soon as it is added, and once the list is empty nothing here can take them out.
+    private async void OnClear(object sender, RoutedEventArgs e)
     {
+        if (_ids.Count > 0)
+        {
+            var payments = _ids.Count == 1 ? "1 new payment" : $"{_ids.Count:N0} new payments";
+            var dialog = Ui.Dialog($"Keep the {payments}?", Ui.Text($"{(_ids.Count == 1 ? "It is" : "They are")} in the app already. Clearing the list doesn't take {(_ids.Count == 1 ? "it" : "them")} out."), "Keep and clear list");
+            dialog.SecondaryButtonText = "Take out and clear list";
+            var answer = await Ui.ShowAsync(dialog);
+            if (answer == ContentDialogResult.None)
+                return;
+            if (answer == ContentDialogResult.Secondary)
+                new StatementImporter(AppServices.Workspace).UndoImports(AppServices.ImportSession);
+        }
         AppServices.ImportSession.Clear();
         Refresh();
     }
@@ -492,6 +505,8 @@ public sealed partial class ImportPage : Page
             FilesView.ChangeView(null, 10000, null, true);
         else if (step == "format")
             _ = FormatDialog.ShowAsync(AppServices.ImportSession.First(f => f.Status == ImportStatus.Unrecognised).Path);
+        else if (step == "clear")
+            OnClear(this, new RoutedEventArgs());
         else if (step == "open")
             OnOpenReview(this, new RoutedEventArgs());
         return Task.CompletedTask;
