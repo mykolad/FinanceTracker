@@ -100,7 +100,7 @@
                     <FontIcon Glyph="&#xEA80;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                         <TextBlock Text="AI suggestions" />
-                        <TextBlock Text="For rows your rules and past choices don't cover. You confirm each one. With AI off, rules and past choices still work." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="For rows your rules and past choices don't cover. You confirm each one. The model also reads the questions you ask on Search. With AI off, rules and past choices still work." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <ToggleSwitch x:Name="ModelSwitch" Grid.Column="2" VerticalAlignment="Center" OnContent="On" OffContent="Off" Toggled="OnModelToggled" AutomationProperties.Name="AI suggestions" />
                 </Grid>

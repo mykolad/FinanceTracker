@@ -426,6 +426,27 @@ internal sealed class ModelService : ITransactionClassifier
         }
     }
 
+    /// <summary>What the chosen model makes of a question about the user's numbers. It sees the names of categories and events, and no payments.</summary>
+    public async Task<string?> ReadQuestionAsync(string question, CategoryTree tree, IReadOnlyList<LedgerEvent> events, CancellationToken cancellation)
+    {
+        await _gate.WaitAsync(cancellation);
+        try
+        {
+            var chat = await LoadNowAsync(cancellation);
+            var messages = new[]
+            {
+                new ChatMessage { Role = "system", Content = QuestionPrompt.System(tree, events) },
+                new ChatMessage { Role = "user", Content = QuestionPrompt.User(question) },
+            };
+            var answer = await Task.Run(() => chat.CompleteChatAsync(messages, cancellation), cancellation);
+            return answer.Choices?.FirstOrDefault()?.Message.Content;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task<Suggestion?> AskAsync(OpenAIChatClient chat, Transaction tx, CategoryTree tree, IReadOnlyList<LedgerRow> examples, CancellationToken cancellation)
     {
         if (_prompt?.Tree != tree)
