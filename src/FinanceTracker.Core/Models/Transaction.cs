@@ -44,7 +44,10 @@ public sealed class Transaction
     public decimal? BalanceAfter { get => _balanceAfter; init => _balanceAfter = value; }
     private decimal? _balanceAfter;
 
-    /// <summary>From an account that didn't add up and was imported anyway, so the balance can be wrong.</summary>
+    /// <summary>
+    /// From an account that didn't add up and was imported anyway, so the balance can be wrong. Or from a credit card's month of which
+    /// a payment couldn't be read.
+    /// </summary>
     public bool IsDoubtful { get => _isDoubtful; init => _isDoubtful = value; }
     private bool _isDoubtful;
 
@@ -64,6 +67,12 @@ public sealed class Transaction
 
     /// <summary>From a credit card's own statement.</summary>
     public bool IsCard => Bank == Parsing.SebCsvParser.Name && Parsing.SebCsvParser.IsCard(Account);
+
+    /// <summary>
+    /// What a card's statement says as it is, while it is being imported: the id is made of that (<see cref="Parsing.SebCsvParser.Before"/>).
+    /// Not stored.
+    /// </summary>
+    internal (string Name, string Text, bool IsDebit)? AsOnCard { get; init; }
 
     // Filled in by the Categorizer.
     public string Category { get; set; } = "";

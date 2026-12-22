@@ -28,6 +28,8 @@ public static partial class CreditCards
             .ToDictionary(g => g.Key, g => g.GroupBy(t => t.Account).Select(a => (Account: a.Key, Total: -a.Sum(t => t.Amount))).ToList());
         if (months.Count == 0)
             return [];
+        // A payment that couldn't be read is in none of the totals.
+        var withGaps = transactions.Where(t => t is { IsCard: true, IsDoubtful: true }).Select(t => (YearMonth.Of(t.Date), t.Currency)).ToHashSet();
         var found = new List<CardRepayment>();
         foreach (var group in transactions.Where(IsRepayment).GroupBy(t => (Month: YearMonth.Of(t.Date).Add(-1), t.Currency)))
         {
@@ -35,7 +37,7 @@ public static partial class CreditCards
                 continue;
             var payments = group.ToList();
             // Cards under one agreement are paid together, those under two each on their own.
-            var agreements = payments.GroupBy(p => Agreement().Match(p.Description).Value).ToList();
+            var agreements = payments.GroupBy(p => Agreement().Match(p.Description).Value, StringComparer.OrdinalIgnoreCase).ToList();
             var all = agreements.Where(a => a.Sum(p => -p.Amount) == cards.Sum(c => c.Total)).ToList();
             var some = Sums(cards.Select(c => c.Total));
             bool CanBeSome(IEnumerable<Transaction> others) => some is null || Sums(others.Select(p => -p.Amount)) is not { } sums || sums.Keys.Any(some.ContainsKey);
@@ -47,6 +49,7 @@ public static partial class CreditCards
                     && !rest.Keys.Any(s => others.ContainsKey(s - p.Amount) || (a.Contains(p) && others.ContainsKey(s + p.Amount))));
             var proven = (all.Count switch
             {
+                _ when withGaps.Contains(group.Key) => [],
                 0 => payments.Where(IsOneCard),
                 // Another agreement's repayments that are what some of the cards add up to can mean that these aren't among those of the first.
                 1 when agreements.Where(a => a != all[0]).All(a => !CanBeSome(a)) => all[0],

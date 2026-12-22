@@ -88,7 +88,7 @@ foreach (var file in files.OrderBy(f => f))
     var parsed = read.Select((t, i) => t.WithId(ids[i])).ToList();
     // A copy from an account that adds up can have the balance that the first one was left without, or that is right where
     // the first one's can be wrong. It is what tells the row from an equal payment in the next file.
-    foreach (var copy in parsed.Where(t => t is { BalanceAfter: not null, IsDoubtful: false } && known.GetValueOrDefault(t.Id) is { BalanceAfter: null } or { IsDoubtful: true }))
+    foreach (var copy in parsed.Where(t => !t.IsDoubtful && known.GetValueOrDefault(t.Id) is { } k && (k.IsDoubtful || (k.BalanceAfter is null && t.BalanceAfter is not null))))
     {
         var first = known[copy.Id];
         transactions[transactions.IndexOf(first)] = known[copy.Id] = first.IsDoubtful ? copy : first.WithBalance(copy.BalanceAfter!.Value);

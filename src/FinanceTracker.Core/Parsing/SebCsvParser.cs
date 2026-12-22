@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using FinanceTracker.Ledger;
 using FinanceTracker.Models;
 
 namespace FinanceTracker.Parsing;
@@ -60,8 +61,18 @@ public sealed partial class SebCsvParser : IStatementParser
         var iCurrency = Col("Currency");
         var sourceFile = Path.GetFileName(path);
 
+        // The months of cards of which a payment couldn't be read, or null when not even its date could. Their statement has no balances
+        // that would show it.
+        var gaps = new List<YearMonth?>();
+
         foreach (var row in records.Skip(1))
         {
+            void Skip(RowProblem problem, YearMonth? month)
+            {
+                problems.Add(problem);
+                if (row.At(iAccount) is var account && (account == "" || IsCardNumber(account)))
+                    gaps.Add(month);
+            }
             var rawDate = row.At(iDate);
             var rawAmount = row.At(iAmount);
 
@@ -72,13 +83,13 @@ public sealed partial class SebCsvParser : IStatementParser
             if (!DateOnly.TryParseExact(rawDate, "dd.MM.yyyy", CultureInfo.InvariantCulture,
                     DateTimeStyles.None, out var date))
             {
-                problems.Add(RowProblem.BadDate(row.Line, rawDate, row.Raw, "day.month.year"));
+                Skip(RowProblem.BadDate(row.Line, rawDate, row.Raw, "day.month.year"), null);
                 continue;
             }
 
             if (!decimal.TryParse(rawAmount, NumberStyles.Number, SebNumbers, out var amount))
             {
-                problems.Add(new RowProblem(row.Line, "amount", rawAmount, row.Raw, "Expected a number like 1 234,56."));
+                Skip(new RowProblem(row.Line, "amount", rawAmount, row.Raw, "Expected a number like 1 234,56."), YearMonth.Of(date));
                 continue;
             }
 
@@ -86,7 +97,7 @@ public sealed partial class SebCsvParser : IStatementParser
             var dc = row.At(iDc).ToUpperInvariant();
             if (dc is not ("D" or "C"))
             {
-                problems.Add(new RowProblem(row.Line, "debit/credit mark", row.At(iDc), row.Raw, "Expected D or C."));
+                Skip(new RowProblem(row.Line, "debit/credit mark", row.At(iDc), row.Raw, "Expected D or C."), YearMonth.Of(date));
                 continue;
             }
             // Money back on a card is a debit with a minus. On an account the mark alone says which way it went.
@@ -112,8 +123,11 @@ public sealed partial class SebCsvParser : IStatementParser
                 SourceFile = sourceFile,
                 SourceLine = row.Line,
                 RawLine = row.Raw,
+                AsOnCard = isCard ? (row.At(iName), string.IsNullOrWhiteSpace(description) ? row.At(iName) : description, dc == "D") : null,
             });
         }
+        if (gaps.Count > 0)
+            transactions = transactions.Select(t => t.IsCard && gaps.Any(g => g is null || g == YearMonth.Of(t.Date)) ? t.AsDoubtful() : t).ToList();
 
         // SEB exports carry no balances, so there is nothing to check the rows against.
         return new StatementParseResult(transactions, problems, []);
@@ -146,6 +160,8 @@ public sealed partial class SebCsvParser : IStatementParser
     internal static Transaction Before(Transaction card)
     {
         var account = LabelBefore(card.Account);
+        if (card.AsOnCard is { } read)
+            return card.With(account, read.Name, read.Text, read.IsDebit ? -Math.Abs(card.Amount) : Math.Abs(card.Amount));
         if (CardLine(card) is not { } fields)
         {
             // The columns are in another order. What is needed is told by what it says.

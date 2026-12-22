@@ -205,6 +205,61 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void The_mark_is_told_by_its_column_also_when_another_one_has_a_letter()
+    {
+        var lines = File.ReadLines(Fixture("seb-card-sample.csv")).Where(l => l != "").Select(l => l.Replace("\"\";\"\";\"d\"", "\"\";\"C\";\"d\"")).ToList();
+        Assert.Contains(lines, l => l.Contains("\"C\";\"d\""));
+        var ids = Read(lines, r => TransactionId.ForFile(r.Transactions));
+        Assert.Equal(ids, Read(lines.Select(l => l[(l.IndexOf(';') + 1)..] + ";" + l[..l.IndexOf(';')]), r => TransactionId.ForFile(r.Transactions)));
+    }
+
+    private static T Read<T>(IEnumerable<string> lines, Func<StatementParseResult, T> use)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, lines);
+            return use(new SebCsvParser().Read(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void A_payment_that_could_not_be_read_leaves_the_repayment_open()
+    {
+        var lines = File.ReadLines(Fixture("seb-card-sample.csv")).Where(l => l != "").ToList();
+        // What the rows that are left add up to.
+        var broken = lines.Select((l, i) => i == 3 ? l.Replace("50,00;", "?;") : l).ToList();
+        bool IsProven(IEnumerable<string> file, decimal amount) => Read(file, r => Assert.Single(CreditCards.Repayments([.. r.Transactions, Repayment(amount)])).IsProven);
+        Assert.True(IsProven(lines, 122m));
+        Assert.False(IsProven(broken, 72m));
+        Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "?") : l), 72m));
+        // Only its own month.
+        Assert.True(IsProven(broken.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "12.02.2026") : l), 72m));
+
+        // A file that has it all puts that right.
+        var path = Path.Combine(Directory.CreateTempSubdirectory("card").FullName, "card.csv");
+        try
+        {
+            var importer = new StatementImporter(_workspace);
+            File.WriteAllLines(path, broken);
+            importer.Import(path);
+            Assert.All(_workspace.Rows, r => Assert.True(r.Tx.IsDoubtful));
+            File.WriteAllLines(path, lines);
+            importer.Import(path);
+            Assert.Equal(6, _workspace.Rows.Count);
+            Assert.All(_workspace.Rows, r => Assert.False(r.Tx.IsDoubtful));
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(path)!, recursive: true);
+        }
+    }
+
+    [Fact]
     public void On_an_account_the_mark_alone_says_which_way_it_went()
     {
         var path = Path.GetTempFileName();
@@ -323,7 +378,9 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal([true, false], Proven(Repayment(220m), Repayment(55m, agreement: "0001")));
         Assert.Equal([false, false], Proven(Repayment(30m), Repayment(100m, agreement: "0001")));
         Assert.Equal([true, true, true], Proven(Repayment(30m), Repayment(70m, agreement: "0001"), Repayment(120m, agreement: "0002")));
-        // The first can be a part of the second card's.
+        // The first can be a part of the second card's, however the bank writes the agreement.
+        Assert.Equal([false, false], CreditCards.Repayments([Paid(30m, "000001"), Paid(120m, "000002"), Repayment(30m),
+            Tx(-90m, "KREDIITKAARDI LEPING 0000/PÕHIOSA/L0000", account: "SEB …0001", date: new DateOnly(2026, 2, 5))]).Select(r => r.IsProven));
         Assert.Equal([false, false], CreditCards.Repayments([Paid(30m, "000001"), Paid(120m, "000002"), Repayment(30m), Repayment(90m)]).Select(r => r.IsProven));
         // Two agreements are never added up, so they can't be for the first card together.
         Assert.Equal([true, false, false], Proven(Repayment(30m), Repayment(10m, agreement: "0001"), Repayment(20m, agreement: "0002")));
