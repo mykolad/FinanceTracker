@@ -5,11 +5,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:FinanceTracker.App.Controls">
     <ScrollViewer>
-        <Grid>
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="*" MaxWidth="1048" />
-        </Grid.ColumnDefinitions>
-        <StackPanel Padding="24,20">
+        <!-- In the middle of a wide window: wider cards would have their buttons far from the text. -->
+        <StackPanel Padding="24,20" MaxWidth="1048">
             <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}" />
 
             <StackPanel x:Name="LicensePanel">
@@ -183,7 +180,7 @@
                         <TextBlock Text="Your name on bank statements" />
                         <TextBlock x:Name="OwnNameText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <TextBox x:Name="OwnNameBox" Grid.Column="2" Width="240" VerticalAlignment="Center" LostFocus="OnOwnNameChanged" AutomationProperties.Name="Your name on bank statements" />
+                    <TextBox x:Name="OwnNameBox" AcceptsReturn="True" MaxHeight="140" PlaceholderText="First and last name" Grid.Column="2" Width="240" VerticalAlignment="Center" LostFocus="OnOwnNameChanged" AutomationProperties.Name="Your name on bank statements" />
                 </Grid>
             </Border>
             <Border Style="{StaticResource SettingCardStyle}">
@@ -345,6 +342,5 @@
                 </Grid>
             </Border>
         </StackPanel>
-        </Grid>
     </ScrollViewer>
 </Page>

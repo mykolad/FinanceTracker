@@ -18,7 +18,7 @@ public sealed record LedgerInput(
     public Sharing Sharing { get; init; } = Sharing.None;
 
     /// <summary>The user's name as the bank writes it, or null.</summary>
-    public string? OwnName { get; init; }
+    public IReadOnlyList<string> OwnNames { get; init; } = [];
 }
 
 /// <summary>
@@ -347,14 +347,14 @@ public static class LedgerBuilder
     // What the user has approved stays as it was: MarkReviewed writes down what the name said.
     private static void FileOwnName(List<LedgerRow> rows, LedgerInput input)
     {
-        var name = new OwnName(input.OwnName);
-        if (!name.IsUsable || !HasOwnAccounts(input.Tree))
+        var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
+        if (names.Count == 0 || !HasOwnAccounts(input.Tree))
             return;
         for (var i = 0; i < rows.Count; i++)
         {
             if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsReviewed: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
                 && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
-                && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && name.IsOtherSide(row.Tx))
+                && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && names.Any(n => n.IsOtherSide(row.Tx)))
                 rows[i] = AsTransfer(row, "The statement has your own name on the other side.", input, isFromOwnName: true);
         }
     }

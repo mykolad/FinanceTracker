@@ -153,8 +153,8 @@
                     <StackPanel x:Name="Step2" Padding="32,22,32,26" MinHeight="400" Spacing="14">
                         <TextBlock Text="Your name on bank statements" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <StackPanel Spacing="6">
-                            <TextBox x:Name="OwnNameBox" Width="320" HorizontalAlignment="Left" PlaceholderText="First and last name" AutomationProperties.Name="Your name on bank statements" />
-                            <TextBlock Text="Optional. Money you move between your own accounts then isn't counted as spending or income. The name stays with your data." Style="{StaticResource MutedCaptionStyle}" />
+                            <TextBox x:Name="OwnNameBox" AcceptsReturn="True" MaxHeight="120" Width="320" HorizontalAlignment="Left" PlaceholderText="First and last name" AutomationProperties.Name="Your name on bank statements" />
+                            <TextBlock TextWrapping="Wrap" Text="Optional. Money you move between your own accounts then isn't counted as spending or income. If a bank writes your name differently, put each one on its own line. Names stay with your data." Style="{StaticResource MutedCaptionStyle}" />
                         </StackPanel>
                         <TextBlock Text="Do you share some costs with a partner or family?" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,8,0,0" />
                         <Grid ColumnSpacing="10">
