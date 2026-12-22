@@ -18,6 +18,8 @@ public static class Program
             return CrashWatcher.Run(int.Parse(id, System.Globalization.CultureInfo.InvariantCulture));
 
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        if (args is [ModelProcess.Argument, var requests, var replies])
+            return ModelProcess.Run(requests, replies);
 
         var instance = AppInstance.FindOrRegisterForKey(InstanceKey());
         if (!instance.IsCurrent)

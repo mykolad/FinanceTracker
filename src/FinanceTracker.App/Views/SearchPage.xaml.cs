@@ -280,7 +280,12 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         return search.AmountFrom > search.AmountTo ? "The first amount is larger than the second." : search.From > search.To ? "The first date is after the last." : null;
     }
 
-    private void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => Soon();
+    private void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        // The box says so a moment after the typing, when the page can have been left already.
+        if (IsLoaded)
+            Soon();
+    }
 
     private void Soon()
     {
