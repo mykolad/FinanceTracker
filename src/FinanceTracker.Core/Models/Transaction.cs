@@ -15,7 +15,8 @@ public sealed class Transaction
     public DateTime? BookedAt { get; init; }
 
     public required string Bank { get; init; }
-    public required string Account { get; init; }
+    public required string Account { get => _account; init => _account = value; }
+    private string _account = "";
     /// <summary>
     /// The account's number, and the one on the other side, where the statement gives them. "" otherwise. Where the account
     /// has no IBAN, its own one is the bank's name and the number there, which no other side is ever given as.
@@ -25,9 +26,12 @@ public sealed class Transaction
     public string CounterpartyIban { get => _counterpartyIban; init => _counterpartyIban = value; }
     private string _counterpartyIban = "";
 
-    public required string Description { get; init; }
-    public string Counterparty { get; init; } = "";
-    public required decimal Amount { get; init; }
+    public required string Description { get => _description; init => _description = value; }
+    private string _description = "";
+    public string Counterparty { get => _counterparty; init => _counterparty = value; }
+    private string _counterparty = "";
+    public required decimal Amount { get => _amount; init => _amount = value; }
+    private decimal _amount;
     public string Currency { get; init; } = "EUR";
 
     /// <summary>What the statement says the amount is in another currency, where it does, and which one: Revolut gives euros next to dollars.</summary>
@@ -63,6 +67,22 @@ public sealed class Transaction
 
     /// <summary>From an XML statement. A bank's XML and CSV can tell the same payment differently.</summary>
     public bool IsXml => RawLine.StartsWith('<');
+
+    /// <summary>From a credit card's own statement.</summary>
+    public bool IsCard => Bank == Parsing.SebCsvParser.Name && Parsing.SebCsvParser.IsCard(Account);
+
+    /// <summary>
+    /// What a card's statement says as it is, while it is being imported: the id is made of that (<see cref="Parsing.SebCsvParser.Before"/>).
+    /// Not stored.
+    /// </summary>
+    internal (string Name, string Text, bool IsDebit)? AsOnCard { get; init; }
+
+    /// <summary>
+    /// The payments that couldn't be read in the credit card statements this row was in, one a line (<see cref="Matching.CardGaps"/>).
+    /// A card's statement has no balances that would show that something is missing.
+    /// </summary>
+    public string Unread { get => _unread; init => _unread = value; }
+    private string _unread = "";
 
     // Filled in by the Categorizer.
     public string Category { get; set; } = "";
@@ -121,10 +141,25 @@ public sealed class Transaction
         return copy;
     }
 
+    internal Transaction With(string account, string counterparty, string description, decimal amount)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        (copy._account, copy._counterparty, copy._description, copy._amount, copy._matchText) = (account, counterparty, description, amount, null);
+        return copy;
+    }
+
     public Transaction WithIbans(string account, string counterparty)
     {
         var copy = (Transaction)MemberwiseClone();
         (copy._accountIban, copy._counterpartyIban) = (account, counterparty);
+        return copy;
+    }
+
+    /// <summary>With these too, next to those it has.</summary>
+    public Transaction WithUnread(string unread)
+    {
+        var copy = (Transaction)MemberwiseClone();
+        copy._unread = string.Join('\n', $"{_unread}\n{unread}".Split('\n', StringSplitOptions.RemoveEmptyEntries).Distinct().Order(StringComparer.Ordinal));
         return copy;
     }
 

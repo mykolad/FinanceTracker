@@ -94,7 +94,7 @@
       "subcategory": "Between own accounts"
     },
     {
-      "$comment": "Deliberately left Uncategorized so you can assign it by hand: the card's own spending is not in these exports, so the repayment should not silently vanish into a Transfer. This rule must stay ABOVE the loan rules further down - SEB card repayment descriptions contain '/põhiosa/', so deleting this rule would file card repayments as Financial / Loan principal rather than leaving them for review.",
+      "$comment": "Deliberately left Uncategorized so you can assign it by hand: without the card's own statement its spending is not in these exports, so the repayment should not silently vanish into a Transfer. When the card's statement is imported too and adds up to the repayment, that beats this rule and the repayment becomes a Transfer. This rule must stay ABOVE the loan rules further down - SEB card repayment descriptions contain '/põhiosa/', so deleting this rule would file card repayments as Financial / Loan principal rather than leaving them for review.",
       "name": "Credit card repayment (assign manually)",
       "any": [ "Krediitkaardi leping" ],
       "category": "Uncategorized",
@@ -191,7 +191,7 @@
     { "name": "Loan principal", "any": [ "/põhiosa/" ], "category": "Financial", "subcategory": "Loan principal" },
     {
       "name": "Bank fees",
-      "any": [ "Esmaklassiline pakett", "kuutasu", "Service fee" ],
+      "any": [ "Esmaklassiline pakett", "kuutasu", "Service fee", "Kaardi.." ],
       "category": "Financial",
       "subcategory": "Bank fees"
     },

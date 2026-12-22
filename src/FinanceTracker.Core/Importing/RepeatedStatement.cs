@@ -39,9 +39,11 @@ public sealed record RepeatedStatement(string Account, int Rows)
         return null;
     }
 
-    // Two accounts can get the same amounts on the same days, but not under one number.
+    // Two accounts can get the same amounts on the same days, but not under one number. A card's name here has the end of its number.
     private static bool AreOtherAccounts(IEnumerable<Transaction> a, IEnumerable<Transaction> b)
     {
+        if (a.First() is { IsCard: true } card && b.First() is { IsCard: true } other && card.Account != other.Account)
+            return true;
         var numbers = new[] { a, b }.Select(rows => rows.Select(t => t.AccountIban).Where(n => n != "").ToHashSet()).ToList();
         return numbers.All(n => n.Count > 0) && !numbers[0].Overlaps(numbers[1]);
     }

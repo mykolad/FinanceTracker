@@ -55,6 +55,8 @@ public sealed class MonthSummary
 
     public required decimal PocketTransfers { get; init; }
     public required IReadOnlyList<LedgerRow> OneSidedTransfers { get; init; }
+    /// <summary>Repayments of a credit card filed as spending although the card's own payments count too.</summary>
+    public required IReadOnlyList<LedgerRow> CardCountedTwice { get; init; }
     /// <summary>In another currency and without a rate to convert them at, so in no total.</summary>
     public required IReadOnlyList<LedgerRow> OtherCurrency { get; init; }
 
@@ -100,6 +102,7 @@ public sealed class MonthSummary
             SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending && (tag is null || p.Tag == tag)).ToList()),
             PocketTransfers = parts.Where(p => p.CategoryId == CategoryTree.PocketTransfer).Sum(p => p.Amount),
             OneSidedTransfers = rows.Where(r => r.IsOneSided).ToList(),
+            CardCountedTwice = counted.Where(r => leaveOutEvents ? r.CountsCardTwiceWithoutEvents : r.CountsCardTwice).ToList(),
             OtherCurrency = rows.Where(r => r.Currency != currency && r.IsInTotals).ToList(),
             // Only those in the totals as they are shown. Income and investing have no tag.
             Converted = rows.Where(r => r.Parts.Any(p => p.Converted is not null && p.CategoryId is not null && !(leaveOutEvents && p.EventId is not null)

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using FinanceTracker.Matching;
 using FinanceTracker.Models;
 using FinanceTracker.Parsing;
 using FinanceTracker.Storage;
@@ -12,7 +13,14 @@ public sealed record AcceptedDifference(string Account, string Currency, decimal
 
 /// <summary>One imported file, kept for the Summary's sanity checks.</summary>
 public sealed record ImportRecord(string Id, string FileName, string Bank, string ImportedAt, string From, string To,
-    int Rows, int NewRows, int SkippedRows, List<AcceptedDifference> Differences);
+    int Rows, int NewRows, int SkippedRows, List<AcceptedDifference> Differences)
+{
+    /// <summary>
+    /// The card payments that couldn't be read in it (<see cref="CardGaps"/>). Also here, and not only with its rows: two PCs can each
+    /// have imported another file with the same rows, and of a row only what one of them wrote is kept.
+    /// </summary>
+    public List<string>? Unread { get; init; }
+}
 
 public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, NeedsAccount, Unrecognised, Unreadable, Repeated }
 
@@ -29,6 +37,9 @@ public sealed class ImportedFile
     public IReadOnlyList<Transaction> Rows { get; internal set; } = [];
     public int DuplicateRows { get; internal set; }
     public IReadOnlyList<string> NewRowIds { get; internal set; } = [];
+
+    /// <summary>The app keeps in mind that card payments in it couldn't be read, also when it brought in nothing new.</summary>
+    public bool HasCardGaps { get; internal set; }
 
     /// <summary>The rows this file brought in, also those another statement had already.</summary>
     public IReadOnlyList<string> StoredRowIds { get; internal set; } = [];
@@ -126,7 +137,7 @@ public sealed class StatementImporter(Workspace workspace)
             var file = left[^1];
             left.RemoveAt(left.Count - 1);
             workspace.Undo(file.Undo!, earlier: left.Select(f => f.Undo!).ToList());
-            (file.Undo, file.WasForced, file.NewRowIds, file.StoredRowIds) = (null, false, [], []);
+            (file.Undo, file.WasForced, file.NewRowIds, file.StoredRowIds, file.HasCardGaps) = (null, false, [], [], false);
         }
     }
 
@@ -217,22 +228,30 @@ public sealed class StatementImporter(Workspace workspace)
         file.NewRowIds = workspace.Added(fresh).Intersect(file.StoredRowIds).ToList();
         // Nothing to warn about: a statement of the whole year is imported again every month.
         file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count;
-        if (file.Rows.Count == 0)
+        var unread = CardGaps.WithMonths(file.Rows, file.Result.Unread);
+        if (file.Rows.Count == 0 && unread.Count == 0)
             return;
+        file.HasCardGaps = unread.Count > 0;
         var record = new ImportRecord(
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
-            file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
+            file.Rows.Count == 0 ? unread[0][..7] + "-01" : file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Count == 0 ? unread[^1][..7] + "-01" : file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
-            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList());
+            file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList())
+        {
+            Unread = unread.Count > 0 ? unread : null,
+        };
         // The balance is what tells a row from others. When this file's own balances add up, one worked out since
         // the row first came in is added to it, and one that was wrong is replaced.
         var completed = file.Rows.Where(r => r is { BalanceAfter: not null, IsDoubtful: false } && workspace.Transaction(r.Id) is { } known
             && (known.BalanceAfter != r.BalanceAfter || known.IsDoubtful));
-        // So are account numbers, for rows from before the app kept them.
+        // So are account numbers, for rows from before the app kept them, and what couldn't be read in this file of a card.
         var completedIds = (completed = completed.ToList()).Select(r => r.Id).ToHashSet();
         var numbered = file.Rows.Where(r => !completedIds.Contains(r.Id)).Select(r => (Row: r, Known: workspace.Transaction(r.Id)))
-            .Where(r => r.Known is { AccountIban: "", CounterpartyIban: "" } && (r.Row.AccountIban != "" || r.Row.CounterpartyIban != "")).Select(r => r.Known!.WithIbans(r.Row.AccountIban, r.Row.CounterpartyIban));
+            .Select(r => (r.Row, r.Known, HasNumbers: r.Known is { AccountIban: "", CounterpartyIban: "" } && (r.Row.AccountIban != "" || r.Row.CounterpartyIban != ""),
+                HasUnread: r.Known is not null && r.Known.WithUnread(r.Row.Unread).Unread != r.Known.Unread))
+            .Where(r => r.HasNumbers || r.HasUnread)
+            .Select(r => (r.HasNumbers ? r.Known!.WithIbans(r.Row.AccountIban, r.Row.CounterpartyIban) : r.Known!).WithUnread(r.Row.Unread));
         file.ImportNumber = Interlocked.Increment(ref _imports);
         file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
     }

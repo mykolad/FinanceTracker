@@ -199,13 +199,28 @@ public sealed class LedgerRow
     /// <summary>"T004", when both sides of the transfer are known.</summary>
     public string? PairId { get; internal set; }
     public LedgerRow? OtherSide { get; internal set; }
-    public bool IsOneSided => IsTransfer && OtherSide is null;
+    public bool IsOneSided => IsTransfer && OtherSide is null && RepaysCard is null;
+
+    /// <summary>The month whose credit card payments this pays for, when they were imported too. They are the other side.</summary>
+    public YearMonth? RepaysCard { get; internal set; }
+
+    /// <summary>The accounts of the cards it pays for, or of all it could be for.</summary>
+    public IReadOnlySet<string> RepaidCards { get; internal set; } = new HashSet<string>();
+
+    /// <summary>It pays for a card whose payments are here, but isn't what they add up to, and the user hasn't said what it is.</summary>
+    public bool IsDoubtfulRepayment { get; internal set; }
+
+    /// <summary>It pays for a card and is spending all the same, and so are payments made with the card that month.</summary>
+    public bool CountsCardTwice { get; internal set; }
+
+    /// <summary>The same when the payments of events are left out.</summary>
+    public bool CountsCardTwiceWithoutEvents { get; internal set; }
 
     /// <summary>Why this looks like a transfer nobody has confirmed, or null.</summary>
     public string? LikelyTransfer { get; internal set; }
 
     public bool NeedsReview =>
-        !IsReviewed && !IsPayingBack && (IsGuess || (IsSplit
+        !IsReviewed && !IsPayingBack && (IsGuess || (IsDoubtfulRepayment && !IsUserCategory) || (IsSplit
             // A line can lose its category later, and would then be in no total.
             ? Parts.Any(p => p.CategoryId is null)
             : !IsUserCategory && (CategoryId is null || IsOneSided)));

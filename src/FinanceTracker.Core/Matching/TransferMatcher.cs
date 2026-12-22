@@ -33,7 +33,9 @@ public sealed class TransferMatcher
     /// <param name="own">The user's accounts by number, for statements that say which account is on the other side.</param>
     public TransferMatcher(int windowDays = 5, OwnAccounts? own = null) => (_windowDays, _own) = (windowDays, own ?? new OwnAccounts([]));
 
-    public MatchResult Match(IReadOnlyList<Transaction> transactions)
+    /// <param name="settled">Transfers known to have no other side in the data, such as a card's repayment.</param>
+    /// <param name="known">Pairs that are settled already, such as a top-up by card.</param>
+    public MatchResult Match(IReadOnlyList<Transaction> transactions, IReadOnlySet<Transaction>? settled = null, IReadOnlyCollection<(Transaction Out, Transaction In)>? known = null)
     {
         // Only internal transfers can pair. This restriction is load-bearing: in
         // the June data a €2,220.00 savings withdrawal would otherwise "match" an
@@ -45,7 +47,7 @@ public sealed class TransferMatcher
         foreach (var leg in legs)
             leg.Transfer = Unmatched;
 
-        var found = Pair(legs);
+        var found = Pair(settled is null ? legs : legs.Where(l => !settled.Contains(l)).ToList(), known);
         for (var i = 0; i < found.Count; i++)
             found[i].Out.Transfer = found[i].In.Transfer = $"T{i + 1:D3}";
 
@@ -57,14 +59,16 @@ public sealed class TransferMatcher
     /// Pairs legs already known to be transfers, without labelling them: each outgoing leg with
     /// the closest-dated incoming leg of the same amount and currency from a different account.
     /// </summary>
-    public List<(Transaction Out, Transaction In)> Pair(IReadOnlyList<Transaction> legs)
+    /// <param name="known">Pairs that are settled already. Neither side is given to another row.</param>
+    public List<(Transaction Out, Transaction In)> Pair(IReadOnlyList<Transaction> legs, IReadOnlyCollection<(Transaction Out, Transaction In)>? known = null)
     {
-        var pairs = new List<(Transaction Out, Transaction In)>();
+        var all = legs.ToHashSet();
+        var pairs = (known ?? []).Where(p => all.Contains(p.Out) && all.Contains(p.In)).ToList();
+        var taken = pairs.SelectMany(p => new[] { p.Out, p.In }).ToHashSet();
         foreach (var group in legs.GroupBy(t => (Amount: Math.Abs(t.Amount), t.Currency)))
         {
             var outgoing = group.Where(t => t.Amount < 0).OrderBy(t => t.Date).ToList();
             var incoming = group.Where(t => t.Amount > 0).OrderBy(t => t.Date).ToList();
-            var taken = new HashSet<Transaction>();
 
             // Those that name each other's account first, so none of them loses its other side to one that only has the same amount.
             foreach (var isNamed in (bool[])[true, false])
@@ -91,7 +95,13 @@ public sealed class TransferMatcher
     /// <summary>Whether two rows could be the two sides of one transfer.</summary>
     public bool IsOtherSide(Transaction a, Transaction b) =>
         a.Amount == -b.Amount && a.Currency == b.Currency && AreTwoAccounts(a, b)
-        && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays && !_own.Contradict(a, b);
+        && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays && !_own.Contradict(a, b)
+        // What was sent to an account by its number doesn't arrive by card.
+        && !IsOfAnotherCard(a, b) && !IsOfAnotherCard(b, a);
+
+    // Nor from a credit card other than the one it names.
+    private static bool IsOfAnotherCard(Transaction arrived, Transaction other) =>
+        CreditCards.IsArrived(arrived) && (other.CounterpartyIban != "" || (other.IsCard && !CreditCards.CanBeTopUp(other, arrived)));
 
     // By name, as Revolut's pockets have the number of the account they are in, or by number, as two names can be the same.
     private static bool AreTwoAccounts(Transaction a, Transaction b) =>

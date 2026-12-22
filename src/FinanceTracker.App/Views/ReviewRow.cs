@@ -230,7 +230,7 @@ public sealed partial class ReviewRow : ObservableObject
     public Visibility HasKindArrow => Ui.Show(Sharing.HasKinds && Row.Parts is [{ SectionId: CategoryTree.Spending or null }]);
     public string KindName => $"Kind of shared for {Description}";
 
-    public Visibility HasSource => Ui.Show(!Row.IsPayingBack && (Row.Source != RowSource.None || Row.Reason != ""));
+    public Visibility HasSource => Ui.Show(!Row.IsPayingBack && (Row.Source != RowSource.None || Reason != ""));
     public string SourceLabel => Row.Source switch
     {
         RowSource.Rule => "Rule",
@@ -258,7 +258,9 @@ public sealed partial class ReviewRow : ObservableObject
             var tag = !Layout.SharesCosts || Row.IsTransfer || Row.IsSplit || Row.Tag is null ? ""
                 : Row.IsUserTag ? $" You tagged it {Row.Tag}."
                 : Row.TagRuleName != "" ? $" Tagged {Row.Tag} by rule '{Row.TagRuleName}'." : "";
-            return Row.Reason.TrimEnd('.') + (Row.Reason == "" ? "" : ".") + tag;
+            var doubt = Row is { IsDoubtfulRepayment: true, RepaysCard: { } month }
+                ? $" It isn't exactly what your credit card's payments of {month.Label} add up to, and those are here too." : "";
+            return (Row.Reason.TrimEnd('.') + (Row.Reason == "" ? "" : ".") + tag + doubt).TrimStart();
         }
     }
 

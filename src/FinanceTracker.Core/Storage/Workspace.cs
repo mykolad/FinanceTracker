@@ -125,7 +125,7 @@ public sealed partial class Workspace : IDisposable
     private LedgerInput BuildInput()
     {
         // What the user left out gets no row at all, so nothing that goes over the rows has to know about it.
-        return new LedgerInput(ByLeftOut[false].ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, LeftOut = LeftOut };
+        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, LeftOut = LeftOut };
     }
 
     /// <summary>What the user left out of everything, newest first.</summary>
@@ -206,7 +206,7 @@ public sealed partial class Workspace : IDisposable
             // Said of one name: another one has to be asked about again.
             IsPayeeSure = GetSetting("payeeIsSure") is { } sure && sure == GetSetting("payee"),
             JointAccounts = _store.Ids(Setting).Where(id => id.StartsWith(Joint, StringComparison.Ordinal) && GetSetting(id) is not null).Select(id => id[Joint.Length..].Split('|', 2))
-                .Where(a => a.Length == 2).Select(a => (a[0], a[1])).ToHashSet(),
+                .Where(a => a.Length == 2).SelectMany(a => CardsCalled(a[0], a[1]) is { Count: > 0 } cards ? cards.Where(c => GetSetting($"{Mine}{a[0]}|{c}") is null).Select(c => (a[0], c)) : [(a[0], a[1])]).ToHashSet(),
         };
     }
 
@@ -216,7 +216,19 @@ public sealed partial class Workspace : IDisposable
     /// <summary>Whether the user said that a row is paying back, or that it isn't.</summary>
     public bool HasSaidPayingBack(string rowId) => Parse<bool?>(Current(new Entry(Assign, rowId, "paysBack"))) is not null;
 
-    private const string Joint = "joint:";
+    // The second is said of a card, as it can be joint by the name it had before, also when another PC tells that only later. It isn't a
+    // value of the first: to an older version of the app any value there means joint.
+    private const string Joint = "joint:", Mine = "mine:";
+
+    /// <summary>
+    /// The cards that a setting for an account is about, when it was made before the app knew cards and called them that. None
+    /// when there is an account of that name: then it is about the account.
+    /// </summary>
+    private List<string> CardsCalled(string bank, string account)
+    {
+        var accounts = bank == SebCsvParser.Name ? _transactions.Values.Where(t => t.Bank == bank).Select(t => t.Account).Distinct().ToList() : [];
+        return accounts.Contains(account) ? [] : accounts.Where(a => SebCsvParser.IsCard(a) && SebCsvParser.LabelBefore(a) == account).ToList();
+    }
 
     private static decimal? Amount(string? text) => decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var amount) ? amount : null;
 
@@ -340,6 +352,16 @@ public sealed partial class Workspace : IDisposable
     {
         var covered = Pairs.Select(p => p.Brief.Id).ToHashSet();
         return _transactions.Values.Where(t => !covered.Contains(t.Id)).Concat(_byHand.Values);
+    }
+
+    // What the imports say is missing goes with one of the card's rows. It counts for all of them.
+    private IEnumerable<Transaction> WithGaps(IEnumerable<Transaction> shown)
+    {
+        var unread = string.Join('\n', _imports.Values.SelectMany(i => i.Unread ?? []));
+        var transactions = shown.ToList();
+        if (unread != "" && transactions.FindIndex(t => t.IsCard) is >= 0 and var at)
+            transactions[at] = transactions[at].WithUnread(unread);
+        return transactions;
     }
 
     // What the user said about either of the two counts for the one shown.
@@ -1028,7 +1050,7 @@ public sealed partial class Workspace : IDisposable
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
         decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw,
-        string? BookedAt = null, bool? Doubtful = null, string? Iban = null, string? OtherIban = null, decimal? BankValue = null, string? BankValueCurrency = null)
+        string? BookedAt = null, bool? Doubtful = null, string? Iban = null, string? OtherIban = null, decimal? BankValue = null, string? BankValueCurrency = null, string? Unread = null)
     {
         /// <summary>What a newer version of the app, on another PC, stored with the row. Kept when this one writes it again.</summary>
         [JsonExtensionData]
@@ -1037,13 +1059,13 @@ public sealed partial class Workspace : IDisposable
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
             t.SourceFile, t.SourceLine, t.RawLine, t.BookedAt?.ToString("s", CultureInfo.InvariantCulture), t.IsDoubtful ? true : null,
-            NullIfEmpty(t.AccountIban), NullIfEmpty(t.CounterpartyIban), t.BankValue?.Amount, t.BankValue?.Currency);
+            NullIfEmpty(t.AccountIban), NullIfEmpty(t.CounterpartyIban), t.BankValue?.Amount, t.BankValue?.Currency, NullIfEmpty(t.Unread));
 
         public Transaction ToTransaction(string id, bool isBrief)
         {
             // Rows stored before the app kept the numbers still have the bank's own line.
             var (iban, other) = Iban is null && OtherIban is null && Bank == SebCsvParser.Name ? SebCsvParser.Ibans(Raw, Account, Reference ?? "") : (Iban ?? "", OtherIban ?? "");
-            return Plain(id, isBrief).WithIbans(iban, other);
+            return SebCsvParser.AsCard(Plain(id, isBrief).WithIbans(iban, other));
         }
 
         private Transaction Plain(string id, bool isBrief) => new()
@@ -1065,6 +1087,7 @@ public sealed partial class Workspace : IDisposable
             IsBrief = isBrief,
             BookedAt = BookedAt is null ? null : DateTime.ParseExact(BookedAt, "s", CultureInfo.InvariantCulture),
             IsDoubtful = Doubtful == true,
+            Unread = Unread ?? "",
             // Rows stored before the app kept it still have the bank's own line.
             BankValue = BankValue is { } value && BankValueCurrency is { } currency ? (value, currency) : Bank == RevolutAccounts.Bank && !isBrief ? RevolutCsvParser.ValueInLine(Raw, Amount, Currency) : null,
         };

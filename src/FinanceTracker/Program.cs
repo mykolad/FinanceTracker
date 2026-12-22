@@ -50,6 +50,7 @@ if (files.Length == 0)
 IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new Camt053Parser()];
 
 var transactions = new List<Transaction>();
+var unread = new List<string>();
 var known = new Dictionary<string, Transaction>();
 foreach (var file in files.OrderBy(f => f))
 {
@@ -81,16 +82,25 @@ foreach (var file in files.OrderBy(f => f))
         continue;
     }
 
+    // Of a card's statement without a row that could be read.
+    unread.AddRange(CardGaps.WithMonths([], result.Unread));
+
     // The same row in two files, as in overlapping exports, counts once.
-    var ids = TransactionId.ForFile(result.Transactions, known.Values);
-    var parsed = result.Transactions.Select((t, i) => t.WithId(ids[i])).ToList();
-    // A copy from an account that adds up can have the balance that the first one was left without. It is what
-    // tells the row from an equal payment in the next file.
     var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
-    foreach (var copy in parsed.Where(t => t.BalanceAfter is not null && !failed.Contains((t.Account, t.Currency)) && known.GetValueOrDefault(t.Id) is { BalanceAfter: null }))
+    var read = result.Transactions.Select(t => failed.Contains((t.Account, t.Currency)) ? t.AsDoubtful() : t).ToList();
+    var ids = TransactionId.ForFile(read, known.Values);
+    var parsed = read.Select((t, i) => t.WithId(ids[i])).ToList();
+    // A copy from an account that adds up can have the balance that the first one was left without, or that is right where
+    // the first one's can be wrong. It is what tells the row from an equal payment in the next file.
+    foreach (var copy in parsed.Where(t => t is { BalanceAfter: not null, IsDoubtful: false } && known.GetValueOrDefault(t.Id) is { BalanceAfter: null } or { IsDoubtful: true }))
     {
         var first = known[copy.Id];
-        transactions[transactions.IndexOf(first)] = known[copy.Id] = first.WithBalance(copy.BalanceAfter!.Value);
+        transactions[transactions.IndexOf(first)] = known[copy.Id] = first.IsDoubtful ? copy : first.WithBalance(copy.BalanceAfter!.Value);
+    }
+    foreach (var copy in parsed.Where(t => t.Unread != "" && known.ContainsKey(t.Id)))
+    {
+        var first = known[copy.Id];
+        transactions[transactions.IndexOf(first)] = known[copy.Id] = first.WithUnread(copy.Unread);
     }
     if (RepeatedStatement.Find(parsed, known.Values) is { } repeats)
     {
@@ -106,6 +116,10 @@ foreach (var file in files.OrderBy(f => f))
     foreach (var check in result.FailedChecks)
         Console.WriteLine($"     !  Balance check failed for {check.Account}: rows add up to {check.RowSum:N2} but the statement says {check.StatedChange:N2}");
 }
+
+// It counts for all of the cards' rows, whichever it goes with.
+if (unread.Count > 0 && transactions.FindIndex(t => t.IsCard) is >= 0 and var aCard)
+    transactions[aCard] = transactions[aCard].WithUnread(string.Join('\n', unread));
 
 // Revolut's two statement layouts have the same rows. Only once every file is in can each be matched
 // to exactly one other.
@@ -152,6 +166,37 @@ var ordered = transactions.OrderBy(t => t.Date).ThenBy(t => t.Bank).ThenBy(t => 
 var outputPath = GetOption("--output") ?? DefaultOutputPath();
 categorizer.Apply(ordered);
 
+// A credit card whose own statement is here too: its payments are the spending, so the repayment that is exactly their total, and
+// what was put on Revolut with it, are transfers. The repayment beats the rules, which are for a card without a statement.
+var repaid = new HashSet<Transaction>();
+var settled = new HashSet<Transaction>();
+var topUps = new List<(Transaction Out, Transaction In)>();
+if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var transferKinds))
+{
+    var repayments = CreditCards.Repayments(ordered);
+    var name = new[] { "Credit card payment", "Between own accounts" }.FirstOrDefault(transferKinds.Contains);
+    foreach (var tx in name is null ? [] : repayments.Where(r => r.IsProven).Select(r => r.Payment))
+    {
+        (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, name!, "Credit card repayment");
+        repaid.Add(tx);
+    }
+    // Also one that isn't proven, when a rule files it as a transfer: an equal amount elsewhere has nothing to do with it.
+    settled.UnionWith(repayments.Select(r => r.Payment));
+    if (transferKinds.Contains("Between own accounts"))
+    {
+        // Coming in, a rule for Apple would take "Apple Pay top-up" for money back from there.
+        bool IsTransfer(Transaction t) => t.Category == Categorizer.TransferCategory;
+        bool CanBeTopUp(Transaction t) => IsTransfer(t) || (t.HasMatchedRule
+            ? t.Amount > 0 && categoriesConfig.SectionOfCategory.GetValueOrDefault(t.Category) == Categorizer.SpendingSection : t.Category == Categorizer.UncategorizedCategory);
+        // Both sides or neither, or one would be left in Income or Spending on its own.
+        topUps.AddRange(CreditCards.TopUps(ordered, CanBeTopUp));
+        foreach (var tx in topUps.SelectMany(p => new[] { p.Out, p.In }).Where(t => !IsTransfer(t)))
+            (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Top-up by card");
+    }
+    foreach (var open in repayments.Where(r => !repaid.Contains(r.Payment)))
+        Console.WriteLine($"  !  The credit card repayment of {open.Payment.Date:yyyy-MM-dd} isn't what the card's payments of {open.Month} add up to. File it by hand, or both may count.");
+}
+
 // A payment to an account whose own statement is here too stayed with the user: the bank names the account. Rules come first.
 var own = new OwnAccounts(ordered);
 if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var kinds) && kinds.Contains("Between own accounts"))
@@ -161,10 +206,11 @@ if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, ou
         if (tx.Category == Categorizer.UncategorizedCategory && !tx.HasMatchedRule)
             (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, "Between own accounts", "Own account");
     }
-    foreach (var tx in ordered.Where(t => own.OtherSide(t) is not null))
+    foreach (var tx in ordered.Where(t => !settled.Contains(t) && own.OtherSide(t) is not null))
         File(tx);
-    // And its other side, in a statement that names no accounts, where only one row can be it.
-    foreach (var (_, other) in OtherSides.Find(ordered.Where(t => t.Category == Categorizer.TransferCategory).ToList(), ordered, own))
+    // And its other side, in a statement that names no accounts, where only one row can be it. A top-up by card has its own.
+    var hasOther = settled.Concat(topUps.SelectMany(p => new[] { p.Out, p.In })).ToHashSet();
+    foreach (var (_, other) in OtherSides.Find(ordered.Where(t => t.Category == Categorizer.TransferCategory && !hasOther.Contains(t)).ToList(), ordered.Where(t => !hasOther.Contains(t)).ToList(), own))
         File(other);
 }
 
@@ -173,7 +219,7 @@ new Tagger(tagsConfig.Rules, tagsConfig.DefaultTag).Apply(ordered);
 
 // Pair the two legs of each internal transfer. Runs last: it only considers rows
 // the Categorizer marked Internal.
-var transfers = new TransferMatcher(own: own).Match(ordered);
+var transfers = new TransferMatcher(own: own).Match(ordered, settled, topUps);
 
 WarnAboutUnknownCategories(ordered, categoriesConfig);
 WarnAboutUnknownTags(ordered, tagsConfig);
