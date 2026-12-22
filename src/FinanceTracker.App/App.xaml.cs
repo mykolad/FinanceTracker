@@ -20,6 +20,15 @@ public partial class App : Application
     /// </summary>
     internal static bool GoOnAfter(Exception error)
     {
+        // What was still under way when the window closed finds its page gone. There is nobody left to tell.
+        if (MainWindow is { IsClosed: true })
+        {
+#if DEBUG
+            if (ClickTest.IsPlanned)
+                ClickTest.NoteLate(error);
+#endif
+            return true;
+        }
         if (!Problems.CanGoOn(error) || MainWindow is not { } window)
             return false;
         window.ShowError();

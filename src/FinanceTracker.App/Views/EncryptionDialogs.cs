@@ -24,6 +24,7 @@ internal static class EncryptionDialogs
         var seal = Sync.Locked is null && !Sync.IsHeld ? Sync.InUse : null;
         var isNew = isChange ? "New passphrase" : "Passphrase";
         var (current, first, second) = (Passphrase("Current passphrase"), Passphrase(isNew), Passphrase(isNew + " again"));
+        var askCurrent = Ui.Labelled("Current passphrase", current);
         var problem = Ui.Text("", "BadTextStyle");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
         var forgotten = Ui.Text(Forgotten, "MutedCaptionStyle");
@@ -36,7 +37,7 @@ internal static class EncryptionDialogs
                 Ui.Text(isChange ? "All files in the folder are written again with a new key. Your other PCs ask for the new passphrase once."
                     : "The files in the sync folder can then only be read with a passphrase. Each of your other PCs asks for it once."),
                 Ui.Text("Update the app on all your PCs first. An older version doesn't know about this and goes on writing files that anybody can read."),
-                Ui.Labelled("Current passphrase", current), Ui.Labelled(isNew, first), Ui.Labelled(isNew + " again", second), problem,
+                askCurrent, Ui.Labelled(isNew, first), Ui.Labelled(isNew + " again", second), problem,
                 forgotten,
                 Ui.Text((isChange ? "Write the new one down." : "Write it down.") + " Nobody can reset it. Without it a new PC can't read the folder, though a PC that has your data keeps it.", "MutedCaptionStyle"),
                 Ui.Text(AppServices.DataFile.IsEncrypted ? "The data on this PC is encrypted too, and has this passphrase from then on." : "It is for the files in the sync folder. The data on this PC is protected by your Windows account, as before. You can encrypt it too, under Settings › Data on this PC.", "MutedCaptionStyle"),
@@ -54,7 +55,7 @@ internal static class EncryptionDialogs
         current.PasswordChanged += (_, _) => Check();
         Check();
         if (seal is null)
-            forgotten.Visibility = ((FrameworkElement)current.Parent).Visibility = Visibility.Collapsed;
+            forgotten.Visibility = askCurrent.Visibility = Visibility.Collapsed;
         else
             Confirm(dialog, p => SyncEncryption.Open(seal, p) is not null, current, problem, "That isn't the current passphrase.", first, second);
         if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
