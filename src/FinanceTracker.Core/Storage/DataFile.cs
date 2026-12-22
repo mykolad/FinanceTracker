@@ -144,12 +144,20 @@ public sealed class DataFile(string folder)
             throw new InvalidOperationException("It needs the passphrase.");
         _store = new StateStore(PathOf(Note?.File ?? Readable), now, _key);
         // Only now that the one that counts did open.
-        var areGone = true;
-        foreach (var file in Directory.GetFiles(folder, Encrypted).Select(Path.GetFileName).OfType<string>().Append(Readable).Where(f => f != (Note?.File ?? Readable)))
-            areGone &= Remove(file);
+        var areGone = RemoveOthers();
         if (areGone || IsEncrypted)
             TryDelete(PathOf(Switching));
         return _store;
+    }
+
+    /// <summary>Removes every database but the one that counts.</summary>
+    /// <returns>Whether none of them is left. While an encrypted one is, only <see cref="Switching"/> says that the readable one counts.</returns>
+    private bool RemoveOthers()
+    {
+        var areGone = true;
+        foreach (var file in Directory.GetFiles(folder, Encrypted).Select(Path.GetFileName).OfType<string>().Append(Readable).Where(f => f != (Note?.File ?? Readable)))
+            areGone &= Remove(file);
+        return areGone;
     }
 
     /// <summary>For somebody who doesn't know the passphrase any more. The locked files are kept, in a folder of their own.</summary>
@@ -212,7 +220,8 @@ public sealed class DataFile(string folder)
         File.Create(PathOf(Switching)).Dispose();
         _store.MoveTo(PathOf(Readable), null, () => File.Delete(PathOf(NoteFile)));
         (Note, _key) = (null, null);
-        if (Remove(note.File))
+        // Also one from before, that couldn't be removed then.
+        if (RemoveOthers())
             TryDelete(PathOf(Switching));
     }
 
