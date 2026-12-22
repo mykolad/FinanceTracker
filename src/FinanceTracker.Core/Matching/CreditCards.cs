@@ -37,7 +37,7 @@ public static partial class CreditCards
                 continue;
             var payments = group.ToList();
             // Cards under one agreement are paid together, those under two each on their own.
-            var agreements = payments.GroupBy(p => Agreement().Match(p.Description).Value, StringComparer.OrdinalIgnoreCase).ToList();
+            var agreements = payments.GroupBy(p => Agreement().Match(p.Description).Groups[1].Value.Trim(), StringComparer.OrdinalIgnoreCase).ToList();
             var all = agreements.Where(a => a.Sum(p => -p.Amount) == cards.Sum(c => c.Total)).ToList();
             var some = Sums(cards.Select(c => c.Total));
             bool CanBeSome(IEnumerable<Transaction> others) => some is null || Sums(others.Select(p => -p.Amount)) is not { } sums || sums.Keys.Any(some.ContainsKey);
@@ -167,7 +167,7 @@ public static partial class CreditCards
     private static partial Regex Principal();
 
     // "Krediitkaardi leping 1234567890/põhiosa/L123456789"
-    [GeneratedRegex(@"Krediitkaardi leping\s*[^/]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"Krediitkaardi leping([^/]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Agreement();
 
     // "Revolut**1234*"

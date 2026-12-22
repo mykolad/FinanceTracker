@@ -72,7 +72,7 @@ public sealed partial class SebCsvParser : IStatementParser
             void Skip(RowProblem problem, YearMonth? month)
             {
                 problems.Add(problem);
-                if (isOfCard && row.At(iAccount) is var account && (account == "" || IsCardNumber(account)))
+                if (isOfCard && row.At(iAccount) is var account && (IsCardNumber(account) || AccountNumber.Iban(account) == ""))
                     gaps.Add((month, row.At(iArchive)));
             }
             var rawDate = row.At(iDate);
@@ -102,9 +102,9 @@ public sealed partial class SebCsvParser : IStatementParser
                 Skip(new RowProblem(row.Line, "debit/credit mark", row.At(iDc), row.Raw, "Expected D or C."), YearMonth.Of(date));
                 continue;
             }
-            if (isOfCard && row.At(iAccount) == "")
+            if (isOfCard && !IsCardNumber(row.At(iAccount)) && AccountNumber.Iban(row.At(iAccount)) == "")
             {
-                Skip(new RowProblem(row.Line, "account", "", row.Raw, "Expected the number of a card."), YearMonth.Of(date));
+                Skip(new RowProblem(row.Line, "account", row.At(iAccount), row.Raw, "Expected the number of a card."), YearMonth.Of(date));
                 continue;
             }
             // Money back on a card is a debit with a minus. On an account the mark alone says which way it went.

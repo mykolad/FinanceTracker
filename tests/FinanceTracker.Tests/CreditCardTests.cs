@@ -279,6 +279,7 @@ public sealed class CreditCardTests : IDisposable
         Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "?") : l), 72m));
         // Nor without the number of a card.
         Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("**** **** **00 0002", "") : l), 72m));
+        Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("**** **** **00 0002", "?") : l), 72m));
         // Without anything that tells which payment it is, also not when it looks like a line of an account's balance.
         Assert.False(IsProven(lines.Select((l, i) => i == 3 ? l.Replace("12.01.2026", "").Replace("\"9000000003\";\"(50", "\"\";\"(50") : l), 72m));
         // Only its own month.
@@ -559,6 +560,24 @@ public sealed class CreditCardTests : IDisposable
         Assert.Single(CreditCards.TopUps([Out(1, 31, 50m), arrived]));
         Assert.Empty(CreditCards.TopUps([Out(1, 31, 50m), Out(2, 20, 7m, "2026-02|1"), arrived]));
         Assert.Single(CreditCards.TopUps([Out(1, 31, 50m), Out(3, 20, 7m, "2026-03|1"), arrived]));
+    }
+
+    [Fact]
+    public void Repayments_of_one_agreement_belong_together_however_it_is_spaced()
+    {
+        Transaction Spent(decimal amount, string card) => Tx(-amount, "PLUMFIELD", account: card, date: new DateOnly(2026, 1, 12));
+        Transaction Paid(decimal amount, string agreement) => Tx(-amount, $"Krediitkaardi leping {agreement}/põhiosa/L0000", account: "SEB …0001", date: new DateOnly(2026, 2, 5));
+        var cards = new[] { Spent(30m, "SEB card …000001"), Spent(120m, "SEB card …000002") };
+        foreach (var second in new[] { "0000", "0000 " })
+            Assert.DoesNotContain(CreditCards.Repayments([.. cards, Paid(30m, "0000"), Paid(90m, second)]), r => r.IsProven);
+    }
+
+    [Fact]
+    public void Another_card_with_the_same_amounts_is_not_the_same_statement()
+    {
+        List<Transaction> Of(string card) => Enumerable.Range(1, 4).Select(d => Tx(-10m * d, "PLUMFIELD", account: card, date: new DateOnly(2026, 1, d)).WithId($"{card}{d}")).ToList();
+        Assert.Null(FinanceTracker.Importing.RepeatedStatement.Find(Of("SEB card …000002"), Of("SEB card …000001")));
+        Assert.NotNull(FinanceTracker.Importing.RepeatedStatement.Find(Of("SEB …0002"), Of("SEB …0001")));
     }
 
     [Fact]

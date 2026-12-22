@@ -412,7 +412,7 @@ public sealed partial class ImportPage : Page
             if (answer == ContentDialogResult.None)
                 return;
             if (answer == ContentDialogResult.Secondary)
-                new StatementImporter(AppServices.Workspace).UndoImports(AppServices.ImportSession);
+                new StatementImporter(AppServices.Workspace).UndoImports(AppServices.ImportSession.Where(f => f.HasCardGaps).ToList());
         }
         AppServices.ImportSession.Clear();
         Refresh();
