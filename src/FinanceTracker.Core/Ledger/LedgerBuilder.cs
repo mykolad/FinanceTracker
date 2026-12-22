@@ -52,10 +52,16 @@ public static class LedgerBuilder
         FileInvestmentAccount(rows, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
         FileOwnName(rows, input);
         PairTransfers(rows, own, topUps);
+        foreach (var row in rows.Where(r => r.IsOneSided))
+            row.IsOtherSideElsewhere = IsWithinRevolut(row.Tx) || input.Sharing.IsLikelyPartner(row.Tx);
         FindLikelyTransfers(rows, input, own);
         FindCardsCountedTwice(rows);
         return rows;
     }
+
+    // Pockets and cash funds are in no statement of a single account.
+    private static bool IsWithinRevolut(Transaction tx) => tx.Bank == "Revolut" && tx.Description.Trim().ToLowerInvariant() is var text
+        && (text.StartsWith("to ", StringComparison.Ordinal) || text.StartsWith("from ", StringComparison.Ordinal) ? text.EndsWith(" flexible cash funds", StringComparison.Ordinal) || text.StartsWith("to pocket", StringComparison.Ordinal) || text.StartsWith("from pocket", StringComparison.Ordinal) : text.StartsWith("pocket withdrawal", StringComparison.Ordinal));
 
     // Above every rule and choice of a category: the user said it of this very row, or of everything from this name.
     private static void MarkPayingBack(List<LedgerRow> rows, LedgerInput input)

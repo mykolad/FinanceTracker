@@ -170,7 +170,7 @@ public sealed partial class SharingSettings : UserControl
 
     private Border Between()
     {
-        var start = new Button { VerticalAlignment = VerticalAlignment.Top, Content = Data.Sharing.Start is null ? "Start counting…" : "Change starting point…" };
+        var start = new Button { VerticalAlignment = VerticalAlignment.Top, Content = Data.Sharing.Start is null ? "Start counting…" : "Starting balance and date…" };
         start.Click += async (_, _) => Say(await OwesDialogs.StartAsync());
         var title = Ui.Text("");
         var since = Ui.Text("", "MutedCaptionStyle");
@@ -390,8 +390,9 @@ public sealed partial class SharingSettings : UserControl
         var kind = Data.Sharing.Kinds.Count > 0 ? Data.Sharing.Usual! : null;
         switch (words[0])
         {
-            case "start": Data.StartSharing("Anna", new Ratio(1, 3)); break;
+            case "start": Data.StartSharing("Anna", new Ratio(1, 3), words.Length > 1 ? new OweStart(DateOnly.Parse(words[1], System.Globalization.CultureInfo.InvariantCulture), 0) : null); break;
             case "ratio": Say(SharingDialogs.Changed(kind!, DateOnly.Parse(words[1], System.Globalization.CultureInfo.InvariantCulture), FinanceTracker.Ledger.Ratio.TryParse(words[2], out var mine) ? mine : default)); break;
+            case "begin": _ = SharingDialogs.StartAsync(); break;
             case "kind": Data.AddKind(words[1], FinanceTracker.Ledger.Ratio.Half); break;
             case "history": _open.Add(kind!.Id); Show(); break;
             case "ask": _ = AskAsync(); break;

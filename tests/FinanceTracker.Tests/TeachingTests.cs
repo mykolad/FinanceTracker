@@ -129,6 +129,18 @@ public class TeachingTests
         Assert.DoesNotContain(w.Rules, r => r.Learned);
     }
 
+    [Fact]
+    public void The_rule_made_from_a_payment_follows_it_into_a_new_category()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "ZORBLE"));
+        w.Remember("r0", w.SetCategory(["r0"], Fuel, onlyThese: true));
+        var (added, id) = w.AddNode(TestWorkspace.EatingOut, "New one");
+        var (undo, ruleId) = w.Remember("r0", w.After(added, () => w.SetCategory(["r0"], id, onlyThese: true)));
+        Assert.Equal((id, ruleId), (w.Rules.Single(r => r.Learned).CategoryId, w.Rules.Single(r => r.Learned).Id));
+        w.Undo(undo);
+        Assert.Equal((Fuel, Fuel, null), (w.Rules.Single(r => r.Learned).CategoryId, w.Row(0).CategoryId, w.Tree.Leaf(id)));
+    }
+
     [Theory]
     [InlineData("investments/investments/securities")]
     [InlineData("transfers/transfer/between own accounts")]

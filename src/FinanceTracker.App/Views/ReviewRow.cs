@@ -416,7 +416,7 @@ public sealed partial class ReviewRow : ObservableObject
 
     public string PairId => Row.PairId ?? "";
     public Visibility HasPair => Ui.Show(Row.PairId is not null);
-    public Visibility IsOneSided => Ui.Show(Row.IsOneSided);
+    public Visibility IsOneSided => Ui.Show(Row.IsSideMissing);
     public Visibility IsLikelyTransfer => Ui.Show(IsLikely && !IsAskedInGroup);
     public Visibility IsLikelyInGroup => Ui.Show(IsLikely && IsAskedInGroup);
     internal bool IsLikely => Row.LikelyTransfer is not null && Row.NeedsReview;

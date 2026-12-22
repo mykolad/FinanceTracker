@@ -68,6 +68,14 @@
       "subcategory": "Between own accounts"
     },
     {
+      "$comment": "Revolut's own fund for spare cash. Its statement isn't read, so these have no other side.",
+      "name": "Revolut cash funds",
+      "bank": "Revolut",
+      "conditions": [ { "field": "description", "op": "is", "values": [ "To EUR Flexible Cash Funds", "From EUR Flexible Cash Funds", "To USD Flexible Cash Funds", "From USD Flexible Cash Funds", "To GBP Flexible Cash Funds", "From GBP Flexible Cash Funds" ] } ],
+      "category": "Transfer",
+      "subcategory": "Between own accounts"
+    },
+    {
       "name": "SEB round-ups",
       "any": [ "Digikassa" ],
       "category": "Transfer",

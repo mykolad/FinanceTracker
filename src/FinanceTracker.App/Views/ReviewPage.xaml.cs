@@ -203,24 +203,44 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         _askedPayBack = asked;
         if (asked is null)
             return;
-        var (partner, name, sum) = (SharingText.Partner, Data.Sharing.Payee, Money.Format(Math.Abs(asked.Tx.Amount), asked.Tx.Currency));
+        // Before the first answer, and when a bank writes the name differently, it is as this statement has it.
+        var isKnown = Data.Sharing.IsWithPayee(asked.Tx);
+        var (partner, name, sum) = (SharingText.Partner, isKnown ? Data.Sharing.Payee : asked.Tx.Counterparty != "" ? asked.Tx.Counterparty : asked.Tx.Description, Money.Format(Math.Abs(asked.Tx.Amount), asked.Tx.Currency));
         var isIn = asked.Tx.Amount > 0;
         PayBackBar.Title = isIn ? $"{name} sent you {sum} on {Ui.ShortDate(asked.Tx.Date)}." : $"You sent {name} {sum} on {Ui.ShortDate(asked.Tx.Date)}.";
         PayBackBar.Message = isIn ? $"Count it as {partner} paying you back? Then it isn't income, and {partner} owes you {sum} less." : $"Count it as you paying {partner}? Then it isn't spending, and {partner} owes you {sum} more.";
         PayBackYes.Content = isIn ? "Count as paying back" : $"Count as paying {partner}";
         PayBackAlways.Content = $"Always for {name}";
+        PayBackAlways.Visibility = Ui.Show(isKnown || Data.Sharing.Payee == "");
     }
 
     private void OnPayBack(object sender, RoutedEventArgs e)
     {
         if (_askedPayBack is { } row)
-            TellPayBack(OwesText.PayBack(row, PayBackAlways.IsChecked == true));
+            TellPaidBack(row, PayBackAlways.IsChecked == true);
     }
 
     private void OnNotPayBack(object sender, RoutedEventArgs e)
     {
         if (_askedPayBack is { } row)
-            TellAbove($"{Data.Sharing.Payee} on {Ui.ShortDate(row.Tx.Date)} isn't paying back.", Data.SetPayingBack([row.Id], false));
+            TellAbove($"{Money.Signed(row.Tx.Amount, row.Tx.Currency)} on {Ui.ShortDate(row.Tx.Date)} isn't paying back.", Data.SetPayingBack([row.Id], false));
+    }
+
+    private void TellPaidBack(LedgerRow row, bool isSure = false)
+    {
+        var done = OwesText.PayBack(row, isSure);
+        var before = OwesText.PaidForBefore(row);
+        if (before <= 0 || Data.Sharing.Start is not { } start)
+        {
+            TellPayBack(done);
+            return;
+        }
+        var day = Ui.ShortDate(start.From);
+        TellAbove($"{done.Text} Was it for costs before {day}? Then set what {SharingText.Partner} owed you that day.", done.Undo, ($"Set what was owed on {day}…", async () =>
+        {
+            if (await OwesDialogs.StartAsync(before) is { } set)
+                TellPayBack(set);
+        }));
     }
 
     private void TellPayBack(EventDone done) => TellAbove(done.Text, done.Undo, Data.Sharing.Start is null ? null : ($"Open {OwesText.Page}", () => App.MainWindow.Go("owes")));
@@ -476,8 +496,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         if (added is not null)
         {
-            var undo = Data.After(added, () => Data.SetCategory([row.Id], categoryId, onlyThese: true));
-            Tell(row, $"Added {Data.Tree.Path(categoryId)} and filed this payment there.", undo);
+            // A rule made from this payment before has to follow it here too.
+            var (undo, ruleId) = Data.Remember(row.Id, Data.After(added, () => Data.SetCategory([row.Id], categoryId, onlyThese: true)));
+            Tell(row, $"Added {Data.Tree.Path(categoryId)} and filed this payment there.{(ruleId is null ? "" : $" Later {NameOf(row.Row)} payments will be too.")}", undo, ruleId);
             return;
         }
         // Also when it's the category already shown: choosing it makes it the user's own.
@@ -847,13 +868,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // What was just done to one row can usually be done to all of the merchant, and the app learns it from that.
     private void Ask(ReviewRow row, UndoStep change, bool isTagOnly = false)
     {
-        // Now a transfer, or no longer one: the row is in the other view, so its Undo goes above the list.
+        // It is in the other view now, as a transfer is, or no longer what was searched for. So its Undo goes above the list.
         if (!_shown.Contains(row))
         {
             var now = Data.Rows.FirstOrDefault(r => r.Id == row.Id) ?? row.Row;
-            if (now.IsTransfer)
-                change = Data.Remember(row.Id, change, isTagOnly).Undo;
-            TellAbove($"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.", change);
+            var (all, made) = Data.Remember(row.Id, change, isTagOnly);
+            TellAbove($"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.{(made is null ? "" : $" Later {NameOf(now)} payments will be too.")}", all);
             return;
         }
         // Nothing to remember until the row has a category. The tag goes along then.
@@ -1048,7 +1068,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         if (OwesText.CanPayBack(row.Row))
         {
-            Add(OwesText.Direction(row.Row.Tx.Amount), OwesText.Glyph, () => TellPayBack(OwesText.PayBack(row.Row)));
+            Add(OwesText.Direction(row.Row.Tx.Amount), OwesText.Glyph, () => TellPaidBack(row.Row));
             menu.Items.Add(new MenuFlyoutSeparator());
         }
         if (!row.Row.CanBeInEvent)

@@ -54,8 +54,8 @@ internal static class OwesText
     /// <summary>Whether a row can be the two paying each other back: not in another currency or on a joint account, as those aren't in the balance.</summary>
     public static bool CanPayBack(LedgerRow row) => Data.Sharing.HasRatio && !row.IsSplit && row.Added is null && row.Tx.Currency == OwesText.Currency && !Data.Sharing.IsJoint(row.Tx);
 
-    /// <summary>A payment from or to the partner that nobody has said anything about.</summary>
-    public static bool IsAsked(LedgerRow row) => Data.Sharing is { Start: { } start, Payee: not "" } sharing && row.Tx.Date >= start.From && !row.IsPayingBack && !row.IsUserCategory && sharing.IsWithPayee(row.Tx) && CanPayBack(row) && !Data.HasSaidPayingBack(row.Id);
+    /// <summary>A payment from or to the partner that nobody has said anything about. Filed as a transfer it is asked about too: the partner's account isn't the user's own.</summary>
+    public static bool IsAsked(LedgerRow row) => Data.Sharing is { Start: { } start } sharing && row.Tx.Date >= start.From && !row.IsPayingBack && (!row.IsUserCategory || row.IsTransfer) && sharing.IsLikelyPartner(row.Tx) && CanPayBack(row) && !Data.HasSaidPayingBack(row.Id);
 
     public static EventDone PayBack(LedgerRow row, bool isSure = false)
     {
@@ -64,6 +64,13 @@ internal static class OwesText
         var undo = Data.SetPayingBack([row.Id], true, name, isSure);
         return new EventDone($"Counted as {(row.Tx.Amount > 0 ? $"{Partner} paying you back" : $"you paying {Partner}")}, so it isn't {(row.Tx.Amount > 0 ? "income" : "spending")}.{Now()}", undo);
     }
+
+    /// <summary>
+    /// What the partner paid back in the month the count starts in, while it starts at nothing owed. That is often for the month before,
+    /// and then it was owed at the start. 0 when there is nothing to ask.
+    /// </summary>
+    public static decimal PaidForBefore(LedgerRow row) => row.Tx.Amount > 0 && Data.Sharing.Start is { Owed: 0 } start && YearMonth.Of(row.Tx.Date) == YearMonth.Of(start.From) && Owed.For(Data) is { } owed
+        ? owed.Moves.Where(m => m.Kind == OwedMoveKind.PaidBack && YearMonth.Of(m.Date) == YearMonth.Of(start.From)).Sum(m => -m.Effect) : 0;
 
     public static EventDone NotPayBack(LedgerRow row)
     {
@@ -192,16 +199,17 @@ internal static class OwesDialogs
     }
 
     /// <summary>Where the count starts, or that there is none.</summary>
-    public static async Task<EventDone?> StartAsync()
+    /// <param name="owed">What to fill in as already owed on that day, for the user to check.</param>
+    public static async Task<EventDone?> StartAsync(decimal owed = 0)
     {
         var now = Data.Sharing.Start;
         var latest = Data.Months is [var last, ..] ? last : YearMonth.Of(Today);
-        var even = new RadioButton { GroupName = "start", IsChecked = now is null or { Owed: 0 }, Content = new StackPanel { Children = { Ui.Text($"Start at {OwesText.Sum(0)}"), Ui.Text("You were even on that day.", "MutedCaptionStyle") } } };
-        var owing = new RadioButton { GroupName = "start", IsChecked = now is { Owed: not 0 }, Content = "Start with an amount already owed" };
+        var even = new RadioButton { GroupName = "start", IsChecked = owed == 0 && (now is null or { Owed: 0 }), Content = new StackPanel { Children = { Ui.Text($"Start at {OwesText.Sum(0)}"), Ui.Text("You were even on that day.", "MutedCaptionStyle") } } };
+        var owing = new RadioButton { GroupName = "start", IsChecked = owed != 0 || now is { Owed: not 0 }, Content = new StackPanel { Children = { Ui.Text("Start with an amount already owed"), Ui.Text("Such as for costs before that day that were paid back after it.", "MutedCaptionStyle") } } };
         var none = new RadioButton { GroupName = "start", Content = new StackPanel { Children = { Ui.Text("Don't count who owes whom"), Ui.Text("Shared and Private stay on. This page goes away.", "MutedCaptionStyle") } }, Visibility = Ui.Show(now is not null) };
         var who = new ComboBox { ItemsSource = new[] { $"{Partner} owes you", $"You owe {Partner}" }, SelectedIndex = now is { Owed: < 0 } ? 1 : 0 };
         AutomationProperties.SetName(who, "Who owes whom");
-        var amount = new TextBox { Text = now is { Owed: not 0 } ? Money.ForBox(Math.Abs(now.Owed)) : "", PlaceholderText = Money.ForBox(0), Width = 120, TextAlignment = TextAlignment.Right };
+        var amount = new TextBox { Text = owed != 0 ? Money.ForBox(owed) : now is { Owed: not 0 } ? Money.ForBox(Math.Abs(now.Owed)) : "", PlaceholderText = Money.ForBox(0), Width = 120, TextAlignment = TextAlignment.Right };
         AutomationProperties.SetName(amount, $"Amount in {OwesText.Currency}");
         var amounts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(28, 0, 0, 0), Children = { who, amount } };
         var date = SharingDialogs.Dates(now?.From ?? new DateOnly(latest.Year, latest.Month, 1));

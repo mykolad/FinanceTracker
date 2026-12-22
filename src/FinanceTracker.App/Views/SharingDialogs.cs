@@ -160,8 +160,15 @@ internal static class SharingDialogs
         var count = new CheckBox { Content = "Count who owes whom, from", IsChecked = true };
         var from = Dates(new DateOnly(latest.Year, latest.Month, 1));
         AutomationProperties.SetName(from, "Count who owes whom from");
-        void Check() => dialog.IsPrimaryButtonEnabled = name.Text.Trim() != "" && ratio.Chosen is not null && (count.IsChecked != true || Day(from) is not null);
-        count.Click += (_, _) => { from.IsEnabled = count.IsChecked == true; Check(); };
+        var who = new ComboBox { ItemsSource = new[] { "They owe you", "You owe them" }, SelectedIndex = 0 };
+        AutomationProperties.SetName(who, "Who owes whom on that day");
+        var amount = new TextBox { PlaceholderText = Money.ForBox(0), Width = 120, TextAlignment = TextAlignment.Right };
+        AutomationProperties.SetName(amount, $"Amount already owed on that day, in {Data.BaseCurrency}");
+        // Nothing typed is nothing owed.
+        decimal? Owed() => amount.Text.Trim() == "" ? 0 : Money.TryParse(amount.Text, out var sum) && sum >= 0 && sum == Math.Round(sum, 2) ? who.SelectedIndex == 0 ? sum : -sum : null;
+        void Check() => dialog.IsPrimaryButtonEnabled = name.Text.Trim() != "" && ratio.Chosen is not null && (count.IsChecked != true || (Day(from) is not null && Owed() is not null));
+        count.Click += (_, _) => { from.IsEnabled = who.IsEnabled = amount.IsEnabled = count.IsChecked == true; Check(); };
+        amount.TextChanged += (_, _) => Check();
         from.DateChanged += (_, _) => Check();
         name.TextChanged += (_, _) => { ratio.Show(name.Text.Trim() is { Length: > 0 } n ? n : "the other"); Check(); };
         ratio.Changed += (_, _) => Check();
@@ -176,12 +183,13 @@ internal static class SharingDialogs
                 Ui.Labelled("Their name", name),
                 Ui.Labelled("Your share of shared costs", ratio),
                 new StackPanel { Spacing = 4, Children = { count, from } },
+                Ui.Labelled("Already owed on that day, such as for the month before (empty if nothing)", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { who, amount } }),
                 Ui.Text("You can change all of this in Settings › Shared and private. A new share can apply from a date, and what was before it stays as it is.", "MutedCaptionStyle"),
             },
         };
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } mine)
             return null;
-        var undo = Data.StartSharing(name.Text, mine, count.IsChecked == true && Day(from) is { } day ? new OweStart(day, 0, Data.BaseCurrency) : null);
+        var undo = Data.StartSharing(name.Text, mine, count.IsChecked == true && Day(from) is { } day ? new OweStart(day, Owed() ?? 0, Data.BaseCurrency) : null);
         return new EventDone($"Shared costs are {SharingText.Pair(mine)}. Summary counts your share now.", undo);
     }
 

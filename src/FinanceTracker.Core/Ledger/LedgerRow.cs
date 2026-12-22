@@ -207,6 +207,12 @@ public sealed class LedgerRow
     public LedgerRow? OtherSide { get; internal set; }
     public bool IsOneSided => IsTransfer && OtherSide is null && RepaysCard is null;
 
+    /// <summary>The other side is where no statement comes from: a pocket or fund within Revolut, or the partner's account.</summary>
+    internal bool IsOtherSideElsewhere { get; set; }
+
+    /// <summary>Its other side should be in a statement, and the user hasn't said that it is a transfer all the same.</summary>
+    public bool IsSideMissing => IsOneSided && !IsOtherSideElsewhere && !IsUserCategory && !IsReviewed;
+
     /// <summary>The month whose credit card payments this pays for, when they were imported too. They are the other side.</summary>
     public YearMonth? RepaysCard { get; internal set; }
 
@@ -229,7 +235,7 @@ public sealed class LedgerRow
         !IsReviewed && !IsPayingBack && (IsGuess || (IsDoubtfulRepayment && !IsUserCategory) || (IsSplit
             // A line can lose its category later, and would then be in no total.
             ? Parts.Any(p => p.CategoryId is null)
-            : !IsUserCategory && (CategoryId is null || IsOneSided)));
+            : !IsUserCategory && (CategoryId is null || IsSideMissing)));
 
     private bool IsGuess => Source == RowSource.Suggested && Confidence != Confidence.High;
 

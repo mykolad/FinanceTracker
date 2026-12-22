@@ -672,8 +672,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             : new SanityCheck($"{Ui.Rows(s.LostCategory.Count)} in a deleted category", false, Ids(s.LostCategory));
         yield return s.OtherCurrency.Count == 0 ? new SanityCheck($"All amounts in {s.Currency}", true)
             : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency), ("Get exchange rates…", () => _ = RatesDialog.ShowAsync()));
-        yield return s.OneSidedTransfers.Count == 0 ? new SanityCheck("Both sides of every transfer found", true)
-            : new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 one-sided transfer" : $"{s.OneSidedTransfers.Count:N0} one-sided transfers", false, Ids(s.OneSidedTransfers));
+        yield return s.OneSidedTransfers.Count == 0 ? new SanityCheck("No transfer is missing its other side", true)
+            : new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 transfer without its other side" : $"{s.OneSidedTransfers.Count:N0} transfers without their other side", false, Ids(s.OneSidedTransfers));
         if (s.CardCountedTwice.Count > 0)
             yield return new SanityCheck(s.CardCountedTwice.Count == 1 ? "1 credit card repayment is in your spending, and so are payments made with a card it can be for"
                 : $"{s.CardCountedTwice.Count:N0} credit card repayments are in your spending, and so are payments made with cards they can be for", false, Ids(s.CardCountedTwice));
