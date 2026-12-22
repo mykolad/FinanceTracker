@@ -209,7 +209,8 @@ public sealed partial class Workspace
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
     private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => !row.Events.IsPerLine ? []
-        : [Set(Assign, row.Id, "event", row.Parts.MaxBy(p => Math.Abs(p.Amount))!.StoredEventId)];
+        // Not by its parts: one that is paying back has none, also when another PC has split it.
+        : [Set(Assign, row.Id, "event", row.IsSplit ? row.Events.Of(Enumerable.Range(0, row.Split.Count).MaxBy(i => Math.Abs(row.Split[i].Amount)), row.Split.Count) : row.Events.Of(0, 1))];
 
     // One name when it is the same for every line.
     private static (Entry, string?) InEvents(LedgerRow row, IReadOnlyList<string?> events) =>

@@ -99,6 +99,9 @@ public class ByHandTests
         using var w = With([.. Daily(new(2026, 1, 1), new(2026, 1, 31)), .. Daily(new(2026, 3, 1), new(2026, 3, 31))]);
         w.AddByHand(Cash(-5, month: 2), Supermarket);
         Assert.False(MonthSentences.IsComplete(w, February));
+        var days = MonthCalendar.For(w, MonthSummary.For(w, February)).Days;
+        Assert.DoesNotContain(days, d => d.IsKnown);
+        Assert.Equal([20], days.Where(d => d.IsShown).Select(d => d.Date.Day));
         Assert.Equal("February 2026", SharedExport.For(w, new(2026, 1, 1), new(2026, 3, 31)).MissingStatements);
     }
 
@@ -231,6 +234,24 @@ public class ByHandTests
         Assert.Equal((true, true), (Of(a, "c3").IsSplit, Of(a, "c5").IsSplit));
         while (a.Rows.Count(r => r.HasLostSplit) < 5)
             Assert.Equal(UndoResult.All, a.Undo(a.LastChange!));
+    });
+
+    [Fact]
+    public void One_that_is_paying_back_on_one_PC_and_split_on_another_can_be_changed() => OnTwoPCs((a, b, Sync) =>
+    {
+        a.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
+        var trip = a.AddEvent("Trip").Id;
+        a.AddByHand(Cash(10), OtherIncome);
+        Sync();
+        b.Split(Of(b), [new SplitLine(OtherIncome, null, 8), new SplitLine(Restaurant, Tags.Private, 2)], [trip, null]);
+        a.SetPayingBack(["c1"], true);
+        Sync();
+        Assert.Equal((true, true, 0), (Of(a).IsPayingBack, Of(a).IsSplit, Of(a).Parts.Count));
+        a.ChangeByHand(Cash(12));
+        Assert.Equal((true, false, 12m), (Of(a).IsPayingBack, Of(a).IsSplit, Of(a).Tx.Amount));
+        // It is still in the event its largest line was in.
+        a.SetPayingBack(["c1"], false);
+        Assert.Equal([trip], Of(a).EventIds);
     });
 
     private static void OnTwoPCs(Action<Workspace, Workspace, Action> test)
