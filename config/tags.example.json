@@ -71,18 +71,6 @@
       "whenSubcategory": "Mobile & Internet",
       "tag": "Shared"
     },
-    {
-      "name": "Home loan is shared",
-      "whenCategory": "Financial",
-      "whenSubcategory": "Loan principal",
-      "tag": "Shared"
-    },
-    {
-      "name": "Home loan interest is shared",
-      "whenCategory": "Financial",
-      "whenSubcategory": "Loan interest",
-      "tag": "Shared"
-    },
     { "name": "Insurance is shared", "whenCategory": "Financial", "whenSubcategory": "Insurance", "tag": "Shared" },
     { "name": "Bank fees are personal", "whenCategory": "Financial", "whenSubcategory": "Bank fees", "tag": "Private" },
     { "name": "Income tax is personal", "whenCategory": "Taxes", "whenSubcategory": "Income tax", "tag": "Private" },
@@ -96,6 +84,8 @@
       "whenCategory": "Home",
       "tag": "Shared"
     },
+    { "name": "Utilities are shared", "whenCategory": "Utilities", "tag": "Shared" },
+    { "name": "Home loan and rent are shared", "whenCategory": "Home loan & rent", "tag": "Shared" },
     { "name": "Groceries are shared", "whenCategory": "Groceries", "tag": "Shared" },
     { "name": "Kids are shared", "whenCategory": "Kids", "tag": "Shared" },
     { "name": "Family car and transport", "whenCategory": "Transport", "tag": "Shared" },

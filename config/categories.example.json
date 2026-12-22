@@ -13,6 +13,10 @@
     "section, so nothing can be orphaned, double-counted, or left contradicting",
     "itself.",
     "",
+    "The categories under Spending are meant to be split so that none of them",
+    "normally takes more than about 30% of it. That is why a home loan or rent,",
+    "utilities and the rest of the home are three.",
+    "",
     "Sections and categories are shown in the order they appear here."
   ],
   "categories": {
@@ -21,7 +25,9 @@
     },
 
     "Spending": {
-      "Home": [ "Rent", "Electricity", "Gas", "Water", "Waste", "Security", "Internet & TV", "Maintenance", "Furniture & DIY", "Garden" ],
+      "Home loan & rent": [ "Home loan", "Rent" ],
+      "Utilities": [ "Electricity", "Heating", "Gas", "Water", "Waste", "Internet & TV" ],
+      "Home": [ "Maintenance", "Security", "Furniture & DIY", "Garden" ],
       "Transport": [ "Fuel", "Parking", "Car lease", "Car insurance", "Car maintenance", "Public transport" ],
       "Groceries": [ "Supermarket", "Convenience" ],
       "Eating out": [ "Restaurant", "Canteen", "Takeaway" ],

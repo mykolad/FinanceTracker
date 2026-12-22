@@ -102,6 +102,17 @@ public class CategorizerTests
         Assert.Equal("Transfer", Categorise(rules, Tx(-100m, "Transfer to own account for child savings")).Category);
     }
 
+    [Theory]
+    [InlineData("Lep. 0000/põhiosa/L0000", "Home loan & rent", "Home loan")]
+    [InlineData("Lep. 0000/intress/L0000", "Home loan & rent", "Home loan")]
+    [InlineData("AS QUIBBLE LIISING", "Transport", "Car lease")]
+    public void Template_keeps_a_home_loan_and_a_car_lease_out_of_financial(string text, string category, string subcategory)
+    {
+        var tx = Categorise(ExampleRules(), Tx(-300m, text));
+
+        Assert.Equal((category, subcategory), (tx.Category, tx.Subcategory));
+    }
+
     [Fact]
     public void Template_card_repayment_stays_uncategorized_not_loan_principal()
     {
@@ -119,8 +130,8 @@ public class CategorizerTests
 
         var tx = Categorise(rules, Tx(-300m, "Krediitkaardi leping 0000/põhiosa/"));
 
-        Assert.Equal("Financial", tx.Category);
-        Assert.Equal("Loan principal", tx.Subcategory);
+        Assert.Equal("Home loan & rent", tx.Category);
+        Assert.Equal("Home loan", tx.Subcategory);
     }
 
     [Fact]

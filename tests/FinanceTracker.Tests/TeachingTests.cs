@@ -31,6 +31,8 @@ public class TeachingTests
     [InlineData("ZORBLE AUTOPESULA", "Transport", "Car maintenance")]
     [InlineData("Quibble jalatsikauplus", "Shopping", "Clothing")]
     [InlineData("Zorble mööblimaja", "Home", "Furniture & DIY")]
+    [InlineData("Quibble Leasing AS", "Transport", "Car lease")]
+    [InlineData("Zorble kodulaen", "Home loan & rent", "Home loan")]
     [InlineData("ZORBLE FERRIES", "Travel", "Flights & ferries")]
     public void A_known_chain_or_word_is_suggested_without_the_model(string name, string category, string subcategory)
     {
@@ -213,7 +215,7 @@ public class TeachingTests
         var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
         using var w = TestWorkspace.With(On(11, 1, 3682.40m, "PAY"), On(11, 2, -3637.60m, "RENT"), On(11, 3, -60m, "SHIRT"), On(11, 4, 85m, "SHIRT"), On(11, 5, -400m, "FUND"), On(9, 5, -300m, "FUND"));
         w.SetCategoryAndTag(["r0"], CategoryTree.SeedId("Income", "Income", "Salary"), Tags.Private);
-        w.SetCategoryAndTag(["r1"], CategoryTree.SeedId("Spending", "Home", "Rent"), Tags.Shared);
+        w.SetCategoryAndTag(["r1"], CategoryTree.SeedId("Spending", "Home loan & rent", "Rent"), Tags.Shared);
         w.SetCategoryAndTag(["r2", "r3"], clothes, Tags.Private);
         w.SetCategoryAndTag(["r4", "r5"], pension, Tags.Private);
 

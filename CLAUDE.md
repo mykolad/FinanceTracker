@@ -265,6 +265,9 @@ no advice, and none that compares a month whose statements aren't complete
 investing have no tag: `MonthSummary.Spending` stays that of everything, and
 `SpendingByCategory` is the part shown.
 
+**No default group under Spending should normally take more than about 30% of it**, so that the shares in Summary say something. That is why
+"Home loan & rent", "Utilities" and "Home" are three. It is a guide for the defaults only: the app shows each group's share and judges nothing.
+
 **"Money in and out" shows up to six months and follows the page's choices** (`MonthsInOut`). What went out is set against the income in words only
 where every amount is the user's own. The biggest change needs both months complete, and isn't told when the card above says it of the same category.
 Checks that pass aren't shown.
@@ -446,7 +449,7 @@ rule) as much as in `rules.json`. Two live examples, both load-bearing:
 - `Credit card repayment (assign manually)` deliberately routes to
   `Uncategorized` and must precede the loan rules — SEB describes card
   repayments as `Krediitkaardi leping .../põhiosa/...`, so removing it files them
-  as `Financial / Loan principal`.
+  as `Home loan & rent / Home loan`.
 
 **Transactions and Transfers must each stay a real Excel table** (`TxTable` /
 `TfTable`). The `Month` column is a

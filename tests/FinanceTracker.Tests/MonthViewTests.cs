@@ -28,7 +28,7 @@ public class MonthViewTests
     // A year with a bit of everything, up to 18 December.
     private static IEnumerable<Paid>[] Year() =>
     [
-        Monthly("RENT", Cat("Home", "Rent"), 0, 12, -950, 1), Monthly("SALARY", Salary, 0, 11, 3450, 25, null), Monthly("PENSION", Pension, 0, 12, -400, 10, null),
+        Monthly("RENT", Cat("Home loan & rent", "Rent"), 0, 12, -950, 1), Monthly("SALARY", Salary, 0, 11, 3450, 25, null), Monthly("PENSION", Pension, 0, 12, -400, 10, null),
         Monthly("EXAMPLE MUSIC", Cat("Subscriptions", "Streaming"), 10, 2, -10.99m, 3, Tags.Private), Monthly("EXAMPLE CLOUD", Cat("Subscriptions", "Cloud"), 0, 10, -2, 12, Tags.Private),
         Monthly("EXAMPLE CLOUD", Cat("Subscriptions", "Cloud"), 10, 2, -3, 12, Tags.Private), Monthly("EXAMPLE GYM", Cat("Health & Beauty", "Sport"), 0, 11, -39, 5, Tags.Private),
         Enumerable.Range(0, 10).Select(m => new Paid(new DateOnly(2026, 1, 18).AddMonths(m), m % 2 == 0 ? -680 - m : -720 + m, "EXAMPLE SHOP", Cat("Groceries", "Supermarket"))), [new(new(2026, 11, 18), -844, "EXAMPLE SHOP", Cat("Groceries", "Supermarket")), new(new(2026, 12, 18), -90, "EXAMPLE SHOP", Cat("Groceries", "Supermarket"))],
@@ -78,9 +78,9 @@ public class MonthViewTests
     [Fact]
     public void With_too_few_months_nothing_is_compared_and_a_quiet_month_says_nothing()
     {
-        using var w = With(Monthly("RENT", Cat("Home", "Rent"), 0, 3, -950, 30));
+        using var w = With(Monthly("RENT", Cat("Home loan & rent", "Rent"), 0, 3, -950, 30));
         Assert.True(MonthSentences.For(w, new(2026, 2)).IsEmpty);
-        using var longer = With(Monthly("RENT", Cat("Home", "Rent"), 0, 9, -950, 1));
+        using var longer = With(Monthly("RENT", Cat("Home loan & rent", "Rent"), 0, 9, -950, 1));
         Assert.True(MonthSentences.For(longer, new(2026, 6)).IsEmpty);
     }
 
@@ -254,7 +254,7 @@ public class MonthViewTests
     public void A_bill_that_varies_is_missed_at_what_it_was_until_then()
     {
         decimal[] amounts = [60, 70, 80, 65, 75, 0, 200, 210, 190, 220];
-        using var w = With([.. Year()[..1], amounts.Select((a, m) => new Paid(new(2026, m + 1, 12), -a, "EXAMPLE POWER", Cat("Home", "Electricity"))).Where(p => p.Amount != 0)]);
+        using var w = With([.. Year()[..1], amounts.Select((a, m) => new Paid(new(2026, m + 1, 12), -a, "EXAMPLE POWER", Cat("Utilities", "Electricity"))).Where(p => p.Amount != 0)]);
         Assert.Equal(70m, MonthSentences.For(w, new(2026, 6)).Sentences.OfType<MissingSentence>().Single().Payment.Amount);
     }
 
@@ -290,13 +290,13 @@ public class MonthViewTests
     [Fact]
     public void Income_that_was_returned_flows_out_and_tiny_blocks_fit()
     {
-        using var w = With([[new(new(2026, 1, 5), -100, "SALARY BACK", Salary, null), new(new(2026, 1, 6), -100, "RENT", Cat("Home", "Rent"))]]);
+        using var w = With([[new(new(2026, 1, 5), -100, "SALARY BACK", Salary, null), new(new(2026, 1, 6), -100, "RENT", Cat("Home loan & rent", "Rent"))]]);
         var flow = Flow(w, new(2026, 1));
         Assert.Equal((200m, 200m), (flow.FromSavings, flow.Nodes.Where(n => n.Column == 1).Sum(n => n.Value)));
         Assert.Contains(flow.Nodes, n => n.Kind == FlowKind.Returned);
 
         string[] leaves = ["Salary", "Rent income", "Refunds", "Other income"];
-        using var tiny = With(leaves.Select((l, i) => new Paid(new(2026, 1, 2 + i), i == 0 ? 10000 : 0.5m, "IN " + (char)('A' + i), CategoryTree.SeedId("Income", "Income", l), null)), [new(new(2026, 1, 6), -100, "RENT", Cat("Home", "Rent"))]);
+        using var tiny = With(leaves.Select((l, i) => new Paid(new(2026, 1, 2 + i), i == 0 ? 10000 : 0.5m, "IN " + (char)('A' + i), CategoryTree.SeedId("Income", "Income", l), null)), [new(new(2026, 1, 6), -100, "RENT", Cat("Home loan & rent", "Rent"))]);
         var small = Flow(tiny, new(2026, 1));
         small.Place(100, 10);
         Assert.All(small.Nodes, n => Assert.True(n.Height >= 2 && n.Top + n.Height <= 90.01));
@@ -309,27 +309,27 @@ public class MonthViewTests
     public void What_flows_in_flows_out()
     {
         using var w = With(Year());
-        var flow = Flow(w, November, chosen: CategoryTree.SeedId("Spending", "Home"));
-        Assert.Equal(["Salary", "Spending", "Invested", "Left over", "Home", "Groceries", "Eating out", "Other", "Rent"], flow.Nodes.Select(n => n.Name));
+        var flow = Flow(w, November, chosen: CategoryTree.SeedId("Spending", "Home loan & rent"));
+        Assert.Equal(["Salary", "Spending", "Invested", "Left over", "Home loan & rent", "Groceries", "Eating out", "Other", "Rent"], flow.Nodes.Select(n => n.Name));
         Assert.Equal((2, 52.99m), (flow.Nodes.Single(n => n.Id == MoneyFlow.Other).Members, flow.Nodes.Single(n => n.Id == MoneyFlow.Other).Value));
         foreach (var column in new[] { 0, 1 })
             Assert.Equal(3450m, flow.Nodes.Where(n => n.Column == column).Sum(n => n.Value));
         flow.Place(420, 14);
         Assert.All(flow.Nodes, n => Assert.True(n.Top >= 10 && n.Top + n.Height <= 411));
         Assert.All(flow.Links.GroupBy(l => l.From), g => Assert.Equal(g.Key.Height, g.Sum(l => l.FromHeight), 3));
-        Assert.Equal(["Groceries", "Eating out", "Home"], Flow(w, November, Tags.Shared).Nodes.Skip(1).Select(n => n.Name).OrderBy(n => n switch { "Groceries" => 0, "Eating out" => 1, _ => 2 }));
+        Assert.Equal(["Groceries", "Eating out", "Home loan & rent"], Flow(w, November, Tags.Shared).Nodes.Skip(1).Select(n => n.Name).OrderBy(n => n switch { "Groceries" => 0, "Eating out" => 1, _ => 2 }));
         Assert.Equal("Shared spending", Flow(w, November, Tags.Shared).Nodes[0].Name);
     }
 
     [Fact]
     public void More_out_than_in_comes_from_savings_and_a_category_with_refunds_only_is_named()
     {
-        using var w = With(Monthly("SALARY", Salary, 0, 1, 1000, 25, null), Monthly("RENT", Cat("Home", "Rent"), 0, 1, -1500, 1), Monthly("SHOP", Cat("Shopping", "Clothing"), 0, 1, 100, 5));
+        using var w = With(Monthly("SALARY", Salary, 0, 1, 1000, 25, null), Monthly("RENT", Cat("Home loan & rent", "Rent"), 0, 1, -1500, 1), Monthly("SHOP", Cat("Shopping", "Clothing"), 0, 1, 100, 5));
         var flow = Flow(w, new(2026, 1));
         Assert.Equal((400m, "From savings", "Shopping"), (flow.FromSavings, flow.Nodes[1].Name, flow.Refunded.Single().Name));
         flow.Place(400, 14);
         // The category is worth more than the spending it comes from, so the two ends differ.
-        var link = flow.Links.Single(l => l.To.Name == "Home");
+        var link = flow.Links.Single(l => l.To.Name == "Home loan & rent");
         Assert.True(link.ToHeight > link.FromHeight);
         Assert.True(Flow(w, new(2026, 5)).IsEmpty);
     }

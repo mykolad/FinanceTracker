@@ -127,7 +127,7 @@ public sealed class SummaryLine
 {
     private readonly Action _click;
 
-    internal SummaryLine(SpendingLine line, int level, bool isOpen, decimal widest, Action click)
+    internal SummaryLine(SpendingLine line, int level, bool isOpen, decimal widest, decimal all, Action click)
     {
         _click = click;
         Name = line.Name;
@@ -141,6 +141,8 @@ public sealed class SummaryLine
         SharedStyle = Ui.Style(line.Shared < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
         PrivateStyle = Ui.Style(line.Private < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
         Total = Money.Spent(line.Total);
+        if (level == 0 && line.Total > 0)
+            Percent = line.Total / all < 0.005m ? "<1%" : $"{Math.Round(line.Total / all * 100, MidpointRounding.AwayFromZero)}%";
         if (line.Total < 0)
             (Note, NoteStyle) = ("More refunded than spent", Ui.Style("RefundFigureStyle"));
         else if (level > 0 && line.Refunded > 0)
@@ -156,7 +158,7 @@ public sealed class SummaryLine
         PrivateWidth = Star(own);
         UntaggedWidth = Star(untagged);
         RestWidth = Star(Math.Max(0, (double)widest - shared - own - untagged));
-        Spoken = $"{line.Name}, {Total}{(NameNote == "" ? "" : ", " + NameNote)}, {(isOpen ? "expanded" : "collapsed")}";
+        Spoken = $"{line.Name}, {Total}{(Percent == "" ? "" : $", {Percent} of the spending shown")}{(NameNote == "" ? "" : ", " + NameNote)}, {(isOpen ? "expanded" : "collapsed")}";
         HasBar = HasArrow = Visibility.Visible;
     }
 
@@ -213,6 +215,9 @@ public sealed class SummaryLine
     public Style FirstBarStyle { get; } = Ui.Style("SharedBarStyle");
     public Style SharedStyle { get; } = Ui.Style("MutedFigureStyle");
     public Style PrivateStyle { get; } = Ui.Style("MutedFigureStyle");
+
+    /// <summary>Of all categories together, for a top one.</summary>
+    public string Percent { get; } = "";
 
     /// <summary>About refunds: after the name, as there is a bar, or where the bar would be.</summary>
     public string NameNote { get; } = "";
@@ -708,6 +713,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var lines = new List<SummaryLine>();
         var categories = _summary!.SpendingByCategory.Children;
         var widest = categories.Select(c => c.Total).DefaultIfEmpty(0).Max();
+        // One that got more back than it cost is no part of it, or the others would come to more than 100%.
+        var all = categories.Sum(c => Math.Max(0, c.Total));
         foreach (var category in categories)
         {
             lines.Add(Expandable(category, 0));
@@ -725,7 +732,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         }
         Lines.ItemsSource = lines;
 
-        SummaryLine Expandable(SpendingLine line, int level) => new(line, level, _open.Contains(line.Id), widest, () =>
+        SummaryLine Expandable(SpendingLine line, int level) => new(line, level, _open.Contains(line.Id), widest, all, () =>
         {
             if (!_open.Remove(line.Id))
                 _open.Add(line.Id);

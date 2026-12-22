@@ -51,7 +51,7 @@ public static partial class QuestionPrompt
             How much did we spend on the car this year? {"when": "this year", "want": "spent", "category": "Transport", "name": "", "event": ""}
             Can I afford a new phone? {"when": "", "want": "other", "category": "", "name": "", "event": ""}
 
-            Words for categories: holidays, trips = Travel; hairdresser = Beauty; mortgage = Loan interest or Loan principal; food = Groceries; heating = Gas or Electricity; tax money back = Refunds
+            Words for categories: holidays, trips = Travel; hairdresser = Beauty; mortgage = Home loan; food = Groceries; tax money back = Refunds
 
             Categories:
 

@@ -362,7 +362,7 @@ Two kinds of rows land there:
 
 That rule has to exist rather than just be absent — SEB describes card repayments
 as `Krediitkaardi leping …/põhiosa/…`, so with no rule they would fall through to
-the `/põhiosa/` rule and be filed as `Financial / Loan principal`. It must stay
+the `/põhiosa/` rule and be filed as `Home loan & rent / Home loan`. It must stay
 above the loan rules.
 
 Put the card's own statement (SEB) into `input/` as well and its payments become the

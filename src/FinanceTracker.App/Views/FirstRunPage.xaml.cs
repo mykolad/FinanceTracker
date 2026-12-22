@@ -32,7 +32,7 @@ public sealed partial class FirstRunPage : Page
     private static readonly string[] StepNames = ["Data", "About you", "AI model"];
 
     // Ticked to begin with, until the user has said otherwise on this PC or another.
-    private static readonly string[] LikelyShared = [.. new[] { "Groceries", "Home", "Kids", "Eating out", "Transport", "Travel", "Subscriptions" }.Select(c => CategoryTree.SeedId("Spending", c))];
+    private static readonly string[] LikelyShared = [.. new[] { "Groceries", "Home loan & rent", "Utilities", "Home", "Kids", "Eating out", "Transport", "Travel", "Subscriptions" }.Select(c => CategoryTree.SeedId("Spending", c))];
 
     // Up to here the list of banks is all in view, and there is nothing to search.
     private const int BanksInView = 5;

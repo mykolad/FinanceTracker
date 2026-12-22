@@ -75,6 +75,7 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="5*" />
                         <ColumnDefinition Width="6*" />
+                        <ColumnDefinition Width="56" />
                         <ColumnDefinition Width="{x:Bind SharedColumn}" />
                         <ColumnDefinition Width="{x:Bind PrivateColumn}" />
                         <ColumnDefinition Width="100" />
@@ -97,10 +98,11 @@
                         <Rectangle Grid.Column="2" Style="{StaticResource UntaggedBarStyle}" />
                     </Grid>
                     <TextBlock Grid.Column="1" Text="{x:Bind Note}" Style="{x:Bind NoteStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Visibility="{x:Bind HasNote}" />
-                    <TextBlock Grid.Column="2" Text="{x:Bind Shared}" Style="{x:Bind SharedStyle}" TextWrapping="NoWrap" Visibility="{x:Bind HasShared}" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind Private}" Style="{x:Bind PrivateStyle}" Visibility="{x:Bind HasPrivate}" />
-                    <Border Grid.Column="4" Margin="-4,-7,-8,-7" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.08" Visibility="{x:Bind HasGround}" />
-                    <TextBlock Grid.Column="4" Text="{x:Bind Total}" Style="{x:Bind TotalStyle}" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind Percent}" Style="{StaticResource MutedFigureStyle}" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Shared}" Style="{x:Bind SharedStyle}" TextWrapping="NoWrap" Visibility="{x:Bind HasShared}" />
+                    <TextBlock Grid.Column="4" Text="{x:Bind Private}" Style="{x:Bind PrivateStyle}" Visibility="{x:Bind HasPrivate}" />
+                    <Border Grid.Column="5" Margin="-4,-7,-8,-7" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.08" Visibility="{x:Bind HasGround}" />
+                    <TextBlock Grid.Column="5" Text="{x:Bind Total}" Style="{x:Bind TotalStyle}" />
                 </Grid>
             </Button>
         </DataTemplate>
@@ -282,14 +284,16 @@
                             <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="11*" />
+                                    <ColumnDefinition Width="56" />
                                     <ColumnDefinition x:Name="SharedHead" Width="100" />
                                     <ColumnDefinition x:Name="PrivateHead" Width="100" />
                                     <ColumnDefinition Width="100" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Text="Category" Style="{StaticResource ColumnHeadStyle}" />
-                                <TextBlock x:Name="SharedHeadText" Grid.Column="1" Text="Shared" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                                <TextBlock x:Name="PrivateHeadText" Grid.Column="2" Text="Private" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                                <TextBlock x:Name="TotalHeadText" Grid.Column="3" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock Grid.Column="1" Text="% of all" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="SharedHeadText" Grid.Column="2" Text="Shared" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="PrivateHeadText" Grid.Column="3" Text="Private" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="TotalHeadText" Grid.Column="4" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
                             </Grid>
                         </Border>
                         <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource LineTemplate}" Padding="0,0,0,8" />

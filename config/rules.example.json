@@ -154,10 +154,10 @@
       "subcategory": "Takeaway"
     },
 
-    { "name": "Electricity", "any": [ "Enefit", "Eesti Energia" ], "category": "Home", "subcategory": "Electricity" },
-    { "name": "Gas", "any": [ "Elenger", "Gaas" ], "category": "Home", "subcategory": "Gas" },
-    { "name": "Water", "any": [ "Veevärk", "Water" ], "category": "Home", "subcategory": "Water" },
-    { "name": "Waste", "any": [ "Keskkonnateenused", "Waste" ], "category": "Home", "subcategory": "Waste" },
+    { "name": "Electricity", "any": [ "Enefit", "Eesti Energia" ], "category": "Utilities", "subcategory": "Electricity" },
+    { "name": "Gas", "any": [ "Elenger", "Gaas" ], "category": "Utilities", "subcategory": "Gas" },
+    { "name": "Water", "any": [ "Veevärk", "Water" ], "category": "Utilities", "subcategory": "Water" },
+    { "name": "Waste", "any": [ "Keskkonnateenused", "Waste" ], "category": "Utilities", "subcategory": "Waste" },
     { "name": "Security", "any": [ "G4S" ], "category": "Home", "subcategory": "Security" },
     { "name": "Home maintenance", "any": [ "Haldus", "Maintenance" ], "category": "Home", "subcategory": "Maintenance" },
     {
@@ -197,8 +197,13 @@
       "category": "Financial",
       "subcategory": "Insurance"
     },
-    { "name": "Loan interest", "any": [ "/intress/" ], "category": "Financial", "subcategory": "Loan interest" },
-    { "name": "Loan principal", "any": [ "/põhiosa/" ], "category": "Financial", "subcategory": "Loan principal" },
+    {
+      "$comment": "SEB words every loan the same. If yours isn't for a home, use Financial with Loan principal and Loan interest instead.",
+      "name": "Home loan",
+      "any": [ "/intress/", "/põhiosa/" ],
+      "category": "Home loan & rent",
+      "subcategory": "Home loan"
+    },
     {
       "name": "Bank fees",
       "any": [ "Esmaklassiline pakett", "kuutasu", "Service fee", "Kaardi.." ],

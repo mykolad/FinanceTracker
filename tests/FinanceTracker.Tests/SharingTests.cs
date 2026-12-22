@@ -321,7 +321,7 @@ public class SharingTests
     {
         using var w = TestWorkspace.With([.. new[] { 100m, 102, 100, 102, 100, 102, 101, 101 }.Select((a, i) => On(i + 1, 5, -a, "POWER"))]);
         w.SharesCosts = true;
-        w.SetCategoryAndTag(w.Rows.Select(r => r.Id).ToList(), CategoryTree.SeedId("Spending", "Home", "Electricity"), Tags.Shared);
+        w.SetCategoryAndTag(w.Rows.Select(r => r.Id).ToList(), CategoryTree.SeedId("Spending", "Utilities", "Electricity"), Tags.Shared);
         w.StartSharing("Anna", new Ratio(1, 3));
         var bill = Assert.Single(w.Repeats.All);
         Assert.Equal(Math.Round(bill.Amount / 3, 2, MidpointRounding.AwayFromZero), bill.Mine(w.Sharing, null, false, new(2026, 9, 5))!.Amount);
@@ -353,7 +353,7 @@ public class SharingTests
     {
         using var w = TestWorkspace.With([.. Enumerable.Range(1, 8).Select(m => On(m, 5, -100, "POWER"))]);
         w.SharesCosts = true;
-        w.SetCategory(w.Rows.Select(r => r.Id).ToList(), CategoryTree.SeedId("Spending", "Home", "Electricity"));
+        w.SetCategory(w.Rows.Select(r => r.Id).ToList(), CategoryTree.SeedId("Spending", "Utilities", "Electricity"));
         w.StartSharing("Anna", new Ratio(1, 3));
         w.Split(w.Row(7), [new SplitLine(Groceries, Tags.Shared, -33.33m), new SplitLine(Hotels, Tags.Shared, -33.33m), new SplitLine(TestWorkspace.Restaurant, Tags.Private, -33.34m)]);
         var bill = Assert.Single(w.Repeats.All) with { Amount = 101.01m };
