@@ -4,6 +4,7 @@ using FinanceTracker.Ledger;
 using FinanceTracker.Rules;
 using FinanceTracker.Storage;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Views;
@@ -77,6 +78,7 @@ public sealed partial class SettingsPage : Page
         SharesSwitch.IsOn = Data.SharesCosts;
         OnSharesToggled(this, new RoutedEventArgs());
         ShowInvesting();
+        RatesText.Text = RatesDialog.Status();
         ShowQuestions();
         ShowSentences();
         OwnNameBox.Text = _shownNames = string.Join("\r", Data.OwnNames);
@@ -117,6 +119,8 @@ public sealed partial class SettingsPage : Page
             : sync.IsHeld ? "The folder you used before is encrypted, and this one isn't. Until you answer, nothing goes there."
             : (sync.IsEncrypted ? sync.HasOldFiles ? "On. New files can only be read with your passphrase." : "On. The files in the folder can only be read with your passphrase." : "Off. Whoever can open the folder can read your transactions.")
                 + (sync.IsSwitching ? " The files haven't been written anew yet." : sync.HasOldFiles ? " The files from before are still there. The app removes them once it has read them all." : "");
+        // Its passphrase is the folder's, while that has one.
+        ShowDataEncryption();
     }
 
     private async void OnEncryption(object sender, RoutedEventArgs e)
@@ -129,6 +133,40 @@ public sealed partial class SettingsPage : Page
     {
         await EncryptionDialogs.TurnOffAsync();
         ShowSync();
+    }
+
+    private void ShowDataEncryption()
+    {
+        var file = AppServices.DataFile;
+        DataEncryptionText.Text = DataEncryptionDialogs.Status();
+        DataEncryptionOffButton.Visibility = AsksCard.Visibility = Ui.Show(file.IsEncrypted);
+        // While the sync folder is encrypted the passphrase is changed there, for both.
+        DataEncryptionButton.Visibility = Ui.Show(!file.IsEncrypted || !DataEncryptionDialogs.IsSyncs);
+        DataEncryptionButton.Content = DataEncryptionDialogs.IsAnother ? "Use sync passphrase…" : file.IsEncrypted ? "Change passphrase…" : "Turn on…";
+        AutomationProperties.SetName(DataEncryptionButton, DataEncryptionDialogs.IsAnother ? "Use the sync folder's passphrase for the data on this PC" : file.IsEncrypted ? "Change the passphrase of the data on this PC" : "Encrypt the data on this PC");
+        if (AsksSwitch.IsOn != file.AsksAtStart)
+            AsksSwitch.IsOn = file.AsksAtStart;
+    }
+
+    private async void OnDataEncryption(object sender, RoutedEventArgs e)
+    {
+        await (AppServices.DataFile.IsEncrypted ? DataEncryptionDialogs.ChangeAsync() : DataEncryptionDialogs.TurnOnAsync());
+        ShowDataEncryption();
+    }
+
+    private async void OnDataEncryptionOff(object sender, RoutedEventArgs e)
+    {
+        await DataEncryptionDialogs.TurnOffAsync();
+        ShowDataEncryption();
+    }
+
+    private async void OnAsksToggled(object sender, RoutedEventArgs e)
+    {
+        // Set back by ShowDataEncryption when it wasn't confirmed, which comes here again.
+        if (AsksSwitch.IsOn == AppServices.DataFile.AsksAtStart)
+            return;
+        await DataEncryptionDialogs.SetAsksAsync(AsksSwitch.IsOn);
+        ShowDataEncryption();
     }
 
     private async void OnSyncFolder(object sender, RoutedEventArgs e)
@@ -298,6 +336,12 @@ public sealed partial class SettingsPage : Page
     {
         await InvestingGoals.AskOutsideAsync();
         ShowInvesting();
+    }
+
+    private async void OnRates(object sender, RoutedEventArgs e)
+    {
+        await RatesDialog.ShowAsync();
+        RatesText.Text = RatesDialog.Status();
     }
 
     private static List<Question> TurnedOff => Question.All.Where(q => !Data.IsAsked(q.Key)).ToList();
@@ -520,6 +564,24 @@ public sealed partial class SettingsPage : Page
             await Task.Delay(800);
             ShowSync();
         }
+        else if (step == "data")
+        {
+            AsksCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5, AnimationDesired = false });
+            return;
+        }
+        else if (step == "askdata")
+            _ = DataEncryptionDialogs.TurnOnAsync();
+        else if (step == "changedata")
+            _ = DataEncryptionDialogs.ChangeAsync();
+        else if (step == "offdata")
+            _ = DataEncryptionDialogs.TurnOffAsync();
+        else if (step == "asksdata")
+            _ = DataEncryptionDialogs.SetAsksAsync(true);
+        else if (step.StartsWith("encryptdata", StringComparison.Ordinal))
+        {
+            await DataEncryptionDialogs.EncryptAsync(step.Split(' ', 2)[1], asks: step.StartsWith("encryptdata? ", StringComparison.Ordinal));
+            ShowDataEncryption();
+        }
         else if (step == "askencrypt")
             _ = EncryptionDialogs.TurnOnAsync();
         else if (step.StartsWith("encrypt ", StringComparison.Ordinal))
@@ -528,7 +590,9 @@ public sealed partial class SettingsPage : Page
             _ = EncryptionDialogs.UnlockAsync();
         else if (step.StartsWith("unlock ", StringComparison.Ordinal))
         {
-            await EncryptionDialogs.TryAsync(Data.Sync.Locked!, step[7..]);
+            var seal = Data.Sync.Locked!;
+            await EncryptionDialogs.TryAsync(seal, step[7..]);
+            await DataEncryptionDialogs.FollowAsync(step[7..], seal.Key);
             await AppServices.Sync.SyncAsync();
             ShowSync();
         }

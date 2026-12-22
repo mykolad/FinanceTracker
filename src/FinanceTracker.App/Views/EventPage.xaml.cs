@@ -172,8 +172,8 @@ public sealed partial class EventPage : Page, IKeepsViewState
         }
         if (summary.OtherCurrency is { Count: > 0 } other)
         {
-            TotalCard.Children.Add(Ui.Text($"Not in it: {EventText.Payments(other.Count)} in another currency, "
-                + string.Join(" and ", other.GroupBy(p => p.Row.Tx.Currency).Select(g => EventText.Amount(g.Sum(p => p.Amount), g.Key))) + ".", "CaptionTextBlockStyle"));
+            TotalCard.Children.Add(Ui.Text($"Not in it: {EventText.Payments(other.Count)} in another currency without an exchange rate, "
+                + string.Join(" and ", other.GroupBy(p => p.Currency).Select(g => EventText.Amount(g.Sum(p => p.Amount), g.Key))) + ".", "CaptionTextBlockStyle"));
         }
         TotalCard.Children.Add(Ui.Text(summary.Uncategorized == 0 ? "Already counted in each month's spending."
             : $"{Money.Spent(summary.Uncategorized)} of it is Uncategorized, so it isn't in its month's spending yet.", "MutedCaptionStyle"));
@@ -189,7 +189,7 @@ public sealed partial class EventPage : Page, IKeepsViewState
             Item(busiest.Month.Label, "Busiest month", $"{EventText.Payments(busiest.Payments)} · {Money.Spent(busiest.Total)}");
         Item(EventText.LongDate(last.Date), "Last payment", Says(last));
 
-        static string Says(EventPayment payment) => $"{payment.Row.Tx.Description} · {(payment.Amount > 0 && payment.Parts[0].SectionId == CategoryTree.Spending ? "refund " : "")}{EventText.Amount(payment.Amount, payment.Row.Tx.Currency)}";
+        static string Says(EventPayment payment) => $"{payment.Row.Tx.Description} · {(payment.Amount > 0 && payment.Parts[0].SectionId == CategoryTree.Spending ? "refund " : "")}{EventText.Amount(payment.Amount, payment.Currency)}";
 
         void Item(string value, string label, string note)
         {
@@ -360,7 +360,7 @@ public sealed partial class EventPage : Page, IKeepsViewState
         var row = PaymentColumns();
         Cell(row, 0, new TextBlock { Text = Ui.ShortDate(tx.Date), Style = Ui.Style("CaptionTextBlockStyle"), VerticalAlignment = VerticalAlignment.Center });
         var name = Ui.Text(tx.Description, "BodyStrongTextBlockStyle");
-        var detail = Ui.Text(EventText.Detail(payment.Row) + (payment.Parts.Count < payment.Row.Parts.Count ? $" · part of {EventText.Amount(tx.Amount, tx.Currency)}" : ""), "MutedCaptionStyle");
+        var detail = Ui.Text(EventText.Detail(payment.Row) + (payment.Parts.Count < payment.Row.Parts.Count ? $" · part of {EventText.Amount(tx.Amount, tx.Currency)}" : "") + (payment.IsConverted ? $" · {EventText.Amount(payment.Original, tx.Currency)}, converted" : ""), "MutedCaptionStyle");
         var category = EventText.Category(payment.Parts);
         var path = Ui.Text(category, "CaptionTextBlockStyle");
         foreach (var text in new[] { name, detail, path })
@@ -374,10 +374,10 @@ public sealed partial class EventPage : Page, IKeepsViewState
             ToolTipService.SetToolTip(label, tag);
             Cell(row, 3, label);
         }
-        Cell(row, 4, new TextBlock { Text = EventText.Amount(payment.Amount, tx.Currency), Style = Ui.Style(payment.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle"), VerticalAlignment = VerticalAlignment.Center });
+        Cell(row, 4, new TextBlock { Text = EventText.Amount(payment.Amount, payment.Currency), Style = Ui.Style(payment.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle"), VerticalAlignment = VerticalAlignment.Center });
         var remove = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = "\uE711", FontSize = 12 } };
         AutomationProperties.SetName(remove, $"Take {tx.Description}, {Ui.ShortDate(tx.Date)} out of {_event!.Event.Name}");
-        ToolTipService.SetToolTip(remove, $"Take this {EventText.Amount(payment.Amount, tx.Currency)} payment out of {_event.Event.Name}. It stays in {category}, {payment.Row.Month.Label}.");
+        ToolTipService.SetToolTip(remove, $"Take this {EventText.Amount(payment.Original, tx.Currency)} payment out of {_event.Event.Name}. It stays in {category}, {payment.Row.Month.Label}.");
         remove.Click += (_, _) => TakeOut(payment);
         Cell(row, 5, remove);
         return new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(16, 6, 16, 6), MinHeight = 50, Child = row };

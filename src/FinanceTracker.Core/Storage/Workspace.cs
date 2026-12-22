@@ -61,7 +61,7 @@ public sealed partial class Workspace : IDisposable
     // Rows of a single-account statement have a kind of their own. A version of the app that doesn't know
     // they can stand for another row would count both.
     private const string BriefTx = "briefTx";
-    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event", Kind = "sharedKind", Step = "ratio", Paid = "partnerPaid", Settled = "settled";
+    private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event", Kind = "sharedKind", Step = "ratio", Paid = "partnerPaid", Settled = "settled", Rate = "rate";
     private const string Doc = "doc", Deleted = "deleted";
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
@@ -83,7 +83,7 @@ public sealed partial class Workspace : IDisposable
     private RepeatPayments? _repeats, _repeatIncome;
     private StatementCoverage? _coverage;
     private Sharing? _sharing;
-    private IReadOnlyList<LedgerRow>? _mine, _whole;
+    private IReadOnlyList<LedgerRow>? _mine, _whole, _counted;
     private IReadOnlyList<PartnerPayment>? _partnerPayments;
     private Dictionary<string, LedgerRow>? _byId;
     private string? _baseCurrency;
@@ -250,9 +250,60 @@ public sealed partial class Workspace : IDisposable
     private static bool IsDay(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     /// <summary>What the totals are of: every transaction and what the partner paid, with the whole of shared costs or only the user's share.</summary>
-    public IReadOnlyList<LedgerRow> RowsAs(bool mine) => !Sharing.HasRatio ? Rows
+    public IReadOnlyList<LedgerRow> RowsAs(bool mine) => !Sharing.HasRatio ? CountedRows
         : mine ? _mine ??= RowsAs(false).Select(r => r.AsMine(Sharing)).ToList()
-        : _whole ??= PartnerPayments.Count == 0 ? Rows : [.. Rows, .. AddedRows()];
+        : _whole ??= PartnerPayments.Count == 0 ? CountedRows : [.. CountedRows, .. AddedRows()];
+
+    /// <summary>Every transaction, with the amounts of those in another currency converted for the totals where there is a rate.</summary>
+    public IReadOnlyList<LedgerRow> CountedRows => _counted ??= Rows.All(r => r.Tx.Currency == BaseCurrency) ? Rows : Rows.Select(Counted).ToList();
+
+    /// <summary>A row as it counts in the totals.</summary>
+    public LedgerRow Counted(LedgerRow row) => row.Converted is null && ConversionOf(row) is { } c ? row.As(c.Conversion, c.Factor) : row;
+
+    // Transfers are in no total. The two sides of one can be of different days, and at two rates they wouldn't cancel out.
+    private (Conversion Conversion, decimal Factor)? ConversionOf(LedgerRow row)
+    {
+        var tx = row.Tx;
+        if (tx.Currency == BaseCurrency || !row.IsInTotals)
+            return null;
+        var atRates = AtRates(tx.Amount, tx.Currency, tx.Date);
+        // What the bank itself says it was worth. Not where it rounded a tiny amount to nothing.
+        if (tx.BankValue is not { } value || (value.Amount == 0 && tx.Amount != 0))
+            return atRates;
+        if ((value.Currency == BaseCurrency ? (new Conversion(BaseCurrency, value.Amount, null), 1) : AtRates(value.Amount, value.Currency, tx.Date)) is not var (worth, factor))
+            return atRates;
+        // The bank rounds its value to the cent, which says too little about lines of a split that are much larger than what is left of them.
+        // Without a rate they are left out, which the app says.
+        if (row.IsSplit && row.Parts.Max(p => Math.Abs(p.Amount)) > 2 * Math.Abs(tx.Amount))
+            return atRates is { } rates ? (worth, rates.Factor) : null;
+        return tx.Amount == 0 ? (worth, 0) : (worth, value.Amount * factor / tx.Amount);
+    }
+
+    private (Conversion Conversion, decimal Factor)? AtRates(decimal amount, string currency, DateOnly date) => RateOf(currency, date) is { } from && RateOf(BaseCurrency, date) is { } to
+        // Divided last, so that half a cent stays half a cent.
+        ? (new Conversion(BaseCurrency, Math.Round(amount * to.PerEuro / from.PerEuro, 2), from.Published < to.Published ? from.Published : to.Published), to.PerEuro / from.PerEuro) : null;
+
+    // Kept by the day of the payment and not by the day the rate is of, so that one that is missing is never taken for a weekend.
+    private static string RateId(string currency, DateOnly date) => string.Create(CultureInfo.InvariantCulture, $"{currency} {date:yyyy-MM-dd}");
+
+    /// <summary>The rate that is stored for payments of a day.</summary>
+    public EuroRate? RateOf(string currency, DateOnly date) => currency == EcbRates.Euro ? new EuroRate(1, date) : EuroRate.Parse(Read<string>(Rate, RateId(currency, date), "value"));
+
+    /// <summary>Rows that are left out of the totals for want of a rate.</summary>
+    public IReadOnlyList<LedgerRow> WithoutRate => CountedRows.Where(r => r.Currency != BaseCurrency && r.IsInTotals).ToList();
+
+    /// <summary>
+    /// Keeps the rates that the payments in other currencies need, one for each currency and day. They sync like everything else, so every PC
+    /// counts the same. It doesn't matter which PC had the newer file, as a day has the same rate in every one that reaches it.
+    /// </summary>
+    public void UseRates(EcbRates rates)
+    {
+        var needed = Shown().Where(t => t.Currency != BaseCurrency).SelectMany(t => new[] { (t.Currency, t.Date), (Currency: BaseCurrency, t.Date), (Currency: t.BankValue?.Currency ?? EcbRates.Euro, t.Date) })
+            .Where(n => n.Currency != EcbRates.Euro).Distinct();
+        CommitQuietly(needed.Select(n => (n.Currency, n.Date, Found: rates.Find(n.Currency, n.Date)))
+            .Where(n => n.Found is not null)
+            .Select(n => Set(Rate, RateId(n.Currency, n.Date), "value", n.Found!.ToString())).ToList());
+    }
 
     public bool HasTransaction(string id) => _transactions.ContainsKey(id);
 
@@ -802,12 +853,12 @@ public sealed partial class Workspace : IDisposable
             case Format:
                 Update(_formats, id, isDeleted ? null : Read<CsvFormat>(Format, id, Doc));
                 break;
-            case Setting or Kind or Step or Paid or Settled:
+            case Setting or Kind or Step or Paid or Settled or Rate:
                 break;
             default:
                 return;
         }
-        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null);
+        (_rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _counted, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
@@ -867,7 +918,7 @@ public sealed partial class Workspace : IDisposable
     /// <summary>A bank row as stored. Never edited after import.</summary>
     internal sealed record StoredTransaction(string Date, string Bank, string Account, string Description, string Counterparty,
         decimal Amount, string Currency, string? BankCategory, string? Reference, decimal? Balance, string File, int Line, string Raw,
-        string? BookedAt = null, bool? Doubtful = null, string? Iban = null, string? OtherIban = null, string? Unread = null)
+        string? BookedAt = null, bool? Doubtful = null, string? Iban = null, string? OtherIban = null, decimal? BankValue = null, string? BankValueCurrency = null, string? Unread = null)
     {
         /// <summary>What a newer version of the app, on another PC, stored with the row. Kept when this one writes it again.</summary>
         [JsonExtensionData]
@@ -876,7 +927,7 @@ public sealed partial class Workspace : IDisposable
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
             t.SourceFile, t.SourceLine, t.RawLine, t.BookedAt?.ToString("s", CultureInfo.InvariantCulture), t.IsDoubtful ? true : null,
-            NullIfEmpty(t.AccountIban), NullIfEmpty(t.CounterpartyIban), NullIfEmpty(t.Unread));
+            NullIfEmpty(t.AccountIban), NullIfEmpty(t.CounterpartyIban), t.BankValue?.Amount, t.BankValue?.Currency, NullIfEmpty(t.Unread));
 
         public Transaction ToTransaction(string id, bool isBrief)
         {
@@ -905,6 +956,8 @@ public sealed partial class Workspace : IDisposable
             BookedAt = BookedAt is null ? null : DateTime.ParseExact(BookedAt, "s", CultureInfo.InvariantCulture),
             IsDoubtful = Doubtful == true,
             Unread = Unread ?? "",
+            // Rows stored before the app kept it still have the bank's own line.
+            BankValue = BankValue is { } value && BankValueCurrency is { } currency ? (value, currency) : Bank == RevolutAccounts.Bank && !isBrief ? RevolutCsvParser.ValueInLine(Raw, Amount, Currency) : null,
         };
 
         private static string? NullIfEmpty(string value) => value == "" ? null : value;

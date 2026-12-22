@@ -52,7 +52,7 @@ public sealed record InvestingProgress(IReadOnlyList<(YearMonth Month, decimal? 
 
     public static InvestingProgress For(Workspace workspace, MonthSummary month)
     {
-        var invested = workspace.Rows.Where(r => r.Tx.Currency == month.Currency).SelectMany(r => r.Parts)
+        var invested = workspace.CountedRows.Where(r => r.Currency == month.Currency).SelectMany(r => r.Parts)
             .Where(p => p.SectionId == CategoryTree.Investments).ToLookup(p => p.Row.Month, p => -p.Amount);
         var known = workspace.Months.ToHashSet();
         var months = Enumerable.Range(1 - MonthsShown, MonthsShown).Select(i => month.Month.Add(i))

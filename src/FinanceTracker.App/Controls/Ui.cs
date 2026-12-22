@@ -19,6 +19,27 @@ internal static class Ui
         new Windows.UI.ViewManagement.UISettings().TextScaleFactor >= 1.4;
 
     /// <summary>
+    /// Fills a list. Windows can report typing, or anything else, in the middle of laying the same list out, and changing it is an error then.
+    /// So that waits until the layout is over, and only the newest rows count.
+    /// </summary>
+    public static void SetItems(this ItemsRepeater list, object items, int tries = 10)
+    {
+        list.Tag = items;
+        try
+        {
+            list.ItemsSource = items;
+        }
+        catch (System.Runtime.InteropServices.COMException) when (tries > 0)
+        {
+            list.DispatcherQueue.Later(() =>
+            {
+                if (list.IsStillShown() && ReferenceEquals(list.Tag, items))
+                    list.SetItems(items, tries - 1);
+            }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+        }
+    }
+
+    /// <summary>
     /// Whether a page is still on screen, for events that can arrive after it was left. By then its Windows side can be
     /// gone altogether, and asking IsLoaded is an error of its own.
     /// </summary>

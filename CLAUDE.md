@@ -10,8 +10,9 @@ report the user edits by hand afterwards.
 
 Runs fully offline. The only network access is the first NuGet restore. Keep it
 that way — no bank APIs, no telemetry, no cloud services. The Windows app adds
-two exceptions, both started by the user: the one-time AI model download and the
-Microsoft Store purchase.
+three exceptions, all started by the user: the one-time AI model download, the
+download of the European Central Bank's exchange rates and the Microsoft Store
+purchase.
 
 Two front ends share `src/FinanceTracker.Core`: the console app
 (`src/FinanceTracker`), which everything below describes unless it says
@@ -161,7 +162,17 @@ who has the key. Without that the user is asked. What was seen in the folder sti
 (`syncAhead`), and a file that isn't there in full is never taken for an old one. Data goes
 to a folder with no note about encryption only after the user was asked (`SyncFolder.IsHeld`). Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
-for the account. The database itself isn't encrypted. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
+for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
+
+**The database on the PC can be encrypted too** (`DataFile`, SQLite3 Multiple Ciphers). While the note `data.key` is there, the database
+it names (`data-*.db`) is the data; without it, `data.db` is. Whichever way it is switched, the new database is written in full first and
+the note changes in one step, so a stop halfway leaves one that counts, and `Open` removes the other. An encrypted database without its note is an
+error, never an empty start. The key is random and the passphrase only opens it, so a new passphrase rewrites the note alone. Windows keeps the key too,
+unless the app is to ask at every start (`Kept` is null then). There is one passphrase for the data and the sync folder: whichever is entered
+for the folder opens the data from then on (`DataEncryptionDialogs.FollowAsync`). The note says which of the
+folder's keys that was for (`SyncKey`), as the two can still come apart. `data.switch` is there only while the database is switched: without it, a readable
+database next to an encrypted one is an old copy that couldn't be removed, and never the data. Nothing of the user's may be written to the app's folder outside the database, or it would be
+readable there. Use `Microsoft.Data.Sqlite.Core` only: the full package brings a SQLite without encryption.
 
 **Changing the passphrase or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`). Somebody who forgot it
 chooses another, empty folder: all of the PC's data goes there, so nothing is lost while one PC still has it.
@@ -277,6 +288,14 @@ uses the same words (`RowSearch.HasWords`). What is asked of a category, a tag a
 of a split payment, and only the lines that fit are added up. A saved search is a setting (`Workspace.SavedSearches`). One with a
 condition this version doesn't know finds nothing, as without it it would find too much.
 
+**A question's answer is worked out from the transactions, never said by the model** (`LedgerQuestion`, `Answer`). The model only names
+a category, a shop or an event (`QuestionPrompt`); the time (`SpokenPeriod`), counts, averages, Shared or Private and what can't be
+answered are read by the code, which also drops what the model names and the question doesn't. The model sees the question and the names of categories
+and events, and no payments. The page always says how the question was understood and fills in the search form with it, so the
+user can put it right: on 40 questions it wasn't tuned on, over a real year, Phi-3.5-mini with these checks got 31 right (23 with the checks alone), and
+most of the others came out as another category. The other models weren't measured for questions. Measure on new questions again
+before changing the prompt or the checks, as those used for tuning come out better (38 of 40).
+
 **What the user invests outside the imported accounts is what they typed in** (`Workspace.InvestedOutside`, an amount a month
 from a month on). It counts only in the Investing card and toward the goal (`InvestingProgress`), never in Income, Invested, Net,
 History or the report: it never came into the accounts, so those would no longer add up. The goal is a share of income or an
@@ -291,7 +310,18 @@ spending when another one got money back, so the two ends of a link can differ i
 rule. Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.
 
-**The app's month summary leaves Uncategorized rows and other currencies out** and
+**Other currencies are converted for the totals only** (`Workspace.CountedRows`, `RowsAs`). `Rows` and `Tx` stay what the bank
+says, and so does everything that shows or edits a payment, search, regular payments, who owes whom and the export of shared
+spending. A total has to take its rows from one of the first two and filter on `Currency` of the row or part, never `Tx.Currency`: with `Rows` it
+silently leaves the converted ones out. The bank's own value wins (`Transaction.BankValue`, Revolut's euros), then the
+European Central Bank's rate of the payment's day, or on a weekend or holiday the last one before it. An older file gives a later day none
+(`EcbRates.Find`), so a day's rate is the same from every file and two PCs can't disagree. Only the rates that are needed are stored, by the day of the payment
+(`Workspace.UseRates`), so a payment without one is left out and asked about, and never counted at an old rate. They
+sync, so every PC counts the same. Transfers aren't converted, nor a split's line that is one (`LedgerPart.Currency`): two sides at two rates wouldn't cancel out. The
+report has converted amounts, with `Original amount` and `Original currency` as its last columns only when there are any. A payment without a rate has the amount 0 there.
+The download happens only when the user presses Download in `RatesDialog`, never by itself.
+
+**The app's month summary leaves Uncategorized rows and currencies without a rate out** and
 says so on screen. The Excel report counts Uncategorized as Spending, so the two
 differ while rows are still uncategorized.
 
@@ -409,7 +439,8 @@ Where a bank's formats don't agree on that, `RepeatedStatement` stops the second
 it would count everything twice.
 
 **Revolut** — a *report*, not a table: summary blocks, then one transaction table
-per account/pocket, then fund/investment sections. `RevolutCsvParser` is a state
+per account/pocket, then fund/investment sections. An account in another currency says what each amount is in euros: in brackets after it,
+or in a `Money in/out` column of its own before it. `RevolutCsvParser` is a state
 machine that only imports the `Current Accounts Transaction Statements` section.
 
 **Revolut, single account** — a flat table (`RevolutAccountCsvParser`). It holds the
