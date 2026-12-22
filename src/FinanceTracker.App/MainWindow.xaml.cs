@@ -73,6 +73,7 @@ public sealed partial class MainWindow : Window
             FileCopies.Remove();
             AppServices.Sync.Finish();
             Problems.Log.End();
+            Problems.EndProcess();
         };
 
         if (AppServices.Workspace.GetLocal("setupDone") is null)
