@@ -338,6 +338,11 @@ public class CurrencyTests
         w.UseRates(Rates());
         var row = w.RowsAs(false).Single(r => r.Id == "r5");
         Assert.Equal((worth, worth), (row.Converted!.Amount, row.Parts[0].Amount));
+        // Also as what is left of a payment that is a transfer otherwise.
+        using var split = With(On(9, amount - 100, "SHOP", "USD"));
+        split.Split(split.Row(5), [new(Transfer, null, -100m), new(TestWorkspace.Supermarket, null, amount)]);
+        split.UseRates(Rates());
+        Assert.Equal(worth, split.RowsAs(false).Single(r => r.Id == "r5").Parts[1].Amount);
     }
 
     [Theory]

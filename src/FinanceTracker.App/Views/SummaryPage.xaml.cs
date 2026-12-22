@@ -156,7 +156,7 @@ public sealed class SummaryLine
         PrivateWidth = Star(own);
         UntaggedWidth = Star(untagged);
         RestWidth = Star(Math.Max(0, (double)widest - shared - own - untagged));
-        Spoken = $"{line.Name}, {Total}, {(isOpen ? "expanded" : "collapsed")}";
+        Spoken = $"{line.Name}, {Total}{(NameNote == "" ? "" : ", " + NameNote)}, {(isOpen ? "expanded" : "collapsed")}";
         HasBar = HasArrow = Visibility.Visible;
     }
 
@@ -178,7 +178,7 @@ public sealed class SummaryLine
         Total = amount;
         NameSpan = 2;
         TotalStyle = Ui.Style(part.Amount > 0 ? "RefundFigureStyle" : "MutedFigureStyle");
-        Spoken = $"{Name}, {Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}";
+        Spoken = $"{Name}, {Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}{(NameNote == "" ? "" : ", " + NameNote)}";
     }
 
     internal SummaryLine(string text, Action click)

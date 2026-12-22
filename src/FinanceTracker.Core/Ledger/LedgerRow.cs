@@ -223,7 +223,8 @@ public sealed class LedgerRow
     {
         var row = (LedgerRow)MemberwiseClone();
         row.Converted = conversion;
-        decimal In(decimal amount) => Math.Round(amount * factor, 2);
+        // Twice, as the factor was rounded itself, and half a cent has to stay half a cent.
+        decimal In(decimal amount) => Math.Round(Math.Round(amount * factor, 12), 2);
         var amounts = Parts.Select(p => In(p.Amount)).ToList();
         var counted = Enumerable.Range(0, amounts.Count).Where(i => Parts[i].SectionId != CategoryTree.Transfers).ToList();
         // Rounded one by one, the lines of a split can miss the whole by a cent. So can a single amount, as the factor was rounded too.
