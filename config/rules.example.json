@@ -65,7 +65,7 @@
       "name": "Revolut pocket transfers",
       "any": [ "To pocket", "From pocket", "Pocket Withdrawal" ],
       "category": "Transfer",
-      "subcategory": "Pocket transfer"
+      "subcategory": "Between own accounts"
     },
     {
       "name": "SEB round-ups",
@@ -203,9 +203,9 @@
     {
       "$comment": "Ferries and flights share one subcategory: both are getting there.",
       "name": "Flights & ferries",
-      "any": [ "Ryanair", "airBaltic", "Finnair", "Wizz", "Lufthansa", "Tallink", "Viking Line" ],
+      "any": [ "Ryanair", "airBaltic", "Finnair", "Wizz", "Lufthansa", "Tallink", "Viking Line", "Eckerö Line", "Eckero Line" ],
       "category": "Travel",
-      "subcategory": "Flights"
+      "subcategory": "Flights & ferries"
     },
     {
       "name": "Accommodation",

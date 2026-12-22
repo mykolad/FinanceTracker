@@ -237,6 +237,11 @@ or Review. Subscriptions are told from bills and commitments by category, unless
 moved one. Try changes on years of random
 shopping too: with enough purchases some equal amounts are a month or a year apart by chance.
 
+**A plain word in a merchant's name beats the model's guess** (`PlainWords`): it filed a "Carwash" as event tickets and Estonian "Toidukaubad" (groceries) as clothing, though that word is in the prompt. Worked out by the
+builder and not stored, so it also puts right what the model said earlier, works without the model, and the model isn't asked about
+those rows. Only words that mean one thing and big chains that sell one, and only as a suggestion below every rule and choice. They are not in the
+prompt, as each change to that means measuring all models again.
+
 **The AI model's answers always need review.** Measured on a real month with no
 rules, Phi-3.5-mini got 51 of 122 spending rows into the right category and
 called nearly all of them certain, so its own confidence is never used
@@ -508,8 +513,8 @@ it never reaches the family view.
 
 Revolut pockets appear twice (leaving the main account, entering the pocket).
 Both are imported so each account reconciles, and both are `Transfer`, so they
-cancel: **`Transfer / Pocket transfer` ≈ 0.00 in the Summary is a sanity check —
-if it drifts from zero, pocket parsing broke.**
+cancel. They are filed under `Between own accounts` like any other move, so
+**a one-sided transfer to or from a pocket is the sign that pocket parsing broke.**
 
 `TransferMatcher` pairs the legs (same amount/currency, opposite signs, different
 accounts, within 5 days) and gives each pair a shared `T00x` id. Both legs always

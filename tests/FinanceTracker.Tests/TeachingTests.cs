@@ -23,6 +23,46 @@ public class TeachingTests
     private static void ImportLater(Workspace w, params Transaction[] rows) =>
         w.AddImport(new ImportRecord("later", "later.csv", "SEB", "", "2026-03-01", "2026-03-31", rows.Length, rows.Length, 0, []), rows.Select((r, i) => r.WithId($"later{i}")));
 
+    [Theory]
+    [InlineData("DECATHLON TALLINN 12", "Health & Beauty", "Sport")]
+    [InlineData("Quibbleapteek", "Health & Beauty", "Pharmacy")]
+    [InlineData("Maksu- ja Tolliamet", "Taxes", "Other taxes")]
+    [InlineData("Quibble Toidukaubad OÜ", "Groceries", "Supermarket")]
+    [InlineData("ZORBLE AUTOPESULA", "Transport", "Car maintenance")]
+    [InlineData("Quibble jalatsikauplus", "Shopping", "Clothing")]
+    [InlineData("Zorble mööblimaja", "Home", "Furniture & DIY")]
+    [InlineData("ZORBLE FERRIES", "Travel", "Flights & ferries")]
+    public void A_known_chain_or_word_is_suggested_without_the_model(string name, string category, string subcategory)
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, name));
+        Assert.Equal(CategoryTree.SeedId("Spending", category, subcategory), PlainWords.Suggest(w.Row(0).Tx, w.Tree)?.CategoryId);
+        Assert.Null(PlainWords.Suggest(On(1, 2, 5m, name), w.Tree));
+    }
+
+    [Fact]
+    public void A_word_finds_a_category_the_user_added_by_its_name()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "Verohallinto"));
+        w.DeleteNode(CategoryTree.SeedId("Spending", "Taxes", "Other taxes"), null, keepRules: false);
+        Assert.Null(w.Row(0).CategoryId);
+        var (_, id) = w.AddNode(CategoryTree.SeedId("Spending", "Taxes"), "Other taxes");
+        Assert.Equal(id, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void A_plain_word_in_the_name_beats_the_models_guess()
+    {
+        var carwash = CategoryTree.SeedId("Spending", "Transport", "Car maintenance");
+        using var w = TestWorkspace.With(On(1, 1, -5m, "Carwash By Quibble"), On(1, 2, -5m, "KINO ZORBLE JUUKSUR"), On(1, 3, -5m, "KINOVA"), On(1, 4, -5m, "ZORBLE CAR WASH 12"));
+        var guess = new Suggestion(CategoryTree.SeedId("Spending", "Leisure", "Events & tickets"), Confidence.Medium, "Looks like: an event", []);
+        w.SetSuggestions([("r0", guess), ("r1", guess), ("r2", guess), ("r3", guess with { Reason = "Similar to 4 rows filed as Leisure" })]);
+        // Not where the name says two things, only holds the word inside another, or the user's own rows say something.
+        Assert.Equal([carwash, guess.CategoryId, guess.CategoryId, guess.CategoryId], w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId));
+        Assert.True(w.Row(0).NeedsReview);
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Equal(Takeaway, w.Row(0).CategoryId);
+    }
+
     [Fact]
     public void Filing_one_row_changes_no_other_until_the_user_says_so()
     {

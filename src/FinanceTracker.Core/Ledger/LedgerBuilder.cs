@@ -198,7 +198,7 @@ public static class LedgerBuilder
             {
                 (categoryId, source, reason) = (securities.Id, RowSource.OwnAccount, $"{tx.Bank} says it is your investment account.");
             }
-            else if (assignment.Suggestion is { } suggestion && !suggestion.IsOnlyAHint(tree))
+            else if (Suggested(tx, assignment, tree) is { } suggestion && !suggestion.IsOnlyAHint(tree))
             {
                 (categoryId, source, confidence, reason) =
                     (suggestion.CategoryId, RowSource.Suggested, suggestion.Confidence, suggestion.Reason);
@@ -243,6 +243,10 @@ public static class LedgerBuilder
         Fill(row, input);
         return row;
     }
+
+    // The model's guess gives way to a plain word in the name. What the user's own rows say doesn't.
+    private static Suggestion? Suggested(Transaction tx, Assignment assignment, CategoryTree tree) =>
+        assignment.Suggestion is { } stored && !ModelPrompt.IsGuess(stored) ? stored : PlainWords.Suggest(tx, tree) ?? assignment.Suggestion;
 
     // A kind that was deleted can have made its payments private, and then the row says so too.
     private static void Fill(LedgerRow row, LedgerInput input)
@@ -307,9 +311,8 @@ public static class LedgerBuilder
         foreach (var repayment in repayments)
         {
             var row = rows[index[repayment.Payment]];
-            // A rule that has it among the transfers may have a place of its own for it. Only between pockets it is surely wrong, as those add up to nothing.
-            var isFiled = row.IsTransfer && (row.IsUserCategory || row.CategoryId != CategoryTree.PocketTransfer);
-            if (repayment.IsProven && category is not null && !isFiled && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
+            // A rule that has it among the transfers may have a place of its own for it.
+            if (repayment.IsProven && category is not null && !row.IsTransfer && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
                 rows[index[repayment.Payment]] = row = AsTransfer(row, $"It is exactly what you paid with your credit card in {repayment.Month.Label}, and those payments are here themselves.", input, category);
             // Also as a transfer that doesn't add up: its other side is the card's payments all the same, and not an equal amount elsewhere.
             (row.RepaysCard, row.RepaidCards) = (repayment.Month, repayment.Cards);

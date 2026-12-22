@@ -668,13 +668,12 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     {
         static List<string> Ids(IEnumerable<LedgerRow> rows) => rows.Select(r => r.Id).ToList();
 
-        yield return new SanityCheck($"Pocket transfers net to {Money.Base(s.PocketTransfers)}", s.PocketTransfers == 0);
         yield return s.LostCategory.Count == 0 ? new SanityCheck("All rows in a section", true)
             : new SanityCheck($"{Ui.Rows(s.LostCategory.Count)} in a deleted category", false, Ids(s.LostCategory));
         yield return s.OtherCurrency.Count == 0 ? new SanityCheck($"All amounts in {s.Currency}", true)
             : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency), ("Get exchange rates…", () => _ = RatesDialog.ShowAsync()));
-        if (s.OneSidedTransfers.Count > 0)
-            yield return new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 one-sided transfer" : $"{s.OneSidedTransfers.Count:N0} one-sided transfers", false, Ids(s.OneSidedTransfers));
+        yield return s.OneSidedTransfers.Count == 0 ? new SanityCheck("Both sides of every transfer found", true)
+            : new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 one-sided transfer" : $"{s.OneSidedTransfers.Count:N0} one-sided transfers", false, Ids(s.OneSidedTransfers));
         if (s.CardCountedTwice.Count > 0)
             yield return new SanityCheck(s.CardCountedTwice.Count == 1 ? "1 credit card repayment is in your spending, and so are payments made with a card it can be for"
                 : $"{s.CardCountedTwice.Count:N0} credit card repayments are in your spending, and so are payments made with cards they can be for", false, Ids(s.CardCountedTwice));

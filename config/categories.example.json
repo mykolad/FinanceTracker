@@ -29,10 +29,12 @@
       "Kids": [ "Education", "Activities", "Toys & clothes" ],
       "Subscriptions": [ "Software", "Streaming", "Cloud", "Mobile & Internet" ],
       "Shopping": [ "Clothing", "Electronics", "Home goods", "Other shopping" ],
-      "Travel": [ "Flights", "Hotels", "Car rental", "Activities", "Other travel" ],
-      "Leisure": [ "Events & tickets", "Concerts & cinema", "Hobbies", "Books & games" ],
+      "Travel": [ "Flights & ferries", "Hotels", "Car rental", "Activities", "Other travel" ],
+      "Leisure": [ "Events & tickets", "Concerts & cinema", "Books & games" ],
+      "Hobbies": [ "Other hobbies" ],
       "Gifts": [ "Gifts" ],
       "Financial": [ "Loan principal", "Loan interest", "Bank fees", "Insurance" ],
+      "Taxes": [ "Income tax", "Property tax", "Road tax", "Other taxes" ],
       "Private debt": [ "Private debt" ],
       "Cash": [ "ATM" ],
       "Uncategorized": [ "Uncategorized" ]
@@ -43,7 +45,7 @@
     },
 
     "Transfers": {
-      "Transfer": [ "Between own accounts", "Pocket transfer", "Credit card payment" ]
+      "Transfer": [ "Between own accounts", "Credit card payment" ]
     }
   }
 }

@@ -79,13 +79,8 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
-    public void It_beats_a_rule_for_pockets_and_keeps_that_for_another_transfer()
+    public void It_keeps_a_rule_for_another_transfer()
     {
-        Add(Repayment(122m));
-        _workspace.SaveRules([TestWorkspace.Rule("Krediitkaardi", CategoryTree.PocketTransfer, -1)]);
-        Assert.Equal(CategoryTree.CardPayment, _workspace.Row(6).CategoryId);
-        _workspace.SetCategory(["r6"], CategoryTree.PocketTransfer);
-        Assert.Equal(CategoryTree.PocketTransfer, _workspace.Row(6).CategoryId);
         using var other = TestWorkspace.With([.. Card, Repayment(122m)]);
         other.SaveRules([TestWorkspace.Rule("Krediitkaardi", CategoryTree.OwnAccounts, -1)]);
         Assert.Equal(CategoryTree.OwnAccounts, other.Row(6).CategoryId);
