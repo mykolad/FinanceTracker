@@ -125,6 +125,20 @@ internal static class Ui
 
     public static Task MessageAsync(string title, string text) => ShowAsync(Dialog(title, Text(text), close: "Close"));
 
+    public static void Copy(string text)
+    {
+#if DEBUG
+        // The clipboard is the user's.
+        if (Services.ClickTest.IsRunning)
+            return;
+#endif
+        var copy = new Windows.ApplicationModel.DataTransfer.DataPackage();
+        copy.SetText(text.ReplaceLineEndings());
+        Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(copy);
+        // Stays when the app is closed.
+        Windows.ApplicationModel.DataTransfer.Clipboard.Flush();
+    }
+
     public static string Rows(int count) => count == 1 ? "1 row" : $"{count:N0} rows";
 
     public static string Transactions(int count) => count == 1 ? "1 transaction" : $"{count:N0} transactions";

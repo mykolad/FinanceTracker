@@ -25,9 +25,6 @@ public sealed partial class OwnName(string? name)
         return IsSame(text) || IsSame(Lead().Replace(text, ""));
     }
 
-    /// <summary>The names in a box with one on each line.</summary>
-    public static IReadOnlyList<string> Lines(string text) => text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
     /// <summary>Each name once. Of two ways to write one, the one that can be used.</summary>
     public static IReadOnlyList<string> Distinct(IEnumerable<string> names) =>
         names.Select(n => n.Trim()).Where(n => n.Any(char.IsLetter)).GroupBy(Key).Select(g => g.FirstOrDefault(n => new OwnName(n).IsUsable) ?? g.First()).ToList();

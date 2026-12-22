@@ -35,6 +35,13 @@ public sealed partial class TagLabel : StackPanel
         }
     }
 
+    /// <summary>How long the words can be before they are cut off.</summary>
+    public double TextRoom
+    {
+        get => _text.MaxWidth;
+        set => _text.MaxWidth = value;
+    }
+
     /// <summary>Without the words, where there is no room for them. Whoever uses it gives the tooltip.</summary>
     public bool IsIconOnly
     {

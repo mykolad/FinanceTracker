@@ -121,6 +121,15 @@ asking, or a correction today would quietly refile last spring. A rule saved aft
 the choices outranks them. Accepting a guess writes it down
 (`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
 
+**Filing one row in Review changes no other row until the user says yes** (`Assignment.OnlyThis`, `onlyThese`). Such a decision
+is only offered for the merchant's other rows, never filed after, not even as a guess. Closing the question, leaving the page and
+ticked rows in a group all count as "only these". The question comes only while others of the merchant wait for review. Otherwise
+`Workspace.Remember` makes the rule by itself, but not where it would change another row, go against a rule or cover transfers and
+investments. A rule made from that one row follows when the user changes their mind.
+
+**Finished rows stay in "Needs review" until the user presses Accept** (`Workspace.InReview`, kept on this PC), so they can still
+change them. A group's buttons are about the rows that are left there, and do nothing before Apply.
+
 **Taking a merchant out of a rule isn't a new decision** (`Workspace.TrimRules`): the
 rule keeps the time it was saved, or it would outrank every choice made since about
 the merchants that are left.
@@ -190,7 +199,11 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 
 **Transfers and Investments are never filed on a suggestion alone**
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
-unnoticed.
+unnoticed. Review shows such a guess on the row, to confirm with one click.
+
+**Revolut's "To investment account" is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
+account" too: the whole text, from Revolut only, after rules and what the user did before. The money counts once, as the parser
+leaves the investment sections out. Should those be imported one day, this has to become a transfer.
 
 **The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
 past choice covers the row, and the other side is the whole name and nothing else, in any order. A relative, a company with the
@@ -328,6 +341,10 @@ keep the currency they were typed in (`Typed`) and count only while the totals a
 **The calendar's shades go by the month's own quartiles and the flow's blocks share one
 scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to more than the
 spending when another one got money back, so the two ends of a link can differ in width.
+
+**Review's columns share the room there is** (`ReviewLayout.Fit`): account and category grow with the window until the user
+drags their edge (`ColumnEdge`), which is kept on that PC only. The rows aren't a table, so a new column has to be added to the
+header, to every row and to what `Fit` takes off.
 
 **Rows refer to categories by id**, so renaming or moving one touches no row or
 rule. Category *names* must still be unique across sections: the Excel report and

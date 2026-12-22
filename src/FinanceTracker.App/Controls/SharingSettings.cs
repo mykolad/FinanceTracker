@@ -392,7 +392,7 @@ public sealed partial class SharingSettings : UserControl
         {
             case "start": Data.StartSharing("Anna", new Ratio(1, 3)); break;
             case "ratio": Say(SharingDialogs.Changed(kind!, DateOnly.Parse(words[1], System.Globalization.CultureInfo.InvariantCulture), FinanceTracker.Ledger.Ratio.TryParse(words[2], out var mine) ? mine : default)); break;
-            case "kind": Data.AddKind(words[1], FinanceTracker.Ledger.Ratio.Half, "Household"); break;
+            case "kind": Data.AddKind(words[1], FinanceTracker.Ledger.Ratio.Half); break;
             case "history": _open.Add(kind!.Id); Show(); break;
             case "ask": _ = AskAsync(); break;
             case "change": _ = ChangeAsync(kind!.Id); break;

@@ -47,7 +47,7 @@ public sealed record RatioStep(string Id, DateOnly? From, Ratio Mine)
     public string SavedAt { get; init; } = "";
 }
 
-/// <summary>A kind of shared cost with a ratio of its own, such as Household or Holidays.</summary>
+/// <summary>A kind of shared cost with a ratio of its own, such as Holidays.</summary>
 /// <param name="Steps">Oldest first, and never empty.</param>
 public sealed record SharedKind(string Id, string Name, IReadOnlyList<RatioStep> Steps)
 {
@@ -70,6 +70,9 @@ public sealed class Sharing
 
     /// <summary>The kind there is when nobody asked for kinds.</summary>
     public const string FirstKind = "shared";
+
+    /// <summary>What the first kind is called until the user renames it. Seen only once there is a second.</summary>
+    public const string FirstName = "Default";
 
     /// <summary>On a subcategory: the usual kind, whichever that is, although its category has another.</summary>
     public const string AsUsual = "usual";

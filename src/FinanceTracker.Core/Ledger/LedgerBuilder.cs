@@ -49,6 +49,7 @@ public static class LedgerBuilder
         FileOtherSides(rows, input, own, topUps);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
+        FileInvestmentAccount(rows, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
         FileOwnName(rows, input);
         PairTransfers(rows, own, topUps);
         FindLikelyTransfers(rows, input, own);
@@ -152,7 +153,7 @@ public static class LedgerBuilder
         rules.Where(r => r.Kind == kind).OrderBy(r => r.Order).ThenBy(r => r.Id, StringComparer.Ordinal);
 
     private static LedgerRow Classify(Transaction tx, LedgerInput input, RuleMatcher matcher,
-        List<CompiledRule> categoryRules, List<CompiledRule> tagRules, OwnAccounts own, HashSet<Transaction> repaid)
+        List<CompiledRule> categoryRules, List<CompiledRule> tagRules, OwnAccounts own, HashSet<Transaction> repaid, bool isInvesting = false)
     {
         var tree = input.Tree;
         var assignment = input.Assignments.GetValueOrDefault(tx.Id, Assignment.None);
@@ -193,6 +194,10 @@ public static class LedgerBuilder
             {
                 (categoryId, source, reason) = (CategoryTree.OwnAccounts, RowSource.OwnAccount, $"The statement names {account} on the other side, which is your account too.");
             }
+            else if (isInvesting && tree.Leaf(CategoryTree.Securities) is { } securities)
+            {
+                (categoryId, source, reason) = (securities.Id, RowSource.OwnAccount, $"{tx.Bank} says it is your investment account.");
+            }
             else if (assignment.Suggestion is { } suggestion && !suggestion.IsOnlyAHint(tree))
             {
                 (categoryId, source, confidence, reason) =
@@ -221,6 +226,7 @@ public static class LedgerBuilder
             RuleChangedAt = ruleChangedAt,
             IsRefundByRule = isRefundByRule,
             DecidedAt = assignment.DecidedAt,
+            IsOnlyThis = assignment.OnlyThis != "" && assignment.OnlyThis == assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
             IsReviewed = assignment.Reviewed && !hasLostSplit,
@@ -354,6 +360,19 @@ public static class LedgerBuilder
         {
             if (rows[index[other]] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false } row)
                 rows[index[other]] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);
+        }
+    }
+
+    // Revolut's own words for the account it has for shares, whose statement isn't imported, so the money counts once. Only the
+    // whole text, as a payment can mention one. What the user did with such rows before is offered instead when it was something else.
+    private static void FileInvestmentAccount(List<LedgerRow> rows, Func<Transaction, LedgerRow> asInvesting)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null, Tx.Bank: "Revolut" } row
+                && !(row.IsReviewed && row.CategoryId is not null) && row.PastChoices.All(c => c.CategoryId == CategoryTree.Securities)
+                && row.Tx.Description.Trim().ToLowerInvariant() is "to investment account" or "from investment account")
+                rows[i] = asInvesting(row.Tx);
         }
     }
 

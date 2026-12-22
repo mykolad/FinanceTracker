@@ -1,3 +1,4 @@
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
@@ -59,6 +60,16 @@ public sealed class GroupHeader
     public string Confirm { get; init; } = "";
 
     public string TickName => $"Tick all rows of {Title}";
+    /// <summary>What was chosen for the group and waits for Apply.</summary>
+    public string CategoryLabel { get; init; } = "";
+    public string SharedLabel { get; init; } = Tags.Shared;
+    public bool IsShared { get; init; }
+    public bool IsPrivate { get; init; }
+    public bool CanApply { get; init; }
+    public string ApplyTip { get; init; } = "";
+
+    /// <summary>The category that was chosen is among the transfers, which have no tag.</summary>
+    public bool IsToTransfers { get; init; }
     public string CategoryTip { get; init; } = "";
     public string SharedTip { get; init; } = "";
     public string PrivateTip { get; init; } = "";
@@ -69,18 +80,22 @@ public sealed class GroupHeader
     public string LeaveOutTip { get; init; } = "";
 
     public Visibility HasMore => Ui.Show(More != "");
-    public Visibility CanClear => Ui.Show(HasTicks);
+    public Visibility CanLeaveOut => Ui.Show(HasTicks);
+    public Visibility CanClear => Ui.Show(HasTicks || CanApply);
     public Visibility HasActions => Ui.Show(!IsTransfer);
     public Visibility AsksTransfer => Ui.Show(IsTransfer);
-    public Visibility HasTagActions => Ui.Show(!IsTransfer && AppServices.Workspace.SharesCosts);
+    public Visibility HasTagActions => Ui.Show(!IsTransfer && !IsToTransfers && AppServices.Workspace.SharesCosts);
     public Visibility HasKinds => Ui.Show(AppServices.Workspace.Sharing.HasKinds);
 }
 
-/// <summary>Column widths shared by every row: on a narrow window the account moves under the description.</summary>
+/// <summary>
+/// Column widths shared by every row: on a narrow window the account moves under the description. Description, account and
+/// category share what the others leave, as the user dragged them on this PC or else by the room there is.
+/// </summary>
 public sealed partial class ReviewLayout : ObservableObject
 {
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TagWidth), nameof(IsPrivateShort))]
+    [NotifyPropertyChangedFor(nameof(TagWidth))]
     public partial bool IsNarrow { get; set; }
 
     /// <summary>Rows are grouped by merchant and can be ticked to set them together.</summary>
@@ -91,22 +106,46 @@ public sealed partial class ReviewLayout : ObservableObject
     /// <summary>Room for the tick in front of the date, in rows and in the header alike.</summary>
     public GridLength DateWidth => new(IsGrouped == Visibility.Visible ? 72 : 46);
 
+    private const double UsualAccount = 92, UsualCategory = 212, LeastDescription = 120, LeastAccount = 60, LeastCategory = 150;
+    private double _pageWidth;
+
+    // What the user dragged them to. Null for the usual width.
+    private double? _account, _category;
+    private (double Description, double Account, double Category) _start;
+
+    public ReviewLayout()
+    {
+        var saved = (AppServices.Workspace.GetLocal("reviewColumns") ?? "").Split(';');
+        double? Read(int at, double least) => at < saved.Length && double.TryParse(saved[at], CultureInfo.InvariantCulture, out var width) && width >= least && width < 5000 ? width : null;
+        (_account, _category) = (Read(0, LeastAccount), Read(1, LeastCategory));
+    }
+
     [ObservableProperty]
-    public partial GridLength AccountWidth { get; set; } = new(92);
+    [NotifyPropertyChangedFor(nameof(HasAccount))]
+    public partial GridLength AccountWidth { get; set; } = new(UsualAccount);
+
+    public Visibility HasAccount => Ui.Show(AccountWidth.Value > 0);
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CategoryRoom), nameof(CategoryEndRoom))]
+    public partial GridLength CategoryWidth { get; set; } = new(UsualCategory);
+
+    public double CategoryRoom => CategoryWidth.Value;
+
+    /// <summary>For the last part of the path, less the button's own edges and signs.</summary>
+    public double CategoryEndRoom => CategoryWidth.Value - 62;
 
     /// <summary>Whether spending is split into Shared and Private at all.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TagWidth), nameof(HasTags))]
     public partial bool SharesCosts { get; set; } = true;
 
-    /// <summary>There is more than one kind of shared to choose from. Private then has no room for its word.</summary>
+    /// <summary>There is more than one kind of shared to choose from. The arrow to do it and their names take room.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(TagWidth), nameof(IsPrivateShort))]
+    [NotifyPropertyChangedFor(nameof(TagWidth))]
     public partial bool HasKinds { get; set; }
 
-    public bool IsPrivateShort => HasKinds || IsNarrow;
-
-    public GridLength TagWidth => new(!SharesCosts ? 0 : HasKinds ? IsNarrow ? 104 : 178 : IsNarrow ? 76 : 158);
+    public GridLength TagWidth => new(!SharesCosts ? 0 : HasKinds ? IsNarrow ? 104 : 216 : IsNarrow ? 76 : 158);
     public Visibility HasTags => Ui.Show(SharesCosts);
 
     [ObservableProperty]
@@ -116,10 +155,60 @@ public sealed partial class ReviewLayout : ObservableObject
     {
         if (pageWidth == 0)
             return;
+        _pageWidth = pageWidth;
         IsNarrow = pageWidth < 1040;
-        AccountWidth = new GridLength(IsNarrow ? 0 : 92);
         // What the fixed columns, the gaps and the margins leave.
-        DescriptionWidth = Math.Max(120, pageWidth - 618 - AccountWidth.Value - TagWidth.Value);
+        var room = pageWidth - 360 - DateWidth.Value - TagWidth.Value;
+        var extra = Math.Max(0, room - 180 - (IsNarrow ? 0 : UsualAccount) - UsualCategory);
+        var account = IsNarrow ? 0 : _account ?? UsualAccount + Math.Min(110, extra * 0.45);
+        var category = _category ?? UsualCategory + Math.Min(148, extra * 0.35);
+        // Dragged in a larger window, they make way for the description.
+        category = Math.Max(LeastCategory, Math.Min(category, room - account - LeastDescription));
+        if (!IsNarrow)
+            account = Math.Max(LeastAccount, Math.Min(account, room - category - LeastDescription));
+        AccountWidth = new GridLength(account);
+        CategoryWidth = new GridLength(category);
+        DescriptionWidth = Math.Max(LeastDescription, room - account - category);
+    }
+
+    // The tick in front of the date takes room as well.
+    partial void OnIsGroupedChanged(Visibility value) => Fit(_pageWidth);
+
+    public void StartDrag() => _start = (DescriptionWidth, AccountWidth.Value, CategoryWidth.Value);
+
+    /// <summary>The edge between description and account.</summary>
+    public void DragAccount(double by)
+    {
+        _account = Math.Clamp(_start.Account - by, LeastAccount, _start.Account + _start.Description - LeastDescription);
+        Fit(_pageWidth);
+    }
+
+    /// <summary>The edge in front of the category, or of the amount, which moves along. The account is on its other side, or the description when that isn't shown.</summary>
+    public void DragCategory(double by)
+    {
+        if (IsNarrow)
+            _category = Math.Clamp(_start.Category - by, LeastCategory, _start.Category + _start.Description - LeastDescription);
+        else
+        {
+            by = Math.Clamp(by, LeastAccount - _start.Account, _start.Category - LeastCategory);
+            (_account, _category) = (_start.Account + by, _start.Category - by);
+        }
+        Fit(_pageWidth);
+    }
+
+    public void ResetWidths(bool withCategory)
+    {
+        _account = null;
+        if (withCategory)
+            _category = null;
+        Fit(_pageWidth);
+        SaveWidths();
+    }
+
+    public void SaveWidths()
+    {
+        static string Text(double? width) => width?.ToString("0", CultureInfo.InvariantCulture) ?? "";
+        AppServices.Workspace.SetLocal("reviewColumns", $"{Text(_account)};{Text(_category)}");
     }
 }
 
@@ -168,6 +257,18 @@ public sealed partial class ReviewRow : ObservableObject
     /// <summary>Room for the description, less the pair's label next to it.</summary>
     public double NameWidth(double width) => Row.PairId is null ? width : width - 72;
 
+    /// <summary>What the column at this place says, in full.</summary>
+    internal string TextOf(int column) => column switch
+    {
+        0 => Date.Replace('\n', ' '),
+        2 => Account,
+        3 => Amount,
+        4 => CategoryPath,
+        5 => HasTag == Visibility.Collapsed ? "" : IsShared ? SharedLabel : IsPrivate ? Tags.Private : "",
+        6 => HasSource == Visibility.Visible ? SourceLabel : "",
+        _ => Description,
+    };
+
     public string TickName => $"Select {Description}, {Date.Replace('\n', ' ')}";
     public string MoreName => $"More actions for {Description}";
 
@@ -201,7 +302,7 @@ public sealed partial class ReviewRow : ObservableObject
     public Style RowStyle => Ui.Style(Row.LikelyTransfer is not null && Row.NeedsReview ? "NoticeRowStyle"
         : Row is { CategoryId: null, IsSplit: false, IsPayingBack: false } ? "CautionRowStyle" : "RowStyle");
 
-    public Visibility IsDone => Ui.Show((Row.IsReviewed || Row.IsUserCategory || (Row.IsSplit && !Row.IsFromPastChoices)) && !Row.NeedsReview);
+    public Visibility IsDone => Ui.Show(!Row.NeedsReview && (Row.IsReviewed || Row.IsUserCategory || Row.IsUserTag || (Row.IsSplit && !Row.IsFromPastChoices) || AppServices.Workspace.InReview.Contains(Id)));
 
     private string PaysBack => $"Paying back · {SharingText.Partner}";
 
@@ -266,7 +367,10 @@ public sealed partial class ReviewRow : ObservableObject
 
     // -------------------------------------------------------------- past choices
 
-    /// <summary>What to pick from in one tap: past choices for this merchant, or else the suggestion itself.</summary>
+    /// <summary>
+    /// What to pick from in one tap: past choices for this merchant, or else the suggestion itself. One for an investment is never
+    /// filed without the user, so it is only here.
+    /// </summary>
     public IReadOnlyList<ChoiceChip> Choices
     {
         get
@@ -274,7 +378,10 @@ public sealed partial class ReviewRow : ObservableObject
             if (!Row.NeedsReview || Row.LikelyTransfer is not null)
                 return [];
             var offered = Row.PastChoices.Count > 0 ? Row.PastChoices
-                : Row.Source == RowSource.Suggested ? [new PastChoice(Row.CategoryId, Row.Tag, [], 0)] : [];
+                : Row.Source == RowSource.Suggested ? [new PastChoice(Row.CategoryId, Row.Tag, [], 0)]
+                // Not where a rule or the user left the row open on purpose.
+                : Row is { CategoryId: null, IsSplit: false, IsLeftOpen: false, RuleName: "", Suggestion: { } hint } && Tree.Leaf(hint.CategoryId) is { } leaf
+                    ? [new PastChoice(leaf.Id, Row.IsUserTag ? Row.Tag : Tree.DefaultTag(leaf.Id), [], 0)] : [];
             // A past choice that is only offered comes first without being what the row is filed as.
             var isFirstFiled = Row.Source == RowSource.Suggested && (Row.IsFromPastChoices || Row.PastChoices.Count == 0);
             return offered.Select((c, i) => new ChoiceChip(this, c, isFiled: i == 0 && isFirstFiled)).ToList();
@@ -330,6 +437,10 @@ public sealed partial class ReviewRow : ObservableObject
     internal string? NewRuleId { get; private set; }
     private bool _isAsking;
 
+    /// <summary>What is said of the row where it isn't next to it: with its name, unless that is in there.</summary>
+    internal string Named(string text) =>
+        text.Contains(Merchant.Stem(Merchant.Text(Row.Tx)), StringComparison.OrdinalIgnoreCase) ? text : $"{Description}: {text}";
+
     public string InfoTitle { get; private set; } = "";
     public string InfoText { get; private set; } = "";
     public Visibility HasInfo => Ui.Show(InfoText != "");
@@ -338,7 +449,8 @@ public sealed partial class ReviewRow : ObservableObject
     public string AskLabel { get; private set; } = "";
     public Visibility HasNewRule => Ui.Show(NewRuleId is not null);
     public Visibility HasRelated => Ui.Show(Related.Count > 0);
-    public string RelatedLabel => Related.Count == 1 ? $"'{Related[0].Name}' too?" : $"{Related.Count:N0} similar names too?";
+    public string RelatedLabel => LabelFor(Related);
+    internal static string LabelFor(IReadOnlyList<RelatedMerchant> related) => related.Count == 1 ? $"'{related[0].Name}' too?" : $"{related.Count:N0} similar names too?";
     public InfoBarSeverity InfoSeverity => _isAsking ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
 
     internal void Ask(string title, string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, bool isTagOnly, UndoStep change, string done)
@@ -357,9 +469,7 @@ public sealed partial class ReviewRow : ObservableObject
         OnPropertyChanged(string.Empty);
     }
 
-    // Away from the row, the words have to say which one it is.
-    private void Describe(UndoStep change, string text) =>
-        Services.AppServices.Workspace.Describe(change, text.Contains(Merchant.Stem(Merchant.Text(Row.Tx)), StringComparison.OrdinalIgnoreCase) ? text : $"{Description}: {text}");
+    private void Describe(UndoStep change, string text) => Services.AppServices.Workspace.Describe(change, Named(text));
 
     internal void ClearInfo()
     {

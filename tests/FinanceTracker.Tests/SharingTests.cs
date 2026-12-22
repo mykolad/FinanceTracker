@@ -93,29 +93,29 @@ public class SharingTests
     public void A_kind_comes_from_the_user_then_the_event_then_the_category()
     {
         using var w = With();
-        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5));
         string? KindOf(int row) => w.Row(row).Parts[0].KindId is { } id ? w.Sharing.Find(id)!.Name : null;
-        Assert.Equal(("Household", "Household", null), (KindOf(0), KindOf(2), KindOf(3)));
+        Assert.Equal(("Default", "Default", null), (KindOf(0), KindOf(2), KindOf(3)));
         w.SetCategoryKind(CategoryTree.SeedId("Spending", "Travel"), holidays);
-        Assert.Equal(("Household", "Holidays"), (KindOf(0), KindOf(2)));
+        Assert.Equal(("Default", "Holidays"), (KindOf(0), KindOf(2)));
         var (_, trip) = w.AddEvent("Trip");
         w.SetEventKind(trip, holidays);
         w.SetEvent(["r0"], trip);
         Assert.Equal("Holidays", KindOf(0));
         w.SetTag(["r0"], Tags.Shared, Sharing.FirstKind);
-        Assert.Equal("Household", KindOf(0));
+        Assert.Equal("Default", KindOf(0));
         w.SetTag(["r1"], Tags.Shared, holidays);
         Assert.Equal(20m, MonthSummary.For(w, November, mine: true).SpendingByCategory.Children.Single(c => c.Name == "Groceries").Shared - 33.33m);
         // Shared again without a kind is the usual one for it.
         w.SetTag(["r1"], Tags.Shared);
-        Assert.Equal("Household", KindOf(1));
+        Assert.Equal("Default", KindOf(1));
     }
 
     [Fact]
     public void Payments_of_a_deleted_kind_go_to_another_or_become_private()
     {
         using var w = With();
-        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5));
         w.SetTag(["r2"], Tags.Shared, holidays);
         var undo = w.DeleteKind(holidays, Sharing.FirstKind);
         Assert.Equal((Sharing.FirstKind, false), (w.Row(2).Parts[0].KindId, w.Sharing.HasKinds));
@@ -133,7 +133,7 @@ public class SharingTests
     public void Each_line_of_a_split_has_its_own_kind_and_history_counts_the_same()
     {
         using var w = With();
-        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5));
         w.Split(w.Row(1), [new SplitLine(Groceries, Tags.Shared, -60), new SplitLine(Hotels, Tags.Shared, -40) { Kind = holidays }]);
         var mine = MonthSummary.For(w, November, mine: true);
         Assert.Equal(33.33m + 30 + 8 + 25, mine.SpendingByCategory.Shared);
@@ -236,7 +236,7 @@ public class SharingTests
     public void A_category_gives_its_kind_whatever_the_tags_say()
     {
         using var w = With();
-        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5));
         var travel = CategoryTree.SeedId("Spending", "Travel");
         w.SetCategoryKind(travel, holidays);
         w.SetDefaultTag(Hotels, Tags.Shared);
@@ -294,7 +294,7 @@ public class SharingTests
     public void Another_kind_for_a_line_is_saved_and_can_be_undone()
     {
         using var w = With();
-        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5));
         List<SplitLine> lines = [new SplitLine(Groceries, Tags.Shared, -60), new SplitLine(Hotels, Tags.Shared, -40)];
         w.Split(w.Row(1), lines);
         var decided = w.Row(1).DecidedAt;
@@ -308,7 +308,7 @@ public class SharingTests
     public void What_became_private_with_its_kind_can_be_shared_again()
     {
         using var w = With();
-        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5));
         w.SetCategoryKind(CategoryTree.SeedId("Spending", "Travel"), holidays);
         w.DeleteKind(holidays, Tags.Private);
         Assert.Equal((Tags.Private, Tags.Private), (w.Row(2).Tag, w.Row(2).Parts[0].Tag));
@@ -331,7 +331,7 @@ public class SharingTests
     [Fact]
     public void A_kind_that_was_replaced_many_times_comes_to_the_last_one()
     {
-        var kinds = new[] { new SharedKind("usual one", "Household", [new RatioStep("a", null, Ratio.Half)]), new SharedKind("k30", "Last", [new RatioStep("b", null, new Ratio(1, 3))]) };
+        var kinds = new[] { new SharedKind("usual one", "Default", [new RatioStep("a", null, Ratio.Half)]), new SharedKind("k30", "Last", [new RatioStep("b", null, new Ratio(1, 3))]) };
         var sharing = new Sharing("Anna", kinds, "usual one", id => id.StartsWith('k') ? $"k{int.Parse(id[1..]) + 1}" : id == "x" ? "y" : id == "y" ? "x" : null);
         Assert.Equal(("k30", "usual one", "usual one"), (sharing.Resolve("k1"), sharing.Resolve("x"), sharing.Resolve("gone")));
     }
@@ -342,7 +342,7 @@ public class SharingTests
         using var w = TestWorkspace.With(On(10, 1, -100, "SHOP"), On(11, 1, -100, "SHOP"));
         w.SharesCosts = true;
         w.StartSharing("Anna", new Ratio(1, 3));
-        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5), "Household");
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 5));
         w.Split(w.Row(0), [new SplitLine(Groceries, Tags.Shared, -60) { Kind = holidays }, new SplitLine(Hotels, Tags.Shared, -40)]);
         Assert.True(w.Row(1).IsSplit);
         Assert.Equal((holidays, Sharing.FirstKind), (w.Row(0).Parts[0].KindId, w.Row(1).Parts[0].KindId));

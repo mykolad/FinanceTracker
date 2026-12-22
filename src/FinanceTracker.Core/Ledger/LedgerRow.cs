@@ -77,6 +77,9 @@ public sealed record Assignment
 
     /// <summary>When the user last said something about the row, in the store's clock.</summary>
     public string DecidedAt { get; init; } = "";
+
+    /// <summary>The <see cref="DecidedAt"/> of a decision that was about this row alone. A later decision has another one, and so isn't.</summary>
+    public string OnlyThis { get; init; } = "";
 }
 
 /// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
@@ -129,6 +132,9 @@ public sealed class LedgerRow
     /// <summary>Money back, filed by the rule for the payments as no rule is about it itself.</summary>
     public bool IsRefundByRule { get; init; }
     public string DecidedAt { get; init; } = "";
+
+    /// <summary>The user filed this row and didn't say that the merchant's others go the same way, so none of them may be filed after it.</summary>
+    public bool IsOnlyThis { get; init; }
     public bool IsUserCategory { get; init; }
     public bool IsUserTag { get; init; }
     public bool IsReviewed { get; init; }

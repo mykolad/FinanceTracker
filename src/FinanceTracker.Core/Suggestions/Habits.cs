@@ -49,7 +49,11 @@ internal sealed class Habits
 
     /// <param name="CorrectedRule">The rule whose category the user replaced, or null.</param>
     /// <param name="CorrectedTagRule">The tag rule for that category whose tag the user replaced, or null.</param>
-    private sealed record Observation(DateOnly Date, decimal Amount, PastChoice Choice, bool IsDecision, string? CorrectedRule, string? CorrectedTagRule);
+    private sealed record Observation(DateOnly Date, decimal Amount, PastChoice Choice, bool IsDecision, string? CorrectedRule, string? CorrectedTagRule)
+    {
+        /// <summary>About that row alone, so it is offered for others and never files one, not even as a guess.</summary>
+        public bool IsOnlyThat { get; init; }
+    }
 
     private readonly Dictionary<(string, bool, string), List<Observation>> _byMerchant = [];
 
@@ -86,7 +90,7 @@ internal sealed class Habits
                 _byMerchant[key] = list = [];
             list.Add(new Observation(row.Tx.Date, Math.Abs(row.Tx.Amount), choice, isDecided,
                 rule is not null && !choice.IsSplit && rule.Choice.CategoryId != choice.CategoryId ? rule.RuleId : null,
-                isDecided && !choice.IsSplit && tagRule(row.Tx, choice.CategoryId) is { } tagged && tagged.Tag != choice.Tag ? tagged.Id : null));
+                isDecided && !choice.IsSplit && tagRule(row.Tx, choice.CategoryId) is { } tagged && tagged.Tag != choice.Tag ? tagged.Id : null) { IsOnlyThat = isDecided && row.IsOnlyThis && !choice.IsSplit });
         }
     }
 
@@ -116,9 +120,19 @@ internal sealed class Habits
     /// <param name="splitByItself">Whether a repeated split may be applied, rather than only offered.</param>
     public Habit? For(Transaction tx, RuleChoice? rule, bool splitByItself)
     {
-        var byRule = rule?.Choice;
-        if (!Merchant.IsNamed(tx) || !_byMerchant.TryGetValue(Key(tx), out var all))
+        if (!Merchant.IsNamed(tx) || !_byMerchant.TryGetValue(Key(tx), out var seen))
             return null;
+        var habit = Learned(tx, rule, splitByItself, seen.Where(o => !o.IsOnlyThat).ToList());
+        var single = rule is null && habit is null or { IsOnlyOffered: true } ? seen.Where(o => o.IsOnlyThat).ToList() : [];
+        if (single.Count == 0)
+            return habit;
+        IReadOnlyList<PastChoice> others = habit?.Choices ?? [];
+        return new Habit([.. Ranked(single, Nearest(single, Math.Abs(tx.Amount), 1)[0].Choice).Take(ChoicesOffered - others.Count), .. others], false, "") { IsOnlyOffered = true };
+    }
+
+    private Habit? Learned(Transaction tx, RuleChoice? rule, bool splitByItself, List<Observation> all)
+    {
+        var byRule = rule?.Choice;
         // This row's rule may be another one than those the past rows had, and newer than what was decided there.
         if (rule is not null)
             all = all.Where(o => !o.IsDecision || !IsOverruled(o.Choice, rule)).ToList();

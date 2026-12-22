@@ -245,7 +245,7 @@ public class OwedTests
     public void A_change_of_ratio_or_kind_shows_its_balance_before_it_is_made()
     {
         using var w = With();
-        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 4), "Household");
+        var (_, holidays) = w.AddKind("Holidays", new Ratio(1, 4));
         w.SetTag(["r3"], Tags.Shared, holidays);
         Assert.Equal(175m, Owed.For(w)!.Total);
         Assert.Equal([(Sharing.FirstKind, 100m), (holidays, 75m)], Owed.For(w)!.Kinds.Select(k => (k.Kind.Id, k.Theirs)));
@@ -348,7 +348,7 @@ public class OwedTests
     public void Another_kind_is_no_new_decision_about_the_merchant()
     {
         using var w = With();
-        var (_, holidays) = w.AddKind("Holidays", Ratio.Half, "Household");
+        var (_, holidays) = w.AddKind("Holidays", Ratio.Half);
         var decided = w.Row(1).DecidedAt;
         var undo = w.SetTag(["r1"], Tags.Shared, holidays);
         Assert.Equal((holidays, decided), (w.Row(1).Parts[0].KindId, w.Row(1).DecidedAt));
