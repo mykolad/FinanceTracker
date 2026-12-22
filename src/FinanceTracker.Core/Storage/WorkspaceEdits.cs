@@ -298,11 +298,16 @@ public sealed partial class Workspace
     /// Takes payments out of everything, such as one the bank has twice in its export, or brings them back. They stay stored, so
     /// importing the statement again doesn't add them again.
     /// </summary>
-    public UndoStep SetLeftOut(IEnumerable<string> rowIds, bool isLeftOut) =>
-        // Also in the other layout: which of several equal payments is which can change with the next import, and then it would take
-        // another one out. Nothing is stored that says "not left out": it would hold against whatever the row stands for later.
-        Commit(rowIds.SelectMany(id => isLeftOut || !LeftOutBriefs.TryGetValue(id, out var brief) ? [id] : new[] { id, brief })
-            .Select(id => Set<bool?>(Assign, id, "leftOut", isLeftOut ? true : null)));
+    public UndoStep SetLeftOut(IEnumerable<string> rowIds, bool isLeftOut)
+    {
+        if (isLeftOut)
+            return Commit(rowIds.SelectMany(id => Covered.TryGetValue(id, out var brief) ? new[] { (Id: id, Said: id), (Id: brief, Said: id) } : [(Id: id, Said: id)])
+                .Select(c => Set(Assign, c.Id, "leftOut", c.Said)));
+        // Everywhere it is stored, also with a row that isn't here now: its statement can be imported again. Nothing says "not left
+        // out", as that would hold against whatever the row stands for later.
+        var said = rowIds.SelectMany(id => LeftOutBy[id]).ToHashSet();
+        return Commit(_assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => Set<string>(Assign, a.Key, "leftOut", null)).ToList());
+    }
 
     /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
     /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>

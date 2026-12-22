@@ -87,6 +87,59 @@ public class LeftOutTests
         Assert.Empty(w.LeftOut);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Undo_and_bringing_back_work_after_its_layout_was_taken_back(bool isUndone)
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var importer = new StatementImporter(w);
+        importer.Import(RevolutAccountSample);
+        var count = w.Rows.Count;
+        var full = importer.Import(RevolutSample);
+        var undo = w.SetLeftOut([w.Rows.First(r => r.Tx.Description == "Booking.com").Id], true);
+        importer.UndoImports([full]);
+        if (isUndone)
+            w.Undo(undo);
+        else
+            w.SetLeftOut([Assert.Single(w.LeftOut).Id], false);
+        Assert.Equal(count, w.Rows.Count);
+        importer.Import(RevolutSample);
+        Assert.Empty(w.LeftOut);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void It_stays_out_when_the_other_layout_came_later_and_the_first_is_taken_back(bool isBriefFirst)
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        var importer = new StatementImporter(w);
+        var (one, other) = isBriefFirst ? (RevolutAccountSample, RevolutSample) : (RevolutSample, RevolutAccountSample);
+        var first = importer.Import(one);
+        var undo = w.SetLeftOut([w.Rows.First(r => r.Tx.Description == "Booking.com").Id], true);
+        importer.Import(other);
+        importer.UndoImports([first]);
+        Assert.Equal("Booking.com", Assert.Single(w.LeftOut).Description);
+        w.Undo(undo);
+        Assert.Empty(w.LeftOut);
+    }
+
+    // The copy of what was said stays with b1 when that goes with another payment.
+    [Fact]
+    public void Leaving_one_out_never_takes_out_two()
+    {
+        using var w = new Workspace(new StateStore(":memory:"));
+        Import(w, "both", Equal("b1", true), Equal("f1", false));
+        w.SetLeftOut(["f1"], true);
+        Import(w, "more", Equal("f0", false));
+        Assert.Equal(("f0", "f1"), (Assert.Single(w.Rows).Id, Assert.Single(w.LeftOut).Id));
+        Import(w, "even more", Equal("b0", true), Equal("b2", true));
+        Assert.Equal((2, 1), (w.Rows.Count, w.LeftOut.Count));
+        w.SetLeftOut([w.LeftOut[0].Id], false);
+        Assert.Empty(w.LeftOut);
+    }
+
     private static Transaction Equal(string id, bool isBrief) => new()
     {
         Id = id, Date = new(2026, 1, 5), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = "SHOP", Counterparty = "SHOP",

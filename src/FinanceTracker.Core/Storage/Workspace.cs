@@ -90,7 +90,8 @@ public sealed partial class Workspace : IDisposable
     private Dictionary<string, LedgerRow>? _byId;
     private string? _baseCurrency;
     private List<StatementPair>? _pairs;
-    private Dictionary<string, string>? _covered, _leftOutBriefs;
+    private Dictionary<string, string>? _covered;
+    private ILookup<string, string>? _leftOutBy;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
@@ -129,7 +130,7 @@ public sealed partial class Workspace : IDisposable
     /// <summary>What the user left out of everything, newest first.</summary>
     public IReadOnlyList<Transaction> LeftOut => ByLeftOut[true].ToList();
 
-    private ILookup<bool, Transaction> ByLeftOut => _byLeftOut ??= Imported.ToLookup(t => IsLeftOut(t.Id));
+    private ILookup<bool, Transaction> ByLeftOut => _byLeftOut ??= Imported.ToLookup(t => LeftOutBy.Contains(t.Id));
 
     /// <summary>What the statements hold, newest first: every transaction once, those that were left out too.</summary>
     internal IReadOnlyList<Transaction> Imported => _imported ??=
@@ -299,17 +300,25 @@ public sealed partial class Workspace : IDisposable
         return assignments;
     }
 
-    // Rows that stand for one that was left out, with the id of that one.
-    private Dictionary<string, string> LeftOutBriefs => _leftOutBriefs ??=
-        Pairs.Where(p => Stored(p.Brief.Id).LeftOut).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+    // The payment each time the user left one out takes out, by its id as it is shown. What is stored names the row it was said of, on
+    // that row and on its other version, so it is known for one and the same whichever of them a later import leaves. It takes out
+    // one payment, also where equal ones pair up another way since.
+    private ILookup<string, string> LeftOutBy => _leftOutBy ??= FindLeftOut();
 
-    // Of equal payments it can't be told which is which, but where one of them was left out one doesn't count.
-    // Only a yes is ever stored, so which of the two layouts it was said of, and when, makes no difference.
-    private bool IsLeftOut(string id) => Stored(id).LeftOut || LeftOutBriefs.ContainsKey(id);
+    private ILookup<string, string> FindLeftOut()
+    {
+        var briefs = Pairs.ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+        return Shown().SelectMany(t => new[] { (Said: SaidLeftOut(t.Id), t.Id, Rank: 1), (Said: briefs.TryGetValue(t.Id, out var brief) ? SaidLeftOut(brief) : null, t.Id, Rank: 2) })
+            .Where(c => c.Said is not null).GroupBy(c => c.Said!)
+            .Select(g => (g.Key, g.OrderBy(c => c.Id == g.Key ? 0 : c.Rank).ThenBy(c => c.Id, StringComparer.Ordinal).First().Id)).ToLookup(c => c.Id, c => c.Key);
+    }
+
+    // The row it was said of, or null. A copy counts only as long as that one says so too: Undo takes back just what it was said of.
+    private string? SaidLeftOut(string id) => Stored(id).LeftOut is { } said && Stored(said).LeftOut == said ? said : null;
 
     // Taking an import back can bring the other layout's row back into view. What was left out stays out.
-    private void KeepLeftOut(List<KeyValuePair<string, string>> pairs) => CommitQuietly(pairs
-        .Where(p => !_transactions.ContainsKey(p.Key) && _transactions.ContainsKey(p.Value)).Select(p => Set<bool?>(Assign, p.Value, "leftOut", true)).ToList());
+    private void KeepLeftOut(List<(string Id, string Said)> copies) => CommitQuietly(copies
+        .Where(c => _transactions.ContainsKey(c.Id) && Stored(c.Id).LeftOut != c.Said).Select(c => Set(Assign, c.Id, "leftOut", c.Said)).ToList());
 
     /// <summary>What is stored for one version of a row, whatever the other says.</summary>
     public Assignment Stored(string id) => _assignments.GetValueOrDefault(id, Assignment.None);
@@ -604,7 +613,8 @@ public sealed partial class Workspace : IDisposable
                     other.Amended[change.Entry] = change.Stamp;
             }
         }
-        var leftOut = written.Any(c => c.Kind is Tx or BriefTx) ? Covered.Where(p => Stored(p.Key).LeftOut).ToList() : [];
+        var leftOut = written.Any(c => c.Kind is Tx or BriefTx)
+            ? Covered.SelectMany(p => new[] { (Id: p.Key, Said: SaidLeftOut(p.Value)), (Id: p.Value, Said: SaidLeftOut(p.Key)) }).Where(c => c.Said is not null).Select(c => (c.Id, c.Said!)).ToList() : [];
         Refresh(written);
         KeepLeftOut(leftOut);
         var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
@@ -791,7 +801,7 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_imported, _byLeftOut, _leftOutBriefs, _rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        (_imported, _byLeftOut, _leftOutBy, _rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
@@ -803,7 +813,7 @@ public sealed partial class Workspace : IDisposable
             Tag = Value<string>("tag"),
             Kind = Value<string>("kind"),
             PaysBack = Value<bool?>("paysBack"),
-            LeftOut = Value<bool?>("leftOut") == true,
+            LeftOut = Value<string>("leftOut"),
             Reviewed = Value<bool?>("reviewed") == true,
             NotTransfer = Value<bool?>("notTransfer") == true,
             Suggestion = Value<Suggestion>("suggestion"),
