@@ -20,14 +20,16 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     /// <summary>The question without its words about time.</summary>
     public static string Without(string question, DateOnly today) => Read(question, today).Others.Replace('#', ' ');
 
-    /// <summary>Whether it only says when something begins or ends, such as "before June", which isn't a period.</summary>
-    public static bool IsOpen(string question, DateOnly today) => OpenRead().IsMatch(Read(question, today).Others);
+    /// <summary>
+    /// Whether what was read is only one end of the time meant, or a piece of a date: "before June", which isn't a period, "5-10 May" or "14.03.2025".
+    /// </summary>
+    public static bool IsOpen(string question, DateOnly today) => Read(question, today).Others is var others && (OpenRead().IsMatch(others) || PieceRead().IsMatch(others));
 
     /// <summary>Whether the time in it is a season, as in "the summer trip".</summary>
     public static bool IsSeason(string question, DateOnly today) => Find(question, today) is [{ Label: var label }] && Season().IsMatch(label);
 
-    /// <summary>Whether it says something about time that isn't read here, such as "in the first quarter". A month in "per month" is no such thing.</summary>
-    public static bool HasUnread(string question, DateOnly today) => TimeWord().IsMatch(Read(question, today).Others);
+    /// <summary>Whether it says something about time that isn't read here, such as "in the first quarter" or "the first week of May". A month in "per month" is no such thing.</summary>
+    public static bool HasUnread(string question, DateOnly today) => TimeWord().IsMatch(OfRead().Replace(Read(question, today).Others, ""));
 
     private static (IReadOnlyList<SpokenPeriod> Periods, string Others) Read(string question, DateOnly today)
     {
@@ -155,8 +157,14 @@ public sealed partial record SpokenPeriod(DateOnly From, DateOnly To, string Lab
     // What was read has become a row of #.
     [GeneratedRegex(@"\bsince\s+(?:the\s+)?#")]
     private static partial Regex SinceRead();
-    [GeneratedRegex(@"\b(?:before|after|until|till|by|up to)\s+(?:the\s+)?#")]
+    [GeneratedRegex(@"\b(?:before|after|until|till|by|up to|starting(?:\s+from)?|beginning)\s+(?:the\s+)?#")]
     private static partial Regex OpenRead();
+    // A number next to it, with what joins two days or the parts of a date.
+    [GeneratedRegex(@"\d(?:st|nd|rd|th)?\s*(?:[-–/.&]|\b(?:to|and|or|until|till|through)\b)\s*(?:the\s+)?#|#\s*(?:[-–/.&]|\b(?:to|and|or|until|till|through)\b)\s*(?:the\s+)?\d")]
+    private static partial Regex PieceRead();
+    // "The month of May" and "the year 2025" are no more than what was read.
+    [GeneratedRegex(@"\b(?:month|year)\s+(?=#)")]
+    private static partial Regex OfRead();
     [GeneratedRegex($@"\bsince\s+{Month}")]
     private static partial Regex SinceMonth();
     [GeneratedRegex($@"\bsince\s+(?<y>{Year})\b")]

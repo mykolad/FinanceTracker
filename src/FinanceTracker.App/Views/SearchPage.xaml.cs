@@ -380,7 +380,10 @@ public sealed partial class SearchPage : Page, IKeepsViewState
             {
                 // Nothing of an earlier question may look like the answer to this one.
                 Fill(new RowSearch());
-                Say("I can't answer that one.", "Ask what you spent, received, invested or had left, on what and when. One period at a time: \"How much did we spend on groceries in November?\"");
+                if (answer is null)
+                    Say("The AI model gave no answer.", "Ask again, or use the search below, which works without it.");
+                else
+                    Say("I can't answer that one.", "Ask what you spent, received, invested or had left, on what and when. One period at a time: \"How much did we spend on groceries in November?\"");
             }
         }
         catch (OperationCanceledException)
@@ -497,9 +500,12 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         var problem = Problem(search);
         var result = problem is not null || search.IsEmpty ? new SearchResult([]) : search.Find(Data);
         // What was left goes by whole months of everything, so with another search it is no answer any more.
-        if (problem is not null || (_measure == Wanted.Left && !IsWholeMonths(search)))
+        if (problem is null && _measure == Wanted.Left && !IsWholeMonths(search))
             (_measure, AnswerPanel.Visibility) = (null, Visibility.Collapsed);
-        if (_measure is { } measure)
+        // Back as soon as what is wrong in the form is put right.
+        if (problem is not null && _measure is not null)
+            AnswerPanel.Visibility = Visibility.Collapsed;
+        if (problem is null && _measure is { } measure)
         {
             var answer = Answer.For(Data, new LedgerQuestion(measure, search, _of));
             ShowAnswer(answer, search);

@@ -22,8 +22,8 @@ public sealed record LedgerQuestion(Wanted Wanted, RowSearch Search, Wanted Of =
         if (asked is null)
             return null;
         var period = SpokenPeriod.Find(question, today).FirstOrDefault();
-        // Without its time the answer would be of all the years there are.
-        if (period is null && asked.EventId is null && SpokenPeriod.HasUnread(question, today))
+        // Without its time the answer would be of all the years there are, or of all of May when the question is about a week of it.
+        if (asked.EventId is null && SpokenPeriod.HasUnread(question, today))
             return null;
         // Nothing of it is there yet, which isn't the same as nothing spent.
         if (period?.From > today)

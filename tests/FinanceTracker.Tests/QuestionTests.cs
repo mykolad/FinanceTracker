@@ -208,12 +208,27 @@ public sealed class QuestionTests : IDisposable
     [InlineData("How much did we spend in the first quarter?", "spent")]
     [InlineData("How much did we spend two weeks ago?", "spent")]
     [InlineData("How much did we spend from 5 March to 10 March?", "spent")]
+    [InlineData("How much did we spend on 5-10 November?", "spent")]
+    [InlineData("How much did we spend from 5 to 10 November?", "spent")]
+    [InlineData("How much did we spend from November 5 to 10?", "spent")]
+    [InlineData("How much did we spend on the 1st and 2nd of November?", "spent")]
+    [InlineData("How much did we spend on 14.11.2026?", "spent")]
+    [InlineData("How much did we spend on 2026-11-14?", "spent")]
+    [InlineData("How much did we spend in the first week of November?", "spent")]
+    [InlineData("How much did we spend at Christmas 2025?", "spent")]
+    [InlineData("How much did we spend starting in November?", "spent")]
     [InlineData("How much will we spend next year?", "spent")]
     [InlineData("How much did we spend in January 2027?", "spent")]
     [InlineData("What is my balance?", "left")]
     [InlineData("How is the weather?", "other")]
     [InlineData("What was left from 5 November?", "nonsense")]
     public void What_the_transactions_cannot_say_is_not_answered(string question, string want) => Assert.Null(Ask(question, Says(want)));
+
+    [Theory]
+    [InlineData("How much did we spend in the month of November?")]
+    [InlineData("How much did we spend per week in November 2026?")]
+    [InlineData("How much did we spend in November. And on what?")]
+    public void A_word_about_time_beside_a_month_is_no_other_time(string question) => Assert.Equal(new DateOnly(2026, 11, 1), Ask(question, Says("spent"))!.Search.From);
 
     [Theory]
     [InlineData(null)]
