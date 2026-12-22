@@ -158,6 +158,44 @@ public sealed class NoteTests : IDisposable
     }
 
     [Fact]
+    public void A_file_put_back_while_offline_survives_the_clean_up_of_another_PC()
+    {
+        Put(_workspace, "r0", null, ("a.pdf", [1, 2]));
+        var id = _workspace.FilesOf("r0")[0].Id;
+        _workspace.Sync.Connect(_folder);
+        Sync(_workspace);
+        var now = DateTimeOffset.UtcNow;
+        using var other = new Workspace(new StateStore(":memory:", () => now));
+        other.Sync.Connect(_folder);
+        Sync(other);
+        var removal = _workspace.SetNoteAndFiles("r0", null, [], [id], Today);
+        Sync(_workspace);
+        Sync(other);
+        Assert.Empty(other.FilesOf("r0"));
+        Assert.True(other.HasFile(id));
+
+        // Put back here, and the other PC cleans up before it hears of that.
+        _workspace.Undo(removal);
+        now += TimeSpan.FromDays(30);
+        Assert.Equal(1, other.EmptyRemovedFiles());
+        Sync(other);
+        for (var i = 0; i < 2; i++)
+        {
+            Sync(_workspace);
+            Sync(other);
+        }
+        foreach (var pc in new[] { _workspace, other })
+            Assert.Equal([1, 2], pc.ReadFile(Assert.Single(pc.FilesOf("r0")).Id));
+
+        static void Sync(Workspace pc)
+        {
+            var job = pc.Sync.Prepare()!;
+            job.Run();
+            pc.FinishSync(job);
+        }
+    }
+
+    [Fact]
     public void An_encrypted_database_has_the_files_encrypted_too()
     {
         var file = new DataFile(_folder);
@@ -181,6 +219,8 @@ public sealed class NoteTests : IDisposable
     [InlineData("receipt.PDF", "receipt.PDF")]
     [InlineData("..\\..\\evil/x.pdf", ".._.._evil_x.pdf")]
     [InlineData("con.pdf", "file con.pdf")]
+    [InlineData("CON.receipt.pdf", "file CON.receipt.pdf")]
+    [InlineData("LPT1.invoice.xlsx", "file LPT1.invoice.xlsx")]
     [InlineData(".pdf", "file.pdf")]
     [InlineData("a:b.pdf ", "a_b.pdf")]
     public void A_copy_on_the_disk_gets_a_name_that_leads_nowhere(string name, string safe) =>

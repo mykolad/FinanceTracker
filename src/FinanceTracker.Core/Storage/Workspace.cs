@@ -62,7 +62,7 @@ public sealed partial class Workspace : IDisposable
     // they can stand for another row would count both.
     private const string BriefTx = "briefTx";
     private const string Tx = "tx", Assign = "assign", Node = "node", RuleEntry = "rule", Import = "import", Format = "format", Setting = "setting", Export = "export", Event = "event", Kind = "sharedKind", Step = "ratio", Paid = "partnerPaid", Settled = "settled";
-    private const string Doc = "doc", Deleted = "deleted";
+    internal const string Doc = "doc", Deleted = "deleted";
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
     // store's stamps, so undoing an edit also puts back when the earlier one was made.

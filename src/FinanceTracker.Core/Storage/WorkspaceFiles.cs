@@ -27,8 +27,8 @@ public sealed record RowFile(string Id, string RowId, string Name, long Size, Da
             var name = string.Concat(Name.Select(c => c < ' ' || "\\/:*?\"<>|".Contains(c) ? '_' : c)).TrimEnd('.', ' ');
             var end = Path.GetExtension(name);
             var start = name[..^end.Length].Trim();
-            // Some names mean a device in Windows, so none is used as it is alone.
-            return (start.Length is 0 or 3 or 4 ? $"file {start}".Trim() : start[..Math.Min(start.Length, 80)]) + end;
+            // Some names mean a device in Windows, also with more after a dot, as in "CON.receipt.pdf". So none that short is used as it is.
+            return (start.Length == 0 || start.Split('.')[0].Trim().Length is 3 or 4 ? $"file {start[..Math.Min(start.Length, 80)]}".Trim() : start[..Math.Min(start.Length, 80)]) + end;
         }
     }
 }
@@ -36,7 +36,7 @@ public sealed record RowFile(string Id, string RowId, string Name, long Size, Da
 /// <summary>Notes and files that the user put with transactions. Neither says anything about how a transaction counts.</summary>
 public sealed partial class Workspace
 {
-    private const string FileEntry = "file", Data = "data", Note = "note";
+    internal const string FileEntry = "file", Data = "data", Note = "note";
 
     /// <summary>How long a file that was taken out can still come back, by Undo on any PC.</summary>
     public static readonly TimeSpan KeptFor = TimeSpan.FromDays(7);

@@ -213,7 +213,8 @@ public sealed class StateStore : IDisposable
     {
         var changes = writes.Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value,
             amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{(isUndo ? "!" : "")}{NextStamp()[..21]}{_writer}" : NextStamp())).ToList();
-        Save(changes, toOutbox: GetMeta("syncFolder") is not null);
+        var isSynced = GetMeta("syncFolder") is not null;
+        Save(changes, _ => isSynced);
         return changes;
     }
 
@@ -228,8 +229,25 @@ public sealed class StateStore : IDisposable
         var newer = changes.GroupBy(c => c.Entry).Select(g => g.MaxBy(c => c.Stamp, StringComparer.Ordinal)!)
             .Where(c => !_state.TryGetValue(c.Entry, out var cell) || string.CompareOrdinal(c.Stamp, cell.Stamp) > 0)
             .ToList();
-        Save(newer, toOutbox: passOn, appliedFile);
+        // Another PC cleaned up a file before it heard that it was put back here. What is in it goes out again, as that PC has none of it now.
+        var isAgain = new HashSet<Entry>();
+        foreach (var emptied in newer.Where(c => c is { Kind: Content, Value: null } && IsFileInUse(c.Id, newer)).ToList())
+        {
+            if (Get(emptied.Entry) is not { } content)
+                continue;
+            HaveSeen(emptied.Stamp);
+            newer[newer.IndexOf(emptied)] = emptied with { Value = content, Stamp = NextStamp() };
+            isAgain.Add(emptied.Entry);
+        }
+        Save(newer, c => passOn || isAgain.Contains(c.Entry), appliedFile);
         return newer;
+
+        // As it is with what came in too.
+        bool IsFileInUse(string id, List<Change> incoming)
+        {
+            string? Now(string field) => incoming.FirstOrDefault(c => c.Entry == new Entry(Workspace.FileEntry, id, field)) is { } change ? change.Value : Get(new Entry(Workspace.FileEntry, id, field));
+            return Now(Workspace.Doc) is not null && Now(Workspace.Deleted) != "true";
+        }
     }
 
     /// <summary>The other PCs' change files already taken in.</summary>
@@ -284,7 +302,7 @@ public sealed class StateStore : IDisposable
         command.ExecuteNonQuery();
     }
 
-    private void Save(List<Change> changes, bool toOutbox, string? appliedFile = null)
+    private void Save(List<Change> changes, Func<Change, bool> isToSend, string? appliedFile = null)
     {
         if (changes.Count == 0 && appliedFile is null)
             return;
@@ -303,12 +321,12 @@ public sealed class StateStore : IDisposable
                 old.ExecuteNonQuery();
             }
             using var outbox = Command("INSERT INTO outbox (kind, id, field, value, stamp) VALUES ($kind, $id, $field, $value, $stamp)");
-            foreach (var command in toOutbox ? new[] { state, outbox } : [state])
+            foreach (var command in new[] { state, outbox })
             {
                 command.Transaction = transaction;
                 foreach (var name in (string[])["$kind", "$id", "$field", "$value", "$stamp"])
                     command.Parameters.Add(name, SqliteType.Text);
-                foreach (var change in changes)
+                foreach (var change in command == outbox ? changes.Where(isToSend) : changes)
                 {
                     command.Parameters[0].Value = change.Kind;
                     command.Parameters[1].Value = change.Id;
@@ -337,9 +355,14 @@ public sealed class StateStore : IDisposable
         if (!_fields.TryGetValue((change.Kind, change.Id), out var fields))
             _fields[(change.Kind, change.Id)] = fields = [];
         fields.Add(change.Field);
-        // Never stamp a later edit earlier than something already seen, from this PC or another.
-        var milliseconds = long.Parse(change.Stamp.AsSpan(0, 15), CultureInfo.InvariantCulture);
-        var counter = int.Parse(change.Stamp.AsSpan(16, 5), CultureInfo.InvariantCulture);
+        HaveSeen(change.Stamp);
+    }
+
+    // Never stamp a later edit earlier than something already seen, from this PC or another.
+    private void HaveSeen(string stamp)
+    {
+        var milliseconds = long.Parse(stamp.AsSpan(0, 15), CultureInfo.InvariantCulture);
+        var counter = int.Parse(stamp.AsSpan(16, 5), CultureInfo.InvariantCulture);
         if (milliseconds > _lastMilliseconds || (milliseconds == _lastMilliseconds && counter > _counter))
             (_lastMilliseconds, _counter) = (milliseconds, counter);
     }
