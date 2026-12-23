@@ -129,7 +129,8 @@ investments. A rule made from that one row follows when the user changes their m
 unless they say "Only this row" (`Workspace.KeepToRow`), which puts back what was remembered before.
 
 **Finished rows stay in "Needs review" until the user presses Accept** (`Workspace.InReview`, kept on this PC), so they can still
-change them. A group's buttons are about the rows that are left there, and do nothing before Apply.
+change them. Accept also confirms what is only suggested, as it is shown (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Rows
+without a category, and what may be a transfer or an investment, wait for an answer of their own. A group's buttons are about the rows that are left there, and do nothing before Apply.
 
 **Taking a merchant out of a rule isn't a new decision** (`Workspace.TrimRules`): the
 rule keeps the time it was saved, or it would outrank every choice made since about

@@ -176,17 +176,19 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
         NothingText.Text = words.Length > 0 ? "No row matches your search." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
         FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? view.Count == 1 ? "1 transfer row" : $"{view.Count:N0} transfer rows" : Count(view.Count))}";
-        // Accepting is for all that the search and what was opened leave in view, transfers too, and only once nothing there waits.
+        // Accepting is for all that the search and what was opened leave in view, transfers too.
         var inScope = InScope(rows);
-        var done = OnlyReview.IsChecked == true ? Finished(inScope).Count : 0;
-        var left = inScope.Count(r => r.NeedsReview);
-        if (done > 0)
-            FootText.Text += $" · {done:N0} done, {left:N0} left";
-        AcceptButton.Visibility = Ui.Show(done > 0);
-        AcceptButton.IsEnabled = left == 0;
+        var isReviewing = OnlyReview.IsChecked == true;
+        var (done, guesses) = isReviewing ? (Finished(inScope).Count, Guesses(inScope).Count) : (0, 0);
+        var left = inScope.Count(r => r.NeedsReview) - Guesses(inScope).Count(r => r.NeedsReview);
+        if (done + guesses > 0)
+            FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {left:N0} for you to decide";
+        AcceptButton.Content = $"Accept {done + guesses:N0}";
+        AcceptButton.Visibility = Ui.Show(done + guesses > 0);
         var approvable = Approvable(rows).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
-        ApproveButton.Visibility = Ui.Show(approvable > 0);
+        // One button of the kind is enough.
+        ApproveButton.Visibility = Ui.Show(approvable > 0 && done + guesses == 0);
         AskPayBack(rows);
     }
 
@@ -1203,8 +1205,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TellAbove(rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
 
-    // What the user has settled since they last accepted, which stays in the list until then.
-    private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !r.NeedsReview && Data.InReview.Contains(r.Id)).ToList();
+    // What was settled since the user last accepted, which stays in the list until then. A guess the app is sure of is still one to confirm.
+    private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !r.NeedsReview && !r.IsGuessToAccept && Data.InReview.Contains(r.Id)).ToList();
+
+    // What Accept confirms: only what the list shows, so nothing under Transfers. Not while the page asks whether it is the partner paying back.
+    private List<LedgerRow> Guesses(IEnumerable<LedgerRow> rows) =>
+        TransfersView.IsChecked == true ? [] : rows.Where(r => r.IsGuessToAccept && (r.NeedsReview || Data.InReview.Contains(r.Id)) && !OwesText.IsAsked(r)).ToList();
 
     private List<LedgerRow> InScope(List<LedgerRow> rows)
     {
@@ -1215,8 +1221,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnAccept(object sender, RoutedEventArgs e)
     {
-        Data.AcceptReview(Finished(InScope(RowsInView())).Select(r => r.Id));
+        var inScope = InScope(RowsInView());
+        var (done, guesses) = (Finished(inScope), Guesses(inScope));
+        var undo = Data.AcceptReview(done.Concat(guesses).Select(r => r.Id));
         StartOver();
+        if (undo.IsEmpty)
+            return;
+        var left = inScope.Count(r => r.NeedsReview) - guesses.Count(r => r.NeedsReview);
+        TellAbove($"{Ui.Rows(done.Count + guesses.Count)} accepted.{(left == 0 ? "" : $" Still for you to decide: {Ui.Rows(left)}.")}", undo);
     }
 
     private void OnSeeSummary(object sender, RoutedEventArgs e) => App.MainWindow.Go("summary");

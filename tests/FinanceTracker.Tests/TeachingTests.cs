@@ -249,6 +249,46 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Accepting_the_list_confirms_the_guesses_in_it_and_nothing_else()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -9m, "ZORBLE"), On(1, 3, -7m, "WIMBLE"), On(1, 4, -8m, "VOLTA"), On(1, 5, -6m, "SNARK"));
+        w.SetSuggestions([("r0", new Suggestion(Takeaway, Confidence.Medium, "", [])), ("r1", new Suggestion(CategoryTree.Securities, Confidence.Medium, "", [])),
+            ("r2", new Suggestion(CategoryTree.OwnAccounts, Confidence.Medium, "", []))]);
+        w.SetCategory(["r4"], Fuel);
+        string[] all = ["r0", "r1", "r2", "r3", "r4"];
+        w.KeepInReview(all);
+        Assert.Equal(["r0"], w.Rows.Where(r => r.IsGuessToAccept).Select(r => r.Id));
+        var undo = w.AcceptReview(all);
+        Assert.Equal((Takeaway, false), (w.Row(0).CategoryId, w.Row(0).NeedsReview));
+        Assert.Equal(["r1", "r2", "r3"], w.Rows.Where(r => r.NeedsReview).Select(r => r.Id).Order());
+        Assert.Empty(w.InReview);
+
+        // One the app is sure of is confirmed as well, or it could still become something else.
+        w.SetSuggestions([("r3", new Suggestion(Fuel, Confidence.High, "", []))]);
+        Assert.False(w.Row(3).NeedsReview);
+        var sure = w.AcceptReview(["r3"]);
+        Assert.True(w.Row(3).IsReviewed);
+        w.Undo(sure);
+        Assert.False(w.Row(3).IsReviewed);
+
+        // One undo takes back all of it: the finished ones are in the list again too.
+        w.Undo(undo);
+        Assert.True(w.Row(0).NeedsReview);
+        Assert.Equal(all, w.InReview.Order());
+        Assert.Equal(Fuel, w.Row(4).CategoryId);
+        // Also when there was nothing left to confirm: Undo mustn't take back what was done before it.
+        var finished = w.AcceptReview(["r4"]);
+        Assert.Same(finished, w.LastChange);
+        var isShownAgain = false;
+        w.Changed += (_, _) => isShownAgain = w.InReview.Contains("r4");
+        Assert.Equal(UndoResult.All, w.TakeBack(finished));
+        Assert.True(isShownAgain);
+        Assert.Contains("r4", w.InReview);
+        Assert.Equal(Fuel, w.Row(4).CategoryId);
+        Assert.True(w.AcceptReview(["nothing"]).IsEmpty);
+    }
+
+    [Fact]
     public void Filing_all_alike_covers_every_month_and_what_comes_later()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE 1"), On(2, 1, -60m, "QUIBBLE 2"), On(2, 2, 60m, "QUIBBLE 2"));
