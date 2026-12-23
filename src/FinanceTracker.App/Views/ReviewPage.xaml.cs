@@ -1207,8 +1207,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // What the user has settled since they last accepted, which stays in the list until then.
     private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !r.NeedsReview && Data.InReview.Contains(r.Id)).ToList();
 
-    // What Accept confirms. Not while the page asks whether it is the partner paying back.
-    private static List<LedgerRow> Guesses(IEnumerable<LedgerRow> rows) => rows.Where(r => r.IsGuessToAccept && !OwesText.IsAsked(r)).ToList();
+    // What Accept confirms: only what the list shows, so nothing under Transfers. Not while the page asks whether it is the partner paying back.
+    private List<LedgerRow> Guesses(IEnumerable<LedgerRow> rows) =>
+        TransfersView.IsChecked == true ? [] : rows.Where(r => r.IsGuessToAccept && !OwesText.IsAsked(r)).ToList();
 
     private List<LedgerRow> InScope(List<LedgerRow> rows)
     {

@@ -268,7 +268,16 @@ public class TeachingTests
         Assert.True(w.Row(0).NeedsReview);
         Assert.Equal(all, w.InReview.Order());
         Assert.Equal(Fuel, w.Row(4).CategoryId);
-        Assert.True(w.AcceptReview(["r4"]).IsEmpty);
+        // Also when there was nothing left to confirm: Undo mustn't take back what was done before it.
+        var finished = w.AcceptReview(["r4"]);
+        Assert.Same(finished, w.LastChange);
+        var isShownAgain = false;
+        w.Changed += (_, _) => isShownAgain = w.InReview.Contains("r4");
+        Assert.Equal(UndoResult.All, w.TakeBack(finished));
+        Assert.True(isShownAgain);
+        Assert.Contains("r4", w.InReview);
+        Assert.Equal(Fuel, w.Row(4).CategoryId);
+        Assert.True(w.AcceptReview(["nothing"]).IsEmpty);
     }
 
     [Fact]
