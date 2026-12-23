@@ -486,11 +486,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         }
         var suggestion = row.Row.Suggestion ?? new HistorySuggester(Data.Tree, Data.Rows).Suggest(row.Row.Tx);
-        var options = suggestion is null ? new PickerOptions() : new PickerOptions(
-        [
-            (suggestion.CategoryId, suggestion.Confidence),
-            .. suggestion.Alternatives.Select(a => (a, Confidence.Low)),
-        ]);
+        // What the user did with the merchant before comes first. It is offered here and nowhere on the row.
+        var before = row.Row.PastChoices.Where(c => !c.IsSplit && Data.Tree.Leaf(c.CategoryId) is not null).Select(c => (Id: c.CategoryId!, Confidence.Medium));
+        var guessed = suggestion is null ? [] : suggestion.Alternatives.Select(a => (Id: a, Confidence.Low)).Prepend((Id: suggestion.CategoryId, suggestion.Confidence));
+        var options = new PickerOptions(before.Concat(guessed).DistinctBy(s => s.Id).Take(3).ToList());
         CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, options, (id, added) => SetCategory(row, id, added));
     }
 
@@ -575,20 +574,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // A category the user chose before, perhaps a moment ago, is part of how they file the merchant.
         var isTagOnly = !row.Row.IsUserCategory;
         Ask(row, Data.SetTag([row.Id], tag, onlyThese: true), isTagOnly);
-    }
-
-    private void OnChoice(object sender, RoutedEventArgs e)
-    {
-        var chip = (ChoiceChip)((FrameworkElement)sender).Tag;
-        // While tags are hidden, a button can't say that it would change the one the user gave this row.
-        var choice = Data.SharesCosts || !chip.Row.Row.IsUserTag ? chip.Choice
-            : chip.Choice with { Tag = chip.Row.Row.Tag, Split = chip.Choice.Split.Select(l => l with { Tag = chip.Row.Row.Tag }).ToList() };
-        if (chip.Choice.IsSplit)
-        {
-            Tell(chip.Row, "Split as before.", Data.Choose([chip.Row.Row], choice));
-            return;
-        }
-        Ask(chip.Row, Data.Choose([chip.Row.Row], choice, onlyThese: true));
     }
 
     private void OnGroupCategory(object sender, RoutedEventArgs e)
@@ -1118,6 +1103,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Add("Note and files…", NoteDialogs.Glyph, () => _ = NoteAsync(row));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(row.Row.IsSplit ? "Change split…" : "Split transaction…", "", () => _ = SplitAsync(row));
+        if (row.Row is { IsSplit: false, NeedsReview: true } && row.Row.PastChoices.FirstOrDefault(c => c.IsSplit) is { } split)
+            Add($"Split as before ({string.Join(" + ", split.Split.Select(l => Money.Format(Math.Abs(l.Amount), row.Row.Tx.Currency)))})", "", () => Tell(row, "Split as before.", Data.Choose([row.Row], split)));
         if (row.IsLikely)
             Add("Confirm only this one as a transfer", "\uE8AB", () => ConfirmTransfer(row));
         Add("Mark as reviewed", "", () => Tell(row, "Marked as reviewed.", Data.MarkReviewed([row.Id])), row.Row.NeedsReview);

@@ -11,34 +11,6 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Views;
 
-/// <summary>A past choice on a button.</summary>
-public sealed class ChoiceChip
-{
-    internal ChoiceChip(ReviewRow row, PastChoice choice, bool isFiled)
-    {
-        IsFiled = Ui.Show(isFiled);
-        (Row, Choice) = (row, choice);
-        var tree = AppServices.Workspace.Tree;
-        var currency = row.Row.Tx.Currency;
-        string Name(string? id) => tree.Leaf(id)?.Name ?? Categorizer.UncategorizedCategory;
-        string Tagged(string? tag) => tag is null || !AppServices.Workspace.SharesCosts ? "" : $", {tag}";
-        Label = (choice.IsSplit ? $"Split {string.Join(" + ", choice.Split.Select(l => Money.Format(Math.Abs(l.Amount), currency)))}" : Name(choice.CategoryId) + Tagged(choice.Tag))
-            + (choice.Times > 1 ? $" · {choice.Times}×" : "");
-        Details = choice.IsSplit
-            ? string.Join(Environment.NewLine, choice.Split.Select(l => $"{Money.Format(l.Amount, currency)}  {(tree.Leaf(l.CategoryId) is null ? Name(null) : tree.Path(l.CategoryId!))}{Tagged(l.Tag)}"))
-            : (tree.Leaf(choice.CategoryId) is null ? Name(null) : tree.Path(choice.CategoryId!)) + Tagged(choice.Tag);
-    }
-
-    internal ReviewRow Row { get; }
-    internal PastChoice Choice { get; }
-    public string Label { get; }
-    public string Details { get; }
-
-    /// <summary>The way the row is filed now, so choosing it accepts the guess.</summary>
-    public Visibility IsFiled { get; }
-    public string Spoken => $"File as {Details}";
-}
-
 /// <summary>What stands above a merchant's rows: who it is, and what its buttons would do right now.</summary>
 public sealed class GroupHeader
 {
@@ -364,31 +336,6 @@ public sealed partial class ReviewRow : ObservableObject
             return (Row.Reason.TrimEnd('.') + (Row.Reason == "" ? "" : ".") + tag + doubt).TrimStart();
         }
     }
-
-    // -------------------------------------------------------------- past choices
-
-    /// <summary>
-    /// What to pick from in one tap: past choices for this merchant, or else the suggestion itself. One for an investment is never
-    /// filed without the user, so it is only here.
-    /// </summary>
-    public IReadOnlyList<ChoiceChip> Choices
-    {
-        get
-        {
-            if (!Row.NeedsReview || Row.LikelyTransfer is not null)
-                return [];
-            var offered = Row.PastChoices.Count > 0 ? Row.PastChoices
-                : Row.Source == RowSource.Suggested ? [new PastChoice(Row.CategoryId, Row.Tag, [], 0)]
-                // Not where a rule or the user left the row open on purpose.
-                : Row is { CategoryId: null, IsSplit: false, IsLeftOpen: false, RuleName: "", Suggestion: { } hint } && Tree.Leaf(hint.CategoryId) is { } leaf
-                    ? [new PastChoice(leaf.Id, Row.IsUserTag ? Row.Tag : Tree.DefaultTag(leaf.Id), [], 0)] : [];
-            // A past choice that is only offered comes first without being what the row is filed as.
-            var isFirstFiled = Row.Source == RowSource.Suggested && (Row.IsFromPastChoices || Row.PastChoices.Count == 0);
-            return offered.Select((c, i) => new ChoiceChip(this, c, isFiled: i == 0 && isFirstFiled)).ToList();
-        }
-    }
-
-    public Visibility HasChoices => Ui.Show(Choices.Count > 0);
 
     // ----------------------------------------------------------- merchant groups
 

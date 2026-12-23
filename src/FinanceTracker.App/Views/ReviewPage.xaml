@@ -172,23 +172,6 @@
                             <FontIcon Glyph="&#xE712;" FontSize="14" />
                         </Button>
 
-                        <ItemsControl Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="7" Margin="0,6,0,0" ItemsSource="{x:Bind Choices, Mode=OneWay}" Visibility="{x:Bind HasChoices, Mode=OneWay}" IsTabStop="False">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" Spacing="8" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="views:ChoiceChip">
-                                    <Button Click="OnChoice" Tag="{x:Bind}" Padding="10,3" CornerRadius="12" ToolTipService.ToolTip="{x:Bind Details}" AutomationProperties.Name="{x:Bind Spoken}">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <FontIcon Glyph="&#xE73E;" FontSize="10" Visibility="{x:Bind IsFiled}" />
-                                            <TextBlock Text="{x:Bind Label}" FontSize="12" />
-                                        </StackPanel>
-                                    </Button>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
                         <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="7" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0" Visibility="{x:Bind IsOneSided, Mode=OneWay}">
                             <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                             <TextBlock Text="Other side not found – is a statement missing?" Style="{StaticResource CaptionTextBlockStyle}" />

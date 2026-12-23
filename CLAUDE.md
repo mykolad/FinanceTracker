@@ -201,7 +201,8 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 
 **Transfers and Investments are never filed on a suggestion alone**
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
-unnoticed. Review shows such a guess on the row, to confirm with one click.
+unnoticed. The row stays without a category, and the category list has the guess at the top. Only a likely transfer has a
+button on its row. Any other guess is confirmed by Accept, together with the rest, or by "Mark as reviewed" in the row's menu.
 
 **"To investment account", as Revolut writes it, is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
 account" too: the whole text and nothing else, after rules and what the user did before. The money counts once, as the parser
