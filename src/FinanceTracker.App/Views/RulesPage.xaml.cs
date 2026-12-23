@@ -183,6 +183,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
 
     private sealed record ViewState(string Search, bool IsOrdering, bool IsTagKind, string? Asked, string? OpenGroup, RuleEditorState? Editor, string? AddingTo, string Adding);
 
+    public bool HasUnsaved => _change is not null || _pending is not null;
+
     public string SaveViewState() => ViewStates.Write(new ViewState(SearchBox.Text, IsOrdering, TagKind.IsChecked == true, _asked, _openGroup, _editedId is null ? null : _editor.Save(), _addingTo, _adding));
 
     public YearMonth ShownMonth => AppServices.Month;

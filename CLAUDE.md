@@ -201,7 +201,7 @@ time, which is checked when it is set up. A new Hello PIN can take its key away,
 
 **Locking hands over to a new process** (`AppLock`), as only that is sure to leave neither the key nor a payment in memory. The window goes at once. While something is
 half done (`WhatIsGoingOn`: a dialog, the model, sync, an import, something typed), the old process stays, hidden and with the data open, and tries again every few seconds. A new
-kind of work that must not be cut off has to be added there. Only where opening asks for something is there a lock. Undo's list doesn't survive it, as with closing the app.
+kind of work that must not be cut off has to be added there, or hold it with `AppLock.Hold`. Only where opening asks for something is there a lock. Undo's list doesn't survive it, as with closing the app.
 
 **Changing the passphrase, how the app is unlocked, or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`), except where Windows opens the data without asking and only the data is turned off. Somebody who forgot it
 chooses another, empty folder: all of the PC's data goes there, so nothing is lost while one PC still has it.

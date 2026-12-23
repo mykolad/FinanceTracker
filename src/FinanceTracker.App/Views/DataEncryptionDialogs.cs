@@ -67,6 +67,7 @@ internal static class DataEncryptionDialogs
     /// <returns>Whether the data on this PC is encrypted now.</returns>
     public static async Task<bool> TurnOnAsync()
     {
+        using var held = AppLock.Hold();
         // Where the folder may be readable again, encrypting it anew is one of the answers.
         if (Sync.Locked is { Key: not null } or { NeedsNewerApp: true })
         {
@@ -120,6 +121,7 @@ internal static class DataEncryptionDialogs
 
     internal static async Task<bool> EncryptAsync(string passphrase, Unlocking way, string? syncKey = null)
     {
+        using var held = AppLock.Hold();
         var made = await Task.Run(() => DataFile.Create(passphrase));
         var (hello, problem) = way == Unlocking.Hello ? await WindowsHello.SetUpAsync(made) : default;
         if (!File.IsEncrypted)
@@ -139,6 +141,7 @@ internal static class DataEncryptionDialogs
     /// <summary>For the data on this PC, and the sync folder with it.</summary>
     public static async Task TurnOffAsync()
     {
+        using var held = AppLock.Hold();
         if (!File.IsEncrypted)
         {
             await EncryptionDialogs.TurnOffAsync();
@@ -174,6 +177,7 @@ internal static class DataEncryptionDialogs
     /// who finds the app open makes it easier to open.</summary>
     public static async Task SetWayAsync(Unlocking way)
     {
+        using var held = AppLock.Hold();
         var (title, text, action) = way switch
         {
             Unlocking.Hello => ("Unlock with Windows Hello?", "The app asks for your face, fingerprint or PIN every time. The passphrase works too, and is the only way in if Windows Hello is set up anew.", "Use Windows Hello"),
@@ -200,6 +204,7 @@ internal static class DataEncryptionDialogs
 
     public static async Task ChangeAsync()
     {
+        using var held = AppLock.Hold();
         if (File.Note is not { } note)
             return;
         if (IsSyncs)
@@ -250,7 +255,7 @@ internal static class DataEncryptionDialogs
             Children = { Ui.Text("The data on this PC still opens with another passphrase. After this, one passphrase opens both."), Ui.Labelled("Passphrase of the sync folder", box), problem },
         }, "Use it");
         dialog.IsPrimaryButtonEnabled = false;
-        box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
+        box.PasswordChanged += (_, _) => Typed(dialog, box, problem);
         EncryptionDialogs.Confirm(dialog, p => SyncEncryption.Open(seal, p) is not null, box, problem, "That isn't the passphrase of the sync folder.");
         if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
             await FollowAsync(box.Password, seal.Key);
@@ -261,6 +266,7 @@ internal static class DataEncryptionDialogs
     /// <param name="syncKey">The folder's key, or null when it was chosen for the data alone.</param>
     internal static async Task FollowAsync(string passphrase, string? syncKey)
     {
+        using var held = AppLock.Hold();
         if (!File.IsEncrypted)
             return;
         var note = await Task.Run(() => File.WithPassphrase(passphrase));
@@ -286,7 +292,7 @@ internal static class DataEncryptionDialogs
         }, action);
         dialog.DefaultButton = ContentDialogButton.Close;
         dialog.IsPrimaryButtonEnabled = false;
-        box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
+        box.PasswordChanged += (_, _) => Typed(dialog, box, problem);
         EncryptionDialogs.Confirm(dialog, p => DataFile.Try(note, p) is not null, box, problem, "That isn't the passphrase.");
         return await Ui.ShowAsync(dialog) == ContentDialogResult.Primary ? box.Password : null;
     }
@@ -297,6 +303,13 @@ internal static class DataEncryptionDialogs
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
         problem.Visibility = Visibility.Collapsed;
         return problem;
+    }
+
+    // Something else is in the box than what was wrong.
+    internal static void Typed(ContentDialog dialog, PasswordBox box, TextBlock problem)
+    {
+        dialog.IsPrimaryButtonEnabled = box.Password != "";
+        Tell(problem, "");
     }
 
     // Takes no room while there is nothing to say.

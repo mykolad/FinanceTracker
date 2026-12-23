@@ -27,7 +27,7 @@ internal static class AppLock
     public const int Usual = 5, WithWindows = 0, Never = -1;
 
     private const int WindowsLocked = 7;
-    private const uint SessionChange = 0x02B1;
+    private const uint SessionChange = 0x02B1, Activated = 0x0006;
 
     private static long _lastUsed;
     private static DispatcherTimer? _timer;
@@ -75,6 +75,9 @@ internal static class AppLock
     // Kept here, or it would be collected while Windows still calls it.
     private static readonly SubclassProc OnMessage = (window, message, wParam, lParam, _, _) =>
     {
+        // Whoever types and goes on in another app a moment later was here until then, which looking every few seconds would miss.
+        if (message == Activated)
+            _lastUsed = Math.Max(_lastUsed, LastInputAt());
         if (message == SessionChange && wParam == WindowsLocked)
             App.MainWindow.DispatcherQueue.Later(() =>
             {
@@ -87,9 +90,8 @@ internal static class AppLock
     private static void Look()
     {
         // The mouse and the keyboard in whichever window of this app is in front, dialogs and file pickers too. In another app they don't count.
-        var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
-        if (IsInFront() && GetLastInputInfo(ref input))
-            _lastUsed = Math.Max(_lastUsed, Environment.TickCount64 - unchecked((uint)Environment.TickCount - input.Time));
+        if (IsInFront())
+            _lastUsed = Math.Max(_lastUsed, LastInputAt());
         if (IsLocked)
         {
             if (App.Unlock is { IsUntouched: true })
@@ -98,6 +100,31 @@ internal static class AppLock
         else if (After > 0 && TimeSpan.FromMilliseconds(Environment.TickCount64 - _lastUsed) >= TimeSpan.FromMinutes(After))
         {
             Lock();
+        }
+    }
+
+    private static long LastInputAt()
+    {
+        var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        return GetLastInputInfo(ref input) ? Environment.TickCount64 - unchecked((uint)Environment.TickCount - input.Time) : 0;
+    }
+
+    private static int _held;
+
+    /// <summary>For work in the background that must not be cut off, such as writing a workbook. The window still goes, and the process once this is disposed.</summary>
+    public static IDisposable Hold() => new Holding();
+
+    private sealed partial class Holding : IDisposable
+    {
+        private bool _isOver;
+
+        public Holding() => _held++;
+
+        public void Dispose()
+        {
+            if (!_isOver)
+                _held--;
+            _isOver = true;
         }
     }
 
@@ -166,11 +193,13 @@ internal static class AppLock
     // Words of the code only, as they go into run.log.
     private static string? WhatIsGoingOn() =>
         Ui.IsDialogOpen ? "a dialog"
+        : _held > 0 ? "an export or encryption"
         : Pickers.IsOpen ? "a file dialog"
         : AppServices.Sorting.IsRunning || AppServices.Model.IsBusy || AppServices.Model.IsDownloading ? "the model"
         : AppServices.Sync.IsRunning || AppServices.Sync.IsReadOnly ? "sync"
-        : AppServices.ImportSession.Any(f => f.Status is not (ImportStatus.Imported or ImportStatus.ImportedWithWarnings)) ? "an import"
+        : AppServices.ImportSession.Any(f => f.Status is not (ImportStatus.Imported or ImportStatus.ImportedWithWarnings or ImportStatus.Unreadable)) ? "an import"
         : App.MainWindow.CurrentPage is FirstRunPage ? "the setup"
+        : App.MainWindow.CurrentPage is IKeepsViewState { HasUnsaved: true } ? "a choice that waits"
         // The others write down what was typed when they are left.
         : App.MainWindow.CurrentPage is not IKeepsViewState and { } page && HasTyped(page) ? "typing"
         : null;

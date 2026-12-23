@@ -105,6 +105,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
 
+    public bool HasUnsaved => IsGrouped && _picks.Any(p => !p.Value.IsNothing && _groups.ContainsKey(p.Key));
+
     public string SaveViewState() => ViewStates.Write(
         new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]));
 

@@ -48,7 +48,7 @@ internal static class EncryptionDialogs
         {
             var isShort = first.Password.Length < SyncEncryption.ShortestPassphrase;
             dialog.IsPrimaryButtonEnabled = !isShort && first.Password == second.Password && (seal is null || current.Password != "");
-            SharingDialogs.Say(problem, first.Password == "" ? "" : isShort ? $"Use at least {SyncEncryption.ShortestPassphrase} characters. A few words are easy to remember."
+            DataEncryptionDialogs.Tell(problem, first.Password == "" ? "" : isShort ? $"Use at least {SyncEncryption.ShortestPassphrase} characters. A few words are easy to remember."
                 : second.Password != "" && first.Password != second.Password ? "The two aren't the same." : "");
         }
         first.PasswordChanged += (_, _) => Check();
@@ -73,13 +73,13 @@ internal static class EncryptionDialogs
             foreach (var each in boxes)
                 each.IsEnabled = false;
             var passphrase = box.Password;
-            problem.Text = "";
+            DataEncryptionDialogs.Tell(problem, "");
             e.Cancel = !await Task.Run(() => isRight(passphrase));
             foreach (var each in boxes)
                 each.IsEnabled = true;
             if (e.Cancel)
             {
-                SharingDialogs.Say(problem, wrong);
+                DataEncryptionDialogs.Tell(problem, wrong);
                 dialog.IsPrimaryButtonEnabled = true;
                 box.Focus(FocusState.Programmatic);
                 box.SelectAll();
@@ -90,6 +90,7 @@ internal static class EncryptionDialogs
     /// <param name="confirmed">The one in use whose passphrase the user entered. Another one by now wasn't confirmed, and nothing happens.</param>
     internal static async Task EncryptAsync(string passphrase, SyncSeal? confirmed = null)
     {
+        using var held = AppLock.Hold();
         SealJob? Prepare(SyncSeal seal, SyncKey key, string folder, bool isAnyway) =>
             Sync.Path == folder && (confirmed is null || Sync.InUse == confirmed) ? Sync.PrepareEncrypting(seal, key, isAnyway) : null;
         var folder = Sync.Path;
@@ -152,6 +153,7 @@ internal static class EncryptionDialogs
     /// <summary>Asks for the passphrase another PC chose. True once the folder can be read.</summary>
     public static async Task<bool> UnlockAsync()
     {
+        using var held = AppLock.Hold();
         if (Sync.Locked is null && Sync.IsHeld)
             return await AskToEncryptAsync();
         if (Sync.Locked is not { NeedsNewerApp: false } seal)
@@ -281,6 +283,7 @@ internal static class EncryptionDialogs
     public static async Task<bool> TurnOffAsync(string title = "Stop encrypting the sync folder?",
         string text = "The files are written again so that anybody who can open the sync folder can read them. Your other PCs go along without being asked.")
     {
+        using var held = AppLock.Hold();
         if (Sync.InUse is not { } seal)
             return false;
         var folder = Sync.Path;
@@ -300,7 +303,7 @@ internal static class EncryptionDialogs
         }, "Turn off");
         dialog.DefaultButton = ContentDialogButton.Close;
         dialog.IsPrimaryButtonEnabled = false;
-        box.PasswordChanged += (_, _) => (dialog.IsPrimaryButtonEnabled, problem.Text) = (box.Password != "", "");
+        box.PasswordChanged += (_, _) => DataEncryptionDialogs.Typed(dialog, box, problem);
         Confirm(dialog, p => SyncEncryption.Open(seal, p) is not null, box, problem, "That isn't the passphrase.");
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return false;
