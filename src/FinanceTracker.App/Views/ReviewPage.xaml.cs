@@ -447,7 +447,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // While finished rows stay in the list, an action on the group is about those that still wait, or it would undo what
     // was chosen for one of them. Once all are finished it is about all of them again.
     private List<LedgerRow> Untouched(List<LedgerRow> group) =>
-        OnlyReview.IsChecked == true && group.Any(r => r.NeedsReview) ? group.Where(r => r.NeedsReview).ToList() : group;
+        OnlyReview.IsChecked == true && group.Any(OwesText.IsOpen) ? group.Where(OwesText.IsOpen).ToList() : group;
 
     private static string NameOf(LedgerRow row) => Merchant.Stem(Merchant.Text(row.Tx));
 
@@ -554,7 +554,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         OnlyReview.IsChecked = HasSomethingToReview;
         StartOver();
         if (App.MainWindow.ReviewAsLeft is { } state)
+        {
             RestoreViewState(state);
+            App.MainWindow.ScrollReviewAsLeft(this);
+        }
     }
 
     private void OnMonthChanged(object? sender, EventArgs e)

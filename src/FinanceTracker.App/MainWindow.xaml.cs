@@ -394,13 +394,23 @@ public sealed partial class MainWindow : Window
         if ((_returningTo?.Scrolled ?? (asLeft?.Month == AppServices.Month ? asLeft?.Scrolled : null)) is { } scrolled && scrolled.Any(o => o > 0) && PageFrame.Content is Page opened)
         {
             // Once the list has its rows: until then there is nothing to scroll.
-            opened.Loaded += (_, _) => DispatcherQueue.Later(() =>
-            {
-                foreach (var (scroller, offset) in Scrollers(opened).Zip(scrolled))
-                    scroller.ChangeView(null, offset, null, disableAnimation: true);
-            }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+            opened.Loaded += (_, _) => ScrollTo(opened, scrolled);
         }
     }
+
+    /// <summary>Puts Review's list back where it was before something else opened the page, if it still shows that month.</summary>
+    public void ScrollReviewAsLeft(Page page)
+    {
+        if (_review is { } left && left.Month == AppServices.Month)
+            ScrollTo(page, left.Scrolled);
+    }
+
+    private void ScrollTo(Page opened, IReadOnlyList<double> scrolled) =>
+        DispatcherQueue.Later(() =>
+        {
+            foreach (var (scroller, offset) in Scrollers(opened).Zip(scrolled))
+                scroller.ChangeView(null, offset, null, disableAnimation: true);
+        }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
 
     // The parts of a page that scroll, in the page's own order.
     private static IEnumerable<ScrollViewer> Scrollers(DependencyObject under) =>
