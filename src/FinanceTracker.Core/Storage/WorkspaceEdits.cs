@@ -86,7 +86,8 @@ public sealed partial class Workspace
         }
         // A rule that says something else by now, as on another PC, is no longer what was remembered here.
         var changed = written.Where(v => _store.Get(v.Key) != v.Value).Select(v => v.Key.Id).ToHashSet();
-        return After(remembered, () => Commit([.. before.Where(b => !changed.Contains(b.Key.Id)).Select(b => (b.Key, b.Value)), .. Decided(rowId, _store.NextStamp(), true)]));
+        var now = _store.NextStamp();
+        return After(remembered, () => Commit([.. before.Where(b => !changed.Contains(b.Key.Id)).Select(b => (b.Key, b.Value)), .. Decided(rowId, now, true), Set(Assign, rowId, KeptToRow, now)]));
     }
 
     /// <param name="kind">With Shared: the kind of it, or null for the usual one of its event or category.</param>

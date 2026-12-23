@@ -80,6 +80,9 @@ public sealed record Assignment
 
     /// <summary>The <see cref="DecidedAt"/> of a decision that was about this row alone. A later decision has another one, and so isn't.</summary>
     public string OnlyThis { get; init; } = "";
+
+    /// <summary>As <see cref="OnlyThis"/>, where the user said so, rather than leaving open what the merchant's others are.</summary>
+    public string KeptToRow { get; init; } = "";
 }
 
 /// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
@@ -135,6 +138,9 @@ public sealed class LedgerRow
 
     /// <summary>The user filed this row and didn't say that the merchant's others go the same way, so none of them may be filed after it.</summary>
     public bool IsOnlyThis { get; init; }
+
+    /// <summary>The user said that it is only about this row. So not even the same amount in a later month is filed after it.</summary>
+    public bool IsKeptToRow { get; init; }
     public bool IsUserCategory { get; init; }
     public bool IsUserTag { get; init; }
     public bool IsReviewed { get; init; }

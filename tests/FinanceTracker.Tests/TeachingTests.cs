@@ -146,6 +146,16 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Another_category_for_only_this_row_isnt_followed_by_the_same_amount_later()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.Remember("r0", w.SetCategory(["r0"], Fuel, onlyThese: true));
+        w.KeepToRow("r0", w.Remember("r0", w.SetCategory(["r0"], Takeaway, onlyThese: true)).Undo);
+        ImportLater(w, On(2, 1, -5m, "QUIBBLE"));
+        Assert.Equal((Takeaway, Fuel, false), (w.Row(0).CategoryId, w.Rows.Single(r => r.Id == "later0").CategoryId, w.Rows.Single(r => r.Id == "later0").NeedsReview));
+    }
+
+    [Fact]
     public void What_is_remembered_by_itself_never_goes_against_a_rule_or_out_of_spending()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -9m, "ZORBLE"), On(1, 3, -9m, "VOLTA"));

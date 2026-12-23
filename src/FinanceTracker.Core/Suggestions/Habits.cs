@@ -57,6 +57,7 @@ internal sealed class Habits
     {
         /// <summary>About that row alone, so it is offered for others and never files one, not even as a guess.</summary>
         public bool IsOnlyThat { get; init; }
+        public bool IsKeptToRow { get; init; }
     }
 
     private readonly Dictionary<(string, bool, string), List<Observation>> _byMerchant = [];
@@ -96,7 +97,7 @@ internal sealed class Habits
                 _byMerchant[key] = list = [];
             list.Add(new Observation(row.Tx.Date, Math.Abs(row.Tx.Amount), choice, isDecided,
                 rule is not null && !choice.IsSplit && rule.Choice.CategoryId != choice.CategoryId ? rule.RuleId : null,
-                isDecided && !choice.IsSplit && tagRule(row.Tx, choice.CategoryId) is { } tagged && tagged.Tag != choice.Tag ? tagged.Id : null) { IsOnlyThat = isDecided && row.IsOnlyThis && !choice.IsSplit });
+                isDecided && !choice.IsSplit && tagRule(row.Tx, choice.CategoryId) is { } tagged && tagged.Tag != choice.Tag ? tagged.Id : null) { IsOnlyThat = isDecided && row.IsOnlyThis && !choice.IsSplit, IsKeptToRow = isDecided && row.IsKeptToRow });
         }
     }
 
@@ -147,7 +148,7 @@ internal sealed class Habits
             return null;
         var amount = Math.Abs(tx.Amount);
         // Only what came before, as anywhere a row is filed without asking.
-        var decided = seen.Where(o => o.IsDecision && o.Date <= tx.Date && (rule is null || !IsOverruled(o.Choice, rule))).ToList();
+        var decided = seen.Where(o => o.IsDecision && !o.IsKeptToRow && o.Date <= tx.Date && (rule is null || !IsOverruled(o.Choice, rule))).ToList();
         var same = decided.Where(o => o.Amount == amount && o.Date < new DateOnly(tx.Date.Year, tx.Date.Month, 1)).ToList();
         if (same.Count == 0 || same[0].Choice.IsSplit || same.Any(o => o.Choice.Key != same[0].Choice.Key) || _repeatedInMonth.Contains((Key(tx), amount)))
             return null;
