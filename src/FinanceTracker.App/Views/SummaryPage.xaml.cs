@@ -132,6 +132,7 @@ public sealed class SummaryLine
         _click = click;
         Name = line.Name;
         Indent = new Thickness(level * 20, 0, 0, 0);
+        Icon = CategoryIcons.Of(AppServices.Workspace.Tree, line.Id);
         Arrow = isOpen ? "" : "";
         NameStyle = Ui.Style(level == 0 ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle");
         TotalStyle = Ui.Style(line.Total < 0 ? level == 0 ? "IncomingAmountStyle" : "RefundFigureStyle" : level == 0 ? "AmountStyle" : "FigureStyle");
@@ -228,6 +229,8 @@ public sealed class SummaryLine
     public string Date { get; } = "";
     public string Spoken { get; }
     public string Arrow { get; } = "";
+    public string Icon { get; } = "";
+    public Visibility HasIcon => Ui.Show(Icon != "");
     public string Shared { get; } = "";
     public string Private { get; } = "";
     public string Total { get; } = "";

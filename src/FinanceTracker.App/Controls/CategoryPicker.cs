@@ -208,12 +208,15 @@ internal static class CategoryPicker
 
     private static ListViewItem Item(string? id, string label, bool isCurrent, Confidence? confidence, double indent)
     {
-        var content = new Grid { ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
-        content.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
+        var content = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        content.Children.Add(Ui.CategoryIcon(id));
+        var name = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis };
+        Grid.SetColumn(name, 1);
+        content.Children.Add(name);
         if (confidence is { } level)
         {
             var bars = new ConfidenceBars { Level = (int)level };
-            Grid.SetColumn(bars, 1);
+            Grid.SetColumn(bars, 2);
             content.Children.Add(bars);
         }
         var item = new ListViewItem
@@ -234,15 +237,18 @@ internal static class CategoryPicker
 internal sealed partial class CategoryButton : Button
 {
     private readonly TextBlock _text = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly FontIcon _icon = Ui.CategoryIcon(null);
     private string? _selectedId;
 
     public CategoryButton()
     {
         Style = Ui.Style("DefaultButtonStyle");
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
-        var content = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
+        var content = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         var arrow = new FontIcon { Glyph = "", FontSize = 10 };
-        Grid.SetColumn(arrow, 1);
+        Grid.SetColumn(_text, 1);
+        Grid.SetColumn(arrow, 2);
+        content.Children.Add(_icon);
         content.Children.Add(_text);
         content.Children.Add(arrow);
         Content = content;
@@ -277,6 +283,7 @@ internal sealed partial class CategoryButton : Button
     {
         var tree = AppServices.Workspace.Tree;
         _text.Text = tree.Find(SelectedId) is { } node ? tree.Path(node.Id) : EmptyText;
+        _icon.SetCategory(SelectedId);
         AutomationProperties.SetName(this, $"Category: {_text.Text}. Change");
     }
 }

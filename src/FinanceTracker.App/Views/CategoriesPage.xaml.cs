@@ -27,6 +27,8 @@ public sealed class CategoryItem
     public string Name => Node.Name;
     public bool IsMovable => Node.ParentId is not null;
     public Visibility IsLocked => Ui.Show(!IsMovable);
+    public string Icon { get; init; } = "";
+    public Visibility HasIcon => Ui.Show(Icon != "");
     public FontWeight Weight => IsMovable ? FontWeights.Normal : FontWeights.SemiBold;
     public string Spoken => $"{Name}{(Tag == "" ? "" : $", {Tag}")}, {Counts}";
 }
@@ -57,6 +59,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             Data.Undone -= OnUndone;
             Data.Expired -= OnUndone;
         };
+        DetailIcon.Picked += OnIcon;
         foreach (var bar in new[] { AskBar, TaggedBar })
             bar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => bar.Visibility = Ui.Show(bar.IsOpen));
         AskBar.Visibility = TaggedBar.Visibility = Visibility.Collapsed;
@@ -123,6 +126,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
                 Counts = $"{Ui.Transactions(leaves.Sum(l => rows.GetValueOrDefault(l)))} · {Ui.Rules(leaves.Sum(l => rules.GetValueOrDefault(l)))}",
                 Children = new(Data.Tree.Children(node.Id).Select(Item)),
                 IsExpanded = !_collapsed.Contains(node.Id),
+                Icon = CategoryIcons.Of(Data.Tree, node.Id),
             };
         }
         var items = new ObservableCollection<CategoryItem>(Data.Tree.Sections.Select(Item));
@@ -187,6 +191,9 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         var rules = Data.RulesUnder(node.Id).Count();
         DetailPath.Text = isSection ? "Section" : Data.Tree.Path(node.ParentId!);
         DetailName.Text = node.Name;
+        DetailIcon.Visibility = Ui.Show(!isSection);
+        DetailIcon.Icon = CategoryIcons.Of(Data.Tree, node.Id);
+        DetailIcon.IsChosen = node.Icon is not null;
         DetailRows.Text = $"{rows:N0}";
         RowsLabel.Text = rows == 1 ? "transaction in Review ›" : "transactions in Review ›";
         DetailRules.Text = $"{rules:N0}";
@@ -367,6 +374,15 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         Refresh(remembersExpanded: false);
     }
 
+    private void OnIcon(string? icon)
+    {
+        var node = Selected;
+        // One that it has anyway is no choice, so it goes on following its category.
+        var undo = Data.SetIcon(node.Id, icon == CategoryIcons.UsualOf(Data.Tree, node.Id) ? null : icon);
+        if (!undo.IsEmpty)
+            Done($"Changed the icon of '{node.Name}'.", undo);
+    }
+
     private async void OnRename(object sender, RoutedEventArgs e)
     {
         if (await CategoryDialogs.RenameAsync(Selected) is var (message, undo))
@@ -427,6 +443,24 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         if (step == "apply")
         {
             OnApplyToAll(this, new RoutedEventArgs());
+            return;
+        }
+        if (step == "icon")
+        {
+            // In a dialog, as a flyout is not in the picture.
+            _ = Ui.ShowAsync(Ui.Dialog("Icons", DetailIcon.Choices(OnIcon), close: "Cancel"));
+            await Task.Delay(300);
+            return;
+        }
+        if (step.StartsWith("icon ", StringComparison.Ordinal))
+        {
+            OnIcon(step[5..]);
+            return;
+        }
+        if (step == "add")
+        {
+            OnAdd(this, new RoutedEventArgs());
+            await Task.Delay(300);
             return;
         }
         if (step == "rows")

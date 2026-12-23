@@ -82,6 +82,7 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="{x:Bind Indent}" Grid.ColumnSpan="{x:Bind NameSpan}">
                         <FontIcon Glyph="{x:Bind Arrow}" FontSize="10" Width="12" Visibility="{x:Bind HasArrow}" />
+                        <FontIcon Glyph="{x:Bind Icon}" FontFamily="{x:Bind controls:Ui.IconFont(Icon)}" FontSize="14" Width="18" Visibility="{x:Bind HasIcon}" />
                         <TextBlock Text="{x:Bind Date}" Width="48" Style="{StaticResource MutedTextStyle}" Visibility="{x:Bind HasDate}" TextWrapping="NoWrap" />
                         <TextBlock Text="{x:Bind Name}" Style="{x:Bind NameStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="460" />
                         <TextBlock Text="{x:Bind NameNote}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />

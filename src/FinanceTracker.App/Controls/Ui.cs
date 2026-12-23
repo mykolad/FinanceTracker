@@ -1,8 +1,12 @@
 using System.Runtime.CompilerServices;
 using FinanceTracker.App.Services;
+using FinanceTracker.Ledger;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
+using Microsoft.UI.Xaml.Media;
 
 namespace FinanceTracker.App.Controls;
 
@@ -56,6 +60,27 @@ internal static class Ui
     }
 
     public static Visibility Show(bool isShown) => isShown ? Visibility.Visible : Visibility.Collapsed;
+
+    /// <summary>For a category's icon. An icon looks in its own font only, and those of Windows' icons have no emoji.</summary>
+    public static FontFamily IconFont(string icon) =>
+        CategoryIcons.EmojiIn(icon) is null ? (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"] : new FontFamily("Segoe UI Emoji");
+
+    /// <summary>The small icon of a category. It says nothing that the name beside it doesn't.</summary>
+    public static FontIcon CategoryIcon(string? id, double size = 14)
+    {
+        var icon = new FontIcon { FontSize = size, VerticalAlignment = VerticalAlignment.Center };
+        icon.SetCategory(id);
+        AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+        return icon;
+    }
+
+    public static void SetCategory(this FontIcon icon, string? id)
+    {
+        icon.SetIcon(CategoryIcons.Of(AppServices.Workspace.Tree, id));
+        icon.Visibility = Show(icon.Glyph != "");
+    }
+
+    public static void SetIcon(this FontIcon icon, string glyph) => (icon.FontFamily, icon.Glyph) = (IconFont(glyph), glyph);
 
     public static TextBlock Text(string text, string style = "BodyTextBlockStyle") => new() { Text = text, Style = Style(style), TextWrapping = TextWrapping.Wrap };
 
