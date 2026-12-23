@@ -72,11 +72,12 @@ public sealed partial class ReviewLayout : ObservableObject
 
     /// <summary>Rows are grouped by merchant and can be ticked to set them together.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DateWidth))]
+    [NotifyPropertyChangedFor(nameof(TickWidth))]
     public partial Visibility IsGrouped { get; set; } = Visibility.Collapsed;
 
-    /// <summary>Room for the tick in front of the date, in rows and in the header alike.</summary>
-    public GridLength DateWidth => new(IsGrouped == Visibility.Visible ? 72 : 46);
+    /// <summary>Room for the tick in front of the first column, in rows and in the header alike.</summary>
+    public GridLength TickWidth => new(IsGrouped == Visibility.Visible ? 26 : 0);
+    public GridLength DateWidth => new(46);
 
     private const double UsualAccount = 92, UsualCategory = 212, LeastDescription = 120, LeastAccount = 60, LeastCategory = 150;
     private double _pageWidth;
@@ -93,10 +94,7 @@ public sealed partial class ReviewLayout : ObservableObject
     }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HasAccount))]
     public partial GridLength AccountWidth { get; set; } = new(UsualAccount);
-
-    public Visibility HasAccount => Ui.Show(AccountWidth.Value > 0);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CategoryRoom), nameof(CategoryEndRoom))]
@@ -129,13 +127,16 @@ public sealed partial class ReviewLayout : ObservableObject
             return;
         _pageWidth = pageWidth;
         IsNarrow = pageWidth < 1040;
-        // What the fixed columns, the gaps and the margins leave.
-        var room = pageWidth - 360 - DateWidth.Value - TagWidth.Value;
-        var extra = Math.Max(0, room - 180 - (IsNarrow ? 0 : UsualAccount) - UsualCategory);
-        var account = IsNarrow ? 0 : _account ?? UsualAccount + Math.Min(110, extra * 0.45);
+        // What the fixed columns, the gaps and the margins leave. One that isn't shown leaves its gap of 8 too.
+        bool IsShown(string column) => Columns.Chosen.IsShown(column);
+        var hasAccount = !IsNarrow && IsShown(ListColumns.Account);
+        var room = pageWidth - 360 - TickWidth.Value - DateWidth.Value - (IsShown(ListColumns.Tag) ? TagWidth.Value : -8)
+            + (IsShown(ListColumns.Source) ? 0 : 120) + (IsShown(ListColumns.Account) ? 0 : 8);
+        var extra = Math.Max(0, room - 180 - (hasAccount ? UsualAccount : 0) - UsualCategory);
+        var account = !hasAccount ? 0 : _account ?? UsualAccount + Math.Min(110, extra * 0.45);
         var category = _category ?? UsualCategory + Math.Min(148, extra * 0.35);
         // Without room for all of them the account gives way first, as it says the same in most rows, and then the category.
-        if (!IsNarrow)
+        if (hasAccount)
             account = Math.Max(LeastAccount, Math.Min(account, room - category - LeastDescription));
         category = Math.Max(LeastCategory, Math.Min(category, room - account - LeastDescription));
         AccountWidth = new GridLength(account);
@@ -148,28 +149,48 @@ public sealed partial class ReviewLayout : ObservableObject
 
     public void StartDrag() => _start = (DescriptionWidth, AccountWidth.Value, CategoryWidth.Value);
 
-    /// <summary>The edge in front of the account. The category is on its other side, and the tag between them moves along.</summary>
-    public void DragAccount(double by)
+    /// <summary>
+    /// The columns that share the room, which are the nearest ones before and after an edge. Null where there is none on one side, as nothing
+    /// could change there.
+    /// </summary>
+    public (string Before, string After)? Beside(IReadOnlyList<string> columns, int edge)
     {
-        by = Math.Clamp(by, LeastCategory - _start.Category, Math.Max(LeastCategory - _start.Category, _start.Account - LeastAccount));
-        (_account, _category) = (_start.Account - by, _start.Category + by);
+        bool Shares(string column) => column is ListColumns.Description or ListColumns.Category || (column == ListColumns.Account && !IsNarrow);
+        return columns.Take(edge).LastOrDefault(Shares) is { } before && columns.Skip(edge).FirstOrDefault(Shares) is { } after ? (before, after) : null;
+    }
+
+    /// <summary>Moves an edge that far to the right: what is before it gets the room of what is after it.</summary>
+    public void Drag((string Before, string After) beside, double by)
+    {
+        (double Now, double Least) Of(string column) => column switch
+        {
+            ListColumns.Account => (_start.Account, LeastAccount),
+            ListColumns.Category => (_start.Category, LeastCategory),
+            _ => (_start.Description, LeastDescription),
+        };
+        var (before, after) = (Of(beside.Before), Of(beside.After));
+        var least = Math.Min(0, before.Least - before.Now);
+        by = Math.Clamp(by, least, Math.Max(least, after.Now - after.Least));
+        Set(beside.Before, before.Now + by);
+        Set(beside.After, after.Now - by);
         Fit(_pageWidth);
     }
 
-    /// <summary>The edge in front of the category, or of the amount, which moves along. The description is on its other side.</summary>
-    public void DragCategory(double by)
+    public void ResetWidths((string Before, string After) beside)
     {
-        _category = Math.Clamp(_start.Category - by, LeastCategory, _start.Category + _start.Description - LeastDescription);
-        Fit(_pageWidth);
-    }
-
-    public void ResetWidths(bool withAccount)
-    {
-        _category = null;
-        if (withAccount)
-            _account = null;
+        Set(beside.Before, null);
+        Set(beside.After, null);
         Fit(_pageWidth);
         SaveWidths();
+    }
+
+    // The description takes what the others leave, so it has no width of its own to keep.
+    private void Set(string column, double? width)
+    {
+        if (column == ListColumns.Account)
+            _account = width;
+        else if (column == ListColumns.Category)
+            _category = width;
     }
 
     public void SaveWidths()
@@ -224,15 +245,15 @@ public sealed partial class ReviewRow : ObservableObject
     /// <summary>Room for the description, less the pair's label next to it.</summary>
     public double NameWidth(double width) => Row.PairId is null ? width : width - 72;
 
-    /// <summary>What the column at this place says, in full.</summary>
-    internal string TextOf(int column) => column switch
+    /// <summary>What a column says, in full.</summary>
+    internal string TextOf(string column) => column switch
     {
-        0 => Date.Replace('\n', ' '),
-        2 => Amount,
-        3 => CategoryPath,
-        4 => HasTag == Visibility.Collapsed ? "" : IsShared ? SharedLabel : IsPrivate ? Tags.Private : "",
-        5 => Account,
-        6 => HasSource == Visibility.Visible ? SourceLabel : "",
+        ListColumns.Date => Date.Replace('\n', ' '),
+        ListColumns.Amount => Amount,
+        ListColumns.Category => CategoryPath,
+        ListColumns.Tag => HasTag == Visibility.Collapsed ? "" : IsShared ? SharedLabel : IsPrivate ? Tags.Private : "",
+        ListColumns.Account => Account,
+        ListColumns.Source => HasSource == Visibility.Visible ? SourceLabel : "",
         _ => Description,
     };
 
@@ -243,7 +264,7 @@ public sealed partial class ReviewRow : ObservableObject
     {
         var counterparty = Row.Tx.Counterparty == Row.Tx.Description ? Row.Tx.BankCategory : Row.Tx.Counterparty;
         var joint = AppServices.Workspace.Sharing.IsJoint(Row.Tx) ? "joint account" : "";
-        return string.Join(" · ", new[] { counterparty, isNarrow ? Account : "", joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
+        return string.Join(" · ", new[] { counterparty, isNarrow && Columns.Chosen.IsShown(ListColumns.Account) ? Account : "", joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
     }
 
     // -------------------------------------------------------------------- events

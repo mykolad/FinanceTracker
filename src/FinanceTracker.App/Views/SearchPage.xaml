@@ -10,25 +10,25 @@
         <DataTemplate x:Key="HitTemplate" x:DataType="views:SearchLine">
             <Button Click="{x:Bind Click}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{StaticResource LineButtonStyle}" CornerRadius="0" Padding="16,6"
                     AutomationProperties.Name="{x:Bind Spoken}" ToolTipService.ToolTip="Open in Review">
-                <Grid ColumnSpacing="12">
+                <Grid ColumnSpacing="12" controls:Columns.Follow="True">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="90" />
-                        <ColumnDefinition Width="4*" />
-                        <ColumnDefinition Width="130" />
-                        <ColumnDefinition Width="4*" />
-                        <ColumnDefinition Width="3*" />
+                        <ColumnDefinition controls:Columns.Key="date" Width="90" />
+                        <ColumnDefinition controls:Columns.Key="description" Width="4*" />
+                        <ColumnDefinition controls:Columns.Key="amount" Width="130" />
+                        <ColumnDefinition controls:Columns.Key="category" Width="4*" />
+                        <ColumnDefinition controls:Columns.Key="account" Width="3*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{x:Bind Date}" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind Description}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock controls:Columns.Key="date" Text="{x:Bind Date}" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                    <TextBlock controls:Columns.Key="description" Grid.Column="1" Text="{x:Bind Description}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <StackPanel controls:Columns.Key="amount" Grid.Column="2" VerticalAlignment="Center">
                         <TextBlock Text="{x:Bind Amount}" Style="{x:Bind AmountStyle}" />
                         <TextBlock Text="{x:Bind Whole}" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Right" Visibility="{x:Bind IsPart}" />
                     </StackPanel>
-                    <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                    <StackPanel controls:Columns.Key="category" Grid.Column="3" VerticalAlignment="Center">
                         <TextBlock Text="{x:Bind Category}" TextTrimming="CharacterEllipsis" />
                         <TextBlock Text="{x:Bind Events}" Style="{StaticResource MutedCaptionStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind HasEvents}" />
                     </StackPanel>
-                    <TextBlock Grid.Column="4" Text="{x:Bind Account}" Style="{StaticResource MutedTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <TextBlock controls:Columns.Key="account" Grid.Column="4" Text="{x:Bind Account}" Style="{StaticResource MutedTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                 </Grid>
             </Button>
         </DataTemplate>
@@ -91,19 +91,19 @@
                         <Button x:Name="ReviewButton" Grid.Column="1" Content="Open all in Review" Click="OnReview" VerticalAlignment="Center" ToolTipService.ToolTip="See them together, and change them there" />
                     </Grid>
                     <Border x:Name="Head" Style="{StaticResource RowStyle}" Padding="16,6">
-                        <Grid ColumnSpacing="12">
+                        <Grid ColumnSpacing="12" controls:Columns.Follow="True">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="90" />
-                                <ColumnDefinition Width="4*" />
-                                <ColumnDefinition Width="130" />
-                                <ColumnDefinition Width="4*" />
-                                <ColumnDefinition Width="3*" />
+                                <ColumnDefinition controls:Columns.Key="date" Width="90" />
+                                <ColumnDefinition controls:Columns.Key="description" Width="4*" />
+                                <ColumnDefinition controls:Columns.Key="amount" Width="130" />
+                                <ColumnDefinition controls:Columns.Key="category" Width="4*" />
+                                <ColumnDefinition controls:Columns.Key="account" Width="3*" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Text="Date" Style="{StaticResource ColumnHeadStyle}" />
-                            <TextBlock Grid.Column="1" Text="Description" Style="{StaticResource ColumnHeadStyle}" />
-                            <TextBlock Grid.Column="2" Text="Amount" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                            <TextBlock Grid.Column="3" Text="Category" Style="{StaticResource ColumnHeadStyle}" />
-                            <TextBlock Grid.Column="4" Text="Account" Style="{StaticResource ColumnHeadStyle}" />
+                            <TextBlock controls:Columns.Key="date" Text="Date" Style="{StaticResource ColumnHeadStyle}" />
+                            <TextBlock controls:Columns.Key="description" Grid.Column="1" Text="Description" Style="{StaticResource ColumnHeadStyle}" />
+                            <TextBlock controls:Columns.Key="amount" Grid.Column="2" Text="Amount" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                            <TextBlock controls:Columns.Key="category" Grid.Column="3" Text="Category" Style="{StaticResource ColumnHeadStyle}" />
+                            <TextBlock controls:Columns.Key="account" Grid.Column="4" Text="Account" Style="{StaticResource ColumnHeadStyle}" />
                         </Grid>
                     </Border>
                     <ItemsRepeater x:Name="Lines" ItemTemplate="{StaticResource HitTemplate}" Margin="0,0,0,8" />

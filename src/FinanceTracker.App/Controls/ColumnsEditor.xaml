@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="FinanceTracker.App.Controls.ColumnsEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FinanceTracker.App.Controls">
+    <StackPanel Width="380" Spacing="10">
+        <TextBlock Text="Drag the columns into the order you want, and untick those you don't need. Search and History follow too." Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
+        <Border Style="{StaticResource CardStyle}">
+            <ListView x:Name="List" SelectionMode="None" CanDragItems="True" CanReorderItems="True" AllowDrop="True" AutomationProperties.Name="Columns in order">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem" BasedOn="{StaticResource PlainRowStyle}" />
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="controls:ColumnChoice">
+                        <Border Style="{StaticResource RowStyle}" Padding="12,2">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE76F;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <CheckBox Grid.Column="1" Content="{x:Bind Name}" IsChecked="{x:Bind IsShown, Mode=TwoWay}" IsEnabled="{x:Bind CanHide}" MinWidth="0" />
+                                <TextBlock Grid.Column="2" Text="{x:Bind Tip}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="3" Orientation="Horizontal">
+                                    <Button Style="{StaticResource IconButtonStyle}" Click="OnUp" Tag="{x:Bind}" IsEnabled="{x:Bind CanGoUp, Mode=OneWay}" AutomationProperties.Name="{x:Bind UpName}" ToolTipService.ToolTip="{x:Bind UpName}">
+                                        <FontIcon Glyph="&#xE70E;" FontSize="12" />
+                                    </Button>
+                                    <Button Style="{StaticResource IconButtonStyle}" Click="OnDown" Tag="{x:Bind}" IsEnabled="{x:Bind CanGoDown, Mode=OneWay}" AutomationProperties.Name="{x:Bind DownName}" ToolTipService.ToolTip="{x:Bind DownName}">
+                                        <FontIcon Glyph="&#xE70D;" FontSize="12" />
+                                    </Button>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Border>
+        <HyperlinkButton Content="Reset to default" Style="{StaticResource LinkStyle}" Click="OnReset" />
+    </StackPanel>
+</UserControl>

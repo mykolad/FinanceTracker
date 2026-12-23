@@ -126,14 +126,53 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Tick(_shown.Where(r => ticked.Contains(r.Id)), true);
     }
 
-    private void OnSizeChanged(object sender, SizeChangedEventArgs e) => Layout.Fit(e.NewSize.Width);
+    private void OnSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        Layout.Fit(e.NewSize.Width);
+        PlaceEdges();
+    }
 
-    private void OnEdgeStarted(object? sender, EventArgs e) => Layout.StartDrag();
-    private void OnAccountEdgeMoved(object? sender, double by) => Layout.DragAccount(by);
-    private void OnCategoryEdgeMoved(object? sender, double by) => Layout.DragCategory(by);
-    private void OnEdgeEnded(object? sender, EventArgs e) => Layout.SaveWidths();
-    private void OnAccountEdgeReset(object? sender, EventArgs e) => Layout.ResetWidths(withAccount: true);
-    private void OnCategoryEdgeReset(object? sender, EventArgs e) => Layout.ResetWidths(withAccount: false);
+    private string _edges = "";
+
+    // Between two columns that can take room from each other. Made anew only when the columns are others.
+    private void PlaceEdges()
+    {
+        var columns = Columns.Chosen.Of(Head.ColumnDefinitions.Select(Columns.GetKey).ToList());
+        var places = Enumerable.Range(1, columns.Count - 1).Select(i => (Column: i, Beside: Layout.Beside(columns, i))).Where(p => p.Beside is not null).ToList();
+        var now = string.Join('|', places);
+        if (now == _edges)
+            return;
+        _edges = now;
+        foreach (var old in Head.Children.OfType<ColumnEdge>().ToList())
+            Head.Children.Remove(old);
+        foreach (var (column, beside) in places)
+        {
+            var (before, after) = beside!.Value;
+            var edge = new ColumnEdge();
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(edge, $"Width of {Columns.NameOf(before)} and {Columns.NameOf(after)}, in front of {Columns.NameOf(columns[column])}");
+            edge.Started += (_, _) => Layout.StartDrag();
+            edge.Moved += (_, by) => Layout.Drag((before, after), by);
+            edge.Ended += (_, _) => Layout.SaveWidths();
+            edge.Reset += (_, _) => Layout.ResetWidths((before, after));
+            Grid.SetColumn(edge, column);
+            Head.Children.Add(edge);
+        }
+    }
+
+    private async void OnColumns(object sender, RoutedEventArgs e)
+    {
+        if (await Columns.EditAsync())
+            ShowColumns();
+    }
+
+    private void ShowColumns()
+    {
+        Layout.Fit(ActualWidth);
+        PlaceEdges();
+        // The account can be under the description too.
+        foreach (var row in _shown)
+            row.Update(row.Row);
+    }
 
     public YearMonth ShownMonth { get; private set; }
 
@@ -143,12 +182,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Layout.SharesCosts = Data.SharesCosts;
         Layout.HasKinds = Data.Sharing.HasKinds;
         Layout.Fit(ActualWidth);
+        PlaceEdges();
         var only = _request?.RowIds.ToHashSet();
         var isAnyMonth = IsAnyMonth;
         var rows = RowsInView();
         var isEmpty = rows.Count == 0;
         Empty.Visibility = Ui.Show(isEmpty);
-        ListCard.Visibility = Foot.Visibility = Filters.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
+        ListCard.Visibility = ColumnsButton.Visibility = Foot.Visibility = Filters.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
         var isRequest = _request is { IsAnyMonth: true };
         EmptyTitle.Text = isRequest ? "Nothing left here" : isAnyMonth ? "Nothing to review" : $"Nothing to review for {month.Label}";
         var isAllLeftOut = isAnyMonth ? Data.Months.Count > 0 : Data.Months.Contains(month);
@@ -1133,7 +1173,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (args.TryGetPosition(sender, out var at))
         {
             options.Position = at;
-            var cells = (Grid)((Border)sender).Child;
+            var cells = ((Grid)((Border)sender).Child).Children.OfType<Grid>().First();
             args.TryGetPosition(cells, out var inCells);
             text = TextAt(row, cells, inCells, args.OriginalSource);
         }
@@ -1145,13 +1185,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private static string TextAt(ReviewRow row, Grid cells, Windows.Foundation.Point at, object clicked)
     {
         // What is under the row's own line, such as a past choice, is in no column.
-        if (at.Y > cells.RowDefinitions[0].ActualHeight)
+        if (at.Y > cells.ActualHeight)
             return row.Description;
         var (column, right) = (0, cells.ColumnDefinitions[0].ActualWidth);
         while (at.X > right + cells.ColumnSpacing / 2 && column < cells.ColumnDefinitions.Count - 1)
             right += cells.ColumnSpacing + cells.ColumnDefinitions[++column].ActualWidth;
         // Several lines are in one column there, such as the event and the note.
-        return column == 1 && clicked is TextBlock { Text: { Length: > 0 } text } ? text : row.TextOf(column);
+        var key = Columns.GetKey(cells.ColumnDefinitions[column]);
+        return key == ListColumns.Description && clicked is TextBlock { Text: { Length: > 0 } text } ? text : row.TextOf(key);
     }
 
     /// <param name="copy">The text that can be copied, when the menu is about a place in the row.</param>
@@ -1374,22 +1415,31 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "menu":
                 Menu(_shown.First(r => r.Description.StartsWith(step[5..], StringComparison.Ordinal)), SearchBox).ShowAt(SearchBox);
                 break;
+            case "columns":
+                // "columns amount,-tag,account" as it is stored, or the window without anything.
+                if (step.Contains(' '))
+                {
+                    Columns.Choose(ListColumns.Read(step.Split(' ')[1]));
+                    ShowColumns();
+                }
+                else
+                    OnColumns(this, new RoutedEventArgs());
+                break;
             case "drag":
                 // "drag account -60": how far to the right, or as a double-click without a number.
                 var drag = step.Split(' ');
                 Layout.StartDrag();
+                var beside = drag[1] == "account" ? (ListColumns.Category, ListColumns.Account) : (ListColumns.Description, ListColumns.Category);
                 if (drag.Length < 3)
-                    Layout.ResetWidths(withAccount: drag[1] == "account");
-                else if (drag[1] == "account")
-                    Layout.DragAccount(int.Parse(drag[2]));
+                    Layout.ResetWidths(beside);
                 else
-                    Layout.DragCategory(int.Parse(drag[2]));
+                    Layout.Drag(beside, int.Parse(drag[2]));
                 Layout.SaveWidths();
                 break;
             case "menuat":
                 // "menuat 0.3": right-clicked that far along the first row.
                 var line = (Border)((StackPanel)((ListViewItem)List.ContainerFromIndex(0)).ContentTemplateRoot).Children[1];
-                var cells = (Grid)line.Child;
+                var cells = ((Grid)line.Child).Children.OfType<Grid>().First();
                 Menu(_shown[0], line, TextAt(_shown[0], cells, new(cells.ActualWidth * double.Parse(step[7..], System.Globalization.CultureInfo.InvariantCulture), 5), cells)).ShowAt(line, new FlyoutShowOptions { Position = new(200, 20) });
                 break;
             case "only":

@@ -34,7 +34,7 @@ public sealed class SearchLine
     private bool HasWhole => _hit.Amount != _hit.Row.Tx.Amount || _hit.Row.Converted is not null;
     public string Whole => (_hit.Row.Converted is null || _hit.Row.IsSplit ? "of " : "") + Money.Format(_hit.Row.Tx.Amount, _hit.Row.Tx.Currency) + (_hit.Row.Converted is null ? "" : ", converted");
 
-    public string Spoken => $"{Date}, {Description}, {Amount}" + (HasWhole ? $" {Whole}" : "") + $", {Category}, {Account}" + (Events == "" ? "" : $", {Events}") + ". Open in Review";
+    public string Spoken => Columns.Spoken((ListColumns.Date, Date), (ListColumns.Description, Description), (ListColumns.Amount, Amount + (HasWhole ? $" {Whole}" : "")), (ListColumns.Category, Category), (ListColumns.Account, Account)) + (Events == "" ? "" : $", {Events}") + ". Open in Review";
     public void Click() => _row.Click();
 }
 
