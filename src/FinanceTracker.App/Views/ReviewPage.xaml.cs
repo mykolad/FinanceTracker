@@ -180,8 +180,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var inScope = InScope(rows);
         var isReviewing = OnlyReview.IsChecked == true;
         var (done, guesses) = isReviewing ? (Finished(inScope).Count, Guesses(inScope).Count) : (0, 0);
+        var left = inScope.Count(r => r.NeedsReview) - Guesses(inScope).Count(r => r.NeedsReview);
         if (done + guesses > 0)
-            FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {inScope.Count(r => r.NeedsReview) - guesses:N0} for you to decide";
+            FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {left:N0} for you to decide";
         AcceptButton.Content = $"Accept {done + guesses:N0}";
         AcceptButton.Visibility = Ui.Show(done + guesses > 0);
         var approvable = Approvable(rows).Count;
@@ -1204,12 +1205,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TellAbove(rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
 
-    // What the user has settled since they last accepted, which stays in the list until then.
-    private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !r.NeedsReview && Data.InReview.Contains(r.Id)).ToList();
+    // What was settled since the user last accepted, which stays in the list until then. A guess the app is sure of is still one to confirm.
+    private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !r.NeedsReview && !r.IsGuessToAccept && Data.InReview.Contains(r.Id)).ToList();
 
     // What Accept confirms: only what the list shows, so nothing under Transfers. Not while the page asks whether it is the partner paying back.
     private List<LedgerRow> Guesses(IEnumerable<LedgerRow> rows) =>
-        TransfersView.IsChecked == true ? [] : rows.Where(r => r.IsGuessToAccept && !OwesText.IsAsked(r)).ToList();
+        TransfersView.IsChecked == true ? [] : rows.Where(r => r.IsGuessToAccept && (r.NeedsReview || Data.InReview.Contains(r.Id)) && !OwesText.IsAsked(r)).ToList();
 
     private List<LedgerRow> InScope(List<LedgerRow> rows)
     {
@@ -1226,7 +1227,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         StartOver();
         if (undo.IsEmpty)
             return;
-        var left = inScope.Count(r => r.NeedsReview) - guesses.Count;
+        var left = inScope.Count(r => r.NeedsReview) - guesses.Count(r => r.NeedsReview);
         TellAbove($"{Ui.Rows(done.Count + guesses.Count)} accepted.{(left == 0 ? "" : $" Still for you to decide: {Ui.Rows(left)}.")}", undo);
     }
 

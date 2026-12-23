@@ -263,6 +263,14 @@ public class TeachingTests
         Assert.Equal(["r1", "r2", "r3"], w.Rows.Where(r => r.NeedsReview).Select(r => r.Id).Order());
         Assert.Empty(w.InReview);
 
+        // One the app is sure of is confirmed as well, or it could still become something else.
+        w.SetSuggestions([("r3", new Suggestion(Fuel, Confidence.High, "", []))]);
+        Assert.False(w.Row(3).NeedsReview);
+        var sure = w.AcceptReview(["r3"]);
+        Assert.True(w.Row(3).IsReviewed);
+        w.Undo(sure);
+        Assert.False(w.Row(3).IsReviewed);
+
         // One undo takes back all of it: the finished ones are in the list again too.
         w.Undo(undo);
         Assert.True(w.Row(0).NeedsReview);
