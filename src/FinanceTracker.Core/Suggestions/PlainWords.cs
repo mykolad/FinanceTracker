@@ -33,6 +33,7 @@ public static class PlainWords
         Of("Shopping", "Electronics", "euronics|gigantti|media ?markt"),
         Of("Shopping", "Clothing", @"h&m|uniqlo|primark|riided|riidepood|rõiva\p{L}*|jalats\p{L}*"),
         Of("Eating out", "Restaurant", @"restaurant|restora\p{L}*|ravintola|\p{L}*kohvik\p{L}*|kahvila"),
+        Of("Eating out", "Everyday meal", @"canteen|cafeteria|söökla\p{L}*|lounasravintola|henkilöstöravintola"),
         // A tax office takes every tax, and seldom says which one it was.
         Of("Taxes", "Other taxes", "maksu- ja tolliamet|emta|verohallinto|tax office|tax (?:and customs )?board"),
         // Not every "raamatu...": bookkeeping starts the same.

@@ -51,7 +51,7 @@ public static class CategoryIcons
         ("Spending/Groceries", "Shopping cart"),
         ("Spending/Groceries/Convenience", "Shopping bag"),
         ("Spending/Eating out", "Pizza"),
-        ("Spending/Eating out/Canteen", "Cup"), ("Spending/Eating out/Takeaway", "Box"),
+        ("Spending/Eating out/Everyday meal", "Cup"), ("Spending/Eating out/Takeaway", "Box"),
         ("Spending/Health & Beauty", "Heartbeat"),
         ("Spending/Health & Beauty/Beauty", "Face"), ("Spending/Health & Beauty/Sport", "Walking"),
         ("Spending/Kids", "Balloon"),

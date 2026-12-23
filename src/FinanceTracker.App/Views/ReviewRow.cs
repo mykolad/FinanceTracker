@@ -134,10 +134,10 @@ public sealed partial class ReviewLayout : ObservableObject
         var extra = Math.Max(0, room - 180 - (IsNarrow ? 0 : UsualAccount) - UsualCategory);
         var account = IsNarrow ? 0 : _account ?? UsualAccount + Math.Min(110, extra * 0.45);
         var category = _category ?? UsualCategory + Math.Min(148, extra * 0.35);
-        // Dragged in a larger window, they make way for the description.
-        category = Math.Max(LeastCategory, Math.Min(category, room - account - LeastDescription));
+        // Without room for all of them the account gives way first, as it says the same in most rows, and then the category.
         if (!IsNarrow)
             account = Math.Max(LeastAccount, Math.Min(account, room - category - LeastDescription));
+        category = Math.Max(LeastCategory, Math.Min(category, room - account - LeastDescription));
         AccountWidth = new GridLength(account);
         CategoryWidth = new GridLength(category);
         DescriptionWidth = Math.Max(LeastDescription, room - account - category);
@@ -148,31 +148,26 @@ public sealed partial class ReviewLayout : ObservableObject
 
     public void StartDrag() => _start = (DescriptionWidth, AccountWidth.Value, CategoryWidth.Value);
 
-    /// <summary>The edge between description and account.</summary>
+    /// <summary>The edge in front of the account. The category is on its other side, and the tag between them moves along.</summary>
     public void DragAccount(double by)
     {
-        _account = Math.Clamp(_start.Account - by, LeastAccount, _start.Account + _start.Description - LeastDescription);
+        by = Math.Clamp(by, LeastCategory - _start.Category, Math.Max(LeastCategory - _start.Category, _start.Account - LeastAccount));
+        (_account, _category) = (_start.Account - by, _start.Category + by);
         Fit(_pageWidth);
     }
 
-    /// <summary>The edge in front of the category, or of the amount, which moves along. The account is on its other side, or the description when that isn't shown.</summary>
+    /// <summary>The edge in front of the category, or of the amount, which moves along. The description is on its other side.</summary>
     public void DragCategory(double by)
     {
-        if (IsNarrow)
-            _category = Math.Clamp(_start.Category - by, LeastCategory, _start.Category + _start.Description - LeastDescription);
-        else
-        {
-            by = Math.Clamp(by, LeastAccount - _start.Account, _start.Category - LeastCategory);
-            (_account, _category) = (_start.Account + by, _start.Category - by);
-        }
+        _category = Math.Clamp(_start.Category - by, LeastCategory, _start.Category + _start.Description - LeastDescription);
         Fit(_pageWidth);
     }
 
-    public void ResetWidths(bool withCategory)
+    public void ResetWidths(bool withAccount)
     {
-        _account = null;
-        if (withCategory)
-            _category = null;
+        _category = null;
+        if (withAccount)
+            _account = null;
         Fit(_pageWidth);
         SaveWidths();
     }
@@ -233,10 +228,10 @@ public sealed partial class ReviewRow : ObservableObject
     internal string TextOf(int column) => column switch
     {
         0 => Date.Replace('\n', ' '),
-        2 => Account,
-        3 => Amount,
-        4 => CategoryPath,
-        5 => HasTag == Visibility.Collapsed ? "" : IsShared ? SharedLabel : IsPrivate ? Tags.Private : "",
+        2 => Amount,
+        3 => CategoryPath,
+        4 => HasTag == Visibility.Collapsed ? "" : IsShared ? SharedLabel : IsPrivate ? Tags.Private : "",
+        5 => Account,
         6 => HasSource == Visibility.Visible ? SourceLabel : "",
         _ => Description,
     };
@@ -274,7 +269,7 @@ public sealed partial class ReviewRow : ObservableObject
     public Style RowStyle => Ui.Style(Row.LikelyTransfer is not null && Row.NeedsReview ? "NoticeRowStyle"
         : Row is { CategoryId: null, IsSplit: false, IsPayingBack: false } ? "CautionRowStyle" : "RowStyle");
 
-    public Visibility IsDone => Ui.Show(!Row.NeedsReview && (Row.IsReviewed || Row.IsUserCategory || Row.IsUserTag || (Row.IsSplit && !Row.IsFromPastChoices) || AppServices.Workspace.InReview.Contains(Id)));
+    public Visibility IsDone => Ui.Show(!OwesText.IsOpen(Row) && (Row.IsReviewed || Row.IsUserCategory || Row.IsUserTag || (Row.IsSplit && !Row.IsFromPastChoices) || AppServices.Workspace.InReview.Contains(Id)));
 
     private string PaysBack => $"Paying back · {SharingText.Partner}";
 
@@ -360,6 +355,10 @@ public sealed partial class ReviewRow : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsLikelyTransfer), nameof(IsLikelyInGroup))]
     public partial bool IsAskedInGroup { get; set; }
+
+    /// <summary>The answer is given above the list, where all such payments are together.</summary>
+    public Visibility IsAskedPayBack => Ui.Show(OwesText.IsAsked(Row));
+    public string AskedText => $"Is it {(Row.Tx.Amount > 0 ? $"{SharingText.Partner} paying you back" : $"you paying {SharingText.Partner}")}? Answer above the list.";
 
     // ----------------------------------------------------------------- transfers
 

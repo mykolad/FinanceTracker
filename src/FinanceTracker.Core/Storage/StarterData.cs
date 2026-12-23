@@ -47,6 +47,10 @@ public static class StarterData
         }
     }
 
+    /// <summary>The names of categories that were called something else in an earlier version. A name the user chose stays.</summary>
+    internal static IEnumerable<(Entry, string?)> NewNames() =>
+        Values().Where(v => v.Item1 is { Kind: "node", Field: "name" } entry && CategoryTree.Renamed.Values.Contains(entry.Id));
+
     private static IEnumerable<AppRule> StarterRules(CategoriesConfig categories)
     {
         var sectionOf = categories.SectionOfCategory;

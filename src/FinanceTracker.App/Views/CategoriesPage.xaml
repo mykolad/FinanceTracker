@@ -91,13 +91,13 @@
                         </StackPanel>
                     </Grid>
                     <StackPanel Orientation="Horizontal" Spacing="12" Margin="-11,0,0,0">
-                        <Button x:Name="RowsLink" Click="OnOpenRows" Background="Transparent" BorderBrush="Transparent" Padding="10,6">
+                        <Button x:Name="RowsLink" Click="OnOpenRows" Style="{StaticResource LineButtonStyle}" Padding="10,6">
                             <StackPanel>
                                 <TextBlock x:Name="DetailRows" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBlock x:Name="RowsLabel" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RulesLink" Click="OnOpenRules" Background="Transparent" BorderBrush="Transparent" Padding="10,6">
+                        <Button x:Name="RulesLink" Click="OnOpenRules" Style="{StaticResource LineButtonStyle}" Padding="10,6">
                             <StackPanel>
                                 <TextBlock x:Name="DetailRules" Style="{StaticResource SubtitleTextBlockStyle}" />
                                 <TextBlock x:Name="RulesLabel" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />

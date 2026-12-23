@@ -57,11 +57,20 @@ internal static class OwesText
     /// <summary>A payment from or to the partner that nobody has said anything about. Filed as a transfer it is asked about too: the partner's account isn't the user's own.</summary>
     public static bool IsAsked(LedgerRow row) => Data.Sharing is { Start: { } start } sharing && row.Tx.Date >= start.From && !row.IsPayingBack && row.OtherSide is null && (!row.IsUserCategory || row.IsTransfer) && sharing.IsLikelyPartner(row.Tx) && CanPayBack(row) && !Data.HasSaidPayingBack(row.Id);
 
-    public static EventDone PayBack(LedgerRow row, bool isSure = false)
+    /// <summary>Whether a row waits for the user: for its category, or for the answer whether it is paying back.</summary>
+    public static bool IsOpen(LedgerRow row) => row.NeedsReview || IsAsked(row);
+
+    /// <summary>Who is on the other side of a row, as its statement has it.</summary>
+    public static string NameOn(LedgerRow row) => row.Tx.Counterparty != "" ? row.Tx.Counterparty : row.Tx.Description;
+
+    public static EventDone PayBack(IReadOnlyList<LedgerRow> rows, bool isSure = false)
     {
+        var row = rows[0];
         // The first one says what the partner is called at the bank. A bank's general wording doesn't.
-        var name = Data.Sharing.Payee != "" || !Merchant.IsNamed(row.Tx) ? null : row.Tx.Counterparty != "" ? row.Tx.Counterparty : row.Tx.Description;
-        var undo = Data.SetPayingBack([row.Id], true, name, isSure);
+        var name = Data.Sharing.Payee != "" || !Merchant.IsNamed(row.Tx) ? null : NameOn(row);
+        var undo = Data.SetPayingBack(rows.Select(r => r.Id), true, name, isSure);
+        if (rows.Count > 1)
+            return new EventDone($"{rows.Count:N0} payments counted as paying back, so they are neither income nor spending.{Now()}", undo);
         return new EventDone($"Counted as {(row.Tx.Amount > 0 ? $"{Partner} paying you back" : $"you paying {Partner}")}, so it isn't {(row.Tx.Amount > 0 ? "income" : "spending")}.{Now()}", undo);
     }
 
@@ -72,8 +81,11 @@ internal static class OwesText
     public static decimal PaidForBefore(LedgerRow row) => row.Tx.Amount > 0 && Data.Sharing.Start is { Owed: 0 } start && YearMonth.Of(row.Tx.Date) == YearMonth.Of(start.From) && Owed.For(Data) is { } owed && owed.Moves.Any(m => m.Row?.Id == row.Id)
         ? owed.Moves.Where(m => m.Kind == OwedMoveKind.PaidBack && YearMonth.Of(m.Date) == YearMonth.Of(start.From)).Sum(m => -m.Effect) : 0;
 
-    public static EventDone NotPayBack(LedgerRow row)
+    public static EventDone NotPayBack(IReadOnlyList<LedgerRow> rows)
     {
+        if (rows.Count > 1)
+            return new EventDone($"{rows.Count:N0} payments aren't paying back. They count in your income and spending once they have a category.{Now()}", Data.SetPayingBack(rows.Select(r => r.Id), false));
+        var row = rows[0];
         var undo = Data.SetPayingBack([row.Id], false);
         return new EventDone($"{Money.Signed(row.Tx.Amount, row.Tx.Currency)} on {Ui.ShortDate(row.Tx.Date)} isn't paying back. It counts in your {(row.Tx.Amount > 0 ? "income" : "spending")} once it has a category.{Now()}", undo);
     }

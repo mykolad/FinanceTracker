@@ -1,3 +1,4 @@
+using FinanceTracker.App.Views;
 using FinanceTracker.Ledger;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -62,12 +63,14 @@ internal sealed partial class IconButton : Button
         var box = new TextBox { PlaceholderText = "Press Windows and . for emoji", Text = CategoryIcons.EmojiIn(Icon) ?? "" };
         AutomationProperties.SetName(box, "Emoji");
         var use = new Button { Content = "Use", VerticalAlignment = VerticalAlignment.Stretch };
-        var problem = Ui.Text("That isn’t an emoji.", "BadTextStyle");
+        var problem = Ui.Text("", "BadTextStyle");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
         void Check()
         {
             use.IsEnabled = CategoryIcons.EmojiIn(box.Text) is not null;
-            problem.Visibility = Ui.Show(!use.IsEnabled && box.Text.Trim() != "");
+            var isWrong = !use.IsEnabled && box.Text.Trim() != "";
+            problem.Visibility = Ui.Show(isWrong);
+            SharingDialogs.Say(problem, isWrong ? "That isn’t an emoji." : "");
         }
         box.TextChanged += (_, _) => Check();
         use.Click += (_, _) => pick(CategoryIcons.EmojiIn(box.Text));

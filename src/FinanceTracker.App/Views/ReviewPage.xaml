@@ -59,10 +59,10 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="{x:Bind Layout.DateWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="90" />
                             <ColumnDefinition Width="{x:Bind Layout.CategoryWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="{x:Bind Layout.TagWidth, Mode=OneWay}" />
+                            <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="112" />
                             <ColumnDefinition Width="28" />
                         </Grid.ColumnDefinitions>
@@ -119,14 +119,12 @@
                             <TextBlock Text="Likely a transfer to your own account" Style="{StaticResource CaptionTextBlockStyle}" Visibility="{x:Bind IsLikelyInGroup, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind LikelyReason, Mode=OneWay}" />
                         </StackPanel>
 
-                        <TextBlock Grid.Column="2" Text="{x:Bind Account}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center"
-                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Account}" />
-                        <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                        <StackPanel Grid.Column="2" VerticalAlignment="Center">
                             <TextBlock Text="{x:Bind Amount, Mode=OneWay}" Style="{x:Bind AmountStyle, Mode=OneWay}" />
                             <TextBlock Text="{x:Bind TheirShare, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" FontSize="11" HorizontalAlignment="Right" TextWrapping="NoWrap" Visibility="{x:Bind HasTheirShare, Mode=OneWay}" />
                         </StackPanel>
 
-                        <Button Grid.Column="4" Click="OnCategoryClick" Tag="{x:Bind}" MaxWidth="{x:Bind Layout.CategoryRoom, Mode=OneWay}" Padding="10,4" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        <Button Grid.Column="3" Click="OnCategoryClick" Tag="{x:Bind}" MaxWidth="{x:Bind Layout.CategoryRoom, Mode=OneWay}" Padding="10,4" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center"
                                 AutomationProperties.Name="{x:Bind CategoryName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind CategoryPath, Mode=OneWay}">
                             <Grid ColumnSpacing="4">
                                 <Grid.ColumnDefinitions>
@@ -144,7 +142,7 @@
                             </Grid>
                         </Button>
 
-                        <Border Grid.Column="5" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasTag, Mode=OneWay}">
+                        <Border Grid.Column="4" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasTag, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsShared, Mode=OneWay}" Click="OnSharedClick" Tag="{x:Bind}" AutomationProperties.Name="{x:Bind SharedLabel, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind SharedTip, Mode=OneWay}">
                                     <controls:TagLabel Shared="{x:Bind SharedLabel, Mode=OneWay}" TextRoom="74" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
@@ -157,10 +155,13 @@
                                 </RadioButton>
                             </StackPanel>
                         </Border>
-                        <TextBlock Grid.Column="5" Text="{x:Bind NoTagText, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasNoTag, Mode=OneWay}" />
+                        <TextBlock Grid.Column="4" Text="{x:Bind NoTagText, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasNoTag, Mode=OneWay}" />
+
+                        <TextBlock Grid.Column="5" Text="{x:Bind Account}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center"
+                                   TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Account}" />
 
                         <!-- Focusable, so the reason is there for the keyboard and Narrator too. -->
-                        <Button Grid.Column="6" Background="Transparent" BorderBrush="Transparent" Padding="4" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="{x:Bind HasSource, Mode=OneWay}"
+                        <Button Grid.Column="6" Style="{StaticResource LineButtonStyle}" Padding="4" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="{x:Bind HasSource, Mode=OneWay}"
                                 ToolTipService.ToolTip="{x:Bind Reason, Mode=OneWay}" AutomationProperties.Name="{x:Bind SourceName, Mode=OneWay}" AutomationProperties.HelpText="{x:Bind Reason, Mode=OneWay}" Click="OnSourceClick" Tag="{x:Bind}">
                             <StackPanel Orientation="Horizontal" Spacing="5">
                                 <FontIcon Glyph="{x:Bind SourceGlyph, Mode=OneWay}" FontSize="13" />
@@ -173,15 +174,19 @@
                             <FontIcon Glyph="&#xE712;" FontSize="14" />
                         </Button>
 
-                        <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="7" Orientation="Horizontal" Spacing="6" Margin="0,4,0,0" Visibility="{x:Bind IsOneSided, Mode=OneWay}">
-                            <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
-                            <TextBlock Text="Other side not found – is a statement missing?" Style="{StaticResource CaptionTextBlockStyle}" />
-                        </StackPanel>
-                        <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="7" Orientation="Horizontal" Spacing="8" Margin="0,6,0,0" Visibility="{x:Bind IsLikelyTransfer, Mode=OneWay}">
-                            <TextBlock Text="Looks like a transfer to your own account – confirm?" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold" VerticalAlignment="Center"
-                                       ToolTipService.ToolTip="{x:Bind LikelyReason, Mode=OneWay}" />
-                            <Button Content="Confirm transfer" FontSize="12" Padding="8,3" ToolTipService.ToolTip="Files it under Transfers › Between own accounts, so it is left out of spending. Only this row." Click="OnConfirmTransfer" Tag="{x:Bind}" />
-                            <HyperlinkButton Content="Not a transfer" FontSize="12" Style="{StaticResource LinkStyle}" Click="OnNotTransfer" Tag="{x:Bind}" />
+                        <!-- A payment can have more than one of these. -->
+                        <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="7">
+                            <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0" Visibility="{x:Bind IsOneSided, Mode=OneWay}">
+                                <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                                <TextBlock Text="Other side not found – is a statement missing?" Style="{StaticResource CaptionTextBlockStyle}" />
+                            </StackPanel>
+                            <TextBlock Text="{x:Bind AskedText, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold" Margin="0,4,0,0" Visibility="{x:Bind IsAskedPayBack, Mode=OneWay}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0" Visibility="{x:Bind IsLikelyTransfer, Mode=OneWay}">
+                                <TextBlock Text="Looks like a transfer to your own account – confirm?" Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                           ToolTipService.ToolTip="{x:Bind LikelyReason, Mode=OneWay}" />
+                                <Button Content="Confirm transfer" FontSize="12" Padding="8,3" ToolTipService.ToolTip="Files it under Transfers › Between own accounts, so it is left out of spending. Only this row." Click="OnConfirmTransfer" Tag="{x:Bind}" />
+                                <HyperlinkButton Content="Not a transfer" FontSize="12" Style="{StaticResource LinkStyle}" Click="OnNotTransfer" Tag="{x:Bind}" />
+                            </StackPanel>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -254,10 +259,10 @@
             <InfoBar x:Name="PayBackBar" IsClosable="False" Severity="Informational">
                 <InfoBar.Content>
                     <StackPanel Spacing="4" Margin="0,0,0,12">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <Button x:Name="PayBackYes" Click="OnPayBack" Style="{StaticResource AccentButtonStyle}" />
-                            <Button Content="It's something else" Click="OnNotPayBack" />
-                        </StackPanel>
+                        <ScrollViewer MaxHeight="180">
+                            <StackPanel x:Name="PayBackRows" Spacing="4" />
+                        </ScrollViewer>
+                        <StackPanel x:Name="PayBackAll" Spacing="4" Margin="0,4,0,0" />
                         <CheckBox x:Name="PayBackAlways" />
                     </StackPanel>
                 </InfoBar.Content>
@@ -278,30 +283,31 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="{x:Bind Layout.DateWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="90" />
                             <ColumnDefinition Width="{x:Bind Layout.CategoryWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="{x:Bind Layout.TagWidth, Mode=OneWay}" />
+                            <ColumnDefinition Width="{x:Bind Layout.AccountWidth, Mode=OneWay}" />
                             <ColumnDefinition Width="112" />
                             <ColumnDefinition Width="28" />
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="Date" Style="{StaticResource ColumnHeadStyle}" />
                         <TextBlock Grid.Column="1" Text="Description" Style="{StaticResource ColumnHeadStyle}" />
-                        <TextBlock Grid.Column="2" Text="Account" Style="{StaticResource ColumnHeadStyle}" />
-                        <TextBlock Grid.Column="3" Text="Amount" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
-                        <TextBlock Grid.Column="4" Text="Category" Style="{StaticResource ColumnHeadStyle}" />
-                        <TextBlock Grid.Column="5" Text="Tag" Style="{StaticResource ColumnHeadStyle}" Visibility="{x:Bind Layout.HasTags, Mode=OneWay}" />
+                        <TextBlock Grid.Column="2" Text="Amount" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                        <TextBlock Grid.Column="3" Text="Category" Style="{StaticResource ColumnHeadStyle}" />
+                        <TextBlock Grid.Column="4" Text="Tag" Style="{StaticResource ColumnHeadStyle}" Visibility="{x:Bind Layout.HasTags, Mode=OneWay}" />
+                        <TextBlock Grid.Column="5" Text="Account" Style="{StaticResource ColumnHeadStyle}" />
                         <TextBlock Grid.Column="6" Text="Source" Style="{StaticResource ColumnHeadStyle}" />
-                        <controls:ColumnEdge Grid.Column="2" Started="OnEdgeStarted" Moved="OnAccountEdgeMoved" Ended="OnEdgeEnded" Reset="OnAccountEdgeReset" Visibility="{x:Bind Layout.HasAccount, Mode=OneWay}" AutomationProperties.Name="Width of Description and Account" />
-                        <controls:ColumnEdge Grid.Column="3" Started="OnEdgeStarted" Moved="OnCategoryEdgeMoved" Ended="OnEdgeEnded" Reset="OnCategoryEdgeReset" Visibility="{x:Bind Layout.HasAccount, Mode=OneWay}" AutomationProperties.Name="Width of Account and Category" />
-                        <controls:ColumnEdge Grid.Column="4" Started="OnEdgeStarted" Moved="OnCategoryEdgeMoved" Ended="OnEdgeEnded" Reset="OnCategoryEdgeReset" AutomationProperties.Name="Width of Category" />
+                        <controls:ColumnEdge Grid.Column="2" Started="OnEdgeStarted" Moved="OnCategoryEdgeMoved" Ended="OnEdgeEnded" Reset="OnCategoryEdgeReset" AutomationProperties.Name="Width of Description and Category" />
+                        <controls:ColumnEdge Grid.Column="3" Started="OnEdgeStarted" Moved="OnCategoryEdgeMoved" Ended="OnEdgeEnded" Reset="OnCategoryEdgeReset" AutomationProperties.Name="Width of Category" />
+                        <controls:ColumnEdge Grid.Column="5" Started="OnEdgeStarted" Moved="OnAccountEdgeMoved" Ended="OnEdgeEnded" Reset="OnAccountEdgeReset" Visibility="{x:Bind Layout.HasAccount, Mode=OneWay}" AutomationProperties.Name="Width of Category and Account" />
                     </Grid>
                 </Border>
                 <ListView x:Name="List" Grid.Row="2" SelectionMode="None" ItemTemplate="{StaticResource RowTemplate}" ItemContainerStyle="{StaticResource PlainRowStyle}" AutomationProperties.Name="Transactions" />
                 <StackPanel x:Name="NothingLeft" Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6" Padding="24">
-                    <FontIcon Glyph="&#xE930;" FontSize="32" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
-                    <TextBlock Text="Nothing left here" Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
+                    <FontIcon x:Name="NothingMark" Glyph="&#xE930;" FontSize="32" Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                    <TextBlock x:Name="NothingTitle" Style="{StaticResource BodyStrongTextBlockStyle}" HorizontalAlignment="Center" />
                     <TextBlock x:Name="NothingText" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Center" />
+                    <HyperlinkButton x:Name="NothingOther" HorizontalAlignment="Center" Click="OnShowOther" />
                 </StackPanel>
             </Grid>
         </Border>

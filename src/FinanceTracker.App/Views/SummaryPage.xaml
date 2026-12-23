@@ -69,7 +69,7 @@
         </DataTemplate>
 
         <DataTemplate x:Key="LineTemplate" x:DataType="views:SummaryLine">
-            <Button Click="{x:Bind Click}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Background="Transparent" BorderThickness="0" CornerRadius="0" Padding="16,7"
+            <Button Click="{x:Bind Click}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{StaticResource LineButtonStyle}" CornerRadius="0" Padding="16,7"
                     AutomationProperties.Name="{x:Bind Spoken}">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>

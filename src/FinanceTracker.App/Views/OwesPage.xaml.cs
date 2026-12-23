@@ -337,7 +337,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             Button("Delete", () => Task.FromResult<EventDone?>(OwesDialogs.Delete(payment)));
         }
         else if (move.Row is { } row)
-            Button("Not paying back", () => Task.FromResult<EventDone?>(OwesText.NotPayBack(row)));
+            Button("Not paying back", () => Task.FromResult<EventDone?>(OwesText.NotPayBack([row])));
         else if (move.Mark is { } mark)
             Button("Undo", () => Task.FromResult<EventDone?>(Unsettle(mark)));
         else

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Windows.System;
 
 namespace FinanceTracker.App.Controls;
@@ -40,7 +41,7 @@ internal static class EventPicker
 
         var search = new TextBox { PlaceholderText = "Find or add an event" };
         AutomationProperties.SetName(search, "Find or add an event");
-        var list = new StackPanel();
+        var list = new StackPanel { XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
         var create = new HyperlinkButton { Style = Ui.Style("LinkStyle") };
         create.Click += (_, _) => Run(() => choices.Create(TypedNow() is "" ? null : TypedNow()));
         var foot = new StackPanel { Children = { create } };
@@ -55,6 +56,11 @@ internal static class EventPicker
         search.TextChanged += (_, _) => Fill();
         search.KeyDown += (_, e) =>
         {
+            if (e.Key == VirtualKey.Down && list.Children.OfType<Button>().FirstOrDefault() is { } first)
+            {
+                first.Focus(FocusState.Keyboard);
+                e.Handled = true;
+            }
             if (e.Key != VirtualKey.Enter)
                 return;
             e.Handled = true;

@@ -97,6 +97,12 @@ internal static class DebugCapture
             case "png":
                 await SaveAsync(root, step[1]);
                 break;
+            case "hover":
+                // The first button called so, as it looks with the mouse over it.
+                var layers = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Select(p => (DependencyObject)p.Child).Prepend(root);
+                if (layers.SelectMany(Buttons).FirstOrDefault(b => $"{Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b)}|{b.Content}".Contains(step[1], StringComparison.Ordinal)) is { } hovered)
+                    VisualStateManager.GoToState(hovered, "PointerOver", false);
+                break;
             case "undo":
                 window.Undo();
                 await Task.Delay(700);
@@ -159,6 +165,9 @@ internal static class DebugCapture
 
     private static Microsoft.UI.Xaml.Controls.AutoSuggestBox? Search(DependencyObject at) => at as Microsoft.UI.Xaml.Controls.AutoSuggestBox
         ?? Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(at)).Select(i => Search(VisualTreeHelper.GetChild(at, i))).FirstOrDefault(b => b is not null);
+
+    private static IEnumerable<Microsoft.UI.Xaml.Controls.Button> Buttons(DependencyObject at) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(at)).Select(i => VisualTreeHelper.GetChild(at, i))
+        .SelectMany(c => c is Microsoft.UI.Xaml.Controls.Button button ? [button] : Buttons(c));
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern nint SendMessage(IntPtr window, uint message, nint wParam, nint lParam);

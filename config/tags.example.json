@@ -60,9 +60,9 @@
 
     {
       "$comment": "Subcategory overrides first - they must beat the category rules below.",
-      "name": "Work lunches are personal",
+      "name": "Everyday meals are personal",
       "whenCategory": "Eating out",
-      "whenSubcategory": "Canteen",
+      "whenSubcategory": "Everyday meal",
       "tag": "Private"
     },
     {

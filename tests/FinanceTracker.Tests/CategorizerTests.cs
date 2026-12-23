@@ -151,6 +151,6 @@ public class CategorizerTests
     {
         var tx = Categorise(ExampleRules(), Tx(-7m, "Staff restaurant"));
 
-        Assert.Equal("Canteen", tx.Subcategory);
+        Assert.Equal("Everyday meal", tx.Subcategory);
     }
 }
