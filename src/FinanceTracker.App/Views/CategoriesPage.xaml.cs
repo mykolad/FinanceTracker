@@ -395,15 +395,14 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             return;
         var tree = Data.Tree;
         var parent = (args.NewParentItem as CategoryItem)?.Node;
-        // A category goes under a section and a subcategory under a category; anything else snaps back.
+        // A category goes under a section and a subcategory under a category; anything else snaps back, also within the same one, as they are shown by name.
         var isCategory = CategoryTree.IsSection(item.Node.ParentId!);
         if (parent is not null && isCategory == CategoryTree.IsSection(parent.Id) && tree.Leaf(parent.Id) is null
             && tree.NameProblem(item.Name, parent.Id, item.Node.Id) is null)
         {
-            var index = ((CategoryItem)args.NewParentItem!).Children.ToList().FindIndex(c => c.Node.Id == item.Node.Id);
-            var undo = Data.MoveNode(item.Node.Id, parent.Id, Math.Max(0, index));
+            var undo = Data.MoveNode(item.Node.Id, parent.Id);
             if (!undo.IsEmpty)
-                Done(parent.Id != item.Node.ParentId ? $"Moved '{item.Name}' to {tree.Path(parent.Id)}." : $"Moved '{item.Name}' within {tree.Path(parent.Id)}.", undo);
+                Done($"Moved '{item.Name}' to {tree.Path(parent.Id)}.", undo);
         }
         // Once the drag is over: the tree can't be refilled from inside its own event.
         DispatcherQueue.Later(() => Refresh());

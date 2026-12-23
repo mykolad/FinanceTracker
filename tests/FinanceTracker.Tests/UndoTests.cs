@@ -265,7 +265,7 @@ public class UndoTests
             var (_, pets) = a.AddNode(CategoryTree.Spending, "Pets");
             var (_, vet) = a.AddNode(pets, "Vet");
             a.SetCategory(["r0"], vet);
-            a.MoveNode(vet, EatingOut, 0);
+            a.MoveNode(vet, EatingOut);
             sync();
             b.DeleteNode(pets, null, keepRules: true);
             sync();
@@ -560,11 +560,11 @@ public class UndoTests
         {
             var pets = a.AddNode(CategoryTree.Spending, "Pets").Id;
             var supplies = a.AddNode(pets, "Supplies").Id;
-            a.MoveNode(supplies, EatingOut, 0);
+            a.MoveNode(supplies, EatingOut);
             sync();
             b.AddNode(pets, "Supplies");
             sync();
-            Assert.Equal(UndoResult.Part, a.Undo(a.LastChange!));
+            Assert.Equal(UndoResult.Nothing, a.Undo(a.LastChange!));
             Assert.Equal("Spending › Eating out › Supplies", a.Tree.Path(supplies));
         });
     }
@@ -718,7 +718,7 @@ public class UndoTests
             case 4: w.DeleteNode(Leaf(), random.Next(2) == 0 ? null : Leaf(), keepRules: false); break;
             case 5: w.RenameNode(Leaf(), $"Name {i}"); break;
             case 6: w.AddNode(EatingOut, $"New {i}"); break;
-            case 7: w.MoveNode(Leaf(), EatingOut, 0); break;
+            case 7: w.MoveNode(Leaf(), EatingOut); break;
             case 8: w.SaveRules([Rule("ZORBLE", Leaf(), i)]); break;
             case 9 when w.Rules.Count > 0: w.DeleteRule(w.Rules.OrderBy(r => r.Order).ElementAt(random.Next(w.Rules.Count)).Id); break;
             case 10: w.Reorder(w.Rules.Select(r => r.Id).OrderBy(_ => random.Next()).ToList()); break;

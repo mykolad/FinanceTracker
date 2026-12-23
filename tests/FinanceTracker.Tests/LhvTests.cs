@@ -351,10 +351,10 @@ public sealed class LhvTests : IDisposable
         _workspace.SaveRules([TestWorkspace.Rule("QUIBBLE", null) with { Name = "" }]);
         Assert.Equal((RowSource.OwnAccount, RowSource.None, null), (_workspace.Row(0).Source, _workspace.Row(1).Source, _workspace.Row(1).CategoryId));
         _workspace.SaveRules([TestWorkspace.Rule("SNORKEL", _workspace.Tree.Children(_workspace.Tree.Find(CategoryTree.OwnAccounts)!.ParentId!).First(c => c.Id != CategoryTree.OwnAccounts).Id)]);
-        _workspace.MoveNode(CategoryTree.OwnAccounts, CategoryTree.SeedId("Spending", "Home"), 0);
+        _workspace.MoveNode(CategoryTree.OwnAccounts, CategoryTree.SeedId("Spending", "Home"));
         Assert.Equal((true, null), (_workspace.Row(0).IsTransfer, _workspace.Row(1).CategoryId));
         using var other = TestWorkspace.With(_workspace.Transactions.ToArray());
-        other.MoveNode(CategoryTree.OwnAccounts, CategoryTree.SeedId("Spending", "Home"), 0);
+        other.MoveNode(CategoryTree.OwnAccounts, CategoryTree.SeedId("Spending", "Home"));
         Assert.All(other.Rows, r => Assert.Null(r.CategoryId));
     }
 

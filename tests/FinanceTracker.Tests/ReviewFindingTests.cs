@@ -1,3 +1,4 @@
+using FinanceTracker.Suggestions;
 using FinanceTracker.Categorization;
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
@@ -25,6 +26,29 @@ public sealed class ReviewFindingTests : IDisposable
     private JsonImport ImportJson(Workspace w, string text) => RuleJson.Import(w, [Write("config.json", text)]);
 
     [Fact]
+    public void Categories_go_by_name_but_the_model_is_asked_in_the_order_they_were_added()
+    {
+        using var w = TestWorkspace.With();
+        string Shown(string id) => string.Join(", ", w.Tree.Children(id).Select(c => c.Name));
+        var shopping = CategoryTree.SeedId("Spending", "Shopping");
+        var asked = ModelPrompt.System(w.Tree);
+        Assert.Equal("Clothing, Electronics, Home goods, Other shopping", Shown(shopping));
+        Assert.StartsWith("Cash, Eating out, Financial, Gifts, Groceries", Shown(CategoryTree.Spending));
+        Assert.True(asked.IndexOf("Home loan & rent > Rent", StringComparison.Ordinal) < asked.IndexOf("Eating out > Restaurant", StringComparison.Ordinal));
+
+        // A new one goes in its place, before the catch-all, and is last in what the model is asked.
+        w.AddNode(shopping, "Presents");
+        w.AddNode(shopping, "books");
+        Assert.Equal("books, Clothing, Electronics, Home goods, Presents, Other shopping", Shown(shopping));
+        Assert.Equal(["Presents", "books"], w.Tree.ChildrenAsStored(shopping).Select(c => c.Name).TakeLast(2));
+
+        // Within its own category there is nothing to move it to.
+        Assert.True(w.MoveNode(CategoryTree.SeedId("Spending", "Shopping", "Clothing"), shopping).IsEmpty);
+        w.MoveNode(CategoryTree.SeedId("Spending", "Shopping", "Electronics"), CategoryTree.SeedId("Spending", "Gifts"));
+        Assert.Equal("Charity, Electronics, Gifts", Shown(CategoryTree.SeedId("Spending", "Gifts")));
+    }
+
+    [Fact]
     public void Nothing_is_exported_while_two_categories_share_a_name()
     {
         using var w = TestWorkspace.With();
@@ -34,7 +58,7 @@ public sealed class ReviewFindingTests : IDisposable
 
         // As when two PCs each add one before they sync.
         w.RenameNode(second, "pets");
-        w.MoveNode(second, CategoryTree.Investments, 0);
+        w.MoveNode(second, CategoryTree.Investments);
         Assert.Equal("Spending › Pets and Investments › pets", w.Tree.NameCollision);
         Assert.Throws<InvalidOperationException>(() => w.Tree.ToConfig());
 

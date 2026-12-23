@@ -168,19 +168,22 @@ internal static class RowDialogs
         var kinds = workspace.Sharing.HasKinds ? workspace.Sharing.Kinds.Cast<SharedKind?>().ToList() : [null];
         string[] tagNames = [.. kinds.Select(k => k?.Name ?? Tags.Shared), Tags.Private];
 
+        // The top line is never typed in: it gets what the others leave, so the lines always add up.
+        decimal? Typed(Line line) => Money.TryParse(line.Amount.Text, out var a) ? a : null;
+        decimal Rest() => Math.Abs(total) - lines.Skip(1).Sum(l => Typed(l) ?? 0);
+
         void Check()
         {
-            var amounts = lines.Select(l => Money.TryParse(l.Amount.Text, out var a) ? a : (decimal?)null).ToList();
-            var left = Math.Abs(total) - amounts.Sum(a => a ?? 0);
-            var isComplete = amounts.All(a => a is not null and not 0) && lines.All(l => l.Category.SelectedId is not null);
-            status.Severity = left == 0 ? InfoBarSeverity.Success : InfoBarSeverity.Warning;
-            status.Message = left switch
-            {
-                > 0 => $"{Money.Format(left, row.Tx.Currency)} left to assign",
-                < 0 => $"{Money.Format(-left, row.Tx.Currency)} more than the transaction",
-                _ => $"Adds up to {Money.Format(Math.Abs(total), row.Tx.Currency)}",
-            };
-            dialog.IsPrimaryButtonEnabled = left == 0 && isComplete && lines.Count > 1;
+            var rest = Rest();
+            lines[0].Amount.Text = Money.ForBox(rest);
+            // One below zero, such as a discount, is right only where the user split it so before.
+            var isPossible = rest > 0 || (rest < 0 && lines[0].Saved is { } before && before.Amount * sign == rest);
+            var isComplete = lines.Skip(1).All(l => Typed(l) is not null and not 0) && lines.All(l => l.Category.SelectedId is not null);
+            status.Severity = !isPossible ? InfoBarSeverity.Warning : isComplete ? InfoBarSeverity.Success : InfoBarSeverity.Informational;
+            status.Message = isPossible ? $"The top line gets the rest: {Money.Format(rest, row.Tx.Currency)}"
+                : rest == 0 ? "Nothing is left for the top line"
+                : $"The other lines are {Money.Format(-rest, row.Tx.Currency)} more than the transaction";
+            dialog.IsPrimaryButtonEnabled = isPossible && isComplete && lines.Count > 1;
         }
 
         void Add(string? categoryId, string? tag, decimal? amount, LedgerPart part, SplitLine? saved = null)
@@ -195,6 +198,17 @@ internal static class RowDialogs
             tags.Visibility = Ui.Show(workspace.SharesCosts);
             AutomationProperties.SetName(box, "Amount");
             AutomationProperties.SetName(remove, "Remove line");
+            if (lines.Count == 0)
+            {
+                (box.IsReadOnly, box.IsTabStop, box.BorderThickness, box.Background) = (true, false, new Thickness(0), new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent));
+                AutomationProperties.SetName(box, "Amount, what the other lines leave");
+                ToolTipService.SetToolTip(box, "What the other lines leave");
+                remove.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                box.TextChanged += (_, _) => Check();
+            }
             var view = Columns();
             FrameworkElement[] cells = [category, tags, inEvent, box, remove];
             for (var i = 0; i < cells.Length; i++)
@@ -231,7 +245,6 @@ internal static class RowDialogs
                 () => (stored, kind));
             lines.Add(line);
             list.Children.Add(view);
-            box.TextChanged += (_, _) => Check();
             category.Picked += (_, _) =>
             {
                 // What the user picked for the line stays, now or when it was split.
@@ -287,7 +300,7 @@ internal static class RowDialogs
             case ContentDialogResult.Primary:
                 var split = workspace.Split(row, lines.Select(l =>
                 {
-                    Money.TryParse(l.Amount.Text, out var amount);
+                    var amount = l == lines[0] ? Rest() : Typed(l) ?? 0;
                     // While tags are hidden the user can't see one change, so a line keeps its own, or the one the user gave the row.
                     var (chosen, kind) = l.Filed();
                     var tag = workspace.SharesCosts ? chosen

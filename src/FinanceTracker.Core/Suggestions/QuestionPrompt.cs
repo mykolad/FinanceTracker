@@ -57,10 +57,10 @@ public static partial class QuestionPrompt
 
             """);
         foreach (var section in tree.Sections.Where(s => s.Id != CategoryTree.Transfers))
-            foreach (var category in tree.Children(section.Id))
+            foreach (var category in tree.ChildrenAsStored(section.Id))
             {
                 text.AppendLine(category.Name);
-                foreach (var leaf in tree.Children(category.Id).Where(l => l.Name != category.Name))
+                foreach (var leaf in tree.ChildrenAsStored(category.Id).Where(l => l.Name != category.Name))
                     text.AppendLine($"{category.Name} > {leaf.Name}");
             }
         text.AppendLine().AppendLine("Events:");
@@ -135,13 +135,13 @@ public static partial class QuestionPrompt
                 categoryId = parent.Id;
             // Or all of it where the question names one kind, by more than what they all have in the name: "travel" isn't "Other travel".
             else if (categoryId is not null && RowSearch.Words(Punctuation().Replace(tree.Find(categoryId)!.Name, " ")) is var ofAll
-                && tree.Children(categoryId).Select(l => (l.Id, Words: RowSearch.Words(Punctuation().Replace(l.Name, " ")).Except(ofAll).Count(Has))).Where(l => l.Words > 0).ToList() is { Count: > 0 } named
+                && tree.ChildrenAsStored(categoryId).Select(l => (l.Id, Words: RowSearch.Words(Punctuation().Replace(l.Name, " ")).Except(ofAll).Count(Has))).Where(l => l.Words > 0).ToList() is { Count: > 0 } named
                 && named.Where(l => l.Words == named.Max(n => n.Words)).ToList() is [var kind])
                 categoryId = kind.Id;
             if (meant == Wanted.Received && categoryId is not null && tree.SectionOf(categoryId) != CategoryTree.Income)
                 categoryId = tree.LeavesUnder(CategoryTree.Income).Where(l => Shares(l.Name)).ToList() is [var income] ? income.Id : categoryId;
             if (categoryId is null && name == "")
-                categoryId = tree.Sections.Where(s => s.Id != CategoryTree.Transfers).SelectMany(s => tree.Children(s.Id)).SelectMany(c => tree.Children(c.Id).Prepend(c))
+                categoryId = tree.Sections.Where(s => s.Id != CategoryTree.Transfers).SelectMany(s => tree.ChildrenAsStored(s.Id)).SelectMany(c => tree.ChildrenAsStored(c.Id).Prepend(c))
                     .Where(c => RowSearch.Words(Punctuation().Replace(c.Name, " ")).All(Has)).ToList() is [var only] ? only.Id : null;
             if (isUnclear && categoryId is null && name == "" && eventId is null)
                 return null;
@@ -190,7 +190,7 @@ public static partial class QuestionPrompt
 
     private static string? Find(CategoryTree tree, string name)
     {
-        var all = tree.Sections.Where(s => s.Id != CategoryTree.Transfers).SelectMany(s => tree.Children(s.Id)).SelectMany(c => tree.Children(c.Id).Select(l => (l.Id, Path: $"{c.Name} > {l.Name}", l.Name)).Prepend((c.Id, Path: c.Name, c.Name))).ToList();
+        var all = tree.Sections.Where(s => s.Id != CategoryTree.Transfers).SelectMany(s => tree.ChildrenAsStored(s.Id)).SelectMany(c => tree.ChildrenAsStored(c.Id).Select(l => (l.Id, Path: $"{c.Name} > {l.Name}", l.Name)).Prepend((c.Id, Path: c.Name, c.Name))).ToList();
         return all.FirstOrDefault(n => Same(n.Path, name)).Id ?? (all.Where(n => Same(n.Name, name)).ToList() is [var only] ? only.Id : null);
     }
 

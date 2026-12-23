@@ -624,13 +624,9 @@ public sealed partial class Workspace
             .Select(c => Set(Node, c.Id, "tag", alsoExisting ? tag : Tree.DefaultTag(c.Id) ?? Tags.Depends))
             .Append(Set(Node, categoryId, "tag", tag));
 
-    /// <summary>Puts a node under another parent of the same level, at a position among its children.</summary>
-    public UndoStep MoveNode(string id, string parentId, int index)
-    {
-        var siblings = Tree.Children(parentId).Where(c => c.Id != id).Select(c => c.Id).ToList();
-        siblings.Insert(Math.Clamp(index, 0, siblings.Count), id);
-        return Commit([Set(Node, id, "parent", parentId), .. siblings.Select((s, i) => Set<double?>(Node, s, "order", i))]);
-    }
+    /// <summary>Puts a node under another parent of the same level. Where it is shown there goes by its name.</summary>
+    public UndoStep MoveNode(string id, string parentId) => Tree.Find(id)?.ParentId == parentId ? new UndoStep()
+        : Commit([Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1)]);
 
     /// <summary>
     /// Merges a subcategory into another, or a category into another: its rows and rules follow.

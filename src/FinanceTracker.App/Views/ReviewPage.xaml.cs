@@ -1131,8 +1131,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             }
 
             string Lines(IEnumerable<SplitLine> lines, string between, bool isFull) => string.Join(between, lines.Select(l =>
-                $"{Money.Format(Math.Abs(l.Amount), row.Row.Tx.Currency)} "
-                + (Data.Tree.Leaf(l.CategoryId) is not { } leaf ? Categorizer.UncategorizedCategory : isFull ? Data.Tree.Path(leaf.Id) : leaf.Name)
+                $"{Money.Format(row.Row.Tx.Amount < 0 ? -l.Amount : l.Amount, row.Row.Tx.Currency)} "
+                + (Data.Tree.Leaf(l.CategoryId) is not { } leaf ? Categorizer.UncategorizedCategory : isFull ? Data.Tree.Path(leaf.Id) : Data.Tree.ShortPath(leaf.Id))
                 + (l.Tag is null || !Data.SharesCosts ? "" : $", {(l.Tag == Tags.Shared && Data.Sharing.HasKinds ? Data.Sharing.Find(l.Kind)?.Name : null) ?? l.Tag}")));
         }
 
@@ -1319,6 +1319,22 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "next":
                 BulkBar.PressNext();
+                break;
+            case "part":
+                // "part 30": that in the last line of the open split, and "part ok" to press Split.
+                var inDialog = new Queue<DependencyObject>(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Select(p => p.Child));
+                var found = new List<Control>();
+                while (inDialog.TryDequeue(out var at))
+                {
+                    if (at is TextBox { IsReadOnly: false, TextAlignment: TextAlignment.Right } or Button { Name: "PrimaryButton" })
+                        found.Add((Control)at);
+                    for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(at); i++)
+                        inDialog.Enqueue(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(at, i));
+                }
+                if (step == "part ok")
+                    new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(found.OfType<Button>().First()).Invoke();
+                else
+                    found.OfType<TextBox>().Last().Text = step[5..];
                 break;
             case "halves":
                 // "halves": the last two rows in halves, each with other tags, for what a third is offered.
