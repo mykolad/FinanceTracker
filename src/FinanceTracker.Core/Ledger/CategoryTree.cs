@@ -12,6 +12,7 @@ public static class Tags
 }
 
 /// <summary>A section, category or subcategory. Which one follows from its depth in the tree.</summary>
+/// <param name="Order">Its place among its siblings in what the AI model is asked. What the user sees goes by name.</param>
 /// <param name="Kind">The kind of shared its shared payments usually are, where that isn't the usual one.</param>
 public sealed record CategoryNode(string Id, string? ParentId, string Name, double Order, string? DefaultTag = null, string? Kind = null);
 
@@ -42,6 +43,7 @@ public sealed class CategoryTree
 
     private readonly Dictionary<string, CategoryNode> _nodes;
     private readonly ILookup<string, CategoryNode> _children;
+    private readonly ILookup<string, CategoryNode> _asStored;
     private readonly HashSet<string> _leafIds;
 
     public CategoryTree(IEnumerable<CategoryNode> nodes)
@@ -50,9 +52,10 @@ public sealed class CategoryTree
         foreach (var node in nodes)
             _nodes.TryAdd(node.Id, node);
         // A node whose parent is gone (deleted on another PC while this one was added) is left out.
-        _children = _nodes.Values.Where(n => n.ParentId is { } p && _nodes.ContainsKey(p))
-            .OrderBy(n => n.Order).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase)
+        var placed = _nodes.Values.Where(n => n.ParentId is { } p && _nodes.ContainsKey(p)).ToList();
+        _children = placed.OrderBy(n => IsCatchAll(n.Name)).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(n => n.Id, StringComparer.Ordinal)
             .ToLookup(n => n.ParentId!);
+        _asStored = placed.OrderBy(n => n.Order).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase).ToLookup(n => n.ParentId!);
         Leaves = FixedSections.SelectMany(s => Children(s.Id)).SelectMany(c => Children(c.Id)).ToList();
         _leafIds = Leaves.Select(l => l.Id).ToHashSet();
     }
@@ -61,14 +64,21 @@ public sealed class CategoryTree
 
     public IReadOnlyList<CategoryNode> Sections => FixedSections;
 
-    /// <summary>The subcategories, which are what a row can be filed under, in tree order.</summary>
+    /// <summary>The subcategories, which are what a row can be filed under, by name within each category.</summary>
     public IReadOnlyList<CategoryNode> Leaves { get; }
 
     public CategoryNode? Find(string? id) => id is not null && _nodes.TryGetValue(id, out var node) ? node : null;
 
     public CategoryNode? Leaf(string? id) => id is not null && _leafIds.Contains(id) ? _nodes[id] : null;
 
+    /// <summary>By name, with a catch-all such as "Other shopping" last.</summary>
     public IEnumerable<CategoryNode> Children(string id) => _children[id];
+
+    /// <summary>In the order they were added, for what the AI model is asked: how often it is right was measured with that.</summary>
+    public IEnumerable<CategoryNode> ChildrenAsStored(string id) => _asStored[id];
+
+    private static bool IsCatchAll(string name) =>
+        name.Equals("Other", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Other ", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsSection(string id) => FixedSections.Any(s => s.Id == id);
 

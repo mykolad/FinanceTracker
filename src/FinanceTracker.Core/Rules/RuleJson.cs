@@ -180,7 +180,7 @@ public static class RuleJson
                     // The section decides which total a payment counts in, so the file's has to hold:
                     // its rules were written for it.
                     problems.Add($"{existing.Name} was moved from {workspace.Tree.Path(existing.ParentId!)} to {section.Name}, where the file has it.");
-                    Add(undo, workspace.MoveNode(existing.Id, section.Id, int.MaxValue));
+                    Add(undo, workspace.MoveNode(existing.Id, section.Id));
                 }
                 if (category is null)
                 {

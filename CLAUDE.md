@@ -381,6 +381,10 @@ spending when another one got money back, so the two ends of a link can differ i
 drags their edge (`ColumnEdge`), which is kept on that PC only. The rows aren't a table, so a new column has to be added to the
 header, to every row and to what `Fit` takes off.
 
+**Categories are shown by name**, with those called "Other …" last, everywhere in the app (`CategoryTree.Children`). Nobody arranges them by hand:
+dragging only moves one to another group. Only the four sections have an order of their own. What the model is asked lists them as they were added
+(`ChildrenAsStored`), as it was measured that way.
+
 **Rows refer to categories by id**, so renaming or moving one touches no row or
 rule. Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.
