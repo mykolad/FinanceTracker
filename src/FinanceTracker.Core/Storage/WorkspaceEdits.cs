@@ -67,6 +67,28 @@ public sealed partial class Workspace
         }
     }
 
+    /// <summary>
+    /// After <see cref="Remember"/>: the payment stays as it was filed, but later ones don't go the same way. What was remembered of the
+    /// merchant before is back.
+    /// </summary>
+    /// <param name="remembered">What Remember gave. Undo takes back all of it.</param>
+    public UndoStep KeepToRow(string rowId, UndoStep remembered)
+    {
+        var steps = AndEarlier(remembered).ToList();
+        Dictionary<Entry, string?> written = [], before = [];
+        // The newest first: what counts is what was written last and what was there at first.
+        foreach (var step in steps)
+        {
+            foreach (var (entry, value) in step.Values.Where(v => v.Key.Kind == RuleEntry))
+                written.TryAdd(entry, value);
+            foreach (var (entry, value) in step.Previous.Where(p => p.Entry.Kind == RuleEntry))
+                before[entry] = value;
+        }
+        // A rule that says something else by now, as on another PC, is no longer what was remembered here.
+        var changed = written.Where(v => _store.Get(v.Key) != v.Value).Select(v => v.Key.Id).ToHashSet();
+        return After(remembered, () => Commit([.. before.Where(b => !changed.Contains(b.Key.Id)).Select(b => (b.Key, b.Value)), .. Decided(rowId, _store.NextStamp(), true)]));
+    }
+
     /// <param name="kind">With Shared: the kind of it, or null for the usual one of its event or category.</param>
     /// <param name="onlyThese">As for <see cref="SetCategory"/>.</param>
     public UndoStep SetTag(IEnumerable<string> rowIds, string? tag, string? kind = null, bool onlyThese = false)
