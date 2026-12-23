@@ -124,6 +124,8 @@ internal sealed class SyncService
 
     public DateTimeOffset? LastSynced { get; private set; }
 
+    public bool IsRunning => _isRunning;
+
     public event EventHandler? StatusChanged;
 
     public void Start()

@@ -149,6 +149,12 @@
                                 </StackPanel>
                             </RadioButton>
                         </Border>
+                        <CheckBox x:Name="EncryptBox" IsChecked="True" Margin="0,4,0,0">
+                            <StackPanel>
+                                <TextBlock Text="Encrypt my data" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="You choose a passphrase next. It protects the data on this PC and in the cloud folder." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </CheckBox>
                     </StackPanel>
 
                     <StackPanel x:Name="Step2" Padding="32,22,32,26" MinHeight="400" Spacing="14">

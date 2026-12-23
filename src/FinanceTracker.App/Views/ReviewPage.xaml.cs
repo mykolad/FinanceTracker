@@ -139,7 +139,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var columns = Columns.Chosen.Of(Head.ColumnDefinitions.Select(Columns.GetKey).ToList());
         var places = Enumerable.Range(1, columns.Count - 1).Select(i => (Column: i, Beside: Layout.Beside(columns, i))).Where(p => p.Beside is not null).ToList();
-        var now = string.Join('|', places);
+        var now = string.Join('|', columns) + string.Join('|', places);
         if (now == _edges)
             return;
         _edges = now;

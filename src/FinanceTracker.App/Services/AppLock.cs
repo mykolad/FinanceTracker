@@ -1,0 +1,219 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using FinanceTracker.App.Controls;
+using FinanceTracker.App.Views;
+using FinanceTracker.Importing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+
+namespace FinanceTracker.App.Services;
+
+/// <summary>
+/// Locks the app when nobody has used it for a while, and when Windows is locked. Only where opening it takes Windows Hello or the passphrase, as
+/// there would be nothing to ask for otherwise.
+///
+/// The window goes at once. Where nothing is half done, the process ends with it and another one asks (<see cref="Restart"/>): that is the only way to be sure
+/// that neither the key nor a payment is left in memory. Otherwise it stays, hidden, until what was going on has finished.
+/// </summary>
+internal static class AppLock
+{
+    /// <summary>For the process that takes over: the one it waits for, and how the window was.</summary>
+    public const string Argument = "--locked", InFront = "front", Behind = "behind", Minimized = "minimized";
+
+    /// <summary>Minutes without anything being done in the app.</summary>
+    public const int Usual = 5, WithWindows = 0, Never = -1;
+
+    private const int WindowsLocked = 7;
+    private const uint SessionChange = 0x02B1;
+
+    private static long _lastUsed;
+    private static DispatcherTimer? _timer;
+
+    /// <summary>Its window is hidden and the data still open.</summary>
+    public static bool IsLocked { get; private set; }
+
+    /// <summary>How this process was started, when it took over from a locked one.</summary>
+    public static string? TookOver { get; private set; }
+
+    public static bool CanLock => AppServices.DataFile.AsksAtStart;
+
+    /// <summary>After how many minutes, or <see cref="WithWindows"/> or <see cref="Never"/>. Of this PC only.</summary>
+    public static int After
+    {
+        get => int.TryParse(AppServices.Workspace.GetLocal("lockAfter"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var minutes) ? minutes : Usual;
+        set => AppServices.Workspace.SetLocal("lockAfter", value == Usual ? null : value.ToString(CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>In the process that takes over, before anything looks at the data: the database must have one writer.</summary>
+    public static void WaitForOther(string id, string window)
+    {
+        TookOver = window;
+        try
+        {
+            using var other = Process.GetProcessById(int.Parse(id, CultureInfo.InvariantCulture));
+            other.WaitForExit(TimeSpan.FromSeconds(15));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            // Gone already.
+        }
+    }
+
+    public static void Start(MainWindow window)
+    {
+        _lastUsed = Environment.TickCount64;
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        _timer.Tick += (_, _) => Problems.Guard(Look);
+        _timer.Start();
+        WTSRegisterSessionNotification(window.Handle, 0);
+        SetWindowSubclass(window.Handle, OnMessage, 2, 0);
+    }
+
+    // Kept here, or it would be collected while Windows still calls it.
+    private static readonly SubclassProc OnMessage = (window, message, wParam, lParam, _, _) =>
+    {
+        if (message == SessionChange && wParam == WindowsLocked)
+            App.MainWindow.DispatcherQueue.Later(() =>
+            {
+                if (After != Never)
+                    Lock();
+            });
+        return DefSubclassProc(window, message, wParam, lParam);
+    };
+
+    private static void Look()
+    {
+        // The mouse and the keyboard in whichever window of this app is in front, dialogs and file pickers too. In another app they don't count.
+        var input = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        if (IsInFront() && GetLastInputInfo(ref input))
+            _lastUsed = Math.Max(_lastUsed, Environment.TickCount64 - unchecked((uint)Environment.TickCount - input.Time));
+        if (IsLocked)
+        {
+            if (App.Unlock is { IsUntouched: true })
+                Restart();
+        }
+        else if (After > 0 && TimeSpan.FromMilliseconds(Environment.TickCount64 - _lastUsed) >= TimeSpan.FromMinutes(After))
+        {
+            Lock();
+        }
+    }
+
+    public static void Lock()
+    {
+        if (IsLocked || !CanLock || App.MainWindow.IsClosed)
+            return;
+        IsLocked = true;
+        Problems.Log.Note("Locked");
+        _window = !IsInFront() ? App.MainWindow.IsMinimized ? Minimized : Behind : InFront;
+        // Menus and tooltips are windows of their own. A dialog goes with its window and is there again afterwards.
+        foreach (var popup in VisualTreeHelper.GetOpenPopupsForXamlRoot(App.MainWindow.Root.XamlRoot).Where(p => p.Child is FlyoutPresenter or MenuFlyoutPresenter or ToolTip))
+            popup.IsOpen = false;
+        App.MainWindow.AppWindow.Hide();
+        // Readable copies of receipts.
+        FileCopies.Remove();
+        if (!Restart())
+            App.ShowLocked(_window);
+    }
+
+    private static string _window = InFront;
+
+    /// <summary>The user proved who they are, and the app goes on where it was.</summary>
+    public static void GoOn()
+    {
+        (IsLocked, _lastUsed) = (false, Environment.TickCount64);
+        Problems.Log.Note("Unlocked");
+        App.MainWindow.AppWindow.Show();
+        App.MainWindow.BringToFront();
+    }
+
+    /// <summary>Hands over to a new process, which has neither the key nor the data until somebody unlocks it.</summary>
+    /// <returns>False when that would lose something, or can't be done.</returns>
+    private static bool Restart()
+    {
+        if (WhatIsGoingOn() is { } what)
+        {
+            Problems.Log.Note($"Stays open: {what}");
+            return false;
+        }
+        try
+        {
+            App.MainWindow.SaveSession();
+            var next = new ProcessStartInfo(Environment.ProcessPath!, [Argument, Environment.ProcessId.ToString(CultureInfo.InvariantCulture), IsInFront() ? InFront : _window == InFront ? Behind : _window]) { UseShellExecute = false };
+            // A developer's list of steps has been done.
+            next.Environment.Remove("FINANCETRACKER_CAPTURE");
+#if DEBUG
+            if (Environment.GetEnvironmentVariable("FINANCETRACKER_CAPTURE_THEN") is { } steps)
+                next.Environment["FINANCETRACKER_CAPTURE"] = steps;
+#endif
+            using var started = Process.Start(next);
+            if (started is null)
+                return false;
+        }
+        catch (Win32Exception ex)
+        {
+            Problems.Log.Note(ex);
+            return false;
+        }
+        // The new one can come to the front only when this one lets it.
+        AllowSetForegroundWindow(-1);
+        App.MainWindow.Close();
+        return true;
+    }
+
+    // Words of the code only, as they go into run.log.
+    private static string? WhatIsGoingOn() =>
+        Ui.IsDialogOpen ? "a dialog"
+        : Pickers.IsOpen ? "a file dialog"
+        : AppServices.Sorting.IsRunning || AppServices.Model.IsBusy || AppServices.Model.IsDownloading ? "the model"
+        : AppServices.Sync.IsRunning || AppServices.Sync.IsReadOnly ? "sync"
+        : AppServices.ImportSession.Any(f => f.Status is not (ImportStatus.Imported or ImportStatus.ImportedWithWarnings)) ? "an import"
+        : App.MainWindow.CurrentPage is FirstRunPage ? "the setup"
+        // The others write down what was typed when they are left.
+        : App.MainWindow.CurrentPage is not IKeepsViewState and { } page && HasTyped(page) ? "typing"
+        : null;
+
+    private static bool HasTyped(DependencyObject under) =>
+        under is TextBox { CanUndo: true } || Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(under)).Any(i => HasTyped(VisualTreeHelper.GetChild(under, i)));
+
+    private static bool IsInFront()
+    {
+        GetWindowThreadProcessId(GetForegroundWindow(), out var process);
+        return process == Environment.ProcessId;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput
+    {
+        public uint Size, Time;
+    }
+
+    private delegate nint SubclassProc(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetLastInputInfo(ref LastInput info);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out int process);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AllowSetForegroundWindow(int process);
+
+    [DllImport("wtsapi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WTSRegisterSessionNotification(nint window, uint flags);
+
+    [DllImport("comctl32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowSubclass(nint window, SubclassProc proc, nuint id, nuint data);
+
+    [DllImport("comctl32.dll")]
+    private static extern nint DefSubclassProc(nint window, uint message, nint wParam, nint lParam);
+}

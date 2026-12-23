@@ -188,13 +188,22 @@ for the account. `SyncEncryptionTests` runs three PCs in random order: run it wi
 it names (`data-*.db`) is the data; without it, `data.db` is. Whichever way it is switched, the new database is written in full first and
 the note changes in one step, so a stop halfway leaves one that counts, and `Open` removes the other. An encrypted database without its note is an
 error, never an empty start. The key is random and the passphrase only opens it, so a new passphrase rewrites the note alone. Windows keeps the key too,
-unless the app is to ask at every start (`Kept` is null then). There is one passphrase for the data and the sync folder: whichever is entered
-for the folder opens the data from then on (`DataEncryptionDialogs.FollowAsync`). The note says which of the
+unless the app is to ask at every start (`Kept` is null then). There is one passphrase and one switch for the data and the sync folder, also in the setup: `DataEncryptionDialogs.TurnOnAsync` encrypts
+both, and whichever passphrase is entered for the folder opens the data from then on (`FollowAsync`). The note says which of the
 folder's keys that was for (`SyncKey`), as the two can still come apart. `data.switch` is there only while the database is switched: without it, a readable
 database next to an encrypted one is an old copy that couldn't be removed, and never the data. Nothing of the user's may be written to the app's folder outside the database, or it would be
 readable there. Use `Microsoft.Data.Sqlite.Core` only: the full package brings a SQLite without encryption.
 
-**Changing the passphrase or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`). Somebody who forgot it
+**Three ways open the encrypted data** (`DataFile.Way`): Windows Hello, the passphrase, or Windows without asking. The strictest that works on the PC is
+preselected. The passphrase always works too. With Hello the key is encrypted with what Hello signs (`WindowsHello`, `HelloNote`), so
+there is nothing to open it with until the user has confirmed; never turn that into a yes or no with the key kept elsewhere. It needs the same signature every
+time, which is checked when it is set up. A new Hello PIN can take its key away, and then only the passphrase is left. Never let a test show Windows' own question: use `FINANCETRACKER_SIMULATE_HELLO`.
+
+**Locking hands over to a new process** (`AppLock`), as only that is sure to leave neither the key nor a payment in memory. The window goes at once. While something is
+half done (`WhatIsGoingOn`: a dialog, the model, sync, an import, something typed), the old process stays, hidden and with the data open, and tries again every few seconds. A new
+kind of work that must not be cut off has to be added there. Only where opening asks for something is there a lock. Undo's list doesn't survive it, as with closing the app.
+
+**Changing the passphrase, how the app is unlocked, or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`), except where Windows opens the data without asking and only the data is turned off. Somebody who forgot it
 chooses another, empty folder: all of the PC's data goes there, so nothing is lost while one PC still has it.
 
 **Another PC may run a newer version.** What this version doesn't know stays in the
@@ -452,7 +461,8 @@ dialog, has to answer by itself while it runs (`ClickTest.IsRunning`), or the te
 Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
 (use it whenever you try something out), `FINANCETRACKER_SIMULATE_TRIAL=1` acts
 as an unbought copy, and in Debug builds `FINANCETRACKER_CAPTURE` runs a list of
-steps and saves screenshots (`Services/DebugCapture.cs`).
+steps and saves screenshots (`Services/DebugCapture.cs`), `FINANCETRACKER_CAPTURE_UNLOCK` does so on the unlock screen,
+`FINANCETRACKER_CAPTURE_THEN` in the process after a lock, and `FINANCETRACKER_SIMULATE_HELLO` (`1` or `cancel`) stands in for Windows Hello.
 
 ## Non-obvious constraints
 

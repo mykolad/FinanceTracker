@@ -99,6 +99,7 @@ public sealed partial class SettingsPage : Page
 
     private void ShowSync()
     {
+        _ = ShowHelloAsync();
         var folder = Data.Sync.Path;
         SyncFolderText.Text = folder ?? "Off. Data is kept on this PC only.";
         SyncFolderButton.Content = folder is null ? "Turn on…" : "Change…";
@@ -107,10 +108,10 @@ public sealed partial class SettingsPage : Page
             : (DateTimeOffset.Now - last).TotalMinutes < 1 ? "Synced just now" : $"Synced {(int)(DateTimeOffset.Now - last).TotalMinutes} min ago");
 
         var sync = Data.Sync;
-        EncryptionCard.Visibility = Ui.Show(folder is not null);
-        EncryptionOffButton.Visibility = Ui.Show(sync.IsEncrypted && sync.Locked is null);
-        EncryptionButton.Visibility = Ui.Show(sync.Locked is null or { NeedsNewerApp: false });
-        EncryptionButton.Content = sync.Locked is { Key: null } || (sync.Locked is null && sync.IsHeld) ? "Answer…" : sync.Locked is not null ? "Enter passphrase…" : sync.IsEncrypted ? "Change passphrase…" : "Turn on…";
+        // One switch is for both. Here is only what the folder needs an answer to, or that it is behind.
+        EncryptionCard.Visibility = Ui.Show(folder is not null && (sync.Locked is not null || sync.IsHeld || sync.HasOldFiles || (AppServices.DataFile.IsEncrypted && !sync.IsEncrypted)));
+        EncryptionButton.Visibility = Ui.Show(sync.Locked is { NeedsNewerApp: false } || (sync.Locked is null && !sync.IsEncrypted && (sync.IsHeld || AppServices.DataFile.IsEncrypted)));
+        EncryptionButton.Content = sync.Locked is { Key: null } || (sync.Locked is null && sync.IsHeld) ? "Answer…" : sync.Locked is not null ? "Enter passphrase…" : "Encrypt too…";
         EncryptionButton.Style = Ui.Style(sync.Locked is not null || sync.IsHeld ? "AccentButtonStyle" : "DefaultButtonStyle");
         EncryptionText.Text = sync.Locked is { NeedsNewerApp: true } ? "A newer version of the app encrypted the folder. Update the app on this PC."
             : sync.Locked is { Key: null } ? "The folder says that it isn't encrypted any more, and this PC can't tell whether that comes from you. Until you answer, nothing goes there."
@@ -125,13 +126,7 @@ public sealed partial class SettingsPage : Page
 
     private async void OnEncryption(object sender, RoutedEventArgs e)
     {
-        await (Data.Sync.Locked is not null || Data.Sync.IsHeld ? EncryptionDialogs.UnlockAsync() : EncryptionDialogs.TurnOnAsync());
-        ShowSync();
-    }
-
-    private async void OnEncryptionOff(object sender, RoutedEventArgs e)
-    {
-        await EncryptionDialogs.TurnOffAsync();
+        await (Data.Sync.Locked is not null || Data.Sync.IsHeld ? EncryptionDialogs.UnlockAsync() : DataEncryptionDialogs.EncryptFolderAsync());
         ShowSync();
     }
 
@@ -139,35 +134,54 @@ public sealed partial class SettingsPage : Page
     {
         var file = AppServices.DataFile;
         DataEncryptionText.Text = DataEncryptionDialogs.Status();
-        DataEncryptionOffButton.Visibility = AsksCard.Visibility = Ui.Show(file.IsEncrypted);
-        // While the sync folder is encrypted the passphrase is changed there, for both.
-        DataEncryptionButton.Visibility = Ui.Show(!file.IsEncrypted || !DataEncryptionDialogs.IsSyncs);
+        DataEncryptionOffButton.Visibility = Ui.Show(file.IsEncrypted || (Data.Sync.IsEncrypted && Data.Sync.Locked is null));
         DataEncryptionButton.Content = DataEncryptionDialogs.IsAnother ? "Use sync passphrase…" : file.IsEncrypted ? "Change passphrase…" : "Turn on…";
-        AutomationProperties.SetName(DataEncryptionButton, DataEncryptionDialogs.IsAnother ? "Use the sync folder's passphrase for the data on this PC" : file.IsEncrypted ? "Change the passphrase of the data on this PC" : "Encrypt the data on this PC");
-        if (AsksSwitch.IsOn != file.AsksAtStart)
-            AsksSwitch.IsOn = file.AsksAtStart;
+        WayCard.Visibility = Ui.Show(file.IsEncrypted);
+        LockCard.Visibility = Ui.Show(AppLock.CanLock);
+        WayBox.SelectedIndex = file.IsEncrypted ? Array.IndexOf(Ways, file.Way) : -1;
+        WayText.Text = file.Way switch
+        {
+            Unlocking.Hello => "Your face, fingerprint or PIN every time. The passphrase works too.",
+            Unlocking.Passphrase => "You type it every time.",
+            _ => "Whoever uses this PC while you are signed in can open the app. It doesn't lock by itself.",
+        };
+        if (LockBox.Items.Count == 0)
+            foreach (var minutes in LockTimes)
+                LockBox.Items.Add(minutes switch { AppLock.WithWindows => "Only with Windows", AppLock.Never => "Never", 1 => "After 1 minute", _ => $"After {minutes} minutes" });
+        LockBox.SelectedIndex = Array.IndexOf(LockTimes, AppLock.After);
     }
+
+    private static readonly Unlocking[] Ways = [Unlocking.Hello, Unlocking.Passphrase, Unlocking.Windows];
+    private static readonly int[] LockTimes = [1, 2, AppLock.Usual, 10, 15, 30, AppLock.WithWindows, AppLock.Never];
 
     private async void OnDataEncryption(object sender, RoutedEventArgs e)
     {
         await (AppServices.DataFile.IsEncrypted ? DataEncryptionDialogs.ChangeAsync() : DataEncryptionDialogs.TurnOnAsync());
-        ShowDataEncryption();
+        ShowSync();
     }
 
     private async void OnDataEncryptionOff(object sender, RoutedEventArgs e)
     {
         await DataEncryptionDialogs.TurnOffAsync();
+        ShowSync();
+    }
+
+    private async void OnWayChosen(object sender, SelectionChangedEventArgs e)
+    {
+        // Set back by ShowDataEncryption when it wasn't confirmed, which comes here again.
+        if (WayBox.SelectedIndex < 0 || !AppServices.DataFile.IsEncrypted || Ways[WayBox.SelectedIndex] == AppServices.DataFile.Way)
+            return;
+        await DataEncryptionDialogs.SetWayAsync(Ways[WayBox.SelectedIndex]);
         ShowDataEncryption();
     }
 
-    private async void OnAsksToggled(object sender, RoutedEventArgs e)
+    private void OnLockChosen(object sender, SelectionChangedEventArgs e)
     {
-        // Set back by ShowDataEncryption when it wasn't confirmed, which comes here again.
-        if (AsksSwitch.IsOn == AppServices.DataFile.AsksAtStart)
-            return;
-        await DataEncryptionDialogs.SetAsksAsync(AsksSwitch.IsOn);
-        ShowDataEncryption();
+        if (LockBox.SelectedIndex >= 0 && LockTimes[LockBox.SelectedIndex] != AppLock.After)
+            AppLock.After = LockTimes[LockBox.SelectedIndex];
     }
+
+    private async Task ShowHelloAsync() => HelloItem.IsEnabled = AppServices.DataFile.Way == Unlocking.Hello || await WindowsHello.IsSetUpAsync();
 
     private async void OnSyncFolder(object sender, RoutedEventArgs e)
     {
@@ -557,7 +571,7 @@ public sealed partial class SettingsPage : Page
         }
         else if (step == "data")
         {
-            AsksCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5, AnimationDesired = false });
+            WayCard.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5, AnimationDesired = false });
             return;
         }
         else if (step == "askdata")
@@ -567,14 +581,14 @@ public sealed partial class SettingsPage : Page
         else if (step == "offdata")
             _ = DataEncryptionDialogs.TurnOffAsync();
         else if (step == "asksdata")
-            _ = DataEncryptionDialogs.SetAsksAsync(true);
+            _ = DataEncryptionDialogs.SetWayAsync(Unlocking.Passphrase);
         else if (step.StartsWith("encryptdata", StringComparison.Ordinal))
         {
-            await DataEncryptionDialogs.EncryptAsync(step.Split(' ', 2)[1], asks: step.StartsWith("encryptdata? ", StringComparison.Ordinal));
+            await DataEncryptionDialogs.EncryptAsync(step.Split(' ', 2)[1], step[11] switch { '?' => Unlocking.Passphrase, '!' => Unlocking.Hello, _ => Unlocking.Windows });
             ShowDataEncryption();
         }
         else if (step == "askencrypt")
-            _ = EncryptionDialogs.TurnOnAsync();
+            _ = DataEncryptionDialogs.EncryptFolderAsync();
         else if (step.StartsWith("encrypt ", StringComparison.Ordinal))
             _ = EncryptionDialogs.EncryptAsync(step[8..]);
         else if (step == "askunlock")

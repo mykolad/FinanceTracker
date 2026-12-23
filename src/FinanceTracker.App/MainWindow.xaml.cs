@@ -308,7 +308,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void SaveSession()
+    internal void SaveSession()
     {
         var data = AppServices.Workspace;
         data.SetLocal("window", WindowPlacement.Save(Handle));
@@ -455,6 +455,8 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnSyncNotice(object sender, RoutedEventArgs e) => Go("settings");
+
+    public bool IsMinimized => AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
 
     public void BringToFront()
     {

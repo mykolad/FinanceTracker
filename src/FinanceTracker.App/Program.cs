@@ -19,6 +19,9 @@ public static class Program
         if (args is [ModelProcess.Argument, var requests, var replies])
             return ModelProcess.Run(requests, replies);
 
+        if (args is [AppLock.Argument, var other, var window])
+            AppLock.WaitForOther(other, window);
+
         var instance = AppInstance.FindOrRegisterForKey(InstanceKey());
         if (!instance.IsCurrent)
         {

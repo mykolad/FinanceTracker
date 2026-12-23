@@ -4,15 +4,31 @@ using System.Text.Json;
 
 namespace FinanceTracker.Storage;
 
+/// <summary>What opens an encrypted database. The passphrase always does too.</summary>
+public enum Unlocking
+{
+    /// <summary>Only the passphrase, every time.</summary>
+    Passphrase,
+    /// <summary>Windows Hello, every time.</summary>
+    Hello,
+    /// <summary>Windows keeps the key for this account, and nobody is asked.</summary>
+    Windows,
+}
+
+/// <summary>The key once more, for Windows Hello. What opens it is made from the signature under <paramref name="Challenge"/>, which Windows only gives
+/// after the user's face, finger or PIN, and which is written down nowhere.</summary>
+public sealed record HelloNote(string Challenge, string Nonce, string Wrapped);
+
 /// <summary>
 /// Next to an encrypted database: which file that is, and the key to it, which only the passphrase opens. While this note is there, that file
 /// is the data. Without it, the readable one is.
 /// </summary>
 /// <param name="File">The name of the database. Each time it is encrypted there is another one, so that a stop halfway leaves the old one as it was.</param>
 /// <param name="Wrapped">The key, encrypted with one made from the passphrase.</param>
-/// <param name="Kept">The key again, encrypted by Windows for this account. Null when the app asks for the passphrase at every start.</param>
+/// <param name="Kept">The key again, encrypted by Windows for this account. Null when the app asks at every start.</param>
 /// <param name="SyncKey">The name of the sync folder's key whose passphrase this one is too, or null when it was chosen for this database alone.</param>
-public sealed record DataNote(int Version, string File, int Iterations, string Salt, string Nonce, string Wrapped, string? Kept, string? SyncKey = null);
+/// <param name="Hello">The key for Windows Hello, when that is asked. Never together with <paramref name="Kept"/>, or it would protect nothing.</param>
+public sealed record DataNote(int Version, string File, int Iterations, string Salt, string Nonce, string Wrapped, string? Kept, string? SyncKey = null, HelloNote? Hello = null);
 
 /// <summary>The note can't be used, so there is no telling what the data is. Nothing is touched then.</summary>
 public sealed class DataNoteException(string message) : Exception(message);
@@ -46,8 +62,11 @@ public sealed class DataFile(string folder)
 
     public bool IsEncrypted => Note is not null;
 
-    /// <summary>Whether the app can only be opened with the passphrase.</summary>
+    /// <summary>Whether somebody has to prove at every start who they are.</summary>
     public bool AsksAtStart => Note is { Kept: null };
+
+    /// <summary>What opens it, while it is encrypted.</summary>
+    public Unlocking Way => Note?.Kept is not null ? Unlocking.Windows : Note?.Hello is not null ? Unlocking.Hello : Unlocking.Passphrase;
 
     /// <summary>Whether the readable database from before is still there, as something else had it open. It goes at the next start.</summary>
     public bool HasReadableCopy => IsEncrypted && Parts(Readable).Any(File.Exists);
@@ -119,6 +138,43 @@ public sealed class DataFile(string folder)
             return null;
         }
     }
+
+    /// <summary>The key, or null when Windows Hello signed with another key of its own, as after its PIN was reset.</summary>
+    public static byte[]? TryHello(DataNote note, byte[] signature)
+    {
+        if (note.Hello is not { } hello)
+            return null;
+        try
+        {
+            var (challenge, wrapped) = (Convert.FromBase64String(hello.Challenge), Convert.FromBase64String(hello.Wrapped));
+            var key = new byte[wrapped.Length - TagSize];
+            using var aes = new AesGcm(FromSignature(signature, challenge), TagSize);
+            aes.Decrypt(Convert.FromBase64String(hello.Nonce), wrapped.AsSpan(..key.Length), wrapped.AsSpan(key.Length..), key, About(note.File));
+            return key;
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or ArgumentException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The key of a database for Windows Hello.</summary>
+    /// <param name="signature">What Windows Hello gave for the challenge. It has to give the same every time.</param>
+    public static HelloNote ForHello((DataNote Note, byte[] Key) made, byte[] challenge, byte[] signature)
+    {
+        var (nonce, wrapped) = (RandomNumberGenerator.GetBytes(12), new byte[made.Key.Length + TagSize]);
+        using var aes = new AesGcm(FromSignature(signature, challenge), TagSize);
+        aes.Encrypt(nonce, made.Key, wrapped.AsSpan(..made.Key.Length), wrapped.AsSpan(made.Key.Length..), About(made.Note.File));
+        return new HelloNote(Convert.ToBase64String(challenge), Convert.ToBase64String(nonce), Convert.ToBase64String(wrapped));
+    }
+
+    private const int TagSize = 16;
+
+    private static byte[] FromSignature(byte[] signature, byte[] challenge) =>
+        HKDF.DeriveKey(HashAlgorithmName.SHA256, signature, KeySize, challenge, "offworld budget windows hello"u8.ToArray());
+
+    /// <summary>The key and the note of the open database, for <see cref="ForHello"/>.</summary>
+    public (DataNote Note, byte[] Key) Opened => Note is { } note && _key is { } key ? (note, key) : throw new InvalidOperationException("It isn't encrypted, or not open.");
 
     /// <summary>Lets it be opened with a key that <see cref="Try"/> gave. Where Windows was to keep it and couldn't read it, it gets it anew.</summary>
     public void Unlock(byte[] key)
@@ -194,13 +250,13 @@ public sealed class DataFile(string folder)
     }
 
     /// <summary>Writes the database anew, encrypted, and removes the readable one.</summary>
-    /// <param name="asks">Whether the passphrase is needed at every start. Otherwise Windows keeps the key.</param>
+    /// <param name="hello">The key for Windows Hello, for that way of opening it.</param>
     /// <param name="syncKey">The sync folder's key, when the passphrase is that one's.</param>
-    public void Encrypt((DataNote Note, byte[] Key) made, bool asks, string? syncKey = null)
+    public void Encrypt((DataNote Note, byte[] Key) made, Unlocking way, string? syncKey = null, HelloNote? hello = null)
     {
         if (IsEncrypted || _store is null)
             throw new InvalidOperationException("It is encrypted already, or not open.");
-        var note = made.Note with { Kept = asks ? null : Keep(made.Key), SyncKey = syncKey };
+        var note = Opening(made.Note with { SyncKey = syncKey }, made.Key, way, hello);
         File.Create(PathOf(Switching)).Dispose();
         _store.MoveTo(PathOf(note.File), made.Key, () => Write(note));
         _key = made.Key;
@@ -229,23 +285,30 @@ public sealed class DataFile(string folder)
     public DataNote WithPassphrase(string passphrase) =>
         Note is { } note && _key is { } key ? Wrap(passphrase, key, note.File) : throw new InvalidOperationException("It isn't encrypted, or not open.");
 
-    /// <summary>From now on this passphrase opens it. Whether the app asks for it stays as it is.</summary>
+    /// <summary>From now on this passphrase opens it. What else does stays as it is.</summary>
     /// <param name="syncKey">The sync folder's key, when the passphrase is that one's.</param>
     /// <returns>False when the database was switched meanwhile, and the note is for one that is gone.</returns>
     public bool Use(DataNote made, string? syncKey = null)
     {
         if (Note is not { } note || note.File != made.File)
             return false;
-        Write(made with { Kept = note.Kept, SyncKey = syncKey });
+        Write(made with { Kept = note.Kept, Hello = note.Hello, SyncKey = syncKey });
         return true;
     }
 
-    /// <summary>Whether the app asks for the passphrase at every start, or Windows keeps the key.</summary>
-    public void SetAsks(bool asks)
+    /// <summary>What opens it from now on, besides the passphrase.</summary>
+    /// <param name="hello">The key for Windows Hello, for that way.</param>
+    public void SetWay(Unlocking way, HelloNote? hello = null)
     {
-        if (Note is { } note && _key is { } key && asks != AsksAtStart)
-            Write(note with { Kept = asks ? null : Keep(key) });
+        var (note, key) = Opened;
+        Write(Opening(note, key, way, hello));
     }
+
+    private DataNote Opening(DataNote note, byte[] key, Unlocking way, HelloNote? hello) => note with
+    {
+        Kept = way == Unlocking.Windows ? Keep(key) : null,
+        Hello = way == Unlocking.Hello ? hello ?? throw new ArgumentNullException(nameof(hello)) : null,
+    };
 
     private string Keep(byte[] key) => Convert.ToBase64String(Protect(key));
 
