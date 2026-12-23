@@ -594,15 +594,20 @@ public sealed partial class Workspace
     /// <summary>Adds a category, with a subcategory of the same name so it can be used at once, or a subcategory.</summary>
     /// <param name="isForNow">It is for something the user is still being asked about, and not among the <see cref="Changes"/> until
     /// <see cref="After"/> makes it part of that, or <see cref="Confirm"/> says that it stays.</param>
-    public (UndoStep Undo, string Id) AddNode(string parentId, string name, bool isForNow = false)
+    public (UndoStep Undo, string Id) AddNode(string parentId, string name, bool isForNow = false, string? icon = null)
     {
         var id = AppRule.NewId();
         var order = Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1;
         var writes = NodeWrites(new CategoryNode(id, parentId, name.Trim(), order)).ToList();
         if (CategoryTree.IsSection(parentId))
             writes.AddRange(NodeWrites(new CategoryNode(AppRule.NewId(), id, name.Trim(), 0)));
+        if (icon is not null)
+            writes.Add(Set(Node, id, "icon", icon));
         return (isForNow ? CommitQuietly(writes) : Commit(writes), id);
     }
+
+    /// <param name="icon">From <see cref="CategoryIcons.Library"/> or an emoji. Null for the usual one.</param>
+    public UndoStep SetIcon(string id, string? icon) => Commit([Set(Node, id, "icon", icon)]);
 
     public UndoStep RenameNode(string id, string name) => Commit([Set(Node, id, "name", name.Trim())]);
 

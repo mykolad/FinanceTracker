@@ -30,11 +30,19 @@ internal static class CategoryDialogs
         var start = tree.Leaf(underId)?.ParentId ?? underId ?? CategoryTree.Spending;
         parents.SelectedItem = parents.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == start);
         var problem = Ui.Text("", "BadTextStyle");
+        string? icon = null;
+        var iconButton = new IconButton();
+        var top = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() } };
+        var labelled = Ui.Labelled("Name", nameBox);
+        Grid.SetColumn(labelled, 1);
+        iconButton.VerticalAlignment = VerticalAlignment.Bottom;
+        top.Children.Add(iconButton);
+        top.Children.Add(labelled);
         var dialog = Ui.Dialog("Add a category", new StackPanel
         {
             Spacing = 12,
             Width = 400,
-            Children = { Ui.Labelled("Name", nameBox), Ui.Labelled("Under", parents), problem },
+            Children = { top, Ui.Labelled("Under", parents), problem },
         }, "Add");
 
         string Parent() => (string)((ComboBoxItem)parents.SelectedItem).Tag;
@@ -44,13 +52,21 @@ internal static class CategoryDialogs
             dialog.IsPrimaryButtonEnabled = issue is null;
             // An empty box explains itself.
             problem.Text = nameBox.Text == "" ? "" : issue ?? "";
+            iconButton.Icon = icon ?? CategoryIcons.ForNew(workspace.Tree, Parent());
+            iconButton.IsChosen = icon is not null;
         }
+        iconButton.Picked += picked =>
+        {
+            icon = picked;
+            Check();
+        };
         nameBox.TextChanged += (_, _) => Check();
         parents.SelectionChanged += (_, _) => Check();
+        dialog.Opened += (_, _) => nameBox.Focus(FocusState.Programmatic);
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
-        var (undo, id) = workspace.AddNode(Parent(), nameBox.Text);
+        var (undo, id) = workspace.AddNode(Parent(), nameBox.Text, icon: icon);
         return (workspace.Tree.LeavesUnder(id).First().Id, undo);
     }
 

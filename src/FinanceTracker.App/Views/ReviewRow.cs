@@ -105,7 +105,7 @@ public sealed partial class ReviewLayout : ObservableObject
     public double CategoryRoom => CategoryWidth.Value;
 
     /// <summary>For the last part of the path, less the button's own edges and signs.</summary>
-    public double CategoryEndRoom => CategoryWidth.Value - 62;
+    public double CategoryEndRoom => CategoryWidth.Value - 80;
 
     /// <summary>Whether spending is split into Shared and Private at all.</summary>
     [ObservableProperty]
@@ -285,6 +285,8 @@ public sealed partial class ReviewRow : ObservableObject
     public string CategoryStart => Row.IsPayingBack || Row.IsSplit || Row.CategoryId is null ? "" : CategoryPath[..(CategoryPath.LastIndexOf('›') + 2)];
     public string CategoryEnd => Row.IsPayingBack ? PaysBack : Row.IsSplit ? $"Split into {Row.Split.Count}" : Row.CategoryId is null ? CategoryPath : CategoryPath[(CategoryPath.LastIndexOf('›') + 2)..];
     public string CategoryName => $"Category: {CategoryPath}. Change";
+    public string CategoryIcon => Row.IsPayingBack || Row.IsSplit ? "" : CategoryIcons.Of(Tree, Row.CategoryId);
+    public Visibility HasCategoryIcon => Ui.Show(CategoryIcon != "");
     public Visibility IsUncategorized => Ui.Show(Row is { CategoryId: null, IsSplit: false, IsPayingBack: false, LikelyTransfer: null });
 
     public Visibility HasTag => Ui.Show(Layout.SharesCosts && !Row.IsTransfer && !Row.IsSplit && !Row.IsPayingBack);

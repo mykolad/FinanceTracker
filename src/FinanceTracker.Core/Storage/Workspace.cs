@@ -1009,7 +1009,7 @@ public sealed partial class Workspace : IDisposable
                 break;
             case Node:
                 Update(_nodes, id, isDeleted || Read<string>(Node, id, "name") is not { } name ? null
-                    : new CategoryNode(id, Read<string>(Node, id, "parent"), name, Read<double?>(Node, id, "order") ?? 0, Read<string>(Node, id, "tag"), Read<string>(Node, id, "kind")));
+                    : new CategoryNode(id, Read<string>(Node, id, "parent"), name, Read<double?>(Node, id, "order") ?? 0, Read<string>(Node, id, "tag"), Read<string>(Node, id, "kind"), Read<string>(Node, id, "icon")));
                 _tree = null;
                 break;
             case Event:

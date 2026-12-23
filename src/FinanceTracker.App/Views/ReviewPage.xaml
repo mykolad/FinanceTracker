@@ -136,6 +136,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="{x:Bind IsUncategorized, Mode=OneWay}" />
+                                <FontIcon Glyph="{x:Bind CategoryIcon, Mode=OneWay}" FontFamily="{x:Bind controls:Ui.IconFont(CategoryIcon), Mode=OneWay}" FontSize="13" Visibility="{x:Bind HasCategoryIcon, Mode=OneWay}" />
                                 <!-- When there isn't room for it all, the start of the path gives way and the end stays readable. -->
                                 <TextBlock Grid.Column="1" Text="{x:Bind CategoryStart, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
                                 <TextBlock Grid.Column="2" Text="{x:Bind CategoryEnd, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" MaxWidth="{x:Bind Layout.CategoryEndRoom, Mode=OneWay}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />

@@ -706,7 +706,7 @@ public class UndoTests
         string Some() => $"r{random.Next(12)}";
         string Leaf() => w.Tree.LeavesUnder(CategoryTree.Spending).ElementAt(random.Next(w.Tree.LeavesUnder(CategoryTree.Spending).Count())).Id;
         string Category() => w.Tree.Children(CategoryTree.Spending).ElementAt(random.Next(w.Tree.Children(CategoryTree.Spending).Count())).Id;
-        switch (random.Next(35))
+        switch (random.Next(36))
         {
             case 0: w.SetCategory([Some(), Some()], Leaf()); break;
             case 32: var one = Some(); w.Remember(one, w.SetCategory([one], Leaf(), onlyThese: true)); break;
@@ -718,6 +718,7 @@ public class UndoTests
             case 4: w.DeleteNode(Leaf(), random.Next(2) == 0 ? null : Leaf(), keepRules: false); break;
             case 5: w.RenameNode(Leaf(), $"Name {i}"); break;
             case 6: w.AddNode(EatingOut, $"New {i}"); break;
+            case 35: w.SetIcon(random.Next(2) == 0 ? Leaf() : Category(), random.Next(3) == 0 ? null : CategoryIcons.Library[i % CategoryIcons.Library.Count].Glyph); break;
             case 7: w.MoveNode(Leaf(), EatingOut); break;
             case 8: w.SaveRules([Rule("ZORBLE", Leaf(), i)]); break;
             case 9 when w.Rules.Count > 0: w.DeleteRule(w.Rules.OrderBy(r => r.Order).ElementAt(random.Next(w.Rules.Count)).Id); break;

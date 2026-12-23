@@ -14,7 +14,8 @@ public static class Tags
 /// <summary>A section, category or subcategory. Which one follows from its depth in the tree.</summary>
 /// <param name="Order">Its place among its siblings in what the AI model is asked. What the user sees goes by name.</param>
 /// <param name="Kind">The kind of shared its shared payments usually are, where that isn't the usual one.</param>
-public sealed record CategoryNode(string Id, string? ParentId, string Name, double Order, string? DefaultTag = null, string? Kind = null);
+/// <param name="Icon">What the user chose. See <see cref="CategoryIcons"/> for what it has without.</param>
+public sealed record CategoryNode(string Id, string? ParentId, string Name, double Order, string? DefaultTag = null, string? Kind = null, string? Icon = null);
 
 /// <summary>
 /// Section > category > subcategory. Rows, rules and corrections refer to a subcategory by id, so

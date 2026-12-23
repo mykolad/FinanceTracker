@@ -55,6 +55,7 @@ public sealed class HistoryRow
         Name = line.Name;
         Indent = new Thickness(level * 20, 0, 0, 0);
         Arrow = isOpen ? "\uE70D" : "\uE76C";
+        Icon = CategoryIcons.Of(AppServices.Workspace.Tree, line.Id);
         ArrowOpacity = level == 0 ? 1 : 0;
         NameStyle = Ui.Style(level == 0 ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle");
         TotalStyle = Ui.Style(level == 0 ? "AmountStyle" : "FigureStyle");
@@ -92,6 +93,8 @@ public sealed class HistoryRow
     public string Name { get; }
     public Thickness Indent { get; }
     public string Arrow { get; }
+    public string Icon { get; }
+    public Visibility HasIcon => Ui.Show(Icon != "");
     public double ArrowOpacity { get; }
     public Style NameStyle { get; }
     public Style TotalStyle { get; }

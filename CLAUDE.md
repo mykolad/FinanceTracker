@@ -388,6 +388,10 @@ header, to every row and to what `Fit` takes off.
 dragging only moves one to another group. Only the four sections have an order of their own. What the model is asked lists them as they were added
 (`ChildrenAsStored`), as it was measured that way.
 
+**A category's icon is what the user chose, else its own default, else its category's, else a neutral one** (`CategoryIcons`). Only the
+choice is stored. The library has only characters that both Segoe Fluent Icons (Windows 11) and Segoe MDL2 Assets (Windows 10) have, so
+check both before adding one. An emoji needs a font of its own: set the icon with `Ui.IconFont` or `SetIcon`, or it shows as an empty box.
+
 **Rows refer to categories by id**, so renaming or moving one touches no row or
 rule. Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.

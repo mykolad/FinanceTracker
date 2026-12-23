@@ -49,6 +49,57 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void Every_default_category_has_an_icon()
+    {
+        using var w = TestWorkspace.With();
+        string Icon(params string[] path) => CategoryIcons.Of(w.Tree, CategoryTree.SeedId(path));
+        var icons = w.Tree.Sections.SelectMany(s => w.Tree.Children(s.Id)).Select(c => CategoryIcons.Of(w.Tree, c.Id)).ToList();
+        Assert.DoesNotContain(CategoryIcons.Neutral, icons);
+        Assert.DoesNotContain("", icons);
+        Assert.Equal("", CategoryIcons.Of(w.Tree, CategoryTree.Spending));
+        Assert.Equal("", CategoryIcons.Of(w.Tree, null));
+        Assert.Equal(CategoryIcons.Library.Count, CategoryIcons.Library.Select(i => i.Glyph).Distinct().Count());
+
+        // One that has none of its own has its category's, and renaming changes nothing.
+        Assert.NotEqual(Icon("Spending", "Home"), Icon("Spending", "Home", "Garden"));
+        var groceries = Icon("Spending", "Groceries");
+        w.RenameNode(CategoryTree.SeedId("Spending", "Groceries"), "Food");
+        Assert.Equal(groceries, Icon("Spending", "Groceries", "Supermarket"));
+    }
+
+    [Fact]
+    public void An_icon_the_user_chose_goes_before_the_usual_one()
+    {
+        using var w = TestWorkspace.With();
+        var (_, plain) = w.AddNode(CategoryTree.Spending, "Quibbles");
+        Assert.Equal(CategoryIcons.Neutral, CategoryIcons.Of(w.Tree, plain));
+        var (_, dogs) = w.AddNode(CategoryTree.Spending, "Dogs", icon: "🐕");
+        Assert.All(w.Tree.LeavesUnder(dogs), l => Assert.Equal("🐕", CategoryIcons.Of(w.Tree, l.Id)));
+
+        var kids = CategoryTree.SeedId("Spending", "Kids");
+        var usual = CategoryIcons.Of(w.Tree, kids);
+        var undo = w.SetIcon(kids, "🧸");
+        Assert.Equal("🧸", CategoryIcons.Of(w.Tree, kids));
+        Assert.Equal(usual, CategoryIcons.UsualOf(w.Tree, kids));
+        Assert.Equal("🧸", CategoryIcons.ForNew(w.Tree, kids));
+        w.Undo(undo);
+        Assert.Equal(usual, CategoryIcons.Of(w.Tree, kids));
+    }
+
+    [Theory]
+    [InlineData("🐕", "🐕")]
+    [InlineData("🐕🧸", "🧸")]
+    [InlineData(" 🇪🇪 ", "🇪🇪")]
+    [InlineData("👨‍👩‍👧", "👨‍👩‍👧")]
+    [InlineData("👍🏽", "👍🏽")]
+    [InlineData("❤️", "❤️")]
+    [InlineData("dog 🐕 dog", "🐕")]
+    [InlineData("dog", null)]
+    [InlineData("12", null)]
+    [InlineData("", null)]
+    public void An_emoji_is_found_in_what_was_typed(string typed, string? emoji) => Assert.Equal(emoji, CategoryIcons.EmojiIn(typed));
+
+    [Fact]
     public void Nothing_is_exported_while_two_categories_share_a_name()
     {
         using var w = TestWorkspace.With();
