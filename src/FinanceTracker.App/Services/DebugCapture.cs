@@ -99,9 +99,14 @@ internal static class DebugCapture
                 break;
             case "hover":
                 // The first button called so, as it looks with the mouse over it.
-                var layers = VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Select(p => (DependencyObject)p.Child).Prepend(root);
-                if (layers.SelectMany(Buttons).FirstOrDefault(b => $"{Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b)}|{b.Content}".Contains(step[1], StringComparison.Ordinal)) is { } hovered)
+                if (Called(root, step[1]) is { } hovered)
                     VisualStateManager.GoToState(hovered, "PointerOver", false);
+                break;
+            case "press":
+                // The first button called so, also one in a dialog.
+                if (Called(root, step[1]) is { } pressed)
+                    new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(pressed).Invoke();
+                await Task.Delay(300);
                 break;
             case "undo":
                 window.Undo();
@@ -165,6 +170,10 @@ internal static class DebugCapture
 
     private static Microsoft.UI.Xaml.Controls.AutoSuggestBox? Search(DependencyObject at) => at as Microsoft.UI.Xaml.Controls.AutoSuggestBox
         ?? Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(at)).Select(i => Search(VisualTreeHelper.GetChild(at, i))).FirstOrDefault(b => b is not null);
+
+    private static Microsoft.UI.Xaml.Controls.Button? Called(FrameworkElement root, string name) =>
+        VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Select(p => (DependencyObject)p.Child).Append(root).SelectMany(Buttons)
+            .FirstOrDefault(b => $"{Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b)}|{b.Content}".Contains(name, StringComparison.Ordinal));
 
     private static IEnumerable<Microsoft.UI.Xaml.Controls.Button> Buttons(DependencyObject at) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(at)).Select(i => VisualTreeHelper.GetChild(at, i))
         .SelectMany(c => c is Microsoft.UI.Xaml.Controls.Button button ? [button] : Buttons(c));

@@ -385,9 +385,12 @@ scale** (`MonthCalendar`, `MoneyFlow`). In the flow, categories can add up to mo
 spending when another one got money back, so the two ends of a link can differ in width.
 
 **Review's columns share the room there is** (`ReviewLayout.Fit`): account and category grow with the window until the user
-drags their edge (`ColumnEdge`), which is kept on that PC only. The rows aren't a table, so a new column has to be added to the
-header, to every row, to `ReviewRow.TextOf` and to what `Fit` takes off. Account stands behind category and tag, in Search and History too, as it says the
+drags an edge (`ColumnEdge`) between two columns that share it, which is kept on that PC only. By default account stands behind category and tag, as it says the
 same in most rows and the eye goes between description and category. It is also the first to give way when there isn't room for all.
+
+**The user chooses which columns the lists show and in what order** (`Columns`, `ListColumns`), one choice for Review, Search and History, kept on that PC. The header and
+every row are grids of their own whose parts say with `Columns.Key` which column they are, and `Columns.Follow` moves the parts. So never go by a column's
+number there. A new column has to be added to `ListColumns`, to the header and every row of each list that has it, to `ReviewRow.TextOf` and to what `Fit` takes off.
 
 **Categories are shown by name**, with those called "Other …" last, everywhere in the app (`CategoryTree.Children`). Nobody arranges them by hand:
 dragging only moves one to another group. Only the four sections have an order of their own. What the model is asked lists them as they were added
