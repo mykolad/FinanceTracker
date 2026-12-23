@@ -486,11 +486,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         }
         var suggestion = row.Row.Suggestion ?? new HistorySuggester(Data.Tree, Data.Rows).Suggest(row.Row.Tx);
-        var options = suggestion is null ? new PickerOptions() : new PickerOptions(
-        [
-            (suggestion.CategoryId, suggestion.Confidence),
-            .. suggestion.Alternatives.Select(a => (a, Confidence.Low)),
-        ]);
+        // What the user did with the merchant before comes first. It is offered here and nowhere on the row.
+        var before = row.Row.PastChoices.Where(c => !c.IsSplit && Data.Tree.Leaf(c.CategoryId) is not null).Select(c => (Id: c.CategoryId!, Confidence.Medium));
+        var guessed = suggestion is null ? [] : suggestion.Alternatives.Select(a => (Id: a, Confidence.Low)).Prepend((Id: suggestion.CategoryId, suggestion.Confidence));
+        var options = new PickerOptions(before.Concat(guessed).DistinctBy(s => s.Id).Take(3).ToList());
         CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, options, (id, added) => SetCategory(row, id, added));
     }
 
@@ -575,20 +574,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // A category the user chose before, perhaps a moment ago, is part of how they file the merchant.
         var isTagOnly = !row.Row.IsUserCategory;
         Ask(row, Data.SetTag([row.Id], tag, onlyThese: true), isTagOnly);
-    }
-
-    private void OnChoice(object sender, RoutedEventArgs e)
-    {
-        var chip = (ChoiceChip)((FrameworkElement)sender).Tag;
-        // While tags are hidden, a button can't say that it would change the one the user gave this row.
-        var choice = Data.SharesCosts || !chip.Row.Row.IsUserTag ? chip.Choice
-            : chip.Choice with { Tag = chip.Row.Row.Tag, Split = chip.Choice.Split.Select(l => l with { Tag = chip.Row.Row.Tag }).ToList() };
-        if (chip.Choice.IsSplit)
-        {
-            Tell(chip.Row, "Split as before.", Data.Choose([chip.Row.Row], choice));
-            return;
-        }
-        Ask(chip.Row, Data.Choose([chip.Row.Row], choice, onlyThese: true));
     }
 
     private void OnGroupCategory(object sender, RoutedEventArgs e)
@@ -1118,6 +1103,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Add("Note and files…", NoteDialogs.Glyph, () => _ = NoteAsync(row));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(row.Row.IsSplit ? "Change split…" : "Split transaction…", "", () => _ = SplitAsync(row));
+        if (row.Row is { NeedsReview: true, LikelyTransfer: null })
+            AddPastSplits();
         if (row.IsLikely)
             Add("Confirm only this one as a transfer", "\uE8AB", () => ConfirmTransfer(row));
         Add("Mark as reviewed", "", () => Tell(row, "Marked as reviewed.", Data.MarkReviewed([row.Id])), row.Row.NeedsReview);
@@ -1128,6 +1115,26 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         menu.Items.Add(new MenuFlyoutSeparator());
         Add("Make a rule from this", "", () => App.MainWindow.Go("rules", new RulesRequest(FromRow: row.Row)));
         return menu;
+
+        // Every way the user split this merchant's payment before, other than how it is split now.
+        void AddPastSplits()
+        {
+            var splits = row.Row.PastChoices.Where(c => c.IsSplit)
+                // While tags are hidden, nothing here can say that it would change the one the user gave this row.
+                .Select(c => Data.SharesCosts || !row.Row.IsUserTag ? c : c with { Tag = row.Row.Tag, Split = c.Split.Select(l => l with { Tag = row.Row.Tag }).ToList() });
+            foreach (var split in splits.DistinctBy(c => Lines(c.Split, " + ", isFull: false)).Where(c => Lines(c.Split, " + ", isFull: false) != Lines(row.Row.Split, " + ", isFull: false)))
+            {
+                Add($"Split as before: {Lines(split.Split, " + ", isFull: false)}", "", () => Tell(row, "Split as before.", Data.Choose([row.Row], split)));
+                var details = Lines(split.Split, Environment.NewLine, isFull: true);
+                ToolTipService.SetToolTip(menu.Items[^1], details);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(menu.Items[^1], details);
+            }
+
+            string Lines(IEnumerable<SplitLine> lines, string between, bool isFull) => string.Join(between, lines.Select(l =>
+                $"{Money.Format(Math.Abs(l.Amount), row.Row.Tx.Currency)} "
+                + (Data.Tree.Leaf(l.CategoryId) is not { } leaf ? Categorizer.UncategorizedCategory : isFull ? Data.Tree.Path(leaf.Id) : leaf.Name)
+                + (l.Tag is null || !Data.SharesCosts ? "" : $", {(l.Tag == Tags.Shared && Data.Sharing.HasKinds ? Data.Sharing.Find(l.Kind)?.Name : null) ?? l.Tag}")));
+        }
 
         // What the bank says stays as it is. What the user typed in is theirs to change.
         void AddOrigin()
@@ -1312,6 +1319,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "next":
                 BulkBar.PressNext();
+                break;
+            case "halves":
+                // "halves": the last two rows in halves, each with other tags, for what a third is offered.
+                foreach (var (half, tag) in _shown.TakeLast(2).Zip([Tags.Shared, Tags.Private]).ToList())
+                    Data.Choose([half.Row], new PastChoice(null, null, [new SplitLine(CategoryTree.SeedId("Spending", "Transport", "Fuel"), Tags.Private, half.Row.Tx.Amount / 2), new SplitLine(CategoryTree.SeedId("Spending", "Eating out", "Takeaway"), tag, half.Row.Tx.Amount / 2)], 0));
                 break;
             case "private":
                 // "private QUIBBLE": that merchant's first row alone.

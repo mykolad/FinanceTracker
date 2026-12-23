@@ -161,7 +161,7 @@ public sealed class LedgerRow
     /// <summary>Whether any of it can be in an event. Money between the user's own accounts isn't spent on anything.</summary>
     public bool CanBeInEvent => Parts.Any(p => p.SectionId != CategoryTree.Transfers);
 
-    /// <summary>Up to three things the user did with this merchant before, the likeliest first, to choose from in one tap.</summary>
+    /// <summary>Up to three things the user did with this merchant before, the likeliest first, to choose from.</summary>
     public IReadOnlyList<PastChoice> PastChoices { get; init; } = [];
 
     /// <summary>Filed by the user's past choices. Not stored, so accepting such a row has to write down what it says.</summary>
