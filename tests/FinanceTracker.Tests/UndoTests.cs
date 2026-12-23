@@ -706,10 +706,11 @@ public class UndoTests
         string Some() => $"r{random.Next(12)}";
         string Leaf() => w.Tree.LeavesUnder(CategoryTree.Spending).ElementAt(random.Next(w.Tree.LeavesUnder(CategoryTree.Spending).Count())).Id;
         string Category() => w.Tree.Children(CategoryTree.Spending).ElementAt(random.Next(w.Tree.Children(CategoryTree.Spending).Count())).Id;
-        switch (random.Next(33))
+        switch (random.Next(34))
         {
             case 0: w.SetCategory([Some(), Some()], Leaf()); break;
             case 32: var one = Some(); w.Remember(one, w.SetCategory([one], Leaf(), onlyThese: true)); break;
+            case 33: var only = Some(); w.KeepToRow(only, w.Remember(only, w.SetTag([only], random.Next(2) == 0 ? Tags.Shared : Tags.Private, onlyThese: true)).Undo); break;
             case 1: w.SetTag([Some(), Some(), Some()], random.Next(2) == 0 ? Tags.Shared : Tags.Private); break;
             case 2: w.FileAlike(w.Rows.Where(r => r.Tx.Description == "QUIBBLE" && !r.IsSplit).ToList(), Leaf(), Tags.Shared, forLater: true); break;
             case 3: w.MergeInto(Leaf(), Leaf() is var to && to == Leaf() ? Restaurant : to); break;

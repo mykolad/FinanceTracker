@@ -66,7 +66,7 @@ public sealed partial class Workspace : IDisposable
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
     // store's stamps, so undoing an edit also puts back when the earlier one was made.
-    private const string DecidedAt = "decidedAt", OnlyThis = "onlyThis", ChangedAt = "changedAt";
+    private const string DecidedAt = "decidedAt", OnlyThis = "onlyThis", KeptToRow = "keptToRow", ChangedAt = "changedAt";
 
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
@@ -1046,6 +1046,7 @@ public sealed partial class Workspace : IDisposable
             RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
             OnlyThis = Value<string>(OnlyThis) ?? "",
+            KeptToRow = Value<string>(KeptToRow) ?? "",
         };
     }
 

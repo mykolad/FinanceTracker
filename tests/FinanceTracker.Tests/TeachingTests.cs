@@ -125,6 +125,37 @@ public class TeachingTests
     }
 
     [Fact]
+    public void One_payment_can_be_private_while_the_merchant_stays_shared()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -9m, "ZORBLE"));
+        w.Remember("r0", w.SetCategory(["r0"], Fuel, onlyThese: true));
+        var usual = (w.Rules.Single(r => r.Learned).Id, w.Row(0).Tag);
+        var (remembered, _) = w.Remember("r0", w.SetTag(["r0"], Tags.Private, onlyThese: true));
+        var only = w.KeepToRow("r0", remembered);
+        Assert.Equal((Fuel, Tags.Private), (w.Row(0).CategoryId, w.Row(0).Tag));
+        Assert.Equal(usual.Id, w.Rules.Single(r => r.Learned).Id);
+        ImportLater(w, On(2, 1, -5m, "QUIBBLE"), On(3, 1, -5m, "QUIBBLE"));
+        Assert.All(w.Rows.Where(r => r.Id.StartsWith("later")), r => Assert.Equal((Fuel, Tags.Shared, false), (r.CategoryId, r.Tag, r.NeedsReview)));
+
+        // One undo takes back all of it, and the merchant is as it was.
+        w.Undo(only);
+        Assert.Equal((Fuel, usual.Tag, usual.Id), (w.Row(0).CategoryId, w.Row(0).Tag, w.Rules.Single(r => r.Learned).Id));
+        // The first time, there is nothing to go back to.
+        w.KeepToRow("r1", w.Remember("r1", w.SetCategory(["r1"], Takeaway, onlyThese: true)).Undo);
+        Assert.Equal((Takeaway, 1), (w.Row(1).CategoryId, w.Rules.Count(r => r.Learned)));
+    }
+
+    [Fact]
+    public void Another_category_for_only_this_row_isnt_followed_by_the_same_amount_later()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.Remember("r0", w.SetCategory(["r0"], Fuel, onlyThese: true));
+        w.KeepToRow("r0", w.Remember("r0", w.SetCategory(["r0"], Takeaway, onlyThese: true)).Undo);
+        ImportLater(w, On(2, 1, -5m, "QUIBBLE"));
+        Assert.Equal((Takeaway, Fuel, false), (w.Row(0).CategoryId, w.Rows.Single(r => r.Id == "later0").CategoryId, w.Rows.Single(r => r.Id == "later0").NeedsReview));
+    }
+
+    [Fact]
     public void What_is_remembered_by_itself_never_goes_against_a_rule_or_out_of_spending()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -9m, "ZORBLE"), On(1, 3, -9m, "VOLTA"));

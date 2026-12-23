@@ -500,7 +500,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         {
             // A rule made from this payment before has to follow it here too.
             var (undo, ruleId) = Data.Remember(row.Id, Data.After(added, () => Data.SetCategory([row.Id], categoryId, onlyThese: true)));
-            Tell(row, $"Added {Data.Tree.Path(categoryId)} and filed this payment there.{(ruleId is null ? "" : $" Later {NameOf(row.Row)} payments will be too.")}", undo, ruleId);
+            TellRemembered(row, $"Added {Data.Tree.Path(categoryId)} and filed this payment there.", undo, ruleId);
             return;
         }
         // Also when it's the category already shown: choosing it makes it the user's own.
@@ -749,7 +749,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Refresh();
     }
 
-    private void TellAbove(string text, UndoStep undo, (string, Action)? next = null, (string, Action)? also = null) => (RowsInView().Count == 0 ? EmptyBar : BulkBar).Say(text, undo, next, also: also);
+    private void TellAbove(string text, UndoStep undo, (string, Action)? next = null, (string, Action)? also = null, (string, Action)? more = null) =>
+        (RowsInView().Count == 0 ? EmptyBar : BulkBar).Say(text, undo, next, also: also, more: more);
 
     /// <summary>What was done to a row: under it, or above the list when the row isn't in it.</summary>
     private void Tell(ReviewRow row, string text, UndoStep undo, string? ruleId = null, IReadOnlyList<RelatedMerchant>? related = null)
@@ -762,12 +763,30 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TellLater(row, text, undo, ruleId, related ?? []);
     }
 
+    /// <summary>What was done to a row, and that later ones of the merchant go the same way unless the user says it is only about this one.</summary>
+    private void TellRemembered(ReviewRow row, string done, UndoStep undo, string? ruleId, IReadOnlyList<RelatedMerchant>? related = null)
+    {
+        if (ruleId is null)
+        {
+            TellLater(row, done, undo, null, related ?? []);
+            return;
+        }
+        var name = NameOf(row.Row);
+        TellLater(row, $"{done} Later {name} payments will be too.", undo, ruleId, related ?? [], ("Only this row", () =>
+        {
+            // The message can be a moment older than what is said on another page or by a sync.
+            if (Data.Changes.Contains(undo))
+                TellAbove(row.Named($"{done} Only this row, so it says nothing about later {name} payments."), Data.KeepToRow(row.Id, undo));
+        }));
+    }
+
     /// <summary>For what happened without a question: one bar above the list, rather than one under every row that was filed.</summary>
-    private void TellLater(ReviewRow row, string text, UndoStep undo, string? ruleId, IReadOnlyList<RelatedMerchant> related)
+    private void TellLater(ReviewRow row, string text, UndoStep undo, string? ruleId, IReadOnlyList<RelatedMerchant> related, (string, Action)? onlyThis = null)
     {
         (string, Action)? rule = ruleId is null ? null : ("Open in Rules", () => App.MainWindow.Go("rules", new RulesRequest(RuleId: ruleId)));
         (string, Action)? others = related.Count == 0 ? null : (ReviewRow.LabelFor(related), () => _ = RelatedAsync(row, related));
-        TellAbove(row.Named(text), undo, rule ?? others, rule is null ? null : others);
+        var buttons = new[] { onlyThis, rule, others }.Where(b => b is not null).ToList();
+        TellAbove(row.Named(text), undo, buttons.ElementAtOrDefault(0), buttons.ElementAtOrDefault(1), buttons.ElementAtOrDefault(2));
     }
 
     // -------------------------------------------------------------------- events
@@ -875,7 +894,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         {
             var now = Data.Rows.FirstOrDefault(r => r.Id == row.Id) ?? row.Row;
             var (all, made) = Data.Remember(row.Id, change, isTagOnly);
-            TellAbove($"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.{(made is null ? "" : $" Later {NameOf(now)} payments will be too.")}", all);
+            TellRemembered(row, $"'{row.Description}' is filed as {(now.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}.", all, made);
             return;
         }
         // Nothing to remember until the row has a category. The tag goes along then.
@@ -892,7 +911,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (similar.Count == 0)
         {
             var (undo, ruleId) = Data.Remember(filed.Id, change, isTagOnly);
-            TellLater(row, ruleId is null ? done : $"{done} Later {NameOf(filed)} payments will be too.", undo, ruleId, ruleId is null || isTagOnly ? [] : Teaching.Related(Data.Rows, filed));
+            TellRemembered(row, done, undo, ruleId, ruleId is null || isTagOnly ? [] : Teaching.Related(Data.Rows, filed));
             return;
         }
         var name = NameOf(filed);
@@ -1278,6 +1297,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "pickfirst":
                 SetCategory(_shown.First(r => r.Description.StartsWith(step[10..], StringComparison.Ordinal)), CategoryTree.SeedId("Spending", "Transport", "Fuel"));
+                break;
+            case "next":
+                BulkBar.PressNext();
+                break;
+            case "private":
+                // "private QUIBBLE": that merchant's first row alone.
+                SetTag(_shown.First(r => r.Description.StartsWith(step[8..], StringComparison.Ordinal)), Tags.Private);
                 break;
             case "alike":
                 OnFileAlike(new FrameworkElementTag(_shown.First(r => r.InfoText != "")).Element, new RoutedEventArgs());

@@ -38,7 +38,7 @@
       "Travel": [ "Flights & ferries", "Hotels", "Car rental", "Activities", "Other travel" ],
       "Leisure": [ "Events & tickets", "Concerts & cinema", "Books & games" ],
       "Hobbies": [ "Other hobbies" ],
-      "Gifts": [ "Gifts" ],
+      "Gifts": [ "Gifts", "Charity" ],
       "Financial": [ "Loan principal", "Loan interest", "Bank fees", "Insurance" ],
       "Taxes": [ "Income tax", "Property tax", "Road tax", "Other taxes" ],
       "Private debt": [ "Private debt" ],

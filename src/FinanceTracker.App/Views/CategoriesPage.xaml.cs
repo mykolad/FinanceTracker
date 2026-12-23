@@ -169,6 +169,15 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         ShowDetails();
     }
 
+    // A click anywhere on the row or Enter does what its small arrow does. The arrow itself doesn't come here.
+    private void OnInvoked(TreeView sender, TreeViewItemInvokedEventArgs args) => Toggle(args.InvokedItem as CategoryItem);
+
+    private void Toggle(CategoryItem? item)
+    {
+        if (item is { Children.Count: > 0 } && Tree.ContainerFromItem(item) is TreeViewItem row)
+            row.IsExpanded = !row.IsExpanded;
+    }
+
     private void ShowDetails()
     {
         var node = Selected;
@@ -409,6 +418,11 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             _collapsed.Remove(_selectedId);
             Refresh(remembersExpanded: false);
             PickUsual(step[6..]);
+            return;
+        }
+        if (step.StartsWith("toggle ", StringComparison.Ordinal))
+        {
+            Toggle(Find((IEnumerable<CategoryItem>)Tree.ItemsSource, CategoryTree.SeedId("Spending", step[7..])));
             return;
         }
         if (step == "apply")

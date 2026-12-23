@@ -71,7 +71,7 @@
                     </Grid>
                 </Border>
                 <TreeView x:Name="Tree" Grid.Row="1" Padding="4,4,4,12" ItemTemplate="{StaticResource NodeTemplate}" SelectionMode="Single" CanDragItems="True" CanReorderItems="True" AllowDrop="True"
-                          SelectionChanged="OnSelectionChanged" DragItemsCompleted="OnMoved" AutomationProperties.Name="Sections, categories and subcategories" />
+                          SelectionChanged="OnSelectionChanged" ItemInvoked="OnInvoked" DragItemsCompleted="OnMoved" AutomationProperties.Name="Sections, categories and subcategories" />
             </Grid>
         </Border>
 

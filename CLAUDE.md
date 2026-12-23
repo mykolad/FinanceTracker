@@ -125,7 +125,8 @@ the choices outranks them. Accepting a guess writes it down
 is only offered for the merchant's other rows, never filed after, not even as a guess. Closing the question, leaving the page and
 ticked rows in a group all count as "only these". The question comes only while others of the merchant wait for review. Otherwise
 `Workspace.Remember` makes the rule by itself, but not where it would change another row, go against a rule or cover transfers and
-investments. A rule made from that one row follows when the user changes their mind.
+investments. A rule made from that one row follows when the user changes their mind,
+unless they say "Only this row" (`Workspace.KeepToRow`), which puts back what was remembered before.
 
 **Finished rows stay in "Needs review" until the user presses Accept** (`Workspace.InReview`, kept on this PC), so they can still
 change them. A group's buttons are about the rows that are left there, and do nothing before Apply.
