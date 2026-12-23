@@ -312,6 +312,9 @@ and no text may suggest importing the partner's. A joint account's payments stay
 in Summary, but nobody owes anything for them. Other currencies and payments without a tag are left
 out, and the page says so.
 
+**The top line of a split gets what the other lines leave** (`RowDialogs.SplitAsync`), so nobody works out the rest and the lines always add up. It
+can't be typed in, and there is no split while nothing is left for it.
+
 **Notes and files say nothing about how a row counts** (`WorkspaceFiles`). A note is a field of its own beside the choices about a row, and a file a
 record that names its row, so two PCs can each add one. What is in a file is in the database (`StateStore.Content`), so it is encrypted, synced and undone
 like the rest, but it is never kept in memory: read it with `ReadFile`. It is written before the record, and not as a part of the change that Undo keeps.
