@@ -193,7 +193,7 @@ internal static class AppLock
     // Words of the code only, as they go into run.log.
     private static string? WhatIsGoingOn() =>
         Ui.IsDialogOpen ? "a dialog"
-        : _held > 0 ? "an export or encryption"
+        : _held > 0 ? "work of its own"
         : Pickers.IsOpen ? "a file dialog"
         : AppServices.Sorting.IsRunning || AppServices.Model.IsBusy || AppServices.Model.IsDownloading ? "the model"
         : AppServices.Sync.IsRunning || AppServices.Sync.IsReadOnly ? "sync"
