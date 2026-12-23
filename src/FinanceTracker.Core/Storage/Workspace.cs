@@ -107,11 +107,24 @@ public sealed partial class Workspace : IDisposable
         _store = store;
         Sync = new SyncFolder(store);
         _store.Seed(StarterData.Values());
-        _store.Seed(StarterData.NewNames(), StateStore.RenamedStamp);
         DateOlderData();
         foreach (var kind in _store.Kinds)
             foreach (var id in _store.Ids(kind))
                 Reload(kind, id);
+        RenameDefaults();
+    }
+
+    // Not where the user has a category of that name beside it: the two would look the same, also in a file of rules.
+    private void RenameDefaults()
+    {
+        foreach (var (entry, value) in StarterData.NewNames())
+        {
+            var name = JsonSerializer.Deserialize<string>(value!, Json);
+            if (_nodes.GetValueOrDefault(entry.Id) is { } node && _nodes.Values.Any(n => n.Id != node.Id && n.ParentId == node.ParentId && n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _store.Seed([(entry, value)], StateStore.RenamedStamp);
+            Reload(entry.Kind, entry.Id);
+        }
     }
 
     public CategoryTree Tree => _tree ??= new CategoryTree(_nodes.Values);

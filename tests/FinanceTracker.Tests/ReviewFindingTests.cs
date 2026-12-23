@@ -71,6 +71,18 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void A_default_keeps_its_old_name_beside_a_category_that_has_the_new_one()
+    {
+        const string id = "spending/eating out/canteen";
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", id, "name"), "\"Canteen\"")]);
+        store.Write([(new Entry("node", "mine", "name"), "\"Everyday meal\""), (new Entry("node", "mine", "parent"), $"\"{TestWorkspace.EatingOut}\"")]);
+        using var w = new Workspace(store);
+
+        Assert.Equal(["Canteen", "Everyday meal", "Restaurant", "Takeaway"], w.Tree.Children(TestWorkspace.EatingOut).Select(c => c.Name));
+    }
+
+    [Fact]
     public void Every_default_category_has_an_icon()
     {
         using var w = TestWorkspace.With();

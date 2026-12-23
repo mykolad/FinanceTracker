@@ -120,6 +120,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (SearchBox.Text != view.Search)
             SearchBox.Text = view.Search;
         Refresh();
+        // Rows that were in the list already can still have a tick of what was shown before.
+        Tick(_shown, false);
         var ticked = view.Ticked.ToHashSet();
         Tick(_shown.Where(r => ticked.Contains(r.Id)), true);
     }
@@ -222,6 +224,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // ------------------------------------------------------------------- paying back
 
     private List<LedgerRow> _askedPayBack = [];
+    private string _saysPayBack = "";
 
     // All of them at once, the oldest first, each with an answer of its own.
     private void AskPayBack(List<LedgerRow> rows)
@@ -230,10 +233,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var asked = rows.Where(r => (only is null || only.Contains(r.Id)) && OwesText.IsAsked(r)).OrderBy(r => r.Tx.Date).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
         PayBackBar.IsOpen = asked.Count > 0;
         PayBackBar.Visibility = Ui.Show(asked.Count > 0);
-        var isSame = asked.Select(r => r.Id).SequenceEqual(_askedPayBack.Select(r => r.Id));
-        _askedPayBack = asked;
         if (asked.Count == 0)
+        {
+            (_askedPayBack, _saysPayBack) = ([], "");
             return;
+        }
         // Before the first answer, and when a bank writes the name differently, it is as this statement has it.
         var isKnown = asked.All(r => Data.Sharing.IsWithPayee(r.Tx));
         string NameOf(LedgerRow row) => Data.Sharing.IsWithPayee(row.Tx) ? Data.Sharing.Payee : OwesText.NameOn(row);
@@ -253,7 +257,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         PayBackAlways.Content = $"Always for {NameOf(first)}";
         PayBackAlways.Visibility = Ui.Show(names.Count == 1 && (isKnown || Data.Sharing.Payee == ""));
-        // Made anew only for other payments, or the keyboard would lose its place with every change.
+        // Made anew only when something it says is different, or the keyboard would lose its place with every change.
+        var says = string.Join('\n', asked.Select(r => $"{r.Id}|{r.Tx.Date:O}|{r.Tx.Amount}|{r.Tx.Currency}|{NameOf(r)}|{OwesText.NameOn(r)}").Append($"{partner}|{AppServices.Month.Year}"));
+        var isSame = says == _saysPayBack;
+        (_askedPayBack, _saysPayBack) = (asked, says);
         if (isSame)
             return;
         PayBackAlways.IsChecked = false;
