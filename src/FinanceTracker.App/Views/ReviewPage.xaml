@@ -329,7 +329,7 @@
                     <HyperlinkButton x:Name="LeftOutLink" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnLeftOut" ToolTipService.ToolTip="Payments you left out, of every month. You can bring them back." />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                    <Button x:Name="AcceptButton" Content="Accept" ToolTipService.ToolTip="Takes the finished rows out of this list, once nothing here waits any more. Until then you can still change them." Click="OnAccept" />
+                    <Button x:Name="AcceptButton" ToolTipService.ToolTip="Confirms what is suggested in this list, as it is shown, and takes the finished rows out of it. Rows that need an answer from you stay. You can undo it." Click="OnAccept" />
                     <Button x:Name="ApproveButton" ToolTipService.ToolTip="Accept the suggestions the app is sure of. You can undo it." Click="OnApprove" />
                     <Button Content="See summary" Style="{StaticResource AccentButtonStyle}" Click="OnSeeSummary" />
                 </StackPanel>

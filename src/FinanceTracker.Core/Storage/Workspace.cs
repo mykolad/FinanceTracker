@@ -43,6 +43,9 @@ public sealed class UndoStep
     /// <summary>A step that came just before and is taken back with this one, such as adding the category a row was then filed under.</summary>
     internal UndoStep? Earlier { get; set; }
 
+    /// <summary>The rows that left the review with it, and are in it again when it is taken back.</summary>
+    internal IReadOnlyList<string> Accepted { get; set; } = [];
+
     public bool IsEmpty => Previous.Count == 0;
 }
 
@@ -646,8 +649,19 @@ public sealed partial class Workspace : IDisposable
             SetInReview(all);
     }
 
-    /// <summary>The user is done with these rows. One that still waits, or does again after an undo, is shown all the same.</summary>
-    public void AcceptReview(IEnumerable<string> rowIds) => SetInReview(InReview.Except(rowIds).ToHashSet());
+    /// <summary>
+    /// The user is done with these rows, and what is guessed about them is right (<see cref="Ledger.LedgerRow.IsGuessToAccept"/>). One that still
+    /// waits is shown all the same. Undo puts the rows back in the list, but is empty when there was no guess among them.
+    /// </summary>
+    public UndoStep AcceptReview(IEnumerable<string> rowIds)
+    {
+        var ids = rowIds.ToHashSet();
+        var guesses = Rows.Where(r => ids.Contains(r.Id) && r.IsGuessToAccept).Select(r => r.Id).ToList();
+        var step = guesses.Count == 0 ? new UndoStep() : MarkReviewed(guesses);
+        step.Accepted = InReview.Intersect(ids).ToList();
+        SetInReview(InReview.Except(ids).ToHashSet());
+        return step;
+    }
 
     private void SetInReview(HashSet<string> rowIds)
     {
@@ -810,6 +824,8 @@ public sealed partial class Workspace : IDisposable
                     other.Amended[change.Entry] = change.Stamp;
             }
         }
+        if (step.Accepted.Count > 0)
+            KeepInReview(step.Accepted);
         Refresh(written);
         if (step.Earlier is { } first && UndoUnlessUsed(first) != result)
             result = UndoResult.Part;

@@ -243,6 +243,13 @@ public sealed class LedgerRow
             ? Parts.Any(p => p.CategoryId is null)
             : !IsUserCategory && (CategoryId is null || IsSideMissing)));
 
+    /// <summary>
+    /// Waits only because its category is a guess, so accepting the list as it is shown settles it. Not where the guess would take money out
+    /// of spending or income, or the row may be a transfer: those need a word about the row itself.
+    /// </summary>
+    public bool IsGuessToAccept => NeedsReview && Source == RowSource.Suggested && LikelyTransfer is null && !IsDoubtfulRepayment
+        && Parts.Count > 0 && Parts.All(p => p.SectionId is CategoryTree.Income or CategoryTree.Spending);
+
     private bool IsGuess => Source == RowSource.Suggested && Confidence != Confidence.High;
 
     public YearMonth Month => YearMonth.Of(Tx.Date);
