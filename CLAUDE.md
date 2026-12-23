@@ -132,6 +132,10 @@ unless they say "Only this row" (`Workspace.KeepToRow`), which puts back what wa
 change them. Accept also confirms what is only suggested, as it is shown (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Rows
 without a category, and what may be a transfer or an investment, wait for an answer of their own. A group's buttons are about the rows that are left there, and do nothing before Apply.
 
+**Review opens as it was left** while the app runs (`MainWindow._review`), and what another page opens it with (`ReviewRequest`) doesn't change that. Only
+"Open Review" after an import starts afresh. The month is the app's, so one picked on Summary holds here too. When the app starts, "Needs review" is on only for something to
+review. A row that the app asks something about counts as one (`OwesText.IsOpen`), and the page says when what is left is under Transfers.
+
 **Taking a merchant out of a rule isn't a new decision** (`Workspace.TrimRules`): the
 rule keeps the time it was saved, or it would outrank every choice made since about
 the merchants that are left.
@@ -382,18 +386,23 @@ spending when another one got money back, so the two ends of a link can differ i
 
 **Review's columns share the room there is** (`ReviewLayout.Fit`): account and category grow with the window until the user
 drags their edge (`ColumnEdge`), which is kept on that PC only. The rows aren't a table, so a new column has to be added to the
-header, to every row and to what `Fit` takes off.
+header, to every row, to `ReviewRow.TextOf` and to what `Fit` takes off. Account stands behind category and tag, in Search and History too, as it says the
+same in most rows and the eye goes between description and category. It is also the first to give way when there isn't room for all.
 
 **Categories are shown by name**, with those called "Other …" last, everywhere in the app (`CategoryTree.Children`). Nobody arranges them by hand:
 dragging only moves one to another group. Only the four sections have an order of their own. What the model is asked lists them as they were added
 (`ChildrenAsStored`), as it was measured that way.
+
+**What can be clicked and doesn't look like a button, such as a line of a list, has `LineButtonStyle`** or a style made from it: under the mouse the usual button only gets a little
+lighter, which nobody sees on a light page.
 
 **A category's icon is what the user chose, else its own default, else its category's, else a neutral one** (`CategoryIcons`). Only the
 choice is stored. The library has only characters that both Segoe Fluent Icons (Windows 11) and Segoe MDL2 Assets (Windows 10) have, so
 check both before adding one. An emoji needs a font of its own: set the icon with `Ui.IconFont` or `SetIcon`, or it shows as an empty box.
 
 **Rows refer to categories by id**, so renaming or moving one touches no row or
-rule. Category *names* must still be unique across sections: the Excel report and
+rule. A default's id is made from its first name: to rename one, change the templates and add it to `CategoryTree.Renamed`, or everybody gets
+a second category. A name the user chose stays. Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.
 
 **Other currencies are converted for the totals only** (`Workspace.CountedRows`, `RowsAs`). `Rows` and `Tx` stay what the bank

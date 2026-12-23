@@ -3,6 +3,7 @@ using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
+using FinanceTracker.Matching;
 using FinanceTracker.Rules;
 using FinanceTracker.Storage;
 using FinanceTracker.Suggestions;
@@ -39,6 +40,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     /// <summary>What Review is opened with after an import of several months.</summary>
     internal const string EveryMonthByMerchant = "every month by merchant";
 
+    /// <summary>The same for one month. Not as Review was left, which could hide what came in.</summary>
+    internal const string WhatCameIn = "what came in";
+
     private const int MostInGroup = 5, ShownOfGroup = 3;
 
     // With "Group by merchant": all rows of each merchant in view, and the merchants shown in full.
@@ -71,6 +75,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         if (e.Parameter is EveryMonthByMerchant)
             AllMonths.IsChecked = ByMerchant.IsChecked = true;
+        OnlyReview.IsChecked = HasSomethingToReview;
         if (e.Parameter is ReviewRequest request)
         {
             _request = request;
@@ -78,6 +83,21 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var rows = request.RowIds.ToHashSet();
             TransfersView.IsChecked = Data.Rows.Where(r => rows.Contains(r.Id)).All(r => r.IsTransfer);
         }
+        Refresh();
+    }
+
+    /// <summary>Whether it shows only the rows that something else opened it with, and not what the user chose here.</summary>
+    internal bool IsForRequest => _request is not null;
+
+    // Also what is done and waits for Accept.
+    private bool HasSomethingToReview => RowsInView().Any(r => r.IsTransfer == (TransfersView.IsChecked == true) && (OwesText.IsOpen(r) || Data.InReview.Contains(r.Id)));
+
+    /// <summary>When the app starts, the filter is on only for something to review.</summary>
+    internal void ShowAllWhenDone()
+    {
+        if (_request is not null || OnlyReview.IsChecked != true || HasSomethingToReview)
+            return;
+        OnlyReview.IsChecked = false;
         Refresh();
     }
 
@@ -110,8 +130,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnAccountEdgeMoved(object? sender, double by) => Layout.DragAccount(by);
     private void OnCategoryEdgeMoved(object? sender, double by) => Layout.DragCategory(by);
     private void OnEdgeEnded(object? sender, EventArgs e) => Layout.SaveWidths();
-    private void OnAccountEdgeReset(object? sender, EventArgs e) => Layout.ResetWidths(withCategory: false);
-    private void OnCategoryEdgeReset(object? sender, EventArgs e) => Layout.ResetWidths(withCategory: true);
+    private void OnAccountEdgeReset(object? sender, EventArgs e) => Layout.ResetWidths(withAccount: true);
+    private void OnCategoryEdgeReset(object? sender, EventArgs e) => Layout.ResetWidths(withAccount: false);
 
     public YearMonth ShownMonth { get; private set; }
 
@@ -148,17 +168,18 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         EmptyBar.Close();
 
-        var needReview = rows.Count(r => r.NeedsReview);
-        Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}";
+        var (openHere, openInTransfers) = (rows.Count(r => !r.IsTransfer && OwesText.IsOpen(r)), rows.Count(r => r.IsTransfer && OwesText.IsOpen(r)));
+        var needReview = openHere + openInTransfers;
+        Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? ", under Transfers" : $", {openInTransfers:N0} of them under Transfers")}";
 
         var isTransfers = TransfersView.IsChecked == true;
         var view = rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && _request is { WithTransfers: true } && only!.Contains(r.Id))).ToList();
-        OnlyReview.Content = $"Needs review ({view.Count(r => r.NeedsReview):N0})";
+        OnlyReview.Content = $"Needs review ({view.Count(OwesText.IsOpen):N0})";
         var words = RowSearch.Words(SearchBox.Text);
-        Data.KeepInReview(rows.Where(r => r.NeedsReview).Select(r => r.Id));
+        Data.KeepInReview(rows.Where(OwesText.IsOpen).Select(r => r.Id));
         var wanted = view
             .Where(r => only is null || only.Contains(r.Id))
-            .Where(r => OnlyReview.IsChecked != true || r.NeedsReview || Data.InReview.Contains(r.Id))
+            .Where(r => OnlyReview.IsChecked != true || OwesText.IsOpen(r) || Data.InReview.Contains(r.Id))
             .Where(r => words.Length == 0 || RowSearch.HasWords(Data, r, words))
             .ToList();
         if (isTransfers)
@@ -175,12 +196,18 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
         NothingText.Text = words.Length > 0 ? "No row matches your search." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
+        // The other view can still have some, and then it isn't all done.
+        var elsewhere = words.Length > 0 || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
+        NothingMark.Visibility = Ui.Show(elsewhere == 0);
+        NothingTitle.Text = elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? "Transfers" : "Transactions")}";
+        NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : elsewhere == 1 ? "1 transfer" : $"{elsewhere:N0} transfers")} that need{(elsewhere == 1 ? "s" : "")} your review";
+        NothingOther.Visibility = Ui.Show(elsewhere > 0);
         FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? view.Count == 1 ? "1 transfer row" : $"{view.Count:N0} transfer rows" : Count(view.Count))}";
         // Accepting is for all that the search and what was opened leave in view, transfers too.
         var inScope = InScope(rows);
         var isReviewing = OnlyReview.IsChecked == true;
         var (done, guesses) = isReviewing ? (Finished(inScope).Count, Guesses(inScope).Count) : (0, 0);
-        var left = inScope.Count(r => r.NeedsReview) - Guesses(inScope).Count(r => r.NeedsReview);
+        var left = inScope.Count(OwesText.IsOpen) - Guesses(inScope).Count(r => r.NeedsReview);
         if (done + guesses > 0)
             FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {left:N0} for you to decide";
         AcceptButton.Content = $"Accept {done + guesses:N0}";
@@ -194,53 +221,112 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     // ------------------------------------------------------------------- paying back
 
-    private LedgerRow? _askedPayBack;
+    private List<LedgerRow> _askedPayBack = [];
 
-    // One at a time, the oldest first, as the answer can settle the others.
+    // All of them at once, the oldest first, each with an answer of its own.
     private void AskPayBack(List<LedgerRow> rows)
     {
-        var asked = _request is null ? rows.LastOrDefault(OwesText.IsAsked) : null;
-        PayBackBar.IsOpen = asked is not null;
-        PayBackBar.Visibility = Ui.Show(asked is not null);
-        if (asked?.Id != _askedPayBack?.Id)
-            PayBackAlways.IsChecked = false;
+        var only = _request?.RowIds.ToHashSet();
+        var asked = rows.Where(r => (only is null || only.Contains(r.Id)) && OwesText.IsAsked(r)).OrderBy(r => r.Tx.Date).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
+        PayBackBar.IsOpen = asked.Count > 0;
+        PayBackBar.Visibility = Ui.Show(asked.Count > 0);
+        var isSame = asked.Select(r => r.Id).SequenceEqual(_askedPayBack.Select(r => r.Id));
         _askedPayBack = asked;
-        if (asked is null)
+        if (asked.Count == 0)
             return;
         // Before the first answer, and when a bank writes the name differently, it is as this statement has it.
-        var isKnown = Data.Sharing.IsWithPayee(asked.Tx);
-        var (partner, name, sum) = (SharingText.Partner, isKnown ? Data.Sharing.Payee : asked.Tx.Counterparty != "" ? asked.Tx.Counterparty : asked.Tx.Description, Money.Format(Math.Abs(asked.Tx.Amount), asked.Tx.Currency));
-        var isIn = asked.Tx.Amount > 0;
-        PayBackBar.Title = isIn ? $"{name} sent you {sum} on {Ui.ShortDate(asked.Tx.Date)}." : $"You sent {name} {sum} on {Ui.ShortDate(asked.Tx.Date)}.";
-        PayBackBar.Message = isIn ? $"Count it as {partner} paying you back? Then it isn't income, and {partner} owes you {sum} less." : $"Count it as you paying {partner}? Then it isn't spending, and {partner} owes you {sum} more.";
-        PayBackYes.Content = isIn ? "Count as paying back" : $"Count as paying {partner}";
-        PayBackAlways.Content = $"Always for {name}";
-        PayBackAlways.Visibility = Ui.Show(isKnown || Data.Sharing.Payee == "");
+        var isKnown = asked.All(r => Data.Sharing.IsWithPayee(r.Tx));
+        string NameOf(LedgerRow row) => Data.Sharing.IsWithPayee(row.Tx) ? Data.Sharing.Payee : OwesText.NameOn(row);
+        var (partner, first) = (SharingText.Partner, asked[0]);
+        var names = asked.GroupBy(r => OwnName.Key(NameOf(r))).ToList();
+        if (asked.Count == 1)
+        {
+            var (name, sum) = (NameOf(first), Money.Format(Math.Abs(first.Tx.Amount), first.Tx.Currency));
+            var isIn = first.Tx.Amount > 0;
+            PayBackBar.Title = isIn ? $"{name} sent you {sum} on {Ui.ShortDate(first.Tx.Date)}." : $"You sent {name} {sum} on {Ui.ShortDate(first.Tx.Date)}.";
+            PayBackBar.Message = isIn ? $"Count it as {partner} paying you back? Then it isn't income, and {partner} owes you {sum} less." : $"Count it as you paying {partner}? Then it isn't spending, and {partner} owes you {sum} more.";
+        }
+        else
+        {
+            PayBackBar.Title = $"{asked.Count:N0} payments between you and {partner} wait for your answer.";
+            PayBackBar.Message = "Are they paying back? Then they are neither income nor spending, and count in who owes whom.";
+        }
+        PayBackAlways.Content = $"Always for {NameOf(first)}";
+        PayBackAlways.Visibility = Ui.Show(names.Count == 1 && (isKnown || Data.Sharing.Payee == ""));
+        // Made anew only for other payments, or the keyboard would lose its place with every change.
+        if (isSame)
+            return;
+        PayBackAlways.IsChecked = false;
+        PayBackRows.Children.Clear();
+        PayBackAll.Children.Clear();
+        if (asked.Count == 1)
+        {
+            PayBackAll.Children.Add(Answers([first], first.Tx.Amount > 0 ? "Count as paying back" : $"Count as paying {partner}", "It's something else", isMain: true));
+            return;
+        }
+        foreach (var row in asked)
+        {
+            var line = new Grid { ColumnSpacing = 12 };
+            foreach (var width in new[] { new GridLength(64), new GridLength(100), GridLength.Auto, new GridLength(1, GridUnitType.Star) })
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+            var amount = Ui.Text(Money.Signed(row.Tx.Amount, row.Tx.Currency));
+            amount.HorizontalAlignment = HorizontalAlignment.Right;
+            var name = Ui.Text(NameOf(row), "MutedTextStyle");
+            (name.TextWrapping, name.TextTrimming) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis);
+            var cells = new FrameworkElement[] { Ui.Text(Ui.ShortDate(row.Tx.Date) + (row.Tx.Date.Year == AppServices.Month.Year ? "" : $" {row.Tx.Date.Year}"), "MutedTextStyle"), amount, Answers([row], "Paying back", "Something else", isMain: false), name };
+            for (var i = 0; i < cells.Length; i++)
+            {
+                cells[i].VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(cells[i], i);
+                line.Children.Add(cells[i]);
+            }
+            PayBackRows.Children.Add(line);
+        }
+        foreach (var same in names.Where(n => n.Count() > 1))
+        {
+            var (rowsOf, of) = (same.ToList(), names.Count == 1 ? "" : $" from {NameOf(same.First())}");
+            PayBackAll.Children.Add(Answers(rowsOf, $"Count all {rowsOf.Count:N0}{of} as paying back", names.Count == 1 ? "None of them" : $"None{of}", isMain: true));
+        }
     }
 
-    private void OnPayBack(object sender, RoutedEventArgs e)
+    private StackPanel Answers(List<LedgerRow> rows, string yes, string no, bool isMain)
     {
-        if (_askedPayBack is { } row)
-            TellPaidBack(row, PayBackAlways is { IsChecked: true, Visibility: Visibility.Visible });
+        Button Answer(string text, Action give)
+        {
+            var button = new Button { Content = text };
+            if (!isMain)
+            {
+                (button.FontSize, button.Padding) = (12, new Thickness(8, 3, 8, 3));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{text}: {Money.Signed(rows[0].Tx.Amount, rows[0].Tx.Currency)} on {Ui.ShortDate(rows[0].Tx.Date)}");
+            }
+            button.Click += (_, _) => give();
+            return button;
+        }
+        var accept = Answer(yes, () => TellPaidBack(rows, PayBackAlways is { IsChecked: true, Visibility: Visibility.Visible }));
+        if (isMain)
+            accept.Style = Ui.Style("AccentButtonStyle");
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { accept, Answer(no, () => TellNotPaidBack(rows)) } };
     }
 
-    private void OnNotPayBack(object sender, RoutedEventArgs e)
+    private void TellNotPaidBack(List<LedgerRow> rows)
     {
-        if (_askedPayBack is { } row)
+        if (rows is [var row])
             TellAbove($"{Money.Signed(row.Tx.Amount, row.Tx.Currency)} on {Ui.ShortDate(row.Tx.Date)} isn't paying back.", Data.SetPayingBack([row.Id], false));
+        else
+            TellPayBack(OwesText.NotPayBack(rows));
     }
 
-    private void TellPaidBack(LedgerRow row, bool isSure = false)
+    private void TellPaidBack(List<LedgerRow> rows, bool isSure = false)
     {
-        var done = OwesText.PayBack(row, isSure);
-        var before = OwesText.PaidForBefore(row);
+        var done = OwesText.PayBack(rows, isSure);
+        var before = rows.Max(OwesText.PaidForBefore);
         if (before <= 0 || Data.Sharing.Start is not { } start)
         {
             TellPayBack(done);
             return;
         }
         var day = Ui.ShortDate(start.From);
-        TellAbove($"{done.Text} Was it for costs before {day}? Then set what {SharingText.Partner} owed you that day.", done.Undo, ($"Set what was owed on {day}…", async () =>
+        TellAbove($"{done.Text} Was {(rows.Count == 1 ? "it" : "some of it")} for costs before {day}? Then set what {SharingText.Partner} owed you that day.", done.Undo, ($"Set what was owed on {day}…", async () =>
         {
             if (await OwesDialogs.StartAsync(before) is { } set)
                 TellPayBack(set);
@@ -312,7 +398,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var name = NameOf(first.Row);
             var currencies = group.Select(r => r.Tx.Currency).Distinct().ToList();
             var ticked = shown.Count(r => r.IsTicked);
-            var left = group.Count(r => r.NeedsReview);
+            var left = group.Count(OwesText.IsOpen);
             var chosen = ticked > 0 ? shown.Where(r => r.IsTicked).Select(r => r.Row).ToList() : Untouched(group);
             var count = chosen.Count;
             var which = $"the {(ticked > 0 ? $"{(count == 1 ? "" : $"{count:N0} ")}ticked {(count == 1 ? "row" : "rows")}" : $"{(count == 1 ? "" : $"{count:N0} ")}{(count == 1 ? "row" : "rows")} of {name}{(count < group.Count ? " that " + (count == 1 ? "is" : "are") + " left" : "")}")}";
@@ -446,12 +532,22 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         StartOver();
     }
 
+    private void OnShowOther(object sender, RoutedEventArgs e)
+    {
+        var toTransfers = TransfersView.IsChecked != true;
+        (TransfersView.IsChecked, TransactionsView.IsChecked, OnlyReview.IsChecked) = (toTransfers, !toTransfers, true);
+        StartOver();
+    }
+
+    // Back to what the user had chosen before something else opened Review.
     private void OnCloseRequest(object sender, RoutedEventArgs e)
     {
         _request = null;
         AllMonths.IsChecked = false;
-        OnlyReview.IsChecked = true;
+        OnlyReview.IsChecked = HasSomethingToReview;
         StartOver();
+        if (App.MainWindow.ReviewAsLeft is { } state)
+            RestoreViewState(state);
     }
 
     private void OnMonthChanged(object? sender, EventArgs e)
@@ -1066,7 +1162,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         if (row.Row.IsPayingBack)
         {
-            Add("Not paying back", OwesText.Glyph, () => TellPayBack(OwesText.NotPayBack(row.Row)));
+            Add("Not paying back", OwesText.Glyph, () => TellPayBack(OwesText.NotPayBack([row.Row])));
             Add("Note and files…", NoteDialogs.Glyph, () => _ = NoteAsync(row));
             AddOrigin();
             // One typed in can be deleted instead.
@@ -1076,7 +1172,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         if (OwesText.CanPayBack(row.Row))
         {
-            Add(OwesText.Direction(row.Row.Tx.Amount), OwesText.Glyph, () => TellPaidBack(row.Row));
+            Add(OwesText.Direction(row.Row.Tx.Amount), OwesText.Glyph, () => TellPaidBack([row.Row]));
             menu.Items.Add(new MenuFlyoutSeparator());
         }
         if (!row.Row.CanBeInEvent)
@@ -1213,7 +1309,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     }
 
     // What was settled since the user last accepted, which stays in the list until then. A guess the app is sure of is still one to confirm.
-    private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !r.NeedsReview && !r.IsGuessToAccept && Data.InReview.Contains(r.Id)).ToList();
+    private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !OwesText.IsOpen(r) && !r.IsGuessToAccept && Data.InReview.Contains(r.Id)).ToList();
 
     // What Accept confirms: only what the list shows, so nothing under Transfers. Not while the page asks whether it is the partner paying back.
     private List<LedgerRow> Guesses(IEnumerable<LedgerRow> rows) =>
@@ -1234,7 +1330,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         StartOver();
         if (undo.IsEmpty)
             return;
-        var left = inScope.Count(r => r.NeedsReview) - guesses.Count(r => r.NeedsReview);
+        var left = inScope.Count(OwesText.IsOpen) - guesses.Count(r => r.NeedsReview);
         TellAbove($"{Ui.Rows(done.Count + guesses.Count)} accepted.{(left == 0 ? "" : $" Still for you to decide: {Ui.Rows(left)}.")}", undo);
     }
 
@@ -1273,7 +1369,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 var drag = step.Split(' ');
                 Layout.StartDrag();
                 if (drag.Length < 3)
-                    Layout.ResetWidths(drag[1] == "category");
+                    Layout.ResetWidths(withAccount: drag[1] == "account");
                 else if (drag[1] == "account")
                     Layout.DragAccount(int.Parse(drag[2]));
                 else
@@ -1370,7 +1466,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 SetKind(_shown.First(r => r.IsShared), Data.Sharing.Kinds[^1].Id);
                 break;
             case "payback":
-                OnPayBack(this, new RoutedEventArgs());
+                TellPaidBack(_askedPayBack);
                 break;
             case "shared":
                 _ = FileGroupAsync(_shown[0], null, Tags.Shared);

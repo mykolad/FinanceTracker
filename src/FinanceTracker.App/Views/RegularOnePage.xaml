@@ -23,8 +23,8 @@
                 </StackPanel>
                 <StackPanel x:Name="Actions" Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Bottom">
                     <Button x:Name="RowsButton" Click="OnRows" ToolTipService.ToolTip="Opens Review on all months, with only these payments." />
-                    <Button Content="Same service as…" Background="Transparent" BorderBrush="Transparent" Click="OnSame" ToolTipService.ToolTip="Join another spelling of this merchant to it, so they count as one." />
-                    <Button x:Name="NotButton" Content="Not a regular payment" Background="Transparent" BorderBrush="Transparent" Click="OnNot" ToolTipService.ToolTip="Stop counting it here. Its payments stay as they are. You can bring it back from Hidden." />
+                    <Button Content="Same service as…" Style="{StaticResource LineButtonStyle}" Click="OnSame" ToolTipService.ToolTip="Join another spelling of this merchant to it, so they count as one." />
+                    <Button x:Name="NotButton" Content="Not a regular payment" Style="{StaticResource LineButtonStyle}" Click="OnNot" ToolTipService.ToolTip="Stop counting it here. Its payments stay as they are. You can bring it back from Hidden." />
                 </StackPanel>
             </Grid>
 

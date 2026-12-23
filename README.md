@@ -225,8 +225,8 @@ just assigned — which is what keeps the file short:
 
 ```json
 { "name": "Groceries are shared", "whenCategory": "Groceries", "tag": "Shared" }
-{ "name": "Work lunches are personal",
-  "whenCategory": "Eating out", "whenSubcategory": "Canteen", "tag": "Private" }
+{ "name": "Everyday meals are personal",
+  "whenCategory": "Eating out", "whenSubcategory": "Everyday meal", "tag": "Private" }
 ```
 
 Conditions: `whenCategory`, `whenSubcategory`, plus everything `rules.json`
@@ -236,7 +236,7 @@ subcategory rules must sit above their category rule.
 
 **Which spending is shared is a guess and worth reviewing** — only you know. It
 currently assumes: home, groceries, kids, transport, travel and eating out are
-shared (except work canteen lunches, which are yours); health & beauty,
+shared (except everyday meals such as lunch at work, which are yours); health & beauty,
 subscriptions and leisure are private; the home loan and insurance are shared,
 bank fees are not.
 

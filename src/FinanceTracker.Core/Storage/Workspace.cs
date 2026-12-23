@@ -107,6 +107,7 @@ public sealed partial class Workspace : IDisposable
         _store = store;
         Sync = new SyncFolder(store);
         _store.Seed(StarterData.Values());
+        _store.Seed(StarterData.NewNames(), StateStore.RenamedStamp);
         DateOlderData();
         foreach (var kind in _store.Kinds)
             foreach (var id in _store.Ids(kind))

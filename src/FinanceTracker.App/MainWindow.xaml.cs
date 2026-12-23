@@ -41,6 +41,13 @@ public sealed partial class MainWindow : Window
     private readonly Stack<Visit> _back = new(), _forward = new();
     private Visit? _current;
     private Visit? _returningTo;
+
+    // How Review was left, for the next time it is opened from the menu. Not when it only showed what another page opened it with.
+    private (string State, IReadOnlyList<double> Scrolled, Ledger.YearMonth Month)? _review;
+
+    /// <summary>What the user had chosen on Review before something else opened it, or null.</summary>
+    public string? ReviewAsLeft => _review?.State;
+
     public bool IsClosed { get; private set; }
 
     public MainWindow()
@@ -325,6 +332,7 @@ public sealed partial class MainWindow : Window
         foreach (var visit in forward.Where(v => pages.Contains(v.Page)).Reverse())
             _forward.Push(Opened(visit));
         Show(Opened(last));
+        (PageFrame.Content as ReviewPage)?.ShowAllWhenDone();
         if (session.IsPaneClosed)
             Nav.Loaded += (_, _) => Nav.IsPaneOpen = false;
         return true;
@@ -339,6 +347,8 @@ public sealed partial class MainWindow : Window
         current.State = page?.SaveViewState();
         current.Scrolled = PageFrame.Content is Page shown ? Scrollers(shown).Select(s => s.VerticalOffset).ToList() : [];
         current.Month = page?.ShownMonth ?? AppServices.Month;
+        if (page is ReviewPage { IsForRequest: false } review)
+            _review = (current.State!, current.Scrolled, review.ShownMonth);
     }
 
     private void Navigate(string page)
@@ -377,9 +387,11 @@ public sealed partial class MainWindow : Window
         _current = _returningTo ?? new Visit(page, parameter) { Month = AppServices.Month };
         BackButton.Visibility = Ui.Show(_back.Count > 0);
         PageFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
-        if (_returningTo?.State is { } state && PageFrame.Content is IKeepsViewState restored)
+        var asLeft = _returningTo is null && page == "review" && parameter is null ? _review : null;
+        if ((_returningTo?.State ?? asLeft?.State) is { } state && PageFrame.Content is IKeepsViewState restored)
             restored.RestoreViewState(state);
-        if (_returningTo?.Scrolled is { } scrolled && scrolled.Any(o => o > 0) && PageFrame.Content is Page opened)
+        // Another month has other rows at that place.
+        if ((_returningTo?.Scrolled ?? (asLeft?.Month == AppServices.Month ? asLeft?.Scrolled : null)) is { } scrolled && scrolled.Any(o => o > 0) && PageFrame.Content is Page opened)
         {
             // Once the list has its rows: until then there is nothing to scroll.
             opened.Loaded += (_, _) => DispatcherQueue.Later(() =>

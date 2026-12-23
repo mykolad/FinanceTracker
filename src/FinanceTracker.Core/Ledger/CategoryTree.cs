@@ -37,6 +37,15 @@ public sealed class CategoryTree
         new(Transfers, null, Categorizer.TransfersSection, 3),
     ];
 
+    /// <summary>
+    /// Defaults that got another name since, and the id each one keeps: that of its first name. So what was filed there stays there,
+    /// and nobody gets a second category beside it.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string> Renamed = new Dictionary<string, string>
+    {
+        ["spending/eating out/everyday meal"] = "spending/eating out/canteen",
+    };
+
     /// <summary>The seeded subcategories the app itself refers to.</summary>
     public static readonly string OwnAccounts = SeedId("Transfers", "Transfer", "Between own accounts");
     public static readonly string CardPayment = SeedId("Transfers", "Transfer", "Credit card payment");
@@ -61,7 +70,12 @@ public sealed class CategoryTree
         _leafIds = Leaves.Select(l => l.Id).ToHashSet();
     }
 
-    public static string SeedId(params string[] path) => string.Join('/', path).ToLowerInvariant();
+    /// <summary>The id of a category that the app ships with, from its names of today.</summary>
+    public static string SeedId(params string[] path)
+    {
+        var id = string.Join('/', path).ToLowerInvariant();
+        return Renamed.GetValueOrDefault(id, id);
+    }
 
     public IReadOnlyList<CategoryNode> Sections => FixedSections;
 

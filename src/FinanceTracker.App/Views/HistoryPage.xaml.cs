@@ -150,7 +150,7 @@ public sealed class HistoryTransaction
     public string Account => _row.Added is not null ? $"{SharingText.Partner} paid" : HistoryAccount.Label(_row.Tx.Account, _row.Tx.Currency, _baseCurrency);
     public string Amount => Money.Format(_row.Tx.Amount, _row.Tx.Currency);
     public Style AmountStyle => Ui.Style(_row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
-    public string Spoken => $"{Date}, {Description}, {Category}, {Account}, {Amount}";
+    public string Spoken => $"{Date}, {Description}, {Amount}, {Category}, {Account}";
 
     /// <summary>Opens it in Review, where it can be changed.</summary>
     public void Click()

@@ -469,7 +469,7 @@ public sealed partial class ImportPage : Page
         ShowName(hasAnswer);
         ResultBar.IsOpen = hasAnswer && !isRunning;
         ResultBar.Visibility = Ui.Show(ResultBar.IsOpen);
-        var review = rows.Count(r => r.NeedsReview);
+        var review = rows.Count(OwesText.IsOpen);
         var others = rows.Count - review;
         ResultBar.Severity = sorting.Problem is not null && review > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
         ResultBar.Title = rows.Count == 0 ? "No new rows." : review == 0 ? "Nothing needs your review." : $"{Ui.Rows(review)} need{(review == 1 ? "s" : "")} your review.";
@@ -487,14 +487,14 @@ public sealed partial class ImportPage : Page
         // This import is done with; the next one starts with an empty list.
         AppServices.ImportSession.RemoveAll(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
         // After a whole year the quickest way is a merchant at a time, over all of it.
-        var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && r.NeedsReview).Select(r => r.Month).Distinct().ToList();
+        var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && OwesText.IsOpen(r)).Select(r => r.Month).Distinct().ToList();
         // What is left to review can all be in an earlier month than the newest one.
         if (months is [var only])
             AppServices.Month = only;
         // Otherwise the newest that came in, as the month looked at before can be any.
         else if (AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id)).Select(r => (YearMonth?)r.Month).Max() is { } newest)
             AppServices.Month = newest;
-        App.MainWindow.Go("review", months.Count > 1 ? ReviewPage.EveryMonthByMerchant : null);
+        App.MainWindow.Go("review", months.Count > 1 ? ReviewPage.EveryMonthByMerchant : ReviewPage.WhatCameIn);
     }
 
 #if DEBUG

@@ -48,6 +48,28 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal("Charity, Electronics, Gifts", Shown(CategoryTree.SeedId("Spending", "Gifts")));
     }
 
+    [Theory]
+    [InlineData(null, "Everyday meal")]
+    [InlineData("Lunch", "Lunch")]
+    public void A_default_that_got_another_name_keeps_what_was_filed_there(string? chosen, string expected)
+    {
+        const string id = "spending/eating out/canteen";
+        // As an earlier version left it.
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", id, "name"), "\"Canteen\"")]);
+        if (chosen is not null)
+            store.Write([(new Entry("node", id, "name"), $"\"{chosen}\"")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-7m, "QUIBBLE"), Tx(-8m, "Canteen"));
+        w.SetCategory([w.Row(0).Id], id);
+
+        Assert.Equal(id, CategoryTree.SeedId("Spending", "Eating out", "Everyday meal"));
+        Assert.Equal(expected, w.Tree.Find(id)!.Name);
+        Assert.Equal([id, id], [w.Row(0).CategoryId, w.Row(1).CategoryId]);
+        Assert.Equal(3, w.Tree.Children(TestWorkspace.EatingOut).Count());
+        Assert.Equal(Tags.Private, w.Tree.Find(id)!.DefaultTag);
+    }
+
     [Fact]
     public void Every_default_category_has_an_icon()
     {

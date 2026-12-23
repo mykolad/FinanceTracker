@@ -24,7 +24,7 @@ public class TaggerTests
     public void Subcategory_rule_beats_its_category_rule()
     {
         var canteen = Tx(-7m, category: "Eating out");
-        canteen.Subcategory = "Canteen";
+        canteen.Subcategory = "Everyday meal";
         var restaurant = Tx(-30m, category: "Eating out");
         restaurant.Subcategory = "Restaurant";
 

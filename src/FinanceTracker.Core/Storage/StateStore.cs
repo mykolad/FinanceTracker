@@ -25,6 +25,9 @@ public sealed class StateStore : IDisposable
     /// <summary>Older than any edit, so what the app ships with never replaces what a user did.</summary>
     public const string SeedStamp = "000000000000000-00000-seed";
 
+    /// <summary>For the new name of something the app ships with: newer than its first name, and still older than any edit.</summary>
+    public const string RenamedStamp = "000000000000000-00001-seed";
+
     /// <summary>The kind whose values are large, such as receipts. They stay on the disk and aren't kept in memory like the others.</summary>
     public const string Content = "content";
 
@@ -219,8 +222,8 @@ public sealed class StateStore : IDisposable
     }
 
     /// <summary>Puts in what the app ships with, without replacing anything.</summary>
-    public IReadOnlyList<Change> Seed(IEnumerable<(Entry Entry, string? Value)> values) =>
-        Apply(values.Select(v => new Change(v.Entry.Kind, v.Entry.Id, v.Entry.Field, v.Value, SeedStamp)));
+    public IReadOnlyList<Change> Seed(IEnumerable<(Entry Entry, string? Value)> values, string stamp = SeedStamp) =>
+        Apply(values.Select(v => new Change(v.Entry.Kind, v.Entry.Id, v.Entry.Field, v.Value, stamp)));
 
     /// <summary>Takes in changes from elsewhere: each one counts only if it is newer than what is here.</summary>
     /// <param name="passOn">Whether to queue what is taken in, as the file it came in is going to be removed.</param>

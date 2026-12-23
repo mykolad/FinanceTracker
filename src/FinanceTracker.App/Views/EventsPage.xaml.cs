@@ -96,7 +96,7 @@ public sealed partial class EventsPage : Page, IKeepsViewState
         var open = new Button
         {
             Style = Ui.Style("ChartColumnStyle"),
-            Padding = new Thickness(0, 8, 0, 8),
+            Padding = new Thickness(8, 8, 8, 8), Margin = new Thickness(-8, 0, 0, 0),
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Content = new StackPanel { Spacing = 2, Children = { title, dates } },
         };

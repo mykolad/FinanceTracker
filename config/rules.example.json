@@ -137,11 +137,11 @@
     },
 
     {
-      "$comment": "The Canteen rule must stay above the Restaurants rule - a work canteen is usually tagged Private while eating out is Shared.",
+      "$comment": "The Canteen rule must stay above the Restaurants rule - a canteen is an everyday meal, usually tagged Private, while a restaurant is Shared.",
       "name": "Canteen",
       "any": [ "Canteen", "Staff restaurant" ],
       "category": "Eating out",
-      "subcategory": "Canteen"
+      "subcategory": "Everyday meal"
     },
     {
       "name": "Restaurants & cafes",
