@@ -34,7 +34,7 @@ internal static class DebugCapture
     }
 
     /// <summary>The same before the app is open, with FINANCETRACKER_CAPTURE_UNLOCK: wait, png, forgotten, and "try" with a test passphrase.</summary>
-    public static void StartUnlock(Window window, FrameworkElement root, Func<string, Task> open, Func<Task> forgotten)
+    public static void StartUnlock(Window window, FrameworkElement root, Func<string, Task> open, Func<Task> forgotten, Func<Task> hello)
     {
         if (Environment.GetEnvironmentVariable("FINANCETRACKER_CAPTURE_UNLOCK") is not { Length: > 0 } script)
             return;
@@ -46,6 +46,8 @@ internal static class DebugCapture
                     "wait" => Task.Delay(int.Parse(step[1])),
                     "png" => SaveAsync(root, step[1]),
                     "try" => open(step[1]),
+                    "hello" => hello(),
+                    "theme" => Task.Run(() => window.DispatcherQueue.TryEnqueue(() => root.RequestedTheme = step[1] == "dark" ? ElementTheme.Dark : ElementTheme.Light)),
                     "size" => ResizeAsync(step[1]),
                     "forgotten" => Task.WhenAny(forgotten(), Task.Delay(800)),
                     _ => Task.Run(() => window.DispatcherQueue.TryEnqueue(window.Close)),
@@ -107,6 +109,22 @@ internal static class DebugCapture
                 if (Called(root, step[1]) is { } pressed)
                     new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(pressed).Invoke();
                 await Task.Delay(300);
+                break;
+            case "secret":
+                // In every passphrase box of the open dialog.
+                foreach (var box in VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Inside<Microsoft.UI.Xaml.Controls.PasswordBox>(p.Child)))
+                    box.Password = step[1];
+                break;
+            case "lockafter":
+                AppLock.After = int.Parse(step[1]);
+                break;
+            case "lock" when step.Length > 1:
+                // What Windows says when the user locks it.
+                PostMessage(window.Handle, 0x02B1, 7, 0);
+                break;
+            case "lock":
+                AppLock.Lock();
+                await Task.Delay(700);
                 break;
             case "undo":
                 window.Undo();
@@ -174,6 +192,12 @@ internal static class DebugCapture
     private static Microsoft.UI.Xaml.Controls.Button? Called(FrameworkElement root, string name) =>
         VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Select(p => (DependencyObject)p.Child).Append(root).SelectMany(Buttons)
             .FirstOrDefault(b => $"{Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b)}|{b.Content}".Contains(name, StringComparison.Ordinal));
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "PostMessageW")]
+    private static extern bool PostMessage(nint window, uint message, nint wParam, nint lParam);
+
+    private static IEnumerable<T> Inside<T>(DependencyObject at) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(at)).Select(i => VisualTreeHelper.GetChild(at, i))
+        .SelectMany(c => c is T found ? [found] : Inside<T>(c));
 
     private static IEnumerable<Microsoft.UI.Xaml.Controls.Button> Buttons(DependencyObject at) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(at)).Select(i => VisualTreeHelper.GetChild(at, i))
         .SelectMany(c => c is Microsoft.UI.Xaml.Controls.Button button ? [button] : Buttons(c));

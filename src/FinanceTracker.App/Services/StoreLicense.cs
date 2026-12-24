@@ -57,6 +57,7 @@ internal static partial class StoreLicense
     /// <summary>Opens the Store's own purchase window.</summary>
     public static async Task<(PurchaseOutcome Outcome, string? Error)> PurchaseAsync()
     {
+        using var held = AppLock.Hold();
         var result = await Source.PurchaseAsync();
         if (result.Outcome == PurchaseOutcome.Purchased)
         {

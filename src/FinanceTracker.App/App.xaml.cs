@@ -43,8 +43,8 @@ public partial class App : Application
         {
             if (!AppServices.DataFile.IsOpen)
             {
-                _unlock = new Views.UnlockWindow(Open);
-                _unlock.Activate();
+                _unlock = new Views.UnlockWindow(Open, AppLock.TookOver);
+                _unlock.Open();
                 return;
             }
         }
@@ -58,6 +58,21 @@ public partial class App : Application
     }
 
     private Views.UnlockWindow? _unlock;
+
+    /// <summary>What asks for Windows Hello or the passphrase now, or null.</summary>
+    internal static Views.UnlockWindow? Unlock => (Current as App)?._unlock;
+
+    /// <summary>In place of the main window, which is hidden with what was going on in it.</summary>
+    internal static void ShowLocked(string window)
+    {
+        var app = (App)Current;
+        app._unlock = new Views.UnlockWindow(() =>
+        {
+            app._unlock = null;
+            AppLock.GoOn();
+        }, window);
+        app._unlock.Open();
+    }
 
     private void Open()
     {
@@ -75,14 +90,15 @@ public partial class App : Application
         MainWindow.Activate();
         _ = StoreLicense.RefreshAsync();
         AppServices.Sync.Start();
+        AppLock.Start(MainWindow);
     }
 
     // Called on a background thread when a second launch hands over to this one.
     public static void BringToFront()
     {
-        if (MainWindow is { } window)
-            window.DispatcherQueue.Later(window.BringToFront);
-        else if ((Current as App)?._unlock is { } unlock)
+        if (Unlock is { } unlock)
             unlock.DispatcherQueue.Later(unlock.BringToFront);
+        else if (MainWindow is { } window)
+            window.DispatcherQueue.Later(window.BringToFront);
     }
 }

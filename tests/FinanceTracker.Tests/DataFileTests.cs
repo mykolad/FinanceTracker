@@ -35,7 +35,7 @@ public sealed class DataFileTests : IDisposable
         return bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(Secret)) >= 0;
     });
 
-    private (DataFile Files, StateStore Store) Encrypted(bool asks = false)
+    private (DataFile Files, StateStore Store) Encrypted(Unlocking way = Unlocking.Windows)
     {
         var files = Files();
         var store = files.Open();
@@ -43,7 +43,7 @@ public sealed class DataFileTests : IDisposable
         for (var i = 0; i < 50; i++)
             Put(store, $"r{i}");
         store.Apply([], appliedFile: "a/1.jsonl");
-        files.Encrypt(DataFile.Create(Passphrase), asks);
+        files.Encrypt(DataFile.Create(Passphrase), way);
         return (files, store);
     }
 
@@ -99,11 +99,11 @@ public sealed class DataFileTests : IDisposable
     [Fact]
     public void Asking_at_the_start_leaves_no_key_behind()
     {
-        var (files, store) = Encrypted(asks: true);
+        var (files, store) = Encrypted(Unlocking.Passphrase);
         Assert.Equal((true, null), (files.AsksAtStart, files.Note!.Kept));
-        files.SetAsks(false);
+        files.SetWay(Unlocking.Windows);
         Assert.True(Files().IsOpen);
-        files.SetAsks(true);
+        files.SetWay(Unlocking.Passphrase);
         Assert.False(Files().IsOpen);
         store.Dispose();
         var again = Files();
@@ -112,10 +112,60 @@ public sealed class DataFileTests : IDisposable
             Assert.False(Files().IsOpen);
     }
 
+    // A key of Windows Hello's own: the same signature every time, and another one after it was set up anew.
+    private static byte[] Sign(RSA hello, HelloNote note) => hello.SignData(Convert.FromBase64String(note.Challenge), HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+
+    private static HelloNote For(RSA hello, (DataNote, byte[]) made)
+    {
+        var challenge = RandomNumberGenerator.GetBytes(32);
+        return DataFile.ForHello(made, challenge, hello.SignData(challenge, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1));
+    }
+
+    [Fact]
+    public void Windows_Hello_opens_it_and_so_does_the_passphrase()
+    {
+        using var hello = RSA.Create(2048);
+        using var another = RSA.Create(2048);
+        var files = Files();
+        using (var store = files.Open())
+        {
+            Put(store, "r0");
+            var made = DataFile.Create(Passphrase);
+            files.Encrypt(made, Unlocking.Hello, hello: For(hello, made));
+        }
+        var again = Files();
+        // Not by itself, so Windows Hello isn't only a question in front of a key that is there anyway.
+        Assert.Equal((Unlocking.Hello, true, false, null), (again.Way, again.AsksAtStart, again.IsOpen, again.Note!.Kept));
+        Assert.Null(DataFile.TryHello(again.Note, Sign(another, again.Note.Hello!)));
+        Assert.Null(DataFile.TryHello(again.Note with { File = "data-other.db" }, Sign(hello, again.Note.Hello!)));
+        Assert.NotNull(DataFile.Try(again.Note, Passphrase));
+        again.Unlock(DataFile.TryHello(again.Note, Sign(hello, again.Note.Hello!))!);
+        using var opened = again.Open();
+        Assert.Single(opened.Ids("tx"));
+        // The key stays the same with another passphrase.
+        Assert.True(again.Use(again.WithPassphrase("another horse battery")));
+        Assert.NotNull(DataFile.TryHello(Files().Note!, Sign(hello, again.Note!.Hello!)));
+    }
+
+    [Fact]
+    public void Only_the_way_that_was_chosen_is_left()
+    {
+        using var hello = RSA.Create(2048);
+        var (files, store) = Encrypted();
+        using var _ = store;
+        files.SetWay(Unlocking.Hello, For(hello, files.Opened));
+        Assert.Equal((Unlocking.Hello, null), (Files().Way, Files().Note!.Kept));
+        Assert.Throws<ArgumentNullException>(() => files.SetWay(Unlocking.Hello));
+        files.SetWay(Unlocking.Passphrase);
+        Assert.Equal((Unlocking.Passphrase, null, null), (Files().Way, Files().Note!.Kept, Files().Note!.Hello));
+        files.SetWay(Unlocking.Windows);
+        Assert.Equal((Unlocking.Windows, null, true), (Files().Way, Files().Note!.Hello, Files().IsOpen));
+    }
+
     [Fact]
     public void Another_passphrase_opens_the_same_database_and_the_old_one_no_longer_does()
     {
-        var (files, store) = Encrypted(asks: true);
+        var (files, store) = Encrypted(Unlocking.Passphrase);
         using (store)
         {
             var made = files.WithPassphrase("another horse battery");
@@ -125,7 +175,7 @@ public sealed class DataFileTests : IDisposable
             // Turned off and on again meanwhile: that note is for a database that is gone.
             var late = files.WithPassphrase(Passphrase);
             files.Decrypt();
-            files.Encrypt(DataFile.Create(Passphrase), asks: false);
+            files.Encrypt(DataFile.Create(Passphrase), Unlocking.Windows);
             Assert.False(files.Use(late));
         }
         var again = Files(isOtherAccount: true);
@@ -169,7 +219,7 @@ public sealed class DataFileTests : IDisposable
         var before = File.ReadAllBytes(Path.Combine(_folder, DataFile.Readable));
         var files = Files();
         using (var store = files.Open())
-            files.Encrypt(DataFile.Create(Passphrase), asks: false);
+            files.Encrypt(DataFile.Create(Passphrase), Unlocking.Windows);
         File.WriteAllBytes(Path.Combine(_folder, DataFile.Readable), before);
         Assert.True(IsReadableAnywhere());
 
@@ -189,7 +239,7 @@ public sealed class DataFileTests : IDisposable
         using var store = files.Open();
         Put(store, "r0");
         Directory.CreateDirectory(Path.Combine(_folder, DataFile.NoteFile + ".tmp"));
-        Assert.ThrowsAny<Exception>(() => files.Encrypt(DataFile.Create(Passphrase), asks: false));
+        Assert.ThrowsAny<Exception>(() => files.Encrypt(DataFile.Create(Passphrase), Unlocking.Windows));
         Assert.False(files.IsEncrypted);
         Put(store, "r1");
         Assert.DoesNotContain(Names, n => n.StartsWith("data-", StringComparison.Ordinal));
@@ -224,7 +274,7 @@ public sealed class DataFileTests : IDisposable
         var files = Files();
         using (var store = files.Open())
         {
-            files.Encrypt(DataFile.Create(Passphrase), asks: false);
+            files.Encrypt(DataFile.Create(Passphrase), Unlocking.Windows);
             Put(store, "r1");
         }
         File.WriteAllBytes(Path.Combine(_folder, DataFile.Readable), old);
@@ -249,14 +299,14 @@ public sealed class DataFileTests : IDisposable
     [Fact]
     public void A_note_that_could_not_be_written_leaves_no_key()
     {
-        var (files, store) = Encrypted(asks: true);
+        var (files, store) = Encrypted(Unlocking.Passphrase);
         using var _ = store;
         var (note, draft) = (Path.Combine(_folder, DataFile.NoteFile), Path.Combine(_folder, DataFile.NoteFile + ".tmp"));
         using (File.Open(note, FileMode.Open, FileAccess.Read, FileShare.Read))
         {
             // Only Windows refuses to replace a file that is open.
             if (OperatingSystem.IsWindows())
-                Assert.ThrowsAny<Exception>(() => files.SetAsks(false));
+                Assert.ThrowsAny<Exception>(() => files.SetWay(Unlocking.Windows));
         }
         Assert.False(File.Exists(draft));
         File.WriteAllText(draft, "stopped halfway");
@@ -275,7 +325,7 @@ public sealed class DataFileTests : IDisposable
             using (File.Open(old, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             {
                 files.Decrypt();
-                files.Encrypt(DataFile.Create(Passphrase), asks: false);
+                files.Encrypt(DataFile.Create(Passphrase), Unlocking.Windows);
                 files.Decrypt();
                 // Only Windows refuses to delete a file that is open.
                 if (OperatingSystem.IsWindows())
@@ -292,9 +342,9 @@ public sealed class DataFileTests : IDisposable
     {
         var files = Files();
         using var store = files.Open();
-        files.Encrypt(DataFile.Create(Passphrase), asks: false, "key-a");
+        files.Encrypt(DataFile.Create(Passphrase), Unlocking.Windows, "key-a");
         Assert.Equal("key-a", Files().Note!.SyncKey);
-        files.SetAsks(true);
+        files.SetWay(Unlocking.Passphrase);
         Assert.Equal("key-a", files.Note!.SyncKey);
         files.Use(files.WithPassphrase("chosen while disconnected"));
         Assert.Null(Files().Note!.SyncKey);
@@ -303,7 +353,7 @@ public sealed class DataFileTests : IDisposable
     [Fact]
     public void Starting_over_keeps_the_locked_files_aside()
     {
-        var (_, store) = Encrypted(asks: true);
+        var (_, store) = Encrypted(Unlocking.Passphrase);
         store.Dispose();
         var files = Files();
         var aside = files.StartOver(new DateTimeOffset(2026, 1, 2, 3, 4, 5, default));
@@ -343,10 +393,10 @@ public sealed class DataFileTests : IDisposable
                     files.Decrypt();
                     break;
                 case 2:
-                    files.Encrypt(DataFile.Create(passphrase), asks: random.Next(2) == 0);
+                    files.Encrypt(DataFile.Create(passphrase), random.Next(2) == 0 ? Unlocking.Passphrase : Unlocking.Windows);
                     break;
                 case 3 when files.IsEncrypted:
-                    files.SetAsks(random.Next(2) == 0);
+                    files.SetWay(random.Next(2) == 0 ? Unlocking.Passphrase : Unlocking.Windows);
                     break;
                 case 4:
                     store.Dispose();

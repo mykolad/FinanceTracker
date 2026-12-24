@@ -76,17 +76,16 @@
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE72E;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Encryption" />
+                        <TextBlock Text="Encryption of the sync folder" />
                         <TextBlock x:Name="EncryptionText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                        <Button x:Name="EncryptionOffButton" Content="Turn off…" Click="OnEncryptionOff" />
                         <Button x:Name="EncryptionButton" Click="OnEncryption" />
                     </StackPanel>
                 </Grid>
             </Border>
 
-            <TextBlock Text="Data on this PC" Style="{StaticResource SettingGroupStyle}" />
+            <TextBlock Text="Encryption" Style="{StaticResource SettingGroupStyle}" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
@@ -96,16 +95,16 @@
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE72E;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Encrypt the data" />
+                        <TextBlock Text="Encrypt your data" />
                         <TextBlock x:Name="DataEncryptionText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                        <Button x:Name="DataEncryptionOffButton" Content="Turn off…" Click="OnDataEncryptionOff" AutomationProperties.Name="Turn off encrypting the data on this PC" />
+                        <Button x:Name="DataEncryptionOffButton" Content="Turn off…" Click="OnDataEncryptionOff" AutomationProperties.Name="Turn off encryption" />
                         <Button x:Name="DataEncryptionButton" Click="OnDataEncryption" />
                     </StackPanel>
                 </Grid>
             </Border>
-            <Border x:Name="AsksCard" Style="{StaticResource SettingCardStyle}">
+            <Border x:Name="WayCard" Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -114,10 +113,29 @@
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE8D7;" FontSize="18" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Ask for the passphrase when the app starts" />
-                        <TextBlock Text="Keeps out somebody who uses this PC while you are signed in to Windows." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                        <TextBlock Text="Unlock the app with" />
+                        <TextBlock x:Name="WayText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                     </StackPanel>
-                    <ToggleSwitch x:Name="AsksSwitch" Grid.Column="2" VerticalAlignment="Center" OnContent="On" OffContent="Off" Toggled="OnAsksToggled" AutomationProperties.Name="Ask for the passphrase when the app starts" />
+                    <ComboBox x:Name="WayBox" Grid.Column="2" MinWidth="200" VerticalAlignment="Center" SelectionChanged="OnWayChosen" AutomationProperties.Name="Unlock the app with">
+                        <ComboBoxItem x:Name="HelloItem" Content="Windows Hello" />
+                        <ComboBoxItem Content="Passphrase" />
+                        <ComboBoxItem Content="Windows, without asking" />
+                    </ComboBox>
+                </Grid>
+            </Border>
+            <Border x:Name="LockCard" Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xE823;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Lock the app" />
+                        <TextBlock Text="When you haven't used it for a while. It also locks when you lock Windows." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <ComboBox x:Name="LockBox" Grid.Column="2" MinWidth="200" VerticalAlignment="Center" SelectionChanged="OnLockChosen" AutomationProperties.Name="Lock the app" />
                 </Grid>
             </Border>
 

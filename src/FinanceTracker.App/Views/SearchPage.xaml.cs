@@ -374,6 +374,7 @@ public sealed partial class SearchPage : Page, IKeepsViewState
         ThinkingText.Text = "Reading the question. The first one takes some seconds longer.";
         try
         {
+            using var held = AppLock.Hold();
             var answer = await AppServices.Model.ReadQuestionAsync(question, Data.Tree, Data.Events.All, asking.Token);
             asking.Token.ThrowIfCancellationRequested();
             _asking = null;

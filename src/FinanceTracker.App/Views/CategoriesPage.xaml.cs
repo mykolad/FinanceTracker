@@ -73,6 +73,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
 
     public YearMonth ShownMonth => AppServices.Month;
 
+    public bool HasUnsaved => _asked is not null;
+
     public string SaveViewState()
     {
         if (Tree.ItemsSource is IEnumerable<CategoryItem> items)

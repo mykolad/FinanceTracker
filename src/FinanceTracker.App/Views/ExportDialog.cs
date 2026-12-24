@@ -13,6 +13,7 @@ internal static class ExportDialog
 {
     public static async Task RunAsync(YearMonth month)
     {
+        using var held = AppLock.Hold();
         if (!await HasClearNamesAsync())
             return;
         // Read again first: it may have been bought, or refunded, since the app started.
@@ -157,6 +158,7 @@ internal static class ExportDialog
     /// <summary>The shared spending of any period, to put together with the partner's in Excel. Only in the full version.</summary>
     public static async Task RunSharedAsync(YearMonth month)
     {
+        using var held = AppLock.Hold();
         if (!await HasClearNamesAsync())
             return;
         await StoreLicense.RefreshAsync();

@@ -5,6 +5,24 @@ namespace FinanceTracker.App.Services;
 
 internal static class Pickers
 {
+    private static int _open;
+
+    /// <summary>Whether a file dialog is waiting for an answer.</summary>
+    public static bool IsOpen => _open > 0;
+
+    private static async Task<T> WhileOpenAsync<T>(Windows.Foundation.IAsyncOperation<T> picking)
+    {
+        _open++;
+        try
+        {
+            return await picking;
+        }
+        finally
+        {
+            _open--;
+        }
+    }
+
     public static async Task<IReadOnlyList<string>> OpenFilesAsync(params string[] extensions)
     {
 #if DEBUG
@@ -15,7 +33,7 @@ internal static class Pickers
         foreach (var extension in extensions)
             picker.FileTypeFilter.Add(extension);
         Attach(picker);
-        return (await picker.PickMultipleFilesAsync()).Select(f => f.Path).ToList();
+        return (await WhileOpenAsync(picker.PickMultipleFilesAsync())).Select(f => f.Path).ToList();
     }
 
     public static async Task<string?> FolderAsync()
@@ -27,7 +45,7 @@ internal static class Pickers
         var picker = new FolderPicker();
         picker.FileTypeFilter.Add("*");
         Attach(picker);
-        return (await picker.PickSingleFolderAsync())?.Path;
+        return (await WhileOpenAsync(picker.PickSingleFolderAsync()))?.Path;
     }
 
     public static async Task<string?> SaveAsync(string suggestedName, string label, string extension)
@@ -39,7 +57,7 @@ internal static class Pickers
         var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary, SuggestedFileName = suggestedName };
         picker.FileTypeChoices.Add(label, [extension]);
         Attach(picker);
-        return (await picker.PickSaveFileAsync())?.Path;
+        return (await WhileOpenAsync(picker.PickSaveFileAsync()))?.Path;
     }
 
     public static void Open(string path) => Start(new ProcessStartInfo(path) { UseShellExecute = true });

@@ -401,7 +401,7 @@ public sealed class NoteTests : IDisposable
             TestWorkspace.Add(w, Tx(-20m, "QUIBBLE", date: Today));
             Put(w, "r0", null, ("a.txt", words));
             id = w.FilesOf("r0")[0].Id;
-            file.Encrypt(DataFile.Create("correct horse battery"), asks: false);
+            file.Encrypt(DataFile.Create("correct horse battery"), Unlocking.Windows);
             Assert.Equal(words, w.ReadFile(id));
         }
         var text = System.Buffers.Text.Base64Url.EncodeToString(words)[..40];

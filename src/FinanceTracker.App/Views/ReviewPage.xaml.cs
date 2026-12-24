@@ -105,6 +105,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
 
+    public bool HasUnsaved => IsGrouped && _picks.Any(p => !p.Value.IsNothing && _groups.ContainsKey(p.Key));
+
     public string SaveViewState() => ViewStates.Write(
         new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]));
 
@@ -139,7 +141,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var columns = Columns.Chosen.Of(Head.ColumnDefinitions.Select(Columns.GetKey).ToList());
         var places = Enumerable.Range(1, columns.Count - 1).Select(i => (Column: i, Beside: Layout.Beside(columns, i))).Where(p => p.Beside is not null).ToList();
-        var now = string.Join('|', places);
+        var now = string.Join('|', columns) + string.Join('|', places);
         if (now == _edges)
             return;
         _edges = now;

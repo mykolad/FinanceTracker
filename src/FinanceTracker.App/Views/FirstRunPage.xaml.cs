@@ -75,6 +75,8 @@ public sealed partial class FirstRunPage : Page
         Steps.Visibility = BackButton.Visibility = Ui.Show(_step > 0);
         ShortText.Visibility = Ui.Show(_step == 0);
         NextButton.Content = _step switch { 0 => "Get started", 3 => "Finish", _ => "Next" };
+        // Once it is encrypted, Settings is where that is changed.
+        EncryptBox.IsEnabled = !AppServices.DataFile.IsEncrypted;
         NextButton.IsEnabled = _step != 2 || ShareYes.IsChecked == true || ShareNo.IsChecked == true;
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)
@@ -229,7 +231,7 @@ public sealed partial class FirstRunPage : Page
             if (sync.Path is not null)
                 sync.Disconnect();
             AppServices.Sync.FolderChanged();
-            return true;
+            return EncryptBox.IsChecked != true || AppServices.DataFile.IsEncrypted || await DataEncryptionDialogs.TurnOnAsync();
         }
         if (_folder is null)
         {
@@ -252,7 +254,20 @@ public sealed partial class FirstRunPage : Page
         await AppServices.Sync.SyncNowAsync();
         // Later is fine as well: Settings asks for it too.
         var isAsked = sync is { IsHeld: true, Locked: null };
-        await EncryptionDialogs.UnlockAsync();
+        // One that another PC encrypted asks for that passphrase, which is for the data here too.
+        if (EncryptBox.IsChecked == true && sync is { Locked: null, IsEncrypted: false })
+        {
+            isAsked = true;
+            // Cancelled: the tick is still there to take away.
+            if (AppServices.DataFile.IsEncrypted)
+                await DataEncryptionDialogs.EncryptFolderAsync();
+            else if (!await DataEncryptionDialogs.TurnOnAsync())
+                return false;
+        }
+        else
+        {
+            await EncryptionDialogs.UnlockAsync();
+        }
         _encryptedHere = (isAsked || _encryptedHere) && sync.IsEncrypted;
         AppServices.Sync.FolderChanged();
         await AppServices.Sync.SyncNowAsync();
@@ -274,6 +289,8 @@ public sealed partial class FirstRunPage : Page
             UseThisPc.IsChecked = true;
         else if (step.StartsWith("folder ", StringComparison.Ordinal))
             _folder = step[7..];
+        else if (step == "plain")
+            EncryptBox.IsChecked = false;
         else if (step.StartsWith("name ", StringComparison.Ordinal))
             OwnNames.Type(step[5..]);
         else if (step == "next")

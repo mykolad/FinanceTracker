@@ -10,6 +10,9 @@ internal interface IKeepsViewState
 {
     string SaveViewState();
 
+    /// <summary>Something the user chose waits for them to apply it, and isn't in the state.</summary>
+    bool HasUnsaved => false;
+
     /// <summary>The month the page shows now. The app's month can have moved on already as the page is left.</summary>
     Ledger.YearMonth ShownMonth { get; }
 
