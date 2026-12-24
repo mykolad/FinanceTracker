@@ -232,16 +232,19 @@ public sealed class StatementImporter(Workspace workspace)
         // Nothing to warn about: a statement of the whole year is imported again every month.
         file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count;
         var unread = CardGaps.WithMonths(file.Rows, file.Result.Unread);
-        if (file.Rows.Count == 0 && unread.Count == 0)
-            return;
         file.HasCardGaps = unread.Count > 0;
         // What is missing or couldn't be read may be of any day, so then the statement doesn't have everything up to its end.
         var failed = file.Result.FailedChecks.Select(c => c.Account).ToHashSet();
         var until = file.Result.Problems.Count > 0 ? [] : file.Result.Until.Where(u => !failed.Contains(u.Key)).ToDictionary();
+        // A statement without payments still says that there were none up to its end.
+        if (file.Rows.Count == 0 && unread.Count == 0 && until.Count == 0)
+            return;
+        string Day(Func<IEnumerable<DateOnly>, DateOnly> pick, string month) =>
+            file.Rows.Count > 0 ? pick(file.Rows.Select(r => r.Date)).ToString("yyyy-MM-dd") : unread.Count > 0 ? month : pick(until.Values).ToString("yyyy-MM-dd");
         var record = new ImportRecord(
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
-            file.Rows.Count == 0 ? unread[0][..7] + "-01" : file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Count == 0 ? unread[^1][..7] + "-01" : file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
+            Day(Enumerable.Min, unread.Count > 0 ? unread[0][..7] + "-01" : ""), Day(Enumerable.Max, unread.Count > 0 ? unread[^1][..7] + "-01" : ""),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList())
         {

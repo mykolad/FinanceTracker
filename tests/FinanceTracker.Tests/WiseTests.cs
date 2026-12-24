@@ -115,6 +115,9 @@ public sealed class WiseTests : IDisposable
         Import(Usd);
         var row = Row("BALANCE-1000007");
         Assert.Equal((53.90m, "USD", false), (row.OtherSide!.Tx.Amount, row.OtherSide.Tx.Currency, row.IsSideMissing));
+        // Another bank's numbers can be the same by chance.
+        using var other = TestWorkspace.With(new[] { row.Tx, row.OtherSide.Tx }.Select(t => new Transaction { Date = t.Date, Bank = "LHV", Account = t.Account, Amount = t.Amount, Currency = t.Currency, Reference = t.Reference, Description = t.Description, BankCategory = t.BankCategory }).ToArray());
+        Assert.All(other.Rows, r => Assert.Equal((true, null), (r.IsTransfer, r.OtherSide)));
         // The two amounts don't cancel out, so the report can't call them a pair.
         Assert.All(FinanceTracker.Excel.MonthExport.ToTransactions([row, row.OtherSide], _workspace.Tree), t => Assert.Equal(TransferMatcher.Unmatched, t.Transfer));
     }
@@ -128,6 +131,11 @@ public sealed class WiseTests : IDisposable
         var empty = text.Remove(text.IndexOf("<Ntry>", StringComparison.Ordinal), text.IndexOf("</Ntry>", StringComparison.Ordinal) + 7 - text.IndexOf("<Ntry>", StringComparison.Ordinal));
         var xml = Import(Write("empty.xml", empty));
         Assert.Equal((ImportStatus.Imported, "Wise", "Wise (USD)"), (xml.Status, xml.Bank, xml.Result.Empty?.Account));
+        // One that isn't booked yet is no payment either.
+        Assert.NotNull(new Camt053Parser().Read(Write("pending.xml", text.Replace("<Cd>BOOK</Cd>", "<Cd>PDNG</Cd>"))).Empty);
+        // It still says that there was nothing until its end.
+        Import(Usd);
+        Assert.Equal(new DateOnly(2026, 1, 31), _workspace.Coverage.EndOf(_workspace.Transactions.First()));
         // The balance changed, so there was something.
         Assert.Equal(ImportStatus.Blocked, Import(Write("lost.xml", empty.Replace("<Amt Ccy=\"USD\">0.00", "<Amt Ccy=\"USD\">5.00").Replace("<Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy=\"USD\">5.00", "<Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy=\"USD\">0.00"))).Status);
     }
@@ -139,6 +147,12 @@ public sealed class WiseTests : IDisposable
         Assert.Equal(ImportStatus.Blocked, Import(Write("gap.csv", string.Join("\n", lines.Where((_, i) => i != 3)))).Status);
         var bad = Import(Write("bad.csv", File.ReadAllText(Eur).Replace("-9.05,EUR", "nine,EUR")));
         Assert.Equal((ImportStatus.Blocked, "amount"), (bad.Status, bad.Result.Problems.Single().Field));
+        // The balances add up without the fee, so nothing else would show it.
+        foreach (var (name, text, good) in new[] { ("fee.csv", File.ReadAllText(Eur), ",0.23,"), ("fee.xml", File.ReadAllText(EurXml), ">0.23</Ttl") })
+        {
+            var file = Import(Write(name, text.Replace(good, good.Replace("0.23", "some"))));
+            Assert.Equal((ImportStatus.Blocked, "fee"), (file.Status, file.Result.Problems.Single().Field));
+        }
         Assert.Empty(_workspace.Rows);
     }
 

@@ -70,6 +70,12 @@ public sealed partial class Camt053Parser : IStatementParser
                     continue;
                 if (isWise)
                 {
+                    // The balances add up without it, and the fee would stay in the payment unseen.
+                    if (entry.One("Chrgs", "TtlChrgsAndTaxAmt") is { Value: not "" } fee && Money(fee) is null)
+                    {
+                        problems.Add(new RowProblem(number, "fee", fee.Value, Raw(entry), "Expected a number like 0.40.") { Unit = "Entry" });
+                        continue;
+                    }
                     wise.AddRange(Rows(entry, number, problems).Select(t => new WiseEntry(t.Date, t.Amount, t.Currency, FeeIn(entry, t.Currency), entry.Text("BkTxCd", "Prtry", "Cd"),
                         entry.Text("AddtlNtryInf"), entry.Text("NtryRef"), t.Name, t.Iban, number, t.Raw)));
                     continue;
@@ -104,7 +110,7 @@ public sealed partial class Camt053Parser : IStatementParser
                 });
             }
         }
-        return new StatementParseResult(transactions, problems, checks) { Until = until, Empty = number == 0 && checks.Count > 0 && checks.All(c => c.Passed) ? empty : null };
+        return new StatementParseResult(transactions, problems, checks) { Until = until, Empty = transactions.Count == 0 && problems.Count == 0 && checks.Count > 0 && checks.All(c => c.Passed) ? empty : null };
     }
 
     private static decimal FeeIn(XElement entry, string currency) =>

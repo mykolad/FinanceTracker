@@ -428,11 +428,11 @@ public static class LedgerBuilder
     }
 
     /// <summary>
-    /// Money the user changed from one currency into another at the same bank. The amounts differ, so the bank's number for it has to be
-    /// the same on both sides, and only there.
+    /// Money the user changed from one currency into another at Wise. The amounts differ, so what tells is Wise's number for it, which is
+    /// the same on both sides. Other banks can number the payments of each account from one.
     /// </summary>
     private static IEnumerable<(Transaction Out, Transaction In)> Conversions(List<LedgerRow> rows) =>
-        rows.Where(r => r.IsTransfer && r.RepaysCard is null && r.Tx.Reference != "").Select(r => r.Tx).GroupBy(t => (t.Bank, t.Reference, t.Date)).Select(g => g.OrderBy(t => t.Amount).ToList())
+        rows.Where(r => r.IsTransfer && r.RepaysCard is null && r.Tx is { Bank: Parsing.WiseStatement.Name, Reference: not "" }).Select(r => r.Tx).GroupBy(t => (t.Reference, t.Date)).Select(g => g.OrderBy(t => t.Amount).ToList())
             .Where(g => g is [{ Amount: < 0 } left, { Amount: > 0 } arrived] && left.Currency != arrived.Currency && left.Account != arrived.Account).Select(g => (g[0], g[1]));
 
     // Only rows filed as transfers may pair: two unrelated payments of the same round amount are

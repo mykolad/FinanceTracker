@@ -8,7 +8,7 @@ namespace FinanceTracker.Parsing;
 /// </summary>
 public sealed class WiseCsvParser : IStatementParser
 {
-    private const string Id = "TransferWise ID", Date = "Date", Amount = "Amount", Currency = "Currency", Description = "Description", Balance = "Running Balance";
+    private const string Id = "TransferWise ID", Date = "Date", Amount = "Amount", Currency = "Currency", Description = "Description", Balance = "Running Balance", Fee = "Total fees";
     private static readonly string[] Needed = [Id, Date, Amount, Currency, Description, Balance];
 
     public string Bank => WiseStatement.Name;
@@ -41,10 +41,12 @@ public sealed class WiseCsvParser : IStatementParser
                 problems.Add(new RowProblem(row.Line, "amount", At(row, Amount), row.Raw, "Expected a number like -12.40."));
             else if (Number(At(row, Balance)) is not { } balance)
                 problems.Add(new RowProblem(row.Line, "balance", At(row, Balance), row.Raw, "Expected a number like 12.40."));
+            else if (At(row, Fee) != "" && Number(At(row, Fee)) is null)
+                problems.Add(new RowProblem(row.Line, "fee", At(row, Fee), row.Raw, "Expected a number like 0.40."));
             else
             {
                 var isIn = amount > 0;
-                entries.Add((new WiseEntry(date, amount, At(row, Currency), Number(At(row, "Total fees")) ?? 0m, At(row, Id), At(row, Description), At(row, "Payment Reference"),
+                entries.Add((new WiseEntry(date, amount, At(row, Currency), Number(At(row, Fee)) ?? 0m, At(row, Id), At(row, Description), At(row, "Payment Reference"),
                     At(row, isIn ? "Payer Name" : "Payee Name") is { Length: > 0 } name ? name : At(row, "Merchant"),
                     isIn ? "" : AccountNumber.Iban(At(row, "Payee Account Number")), row.Line, row.Raw) { Type = At(row, "Transaction Details Type") }, balance));
             }

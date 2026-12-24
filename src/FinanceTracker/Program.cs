@@ -73,8 +73,8 @@ foreach (var file in files.OrderBy(f => f))
     }
     // Nothing but the running balance says whether Revolut's single-account layout is complete, so it has to
     // add up. And without its balances the other layout's rows can't be matched to it. An XML statement gives
-    // the balance before and after, so it has to add up too.
-    if (parser is RevolutAccountCsvParser or Camt053Parser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
+    // the balance before and after, so it has to add up too, as does Wise's CSV.
+    if (parser is RevolutAccountCsvParser or WiseCsvParser or Camt053Parser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
     {
         Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: {string.Join(", ", result.FailedChecks.Select(c => $"{(c.IsUnclear ? "balances are missing" : "rows are missing or unreadable")} for {c.Account}"))}");
         foreach (var problem in result.Problems)
