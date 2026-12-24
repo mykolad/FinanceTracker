@@ -11,11 +11,11 @@ namespace FinanceTracker.Tests;
 /// <summary>Learning from what the user did with a merchant before.</summary>
 public class HabitTests
 {
-    private static readonly string Fuel = CategoryTree.SeedId("Spending", "Transport", "Fuel");
-    private static readonly string Coffee = TestWorkspace.Restaurant;
+    internal static readonly string Fuel = CategoryTree.SeedId("Spending", "Transport", "Fuel");
+    internal static readonly string Coffee = TestWorkspace.Restaurant;
     private static readonly string Beauty = CategoryTree.SeedId("Spending", "Health & Beauty", "Beauty");
 
-    private static Transaction On(int month, int day, decimal amount, string merchant = "RIVERSTOP") =>
+    internal static Transaction On(int month, int day, decimal amount, string merchant = "RIVERSTOP") =>
         Tx(amount, merchant, date: new DateOnly(2026, month, day));
 
     [Fact]
@@ -192,23 +192,6 @@ public class HabitTests
         w.SaveRules([TestWorkspace.Rule("RIVERSTOP", Fuel, -10)]);
         w.SetCategoryAndTag(["r0", "r1", "r2"], Coffee, Tags.Private);
         Assert.Equal((Fuel, false), (w.Row(40).CategoryId, w.Row(40).NeedsReview));
-    }
-
-    [Fact]
-    public void Years_of_mixed_rows_are_worked_out_quickly()
-    {
-        using var w = TestWorkspace.With(Enumerable.Range(0, 1000).Select(i => On(1 + i % 12, 1 + i % 28, -1m - i * 0.07m)).ToArray());
-        w.SetCategoryAndTag(Enumerable.Range(0, 500).Where(i => i % 2 == 0).Select(i => $"r{i}"), Coffee, Tags.Private);
-        w.SetCategoryAndTag(Enumerable.Range(0, 500).Where(i => i % 2 == 1).Select(i => $"r{i}"), Fuel, Tags.Shared);
-        // It takes about a second. On a build machine that is busy with the other tests one try can take several times that.
-        var times = new List<TimeSpan>();
-        while (times.Count < 3 && times.All(t => t >= TimeSpan.FromSeconds(3)))
-        {
-            var time = System.Diagnostics.Stopwatch.StartNew();
-            LedgerBuilder.Build(w.Input);
-            times.Add(time.Elapsed);
-        }
-        Assert.True(times.Min() < TimeSpan.FromSeconds(3), string.Join(", ", times));
     }
 
     [Fact]

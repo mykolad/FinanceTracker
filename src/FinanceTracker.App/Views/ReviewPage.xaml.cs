@@ -527,6 +527,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 IsShared = pick.Tag == Tags.Shared,
                 IsPrivate = pick.Tag == Tags.Private,
                 CanFile = chosen.Any(CanFile),
+                HasPick = !pick.IsNothing,
                 CanApply = !pick.IsNothing && chosen.Any(CanFile),
                 IsToTransfers = IsTransferPick(pick.CategoryId),
                 ApplyTip = pick.IsNothing ? "Choose a category, Shared or Private, or both first." : $"Files {which}: {goesTo}.",

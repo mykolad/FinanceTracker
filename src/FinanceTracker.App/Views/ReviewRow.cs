@@ -42,6 +42,7 @@ public sealed class GroupHeader
     public string SharedLabel { get; init; } = Tags.Shared;
     public bool IsShared { get; init; }
     public bool IsPrivate { get; init; }
+    public bool HasPick { get; init; }
     public bool CanApply { get; init; }
 
     /// <summary>Not for split rows and paying back only: those keep what they are.</summary>
@@ -61,7 +62,7 @@ public sealed class GroupHeader
 
     public Visibility HasMore => Ui.Show(More != "");
     public Visibility CanLeaveOut => Ui.Show(HasTicks);
-    public Visibility CanClear => Ui.Show(HasTicks || CanApply);
+    public Visibility CanClear => Ui.Show(HasTicks || HasPick);
     public Visibility HasActions => Ui.Show(!IsTransfer);
     public Visibility HasFileActions => Ui.Show(!IsTransfer && CanFile);
     public Visibility AsksTransfer => Ui.Show(IsTransfer);
