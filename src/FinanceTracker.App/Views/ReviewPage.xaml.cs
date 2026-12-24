@@ -108,7 +108,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
 
     // Also for a group that the search hides just now.
-    public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(RowsInView().Where(CanFile).Select(r => RowGroups.KeyOf(r, By, Data.Sharing.HasKinds))).Any();
+    public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(Listed(RowsInView()).Where(CanFile).Select(r => RowGroups.KeyOf(r, By, Data.Sharing.HasKinds))).Any();
 
     public string SaveViewState() => ViewStates.Write(
         new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]));
@@ -188,7 +188,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Layout.HasKinds = Data.Sharing.HasKinds;
         Layout.Fit(ActualWidth);
         PlaceEdges();
-        var only = _request?.RowIds.ToHashSet();
         var isAnyMonth = IsAnyMonth;
         var rows = RowsInView();
         var isEmpty = rows.Count == 0;
@@ -220,13 +219,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? ", under Transfers" : $", {openInTransfers:N0} of them under Transfers")}";
 
         var isTransfers = TransfersView.IsChecked == true;
-        var view = rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && _request is { WithTransfers: true } && only!.Contains(r.Id))).ToList();
+        var view = InTab(rows).ToList();
         OnlyReview.Content = $"Needs review ({view.Count(OwesText.IsOpen):N0})";
         var words = RowSearch.Words(SearchBox.Text);
         Data.KeepInReview(rows.Where(OwesText.IsOpen).Select(r => r.Id));
-        var wanted = view
-            .Where(r => only is null || only.Contains(r.Id))
-            .Where(r => OnlyReview.IsChecked != true || OwesText.IsOpen(r) || Data.InReview.Contains(r.Id))
+        var wanted = Listed(rows)
             .Where(r => words.Length == 0 || RowSearch.HasWords(Data, r, words))
             .ToList();
         if (isTransfers)
@@ -387,6 +384,20 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void TellPayBack(EventDone done) => TellAbove(done.Text, done.Undo, Data.Sharing.Start is null ? null : ($"Open {OwesText.Page}", () => App.MainWindow.Go("owes")));
 
+    // Transactions or Transfers, whichever is open.
+    private IEnumerable<LedgerRow> InTab(List<LedgerRow> rows)
+    {
+        var (isTransfers, with) = (TransfersView.IsChecked == true, _request is { WithTransfers: true } request ? request.RowIds.ToHashSet() : []);
+        return rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && with.Contains(r.Id)));
+    }
+
+    // What the list shows when nothing is searched for.
+    private IEnumerable<LedgerRow> Listed(List<LedgerRow> rows)
+    {
+        var only = _request?.RowIds.ToHashSet();
+        return InTab(rows).Where(r => (only is null || only.Contains(r.Id)) && (OnlyReview.IsChecked != true || OwesText.IsOpen(r) || Data.InReview.Contains(r.Id)));
+    }
+
     private List<LedgerRow> RowsInView()
     {
         if (_request is { IsAnyMonth: true } request)
@@ -465,6 +476,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         : key == RowGroups.Open ? (By == GroupBy.Category ? "No category yet" : "No tag", "", "")
         : key == RowGroups.Split ? ("Split", "", "")
         : key == RowGroups.PaysBack ? ("Paying back", "", "")
+        : key == RowGroups.Transfers ? ("Transfers", "have no tag", "")
         : By == GroupBy.Tag ? (RowGroups.KindOf(key) is { } kind ? Data.Sharing.Find(kind)?.Name ?? Tags.Shared : key, "", "")
         : Data.Tree.Find(key) is { } category ? (category.Name, category.ParentId is { } parent ? Data.Tree.Path(parent) : "", CategoryIcons.Of(Data.Tree, key)) : (key, "", "");
 

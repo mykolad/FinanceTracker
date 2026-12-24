@@ -24,6 +24,15 @@ public class RowGroupTests
     }
 
     [Fact]
+    public void Transfers_are_not_among_the_rows_that_wait_for_a_tag()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"), Tx(-20, "ZORBLE"));
+        w.SetCategory(["r1"], CategoryTree.OwnAccounts);
+
+        Assert.Equal($"{RowGroups.Open}: r0 | {RowGroups.Transfers}: r1", Said(Groups(w, GroupBy.Tag)));
+    }
+
+    [Fact]
     public void Every_row_is_in_exactly_one_group()
     {
         using var w = With(Tx(-10, "QUIBBLE"), Tx(-11, "QUIBBLE"), Tx(-20, "ZORBLE"), Tx(-30, "WIMBLE"));

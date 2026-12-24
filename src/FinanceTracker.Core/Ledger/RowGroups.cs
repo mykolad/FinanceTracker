@@ -9,7 +9,7 @@ public enum GroupBy { None, Merchant, Category, Tag }
 public static class RowGroups
 {
     /// <summary>The groups that are no category and no tag.</summary>
-    public const string Open = "", Split = "split", PaysBack = "pays back";
+    public const string Open = "", Split = "split", PaysBack = "pays back", Transfers = "transfers";
 
     private const string KindPrefix = "kind ";
 
@@ -18,7 +18,8 @@ public static class RowGroups
         : row.IsPayingBack ? PaysBack
         : row.IsSplit ? Split
         : by == GroupBy.Category ? row.CategoryId ?? Open
-        : row.IsTransfer ? Open
+        // They never get a tag, so they may not be among the payments that wait for one: what is chosen for those is for spending.
+        : row.IsTransfer ? Transfers
         : row.Tag == Tags.Shared && hasKinds && row.Parts.FirstOrDefault()?.KindId is { } kind ? KindPrefix + kind
         : row.Tag ?? Open;
 
@@ -39,7 +40,7 @@ public static class RowGroups
             inOrder.AddRange(tree.Sections.SelectMany(s => Under(tree, s.Id)));
         else
             inOrder.AddRange([Tags.Shared, .. sharing.Kinds.Select(k => KindPrefix + k.Id), Tags.Private]);
-        inOrder.AddRange([Split, PaysBack]);
+        inOrder.AddRange([Split, PaysBack, Transfers]);
         var places = inOrder.Select((key, place) => (key, place)).ToDictionary(p => p.key, p => p.place);
         return groups.OrderBy(g => places.GetValueOrDefault(g.Key, int.MaxValue)).ToList();
     }
