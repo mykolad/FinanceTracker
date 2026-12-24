@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Security.Cryptography;
 using FinanceTracker.Storage;
+using Windows.Graphics;
 using Windows.Security.Credentials;
 using Windows.Security.Cryptography.Core;
 
@@ -78,17 +79,27 @@ internal static class WindowsHello
     }
 
     /// <summary>Asks the user, for the data that is locked.</summary>
-    public static async Task<HelloAnswer> AskAsync(HelloNote note)
+    /// <param name="shown">Told where Windows' question is on the screen, for as long as it may still move into place.</param>
+    public static async Task<HelloAnswer> AskAsync(HelloNote note, Action<RectInt32> shown)
     {
         try
         {
             var challenge = Convert.FromBase64String(note.Challenge);
 #if DEBUG
+            // As large as Windows' question with a PIN, in the middle of the screen, and cancelled after a while.
+            if (Simulated == "wait")
+            {
+                var (screen, scale) = (Microsoft.UI.Windowing.DisplayArea.Primary.OuterBounds, GetDpiForSystem() / 96.0);
+                var (width, height) = ((int)(468 * scale), (int)(450 * scale));
+                shown(new(screen.X + (screen.Width - width) / 2, screen.Y + (screen.Height - height) / 2, width, height));
+                await Task.Delay(2500);
+                return new(null);
+            }
             if (IsTest)
                 return Simulate(challenge);
 #endif
             var opened = await KeyCredentialManager.OpenAsync(KeyName);
-            return opened.Status == KeyCredentialStatus.Success ? await SignAsync(opened.Credential, challenge) : new(null, Problem(opened.Status));
+            return opened.Status == KeyCredentialStatus.Success ? await SignAsync(opened.Credential, challenge, shown) : new(null, Problem(opened.Status));
         }
         catch (Exception ex)
         {
@@ -115,9 +126,9 @@ internal static class WindowsHello
         }
     }
 
-    private static async Task<HelloAnswer> SignAsync(KeyCredential key, byte[] challenge)
+    private static async Task<HelloAnswer> SignAsync(KeyCredential key, byte[] challenge, Action<RectInt32>? shown = null)
     {
-        var signed = await InFrontAsync(() => key.RequestSignAsync(challenge.AsBuffer()).AsTask());
+        var signed = await InFrontAsync(() => key.RequestSignAsync(challenge.AsBuffer()).AsTask(), shown);
         return signed.Status == KeyCredentialStatus.Success ? new(signed.Result.ToArray()) : new(null, Problem(signed.Status));
     }
 
@@ -130,20 +141,42 @@ internal static class WindowsHello
     };
 
     // Windows opens its question behind the window of an app like this one.
-    private static async Task<T> InFrontAsync<T>(Func<Task<T>> ask)
+    private static async Task<T> InFrontAsync<T>(Func<Task<T>> ask, Action<RectInt32>? shown = null)
     {
         var asked = ask();
-        for (var tries = 0; tries < 40 && !asked.IsCompleted; tries++)
+        // It grows while it opens, so its place is looked at for a second longer. Not for good, as the user can drag it.
+        for (var (tries, looks) = (0, 0); tries < 40 && looks < 10 && !asked.IsCompleted; tries++)
         {
             if (FindWindow("Credential Dialog Xaml Host", null) is var question and not 0)
             {
-                SetForegroundWindow(question);
-                break;
+                if (looks++ == 0)
+                    SetForegroundWindow(question);
+                if (shown is null)
+                    break;
+                if (DwmGetWindowAttribute(question, VisibleBounds, out var at, Marshal.SizeOf<Bounds>()) == 0 && at.Bottom > at.Top)
+                    shown(new(at.Left, at.Top, at.Right - at.Left, at.Bottom - at.Top));
             }
             await Task.Delay(100);
         }
         return await asked;
     }
+
+    // Without the invisible edge that a window has around it.
+    private const int VisibleBounds = 9;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Bounds
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(nint window, int attribute, out Bounds value, int size);
+
+#if DEBUG
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
+#endif
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "FindWindowW")]
     private static extern nint FindWindow(string className, string? title);

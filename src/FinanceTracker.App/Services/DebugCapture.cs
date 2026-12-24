@@ -33,6 +33,13 @@ internal static class DebugCapture
         };
     }
 
+    /// <summary>What can't be seen in a screenshot, such as where a window is.</summary>
+    public static void Note(string text)
+    {
+        if (Environment.GetEnvironmentVariable("FINANCETRACKER_CAPTURE_UNLOCK") is { Length: > 0 })
+            File.AppendAllLines(Path.Combine(AppServices.DataFolder, "capture-notes.txt"), [text]);
+    }
+
     /// <summary>The same before the app is open, with FINANCETRACKER_CAPTURE_UNLOCK: wait, png, forgotten, and "try" with a test passphrase.</summary>
     public static void StartUnlock(Window window, FrameworkElement root, Func<string, Task> open, Func<Task> forgotten, Func<Task> hello)
     {

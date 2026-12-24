@@ -119,7 +119,7 @@
                     <ComboBox x:Name="WayBox" Grid.Column="2" MinWidth="200" VerticalAlignment="Center" SelectionChanged="OnWayChosen" AutomationProperties.Name="Unlock the app with">
                         <ComboBoxItem x:Name="HelloItem" Content="Windows Hello" />
                         <ComboBoxItem Content="Passphrase" />
-                        <ComboBoxItem Content="Windows, without asking" />
+                        <ComboBoxItem Content="Windows sign-in" />
                     </ComboBox>
                 </Grid>
             </Border>
