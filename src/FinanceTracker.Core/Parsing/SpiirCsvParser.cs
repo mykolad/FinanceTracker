@@ -109,17 +109,30 @@ public sealed partial class SpiirCsvParser : IStatementParser
         return new StatementParseResult(transactions, problems, []);
     }
 
-    // The advanced export doesn't quote, so a quotation mark in a shop's name is part of it. Taken for the start of a quoted text it would
-    // be lost, and hide columns or every row up to the next one. A program that saved the file again may have quoted some.
-    private static IEnumerable<DelimitedRecord> Records(string text, Layout layout) =>
-        DelimitedReader.ParseRecords(text, layout.Delimiter).SelectMany(r => r.Raw.Contains('\n') && r.Fields.Length == layout.Columns ? [r]
-            : r.Raw.Split('\n').Select((line, i) => Line(line.TrimEnd('\r'), r.Line + i, layout)));
-
-    private static DelimitedRecord Line(string line, int number, Layout layout)
+    // The advanced export doesn't quote, so a quotation mark in a shop's name is part of it, as in: ZORBLE 12" MARKET. DelimitedReader takes
+    // any mark for the start of a quoted text, and would join two such rows into one payment. Here only a field that is in quotation marks as
+    // a whole is quoted, as in the simple export and where Excel saved the other one. Only the simple one, which quotes everything, can
+    // have line breaks in a field.
+    private static IEnumerable<DelimitedRecord> Records(string text, Layout layout)
     {
-        var plain = line.Split(layout.Delimiter, StringSplitOptions.TrimEntries);
-        var quoted = DelimitedReader.Parse(line, layout.Delimiter).FirstOrDefault() ?? [];
-        return new DelimitedRecord(quoted.Length == layout.Columns && (plain.Length != layout.Columns || plain.Any(f => Quoted().IsMatch(f))) ? quoted : plain, number, line);
+        var (start, line, startLine) = (0, 1, 1);
+        var fields = new List<string>();
+        for (var at = 0; at <= text.Length;)
+        {
+            var quoted = (layout.HasHeader ? QuotedInLine() : Quoted()).Match(text, at);
+            var isQuoted = quoted.Success && (at + quoted.Length == text.Length || text[at + quoted.Length] is '\r' or '\n' || text[at + quoted.Length] == layout.Delimiter);
+            var end = isQuoted ? at + quoted.Length : text.IndexOfAny([layout.Delimiter, '\n'], at) is >= 0 and var next ? next : text.Length;
+            fields.Add(isQuoted ? quoted.Groups["text"].Value.Replace("\"\"", "\"").Trim() : text[at..end].Trim());
+            line += text.AsSpan(at, end - at).Count('\n');
+            if (end < text.Length && text[end] == '\r')
+                end = text.IndexOf('\n', end) is >= 0 and var newLine ? newLine : text.Length;
+            at = end + 1;
+            if (end < text.Length && text[end] == layout.Delimiter)
+                continue;
+            yield return new DelimitedRecord([.. fields], startLine, text[start..end].TrimEnd('\r'));
+            fields.Clear();
+            (start, startLine) = (at, ++line);
+        }
     }
 
     private static DateOnly? Day(string text) =>
@@ -132,6 +145,9 @@ public sealed partial class SpiirCsvParser : IStatementParser
     [GeneratedRegex(@"^-?(?:[0-9]+(?:,[0-9]+)?|[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]+)$")]
     private static partial Regex Amount();
 
-    [GeneratedRegex("^\"(?:[^\"]|\"\")*\"$")]
+    [GeneratedRegex("\\G *\"(?<text>(?>(?:[^\"]|\"\")*))\" *")]
     private static partial Regex Quoted();
+
+    [GeneratedRegex("\\G *\"(?<text>(?>(?:[^\"\\r\\n]|\"\")*))\" *")]
+    private static partial Regex QuotedInLine();
 }

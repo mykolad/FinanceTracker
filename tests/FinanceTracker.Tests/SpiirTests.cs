@@ -125,6 +125,36 @@ public sealed class SpiirTests : IDisposable
     }
 
     [Fact]
+    public void Quotation_marks_in_two_rows_do_not_make_them_one()
+    {
+        var lines = File.ReadAllLines(Advanced);
+        // In one column of each, so that they would close each other.
+        lines[2] = lines[2].Replace(";ZORBLE MARKET;", ";ZORBLE 12\" MARKET;");
+        lines[3] = lines[3].Replace(";ZORBLE MARKET;", ";\"QUIBBLE 12 MARKET;").Replace("-245,75", "-99,5");
+        var result = new SpiirCsvParser().Read(Write("two.csv", string.Join("\r\n", lines)));
+        Assert.Empty(result.Problems);
+        Assert.Equal([21500.5m, -245.75m, -99.5m, -1899m, -1000m, 1000m], result.Transactions.Select(t => t.Amount));
+        Assert.Equal(["ZORBLE 12\" MARKET", "\"QUIBBLE 12 MARKET"], result.Transactions.Skip(1).Take(2).Select(t => t.Description));
+        Assert.Equal([2, 3, 4, 5, 6, 7], result.Transactions.Select(t => t.SourceLine));
+    }
+
+    [Fact]
+    public void Another_field_in_quotation_marks_changes_nothing_in_the_name()
+    {
+        var text = File.ReadAllText(Advanced).Replace("ZORBLE MARKET", "ZORBLE \"MARKET\"").Replace("second trip", "\"second trip\"");
+        Assert.Equal(["ZORBLE \"MARKET\"", "ZORBLE \"MARKET\""], new SpiirCsvParser().Read(Write("comment.csv", text)).Transactions.Skip(1).Take(2).Select(t => t.Description));
+    }
+
+    [Fact]
+    public void A_line_break_in_the_simple_export_stays_in_its_row()
+    {
+        var text = File.ReadAllText(Simple).Replace("second trip", "second\r\n\"\"trip\"\"; again");
+        var result = new SpiirCsvParser().Read(Write("break.csv", text));
+        Assert.Empty(result.Problems);
+        Assert.Equal([1, 2, 3, 5], result.Transactions.Select(t => t.SourceLine));
+    }
+
+    [Fact]
     public void A_row_with_a_column_too_many_is_reported()
     {
         var lines = File.ReadAllLines(Advanced);
@@ -240,8 +270,9 @@ public sealed class SpiirTests : IDisposable
         new StatementImporter(_workspace).Import(bank, "Mine");
         Assert.Equal((3, 1), (_workspace.Rows.Count, _workspace.Rows.Count(r => r.IsUserCategory)));
         var second = new StatementImporter(_workspace).Import(bank, "Theirs");
-        if (second.Status == ImportStatus.Repeated)
-            new StatementImporter(_workspace).ImportAnyway(second);
+        // The user has them from the bank already, whatever Spiir has.
+        Assert.Equal((ImportStatus.Repeated, 3), (second.Status, _workspace.Rows.Count));
+        new StatementImporter(_workspace).ImportAnyway(second);
         // Whose it was can't be told any more, so neither account's payment gets it.
         Assert.Equal((6, 0), (_workspace.Rows.Count, _workspace.Rows.Count(r => r.IsUserCategory)));
         Assert.DoesNotContain(_workspace.Rows, r => r.Tx.Bank == "Spiir");
@@ -274,6 +305,28 @@ public sealed class SpiirTests : IDisposable
         Assert.Equal(count - 1, w.Rows.Count);
         w.SetLeftOut([last.Id], false);
         Assert.Equal(count, w.Rows.Count);
+    }
+
+    [Fact]
+    public void A_note_put_back_by_undo_survives_another_statement()
+    {
+        Import(RevolutAccountSample);
+        var account = _workspace.Rows.GroupBy(r => (r.Tx.Account, r.Tx.Currency)).MaxBy(g => g.Count())!.Select(r => r.Tx).ToList();
+        var one = account.First(t => account.Count(o => (o.Date, o.Amount) == (t.Date, t.Amount)) == 1 && t.Amount < 0);
+        using var w = new Workspace(new StateStore(":memory:"));
+        var importer = new StatementImporter(w);
+        LedgerRow Shown() => w.Rows.Single(r => (r.Tx.Date, r.Tx.Amount, r.Tx.Currency, r.Tx.Account) == (one.Date, one.Amount, one.Currency, w.Rows.Any(o => o.Tx.Bank == "Revolut") ? one.Account : Account));
+        importer.Import(Write("spiir.csv", string.Join('\n', account.Select(t => Row(t.Date.ToString("dd-MM-yyyy"), t.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', ','), currency: t.Currency)))));
+        w.SetNoteAndFiles(Shown().Id, "first", [], [], new DateOnly(2026, 6, 1));
+        w.SetCategory([Shown().Id], TestWorkspace.Restaurant, onlyThese: true);
+        importer.Import(RevolutAccountSample);
+        Assert.Equal("first", w.NoteOf(Shown().Id));
+        w.Undo(w.SetNoteAndFiles(Shown().Id, "second", [], [], new DateOnly(2026, 6, 1)));
+        w.Undo(w.SetCategory([Shown().Id], TestWorkspace.Takeaway, onlyThese: true));
+        Assert.Equal(("first", TestWorkspace.Restaurant), (w.NoteOf(Shown().Id), Shown().CategoryId));
+        importer.Import(RevolutSample);
+        Assert.False(Shown().Tx.IsBrief);
+        Assert.Equal(("first", TestWorkspace.Restaurant), (w.NoteOf(Shown().Id), Shown().CategoryId));
     }
 
     [Fact]

@@ -495,7 +495,11 @@ public sealed partial class Workspace : IDisposable
 
     private string Latest(Entry entry, List<string> covered) => covered.MaxBy(id => _store.StampOf(entry with { Id = id }) ?? "", StringComparer.Ordinal)!;
 
-    private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Latest(entry, Covered[entry.Id]) } : entry);
+    private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Source(entry, Covered[entry.Id]) } : entry);
+
+    // A row that stood for another one once can itself be stood for now. Taken back to what that one said, it still says that, as of then.
+    private string Source(Entry entry, List<string> covered) => Latest(entry, covered) is var latest && IsMarked(_store.Get(entry with { Id = latest }))
+        && covered.Where(id => _store.StampOf(entry with { Id = id }) is not null && !IsMarked(_store.Get(entry with { Id = id }))).ToList() is { Count: > 0 } others ? Latest(entry, others) : latest;
 
     /// <summary>The months there are statements of, newest first, also where all of one was left out.</summary>
     public IReadOnlyList<YearMonth> Months => Imported.Select(t => YearMonth.Of(t.Date)).Distinct().OrderDescending().ToList();
