@@ -155,6 +155,11 @@ public sealed class Transaction
         return copy;
     }
 
+    /// <summary>With the account numbers that only the same row from another file has, or this very row when that adds none.</summary>
+    public Transaction WithMissingIbans(Transaction other) =>
+        (AccountIban == "" && other.AccountIban != "") || (CounterpartyIban == "" && other.CounterpartyIban != "")
+            ? WithIbans(AccountIban != "" ? AccountIban : other.AccountIban, CounterpartyIban != "" ? CounterpartyIban : other.CounterpartyIban) : this;
+
     /// <summary>With these too, next to those it has.</summary>
     public Transaction WithUnread(string unread)
     {

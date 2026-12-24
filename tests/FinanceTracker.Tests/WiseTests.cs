@@ -75,6 +75,10 @@ public sealed class WiseTests : IDisposable
         var apart = xml.Replace(entry, fee + entry.Replace("50.00</Amt>", "49.77</Amt>"));
         foreach (var text in new[] { apart, apart.Replace(">0.23</Ttl", ">0.00</Ttl") })
             Assert.Equal(rows.Select(Facts).ToHashSet(), new Camt053Parser().Read(Write("apart.xml", text)).Transactions.Select(Facts).ToHashSet());
+        // Taken off what came in, but not on the arriving side of a conversion, whose other side has it.
+        var income = new WiseCsvParser().Read(Write("in.csv", File.ReadAllText(Eur).Replace(",0.00,,CREDIT,DEPOSIT", ",0.30,,CREDIT,DEPOSIT"))).Transactions;
+        Assert.Equal([25.30m, -0.30m], income.Where(t => t.Reference.EndsWith("TRANSFER-1000005")).Select(t => t.Amount));
+        Assert.Equal([53.90m], new WiseCsvParser().Read(Write("usd.csv", File.ReadAllText(Usd).Replace(",0.00,53.90", ",0.23,53.90"))).Transactions.Select(t => t.Amount));
         Import(Eur);
         Assert.Equal(CategoryTree.Spending, Row("FEE-TRANSFER-1000003").SectionId);
     }
@@ -153,6 +157,10 @@ public sealed class WiseTests : IDisposable
             var file = Import(Write(name, text.Replace(good, good.Replace("0.23", "some"))));
             Assert.Equal((ImportStatus.Blocked, "fee"), (file.Status, file.Result.Problems.Single().Field));
         }
+        // So are a row without its number and a statement without balances.
+        Assert.Equal(ImportStatus.Blocked, Import(Write("id.csv", File.ReadAllText(Eur).Replace("CARD-1000006", ""))).Status);
+        Assert.Equal(ImportStatus.Blocked, Import(Write("id.xml", File.ReadAllText(EurXml).Replace("CARD-1000006", ""))).Status);
+        Assert.Equal(ImportStatus.Blocked, Import(Write("none.xml", File.ReadAllText(EurXml).Replace(">CLBD<", ">XXXX<").Replace(">OPBD<", ">XXXX<"))).Status);
         Assert.Empty(_workspace.Rows);
     }
 

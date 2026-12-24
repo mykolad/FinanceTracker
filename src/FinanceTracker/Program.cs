@@ -97,6 +97,12 @@ foreach (var file in files.OrderBy(f => f))
         var first = known[copy.Id];
         transactions[transactions.IndexOf(first)] = known[copy.Id] = first.IsDoubtful ? copy : first.WithBalance(copy.BalanceAfter!.Value);
     }
+    // One format can name accounts that the other doesn't, and those say what is a transfer.
+    foreach (var copy in parsed)
+    {
+        if (known.GetValueOrDefault(copy.Id) is { } first && first.WithMissingIbans(copy) is var fuller && fuller != first)
+            transactions[transactions.IndexOf(first)] = known[copy.Id] = fuller;
+    }
     foreach (var copy in parsed.Where(t => t.Unread != "" && known.ContainsKey(t.Id)))
     {
         var first = known[copy.Id];

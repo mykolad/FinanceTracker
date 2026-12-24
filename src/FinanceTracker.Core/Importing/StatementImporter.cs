@@ -258,10 +258,10 @@ public sealed class StatementImporter(Workspace workspace)
         // So are account numbers, for rows from before the app kept them, and what couldn't be read in this file of a card.
         var completedIds = (completed = completed.ToList()).Select(r => r.Id).ToHashSet();
         var numbered = file.Rows.Where(r => !completedIds.Contains(r.Id)).Select(r => (Row: r, Known: workspace.Transaction(r.Id)))
-            .Select(r => (r.Row, r.Known, HasNumbers: r.Known is not null && ((r.Known.AccountIban == "" && r.Row.AccountIban != "") || (r.Known.CounterpartyIban == "" && r.Row.CounterpartyIban != "")),
+            .Select(r => (r.Row, r.Known, HasNumbers: r.Known is not null && r.Known.WithMissingIbans(r.Row) != r.Known,
                 HasUnread: r.Known is not null && r.Known.WithUnread(r.Row.Unread).Unread != r.Known.Unread))
             .Where(r => r.HasNumbers || r.HasUnread)
-            .Select(r => (r.HasNumbers ? r.Known!.WithIbans(r.Known.AccountIban != "" ? r.Known.AccountIban : r.Row.AccountIban, r.Known.CounterpartyIban != "" ? r.Known.CounterpartyIban : r.Row.CounterpartyIban) : r.Known!).WithUnread(r.Row.Unread));
+            .Select(r => r.Known!.WithMissingIbans(r.Row).WithUnread(r.Row.Unread));
         file.ImportNumber = Interlocked.Increment(ref _imports);
         file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
     }

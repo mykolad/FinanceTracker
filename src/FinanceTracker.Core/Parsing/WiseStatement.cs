@@ -35,7 +35,9 @@ internal static partial class WiseStatement
         foreach (var entry in entries)
         {
             var isFee = entry.Id.StartsWith(FeeId, StringComparison.Ordinal);
-            var fee = !isFee && entry.Id != "" && entry.Fee > 0 && entry.Fee < -entry.Amount && !listed.Contains(FeeId + entry.Id) ? entry.Fee : 0m;
+            var isConversion = entry.Type == "CONVERSION" || Converted().IsMatch(entry.Text);
+            // What came in is there without its fee. In a conversion that is the fee of the other side, which has it already.
+            var fee = !isFee && entry.Fee > 0 && (entry.Amount > 0 ? !isConversion : entry.Fee < -entry.Amount) && !listed.Contains(FeeId + entry.Id) ? entry.Fee : 0m;
             yield return isFee ? Fee(entry.Amount, entry.Id) : Payment(entry.Amount + fee);
             if (fee > 0)
                 yield return Fee(-fee, FeeId + entry.Id);
@@ -47,7 +49,7 @@ internal static partial class WiseStatement
                 var name = known.Groups["shop"].Success ? known.Groups["shop"].Value : entry.Name != "" ? entry.Name : known.Groups["name"].Value;
                 // In plain words, which the rules for transfers go by.
                 var category = entry.Type == "MONEY_ADDED" || entry.Text == "Topped up account" ? "Top up"
-                    : entry.Type == "CONVERSION" || Converted().IsMatch(entry.Text) ? "Transfer between own accounts" : "";
+                    : isConversion ? "Transfer between own accounts" : "";
                 return Row(amount, entry.Id, entry.Reference != "" ? entry.Reference : entry.Text != "" ? entry.Text : name, name, entry.Iban, category);
             }
             Transaction Row(decimal amount, string id, string description, string name, string iban, string category) => new()

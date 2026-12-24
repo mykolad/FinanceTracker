@@ -76,6 +76,11 @@ public sealed partial class Camt053Parser : IStatementParser
                         problems.Add(new RowProblem(number, "fee", fee.Value, Raw(entry), "Expected a number like 0.40.") { Unit = "Entry" });
                         continue;
                     }
+                    if (entry.Text("BkTxCd", "Prtry", "Cd") == "")
+                    {
+                        problems.Add(new RowProblem(number, "transaction code", "", Raw(entry), "Expected one like TRANSFER-123.") { Unit = "Entry" });
+                        continue;
+                    }
                     wise.AddRange(Rows(entry, number, problems).Select(t => new WiseEntry(t.Date, t.Amount, t.Currency, FeeIn(entry, t.Currency), entry.Text("BkTxCd", "Prtry", "Cd"),
                         entry.Text("AddtlNtryInf"), entry.Text("NtryRef"), t.Name, t.Iban, number, t.Raw)));
                     continue;
@@ -97,10 +102,11 @@ public sealed partial class Camt053Parser : IStatementParser
                 until[label] = until.TryGetValue(label, out var other) && other > full ? other : full;
             }
             var (before, after) = (Balance(statement, "OPBD") ?? Balance(statement, "PRCD"), Balance(statement, "CLBD"));
-            if ((before ?? after) is not null && (before?.Amount is null || after?.Amount is null || before.Currency != after.Currency))
+            // Wise always gives both.
+            if ((isWise || (before ?? after) is not null) && (before?.Amount is null || after?.Amount is null || before.Currency != after.Currency))
             {
                 // One is missing or they can't be used, so nothing says whether the rows are all of them.
-                checks.Add(new BalanceCheck(label, after?.Currency ?? before!.Currency, 0m, 0m, 0m) { HasGap = true, IsUnclear = true, HasUnreadRows = problems.Count > firstProblem });
+                checks.Add(new BalanceCheck(label, after?.Currency ?? before?.Currency ?? account.Text("Ccy"), 0m, 0m, 0m) { HasGap = true, IsUnclear = true, HasUnreadRows = problems.Count > firstProblem });
             }
             else if (before is { Amount: { } opening } && after is { Amount: { } closing })
             {

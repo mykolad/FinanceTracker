@@ -41,6 +41,8 @@ public sealed class WiseCsvParser : IStatementParser
                 problems.Add(new RowProblem(row.Line, "amount", At(row, Amount), row.Raw, "Expected a number like -12.40."));
             else if (Number(At(row, Balance)) is not { } balance)
                 problems.Add(new RowProblem(row.Line, "balance", At(row, Balance), row.Raw, "Expected a number like 12.40."));
+            else if (At(row, Id) == "")
+                problems.Add(new RowProblem(row.Line, "TransferWise ID", "", row.Raw, "Expected one like TRANSFER-123."));
             else if (At(row, Fee) != "" && Number(At(row, Fee)) is null)
                 problems.Add(new RowProblem(row.Line, "fee", At(row, Fee), row.Raw, "Expected a number like 0.40."));
             else
