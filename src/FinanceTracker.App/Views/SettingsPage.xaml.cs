@@ -143,7 +143,7 @@ public sealed partial class SettingsPage : Page
         {
             Unlocking.Hello => "Your face, fingerprint or PIN every time. The passphrase works too.",
             Unlocking.Passphrase => "You type it every time.",
-            _ => "Whoever uses this PC while you are signed in can open the app. It doesn't lock by itself.",
+            _ => "Your data stays encrypted, so copied files can't be read. But anyone who uses this PC while you're signed in to Windows can open the app. It doesn't lock by itself.",
         };
         if (LockBox.Items.Count == 0)
             foreach (var minutes in LockTimes)

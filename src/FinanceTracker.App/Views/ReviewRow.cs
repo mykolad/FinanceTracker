@@ -17,6 +17,11 @@ public sealed class GroupHeader
     internal static readonly GroupHeader None = new();
 
     public string Title { get; init; } = "";
+
+    /// <summary>A category's, or "" for any other group.</summary>
+    public string Icon { get; init; } = "";
+    public Microsoft.UI.Xaml.Media.FontFamily IconFont => Ui.IconFont(Icon);
+    public Visibility HasIcon => Ui.Show(Icon != "");
     public string Sum { get; init; } = "";
     public string More { get; init; } = "";
 
@@ -37,7 +42,11 @@ public sealed class GroupHeader
     public string SharedLabel { get; init; } = Tags.Shared;
     public bool IsShared { get; init; }
     public bool IsPrivate { get; init; }
+    public bool HasPick { get; init; }
     public bool CanApply { get; init; }
+
+    /// <summary>Not for split rows and paying back only: those keep what they are.</summary>
+    public bool CanFile { get; init; } = true;
     public string ApplyTip { get; init; } = "";
 
     /// <summary>The category that was chosen is among the transfers, which have no tag.</summary>
@@ -53,10 +62,11 @@ public sealed class GroupHeader
 
     public Visibility HasMore => Ui.Show(More != "");
     public Visibility CanLeaveOut => Ui.Show(HasTicks);
-    public Visibility CanClear => Ui.Show(HasTicks || CanApply);
+    public Visibility CanClear => Ui.Show(HasTicks || HasPick);
     public Visibility HasActions => Ui.Show(!IsTransfer);
+    public Visibility HasFileActions => Ui.Show(!IsTransfer && CanFile);
     public Visibility AsksTransfer => Ui.Show(IsTransfer);
-    public Visibility HasTagActions => Ui.Show(!IsTransfer && !IsToTransfers && AppServices.Workspace.SharesCosts);
+    public Visibility HasTagActions => Ui.Show(!IsTransfer && CanFile && !IsToTransfers && AppServices.Workspace.SharesCosts);
     public Visibility HasKinds => Ui.Show(AppServices.Workspace.Sharing.HasKinds);
 }
 

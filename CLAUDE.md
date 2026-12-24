@@ -128,6 +128,9 @@ ticked rows in a group all count as "only these". The question comes only while 
 investments. A rule made from that one row follows when the user changes their mind,
 unless they say "Only this row" (`Workspace.KeepToRow`), which puts back what was remembered before.
 
+**Review can be grouped by merchant, category or tag** (`RowGroups`). A row is in one group, as it is filed now, so it moves when it is filed differently. What is done to a group of a category or a tag is about
+just those rows, as for ticked ones: it makes no rule and teaches nothing for other rows. Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
+
 **Finished rows stay in "Needs review" until the user presses Accept** (`Workspace.InReview`, kept on this PC), so they can still
 change them. Accept also confirms what is only suggested, as it is shown (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Rows
 without a category, and what may be a transfer or an investment, wait for an answer of their own. A group's buttons are about the rows that are left there, and do nothing before Apply.
@@ -194,10 +197,10 @@ folder's keys that was for (`SyncKey`), as the two can still come apart. `data.s
 database next to an encrypted one is an old copy that couldn't be removed, and never the data. Nothing of the user's may be written to the app's folder outside the database, or it would be
 readable there. Use `Microsoft.Data.Sqlite.Core` only: the full package brings a SQLite without encryption.
 
-**Three ways open the encrypted data** (`DataFile.Way`): Windows Hello, the passphrase, or Windows without asking. The strictest that works on the PC is
+**Three ways open the encrypted data** (`DataFile.Way`): Windows Hello, the passphrase, or Windows without asking ("Windows sign-in" on screen, which always says what it doesn't protect from). The strictest that works on the PC is
 preselected. The passphrase always works too. With Hello the key is encrypted with what Hello signs (`WindowsHello`, `HelloNote`), so
 there is nothing to open it with until the user has confirmed; never turn that into a yes or no with the key kept elsewhere. It needs the same signature every
-time, which is checked when it is set up. A new Hello PIN can take its key away, and then only the passphrase is left. Never let a test show Windows' own question: use `FINANCETRACKER_SIMULATE_HELLO`.
+time, which is checked when it is set up. A new Hello PIN can take its key away, and then only the passphrase is left. Windows asks only after the user pressed the button, never by itself at the start or after a lock, as its question doesn't say which app is asking. Never let a test show Windows' own question: use `FINANCETRACKER_SIMULATE_HELLO`.
 
 **Locking hands over to a new process** (`AppLock`), as only that is sure to leave neither the key nor a payment in memory. The window goes at once. While something is
 half done (`WhatIsGoingOn`: a dialog, the model, sync, an import, something typed), the old process stays, hidden and with the data open, and tries again every few seconds. A new

@@ -86,10 +86,8 @@ internal sealed partial class UnlockWindow : Window
             var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
             var (width, height) = (Math.Min((int)(460 * scale), area.Width), Math.Min((int)(500 * scale), area.Height));
             AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+            // Windows Hello waits for the button, on which Enter is enough: a question that comes up by itself doesn't say who is asking.
             Focus();
-            // Only when the user has just opened the app. After it was locked nobody may be there to answer.
-            if (_isByHello && locked is null)
-                DispatcherQueue.Later(async () => await TryHelloAsync());
         };
         Problems.WatchForShutdown(WinRT.Interop.WindowNative.GetWindowHandle(this));
         Closed += (_, _) =>

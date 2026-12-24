@@ -39,7 +39,7 @@ internal static class DataEncryptionDialogs
     {
         private readonly RadioButton _hello = Option("Windows Hello", "Your face, fingerprint or PIN every time. The passphrase works too."),
             _passphrase = Option("Passphrase", "You type it every time."),
-            _windows = Option("Windows, without asking", "Whoever uses this PC while you are signed in can open the app.");
+            _windows = Option("Windows sign-in, without asking again", "Your data stays encrypted, so copied files can't be read. But anyone who uses this PC while you're signed in to Windows can open the app.");
 
         public WayChoice(bool hasHello)
         {
@@ -182,7 +182,7 @@ internal static class DataEncryptionDialogs
         {
             Unlocking.Hello => ("Unlock with Windows Hello?", "The app asks for your face, fingerprint or PIN every time. The passphrase works too, and is the only way in if Windows Hello is set up anew.", "Use Windows Hello"),
             Unlocking.Passphrase => ("Unlock with the passphrase?", "The app asks for it every time. If you forget it, the data on this PC is lost.", "Use the passphrase"),
-            _ => ("Open without asking?", "Windows keeps the key for your account. Whoever uses this PC while you are signed in can open the app, and it doesn't lock by itself.", "Don't ask"),
+            _ => ("Open with your Windows sign-in?", "Windows keeps the key for your account. Your data stays encrypted, so copied files can't be read. But anyone who uses this PC while you're signed in to Windows can open the app, and it doesn't lock by itself.", "Use Windows sign-in"),
         };
         if (await ConfirmAsync(title, text, action) is null)
             return;

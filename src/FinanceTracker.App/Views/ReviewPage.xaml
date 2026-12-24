@@ -20,12 +20,15 @@
                         </Grid.ColumnDefinitions>
                         <CheckBox IsThreeState="True" IsChecked="{x:Bind Header.IsTicked, Mode=OneWay}" Click="OnTickGroup" Tag="{x:Bind}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center"
                                   AutomationProperties.Name="{x:Bind Header.TickName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.TickName, Mode=OneWay}" />
-                        <TextBlock Grid.Column="1" Text="{x:Bind Header.Title, Mode=OneWay}" MaxWidth="260" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontFamily="{x:Bind Header.IconFont, Mode=OneWay}" Glyph="{x:Bind Header.Icon, Mode=OneWay}" FontSize="14" Visibility="{x:Bind Header.HasIcon, Mode=OneWay}" AutomationProperties.AccessibilityView="Raw" />
+                            <TextBlock Text="{x:Bind Header.Title, Mode=OneWay}" MaxWidth="260" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        </StackPanel>
                         <TextBlock Grid.Column="2" Text="{x:Bind Header.Sum, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
                         <HyperlinkButton Grid.Column="3" Content="{x:Bind Header.More, Mode=OneWay}" FontSize="12" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnShowGroup" Tag="{x:Bind}" Visibility="{x:Bind Header.HasMore, Mode=OneWay}" />
                         <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="{x:Bind Header.Scope, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" />
-                            <Button FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.CategoryTip, Mode=OneWay}">
+                            <Button FontSize="12" Padding="10,4" Click="OnGroupCategory" Tag="{x:Bind}" Visibility="{x:Bind Header.HasFileActions, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.CategoryTip, Mode=OneWay}">
                                 <TextBlock Text="{x:Bind Header.CategoryLabel, Mode=OneWay}" FontSize="12" MaxWidth="180" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                             </Button>
                             <ToggleButton Padding="10,4" IsChecked="{x:Bind Header.IsShared, Mode=OneWay}" Click="OnGroupShared" Tag="{x:Bind}" Visibility="{x:Bind Header.HasTagActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.SharedTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.SharedTip, Mode=OneWay}">
@@ -37,7 +40,7 @@
                             <ToggleButton Padding="10,4" IsChecked="{x:Bind Header.IsPrivate, Mode=OneWay}" Click="OnGroupPrivate" Tag="{x:Bind}" Visibility="{x:Bind Header.HasTagActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.PrivateTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.PrivateTip, Mode=OneWay}">
                                 <controls:TagLabel Text="Private" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
                             </ToggleButton>
-                            <Button Content="Apply" FontSize="12" Padding="10,4" Style="{StaticResource AccentButtonStyle}" IsEnabled="{x:Bind Header.CanApply, Mode=OneWay}" Click="OnGroupApply" Tag="{x:Bind}" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.ApplyTip, Mode=OneWay}" />
+                            <Button Content="Apply" FontSize="12" Padding="10,4" Style="{StaticResource AccentButtonStyle}" IsEnabled="{x:Bind Header.CanApply, Mode=OneWay}" Click="OnGroupApply" Tag="{x:Bind}" Visibility="{x:Bind Header.HasFileActions, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.ApplyTip, Mode=OneWay}" />
                             <Button Padding="10,4" Click="OnGroupEvent" Tag="{x:Bind}" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" AutomationProperties.Name="{x:Bind Header.EventTip, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.EventTip, Mode=OneWay}">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
                                     <FontIcon Glyph="&#xE709;" FontSize="12" />
@@ -255,7 +258,11 @@
                 </Border>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <ToggleButton x:Name="OnlyReview" ToolTipService.ToolTip="Show only the rows that wait for your decision" IsChecked="True" Click="OnFilterChanged" />
-                    <ToggleButton x:Name="ByMerchant" ToolTipService.ToolTip="Put each merchant's rows together, to change several at once" Content="Group by merchant" Click="OnFilterChanged" />
+                    <DropDownButton x:Name="GroupButton" ToolTipService.ToolTip="Put rows together by merchant, category or tag, to change several at once">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnGroupMenuOpening" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
                     <ToggleButton x:Name="AllMonths" ToolTipService.ToolTip="Show the rows of every month, not only the one above" Content="All months" Click="OnFilterChanged" />
                 </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, category, event" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
