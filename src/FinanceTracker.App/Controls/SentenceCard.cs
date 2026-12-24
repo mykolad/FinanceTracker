@@ -102,7 +102,7 @@ public sealed partial class SentenceCard : UserControl
     private Grid Row(Sentence sentence)
     {
         var (glyph, text, open) = Words(sentence);
-        var link = new Button { Style = Ui.Style("ChartColumnStyle"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 6, 0, 6), Content = Ui.Text(text) };
+        var link = new Button { Style = Ui.Style("ChartColumnStyle"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(0, 6, 0, 6), Content = Ui.Text(KeepTogether(text)) };
         AutomationProperties.SetName(link, text);
         link.Click += (_, _) => open();
         var about = SentenceKinds.All.First(k => k.Kind == sentence.Kind).About;
@@ -152,4 +152,7 @@ public sealed partial class SentenceCard : UserControl
 #if DEBUG
     internal void DebugHide(int index) => TurnedOff?.Invoke("Turned off.", AppServices.Workspace.SetTold([_said!.Sentences[index].Kind], false));
 #endif
+
+    // An amount and its currency stay on one line.
+    private static string KeepTogether(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"(?<=\d) (?=\p{Sc}|[A-Z]{3}\b)", "\u00A0");
 }
