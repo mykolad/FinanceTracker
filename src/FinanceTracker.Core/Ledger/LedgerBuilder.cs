@@ -51,7 +51,7 @@ public static class LedgerBuilder
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
         FileInvestmentAccount(rows, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
         FileOwnName(rows, input);
-        PairTransfers(rows, own, topUps);
+        PairTransfers(rows, own, [.. topUps, .. Conversions(rows)]);
         var currency = CurrencyOwed(rows, input.Sharing);
         foreach (var row in rows.Where(r => r.IsOneSided))
             row.IsOtherSideElsewhere = IsWithinRevolut(row.Tx)
@@ -427,13 +427,21 @@ public static class LedgerBuilder
         return filed;
     }
 
+    /// <summary>
+    /// Money the user changed from one currency into another at the same bank. The amounts differ, so the bank's number for it has to be
+    /// the same on both sides, and only there.
+    /// </summary>
+    private static IEnumerable<(Transaction Out, Transaction In)> Conversions(List<LedgerRow> rows) =>
+        rows.Where(r => r.IsTransfer && r.RepaysCard is null && r.Tx.Reference != "").Select(r => r.Tx).GroupBy(t => (t.Bank, t.Reference, t.Date)).Select(g => g.OrderBy(t => t.Amount).ToList())
+            .Where(g => g is [{ Amount: < 0 } left, { Amount: > 0 } arrived] && left.Currency != arrived.Currency && left.Account != arrived.Account).Select(g => (g[0], g[1]));
+
     // Only rows filed as transfers may pair: two unrelated payments of the same round amount are
     // common in a month, and they would match each other.
-    private static void PairTransfers(List<LedgerRow> rows, OwnAccounts own, List<(Transaction Out, Transaction In)> topUps)
+    private static void PairTransfers(List<LedgerRow> rows, OwnAccounts own, List<(Transaction Out, Transaction In)> known)
     {
         var transfers = rows.Where(r => r.IsTransfer && r.RepaysCard is null).ToDictionary(r => r.Tx);
         var number = 0;
-        foreach (var (left, right) in new TransferMatcher(own: own).Pair(transfers.Keys.ToList(), topUps).OrderBy(p => p.Out.Date))
+        foreach (var (left, right) in new TransferMatcher(own: own).Pair(transfers.Keys.ToList(), known).OrderBy(p => p.Out.Date))
         {
             var (a, b) = (transfers[left], transfers[right]);
             a.PairId = b.PairId = $"T{++number:D3}";

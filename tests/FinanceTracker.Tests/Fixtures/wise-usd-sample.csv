@@ -1,0 +1,2 @@
+"TransferWise ID",Date,"Date Time",Amount,Currency,Description,"Payment Reference","Running Balance","Exchange From","Exchange To","Exchange Rate","Payer Name","Payee Name","Payee Account Number",Merchant,"Card Last Four Digits","Card Holder Full Name",Attachment,Note,"Total fees","Exchange To Amount","Transaction Type","Transaction Details Type"
+BALANCE-1000007,20-01-2026,"20-01-2026 10:00:00.000",53.90,USD,"Converted 50.00 EUR to 53.90 USD",,53.90,EUR,USD,1.08300,,,,,,,,,0.00,53.90,CREDIT,CONVERSION

@@ -171,14 +171,14 @@ public sealed class StatementImporter(Workspace workspace)
             var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
             var rows = WithIds(result.Transactions.Select(t => failed.Contains((t.Account, t.Currency)) ? t.AsDoubtful() : t).ToList());
             // Right bank, but not one row in it: more likely a changed layout than an empty month.
-            if (rows.Count == 0 && result.Problems.Count == 0 && !result.FailedChecks.Any())
+            if (rows.Count == 0 && result.Empty is null && result.Problems.Count == 0 && !result.FailedChecks.Any())
                 return Unrecognised(path, ImportStatus.Unrecognised);
             var repeats = result.FailedChecks.Any() ? null : RepeatedStatement.Find(rows, workspace.Transactions);
             return new ImportedFile
             {
                 Path = path,
                 // A standard format is of the bank that the file names.
-                Bank = rows.FirstOrDefault()?.Bank ?? parser.Bank,
+                Bank = rows.FirstOrDefault()?.Bank ?? result.Empty?.Bank ?? parser.Bank,
                 Result = result,
                 Rows = rows,
                 Repeats = repeats,
@@ -255,10 +255,10 @@ public sealed class StatementImporter(Workspace workspace)
         // So are account numbers, for rows from before the app kept them, and what couldn't be read in this file of a card.
         var completedIds = (completed = completed.ToList()).Select(r => r.Id).ToHashSet();
         var numbered = file.Rows.Where(r => !completedIds.Contains(r.Id)).Select(r => (Row: r, Known: workspace.Transaction(r.Id)))
-            .Select(r => (r.Row, r.Known, HasNumbers: r.Known is { AccountIban: "", CounterpartyIban: "" } && (r.Row.AccountIban != "" || r.Row.CounterpartyIban != ""),
+            .Select(r => (r.Row, r.Known, HasNumbers: r.Known is not null && ((r.Known.AccountIban == "" && r.Row.AccountIban != "") || (r.Known.CounterpartyIban == "" && r.Row.CounterpartyIban != "")),
                 HasUnread: r.Known is not null && r.Known.WithUnread(r.Row.Unread).Unread != r.Known.Unread))
             .Where(r => r.HasNumbers || r.HasUnread)
-            .Select(r => (r.HasNumbers ? r.Known!.WithIbans(r.Row.AccountIban, r.Row.CounterpartyIban) : r.Known!).WithUnread(r.Row.Unread));
+            .Select(r => (r.HasNumbers ? r.Known!.WithIbans(r.Known.AccountIban != "" ? r.Known.AccountIban : r.Row.AccountIban, r.Known.CounterpartyIban != "" ? r.Known.CounterpartyIban : r.Row.CounterpartyIban) : r.Known!).WithUnread(r.Row.Unread));
         file.ImportNumber = Interlocked.Increment(ref _imports);
         file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
     }

@@ -44,6 +44,7 @@ public sealed partial class Camt053Parser : IStatementParser
         var checks = new List<BalanceCheck>();
         var number = 0;
         var until = new Dictionary<string, DateOnly>();
+        EmptyStatement? empty = null;
         var root = XDocument.Load(reader).Root!;
         // Some banks say it once for the whole file.
         var made = Day(root.All("BkToCstmrStmt", "GrpHdr").FirstOrDefault()?.Text("CreDtTm") ?? "");
@@ -53,25 +54,39 @@ public sealed partial class Camt053Parser : IStatementParser
             var iban = AccountNumber.Iban(account.Text("Id", "IBAN"));
             var bank = BankName(account.One("Svcr", "FinInstnId"));
             var local = iban != "" ? "" : account.Text("Id", "Othr", "Id");
-            var label = AccountNumber.Label(bank, iban != "" ? iban : local);
+            var isWise = bank == WiseStatement.Name;
+            // Wise gives a balance no number in its CSV, and only some of them in its XML.
+            var label = isWise ? WiseStatement.Account(account.Text("Ccy")) : AccountNumber.Label(bank, iban != "" ? iban : local);
             // A number of the bank's own is only unique together with the bank.
             var accountNumber = iban != "" || local == "" ? iban : $"{bank} {local}";
+            empty ??= new EmptyStatement(bank, label);
             var (first, firstProblem) = (transactions.Count, problems.Count);
+            var wise = new List<WiseEntry>();
             foreach (var entry in statement.All("Ntry"))
             {
                 number++;
                 // Not booked yet, so not in the balance either. It comes with a later statement once it is.
                 if (entry.Text("Sts") is "PDNG" or "INFO" or "FUTR" || entry.Text("Sts", "Cd") is "PDNG" or "INFO" or "FUTR")
                     continue;
+                if (isWise)
+                {
+                    wise.AddRange(Rows(entry, number, problems).Select(t => new WiseEntry(t.Date, t.Amount, t.Currency, FeeIn(entry, t.Currency), entry.Text("BkTxCd", "Prtry", "Cd"),
+                        entry.Text("AddtlNtryInf"), entry.Text("NtryRef"), t.Name, t.Iban, number, t.Raw)));
+                    continue;
+                }
                 transactions.AddRange(Rows(entry, number, problems).Select(t => new Transaction
                 {
                     Date = t.Date, Amount = t.Amount, Currency = t.Currency, Description = t.Description, Counterparty = t.Name, CounterpartyIban = t.Iban, Reference = t.Reference,
                     Bank = bank, Account = label, AccountIban = accountNumber, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = t.Raw,
                 }));
             }
+            transactions.AddRange(WiseStatement.Rows(wise, accountNumber, Path.GetFileName(path)));
             // Not every bank gives the period. The closing balance is of its last day.
             if ((Day(statement.Text("FrToDt", "ToDtTm")) ?? ClosingDay(statement)) is { } end)
             {
+                // Wise's ends where the next day begins.
+                if (isWise && statement.Text("FrToDt", "ToDtTm").Contains("T00:00:00", StringComparison.Ordinal))
+                    end = end.AddDays(-1);
                 var full = StatementParseResult.LastFullDay(end, Day(statement.Text("CreDtTm")) ?? made);
                 until[label] = until.TryGetValue(label, out var other) && other > full ? other : full;
             }
@@ -89,8 +104,11 @@ public sealed partial class Camt053Parser : IStatementParser
                 });
             }
         }
-        return new StatementParseResult(transactions, problems, checks) { Until = until };
+        return new StatementParseResult(transactions, problems, checks) { Until = until, Empty = number == 0 && checks.Count > 0 && checks.All(c => c.Passed) ? empty : null };
     }
+
+    private static decimal FeeIn(XElement entry, string currency) =>
+        entry.One("Chrgs", "TtlChrgsAndTaxAmt") is { } fee && fee.Attribute("Ccy")?.Value == currency ? Money(fee) ?? 0m : 0m;
 
     private static DateOnly? ClosingDay(XElement statement) =>
         statement.All("Bal").FirstOrDefault(b => b.Text("Tp", "CdOrPrtry", "Cd") == "CLBD") is { } closing ? Day(FirstOf(closing.Text("Dt", "Dt"), closing.Text("Dt", "DtTm"))) : null;
@@ -127,7 +145,7 @@ public sealed partial class Camt053Parser : IStatementParser
             var parties = payment.One("RltdPties");
             var name = FirstOf(parties.Text(other, "Pty", "Nm"), parties.Text(other, "Nm"), parties.Text("Ultmt" + other, "Pty", "Nm"), parties.Text("Ultmt" + other, "Nm"));
             var text = FirstOf(string.Join(" ", payment.All("RmtInf", "Ustrd").Select(e => e.Value)), payment.Text("AddtlTxInf"), entry.Text("AddtlNtryInf"), payment.Text("RmtInf", "Strd", "CdtrRefInf", "Ref"), name);
-            return new Row(date, value, currency, Spaces().Replace(text, " ").Trim(), Spaces().Replace(name, " ").Trim(), AccountNumber.Iban(parties.Text(other + "Acct", "Id", "IBAN")), id, raw ?? Raw(entry));
+            return new Row(date, value, currency, Spaces().Replace(text, " ").Trim(), Spaces().Replace(name, " ").Trim(), AccountNumber.Iban(FirstOf(parties.Text(other + "Acct", "Id", "IBAN"), parties.Text(other + "Acct", "Id", "Othr", "Id"))), id, raw ?? Raw(entry));
         }
 
         if (details.Count > 1)
@@ -173,6 +191,9 @@ public sealed partial class Camt053Parser : IStatementParser
     private static string BankName(XElement? institution)
     {
         var bic = FirstOf(institution.Text("BICFI"), institution.Text("BIC"));
+        // Wise gives no BIC, and its name depends on the country: "Wise Europe SA", "Wise Payments Ltd.".
+        if (bic == "" && institution.Text("Nm").StartsWith("Wise ", StringComparison.Ordinal))
+            return WiseStatement.Name;
         return bic.Length >= 4 && Banks.TryGetValue(bic[..4].ToUpperInvariant(), out var known) ? known : FirstOf(institution.Text("Nm"), bic, "Bank");
     }
 

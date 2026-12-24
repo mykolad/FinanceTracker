@@ -47,7 +47,7 @@ if (files.Length == 0)
     return 1;
 }
 
-IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new Camt053Parser()];
+IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new WiseCsvParser(), new Camt053Parser()];
 
 var transactions = new List<Transaction>();
 var unread = new List<string>();
@@ -110,7 +110,7 @@ foreach (var file in files.OrderBy(f => f))
     parsed = parsed.Where(t => known.TryAdd(t.Id, t)).ToList();
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
-    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({result.Transactions.FirstOrDefault()?.Bank ?? parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
+    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({result.Transactions.FirstOrDefault()?.Bank ?? result.Empty?.Bank ?? parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
     foreach (var problem in result.Problems)
         Console.WriteLine($"     !  {problem.Message}");
     foreach (var check in result.FailedChecks)

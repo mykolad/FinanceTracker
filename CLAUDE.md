@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Offline replacement for the Spiir app. Parses SEB, Revolut and LHV CSV statement
+Offline replacement for the Spiir app. Parses SEB, Revolut, LHV and Wise CSV statement
 exports and the standard XML of other banks, categorises and tags transactions from JSON config, writes an Excel
 report the user edits by hand afterwards.
 
@@ -552,6 +552,16 @@ both XML files carry the same reference per payment, so a payment is one row in 
 format it comes: keep `Bank`, `Account` and `Reference` equal across the formats of a bank.
 Where a bank's formats don't agree on that, `RepeatedStatement` stops the second file, since
 it would count everything twice.
+
+**Wise** — CSV or XML (CAMT.053), one file per balance, each currency an account (`Wise (EUR)`). `WiseStatement` makes the same rows of both: keep it
+so, as Wise's own id (`Reference`) is what makes a payment one row in either. A fee is in the amount or an entry of its own (`FEE-<id>`), as the customer
+chose, so it always becomes a row of its own. Then a transfer has the amount that arrives on the other side, and the fee is spending. The running
+balance is only checked and never stored: money that Wise invests moves all balances from one export to the next, and a payment would look like another
+one. The parser says "Top up" and "Transfer between own accounts" as the bank's category, which the rules go by. The two sides of a conversion have one
+id and different amounts (`LedgerBuilder.Conversions`); the report leaves them one-sided, as they don't cancel out. Money sent through Wise without
+touching a balance is in no Wise statement.
+
+**A statement without payments is not an unknown file** (`StatementParseResult.Empty`): Wise gives one for each currency.
 
 **Revolut** — a *report*, not a table: summary blocks, then one transaction table
 per account/pocket, then fund/investment sections. An account in another currency says what each amount is in euros: in brackets after it,

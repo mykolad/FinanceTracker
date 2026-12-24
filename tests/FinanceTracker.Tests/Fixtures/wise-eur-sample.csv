@@ -1,0 +1,7 @@
+"TransferWise ID",Date,"Date Time",Amount,Currency,Description,"Payment Reference","Running Balance","Exchange From","Exchange To","Exchange Rate","Payer Name","Payee Name","Payee Account Number",Merchant,"Card Last Four Digits","Card Holder Full Name",Attachment,Note,"Total fees","Exchange To Amount","Transaction Type","Transaction Details Type"
+BALANCE-1000007,20-01-2026,"20-01-2026 10:00:00.000",-50.00,EUR,"Converted 50.00 EUR to 53.90 USD",,15.55,EUR,USD,1.08300,,,,,,,,,0.23,53.90,DEBIT,CONVERSION
+CARD-1000006,15-01-2026,"15-01-2026 18:20:05.000",-9.05,EUR,"Card transaction of 9.72 USD issued by Example Books LONDON",,65.55,EUR,USD,1.08000,,,,"Example Books",0000,"YOUR NAME",,,0.05,9.72,DEBIT,CARD
+TRANSFER-1000005,12-01-2026,"12-01-2026 09:30:00.000",25.00,EUR,"Received money from FRIEND EXAMPLE with reference Lunch",Lunch,74.60,,,,"FRIEND EXAMPLE",,,,,,,,0.00,,CREDIT,DEPOSIT
+TRANSFER-1000004,10-01-2026,"10-01-2026 12:05:00.000",-60.40,EUR,"Sent money to YOUR NAME","Transfer to personal account",49.60,,,,,"YOUR NAME","EE00 0000 0000 0000 0001",,,,,,0.40,,DEBIT,TRANSFER
+TRANSFER-1000003,08-01-2026,"08-01-2026 12:01:00.000",-100.00,EUR,"Sent money to FRIEND EXAMPLE","Rent share",110.00,EUR,UAH,50.00000,,"FRIEND EXAMPLE","UA00 0000 0000 0000 0000 0000 0000 7",,,,,,1.20,4940.00,DEBIT,TRANSFER
+TRANSFER-1000002,08-01-2026,"08-01-2026 12:00:00.000",200.00,EUR,"Topped up account",,210.00,,,,,,,,,,,,0.00,,CREDIT,MONEY_ADDED

@@ -1,6 +1,6 @@
 # FinanceTracker
 
-Offline replacement for Spiir. Feed it SEB, Revolut and LHV statements, get an Excel
+Offline replacement for Spiir. Feed it SEB, Revolut, LHV and Wise statements, get an Excel
 report with two-level categories (e.g. `Transport` → `Fuel`) that you can edit by
 hand afterwards.
 
@@ -14,7 +14,7 @@ network access is the one-time NuGet restore when you first build.
 ## Quick start
 
 ```powershell
-# 1. Drop your SEB / Revolut / LHV statements into input/  (any filename, all banks can sit together)
+# 1. Drop your SEB / Revolut / LHV / Wise statements into input/  (any filename, all banks can sit together)
 
 # 2. Run
 dotnet run --project src\FinanceTracker
@@ -258,7 +258,7 @@ that saving disappears into `Transfer` and is never counted as saving.
 The tool warns on startup if a rule assigns a category that
 `categories.json` doesn't define (such rows would be missing from the Summary).
 
-## How the two formats are handled
+## How the formats are handled
 
 **SEB** — accounts and credit cards. Semicolon-delimited, `dd.MM.yyyy`, comma decimals, and a separate `D/C`
 column that carries the sign. One file can hold several accounts.
@@ -274,6 +274,10 @@ Date`) works too. Having both in `input/` is fine: the same transaction in two
 files counts once. Cancelled payments are left out, and fees are part of the
 amount, as in the consolidated statement. This file doesn't name your pockets, so
 on its own it puts them together under `Pockets (EUR)`.
+
+**Wise** — the statement of a balance, as CSV or as XML (CAMT.053), one file per
+currency. Having both in `input/` is fine. A fee is a row of its own, so money you
+send to another account of yours matches what arrives there.
 
 Parsing is checked against the bank's own figures — every Revolut account's
 transactions sum exactly to its stated closing minus opening balance.
