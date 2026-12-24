@@ -48,15 +48,17 @@ public static class StatementPairs
             .SelectMany(s => banks.Where(b => b.Key.Currency == s.Key.Currency).Select(b => (Spiir: s.Key, Bank: b.Key, Pairs: Match(s, b))))
             .Where(c => c.Pairs.Count > 0)
             // By name after that, so every PC pairs them alike.
-            .OrderByDescending(c => c.Pairs.Count).ThenBy(c => c.Spiir.Account, StringComparer.Ordinal).ThenBy(c => c.Bank.Bank, StringComparer.Ordinal).ThenBy(c => c.Bank.Account, StringComparer.Ordinal);
+            .OrderByDescending(c => c.Pairs.Count).ThenBy(c => c.Spiir.Account, StringComparer.Ordinal).ThenBy(c => c.Bank.Bank, StringComparer.Ordinal).ThenBy(c => c.Bank.Account, StringComparer.Ordinal).ToList();
         var taken = new HashSet<(string, string, string)>();
         foreach (var (spiir, bank, pairs) in candidates)
         {
             if (taken.Contains(spiir) || taken.Contains(bank))
                 continue;
             taken.UnionWith([spiir, bank]);
+            // Another account fits as well: the payments still count once, but what was said of them may be about the other one.
+            var isSure = !candidates.Any(c => c.Pairs.Count == pairs.Count && (c.Spiir == spiir) != (c.Bank == bank));
             foreach (var pair in pairs)
-                yield return pair;
+                yield return isSure ? pair : pair with { IsSure = false };
         }
     }
 

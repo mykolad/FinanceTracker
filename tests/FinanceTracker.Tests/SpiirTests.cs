@@ -92,6 +92,7 @@ public sealed class SpiirTests : IDisposable
     // One krone or a thousand.
     [InlineData("30-11-2025", "-1.234", "DKK", "amount")]
     [InlineData("30-11-2025", "", "DKK", "amount")]
+    [InlineData("30-11-2025", "-999999999999999999999999999999999", "DKK", "amount")]
     [InlineData("30-11-2025", "-5,00", "kr.", "currency")]
     public void What_does_not_fit_is_reported_and_not_guessed(string date, string amount, string currency, string field)
     {
@@ -111,6 +112,16 @@ public sealed class SpiirTests : IDisposable
         var result = new SpiirCsvParser().Read(Write("quote.csv", string.Join("\r\n", lines)));
         Assert.Empty(result.Problems);
         Assert.Equal((6, "ZORBLE 12\" MARKET", 3), (result.Transactions.Count, result.Transactions[1].Description, result.Transactions[1].SourceLine));
+    }
+
+    [Fact]
+    public void A_name_in_quotation_marks_is_the_same_payment_in_both_exports()
+    {
+        Import(Write("advanced.csv", File.ReadAllText(Advanced).Replace("ZORBLE MARKET", "ZORBLE \"MARKET\"").Replace("QUIBBLE TRAVEL", "\"QUIBBLE\" TRAVEL")));
+        Assert.Equal(2, _workspace.Rows.Count(r => r.Tx.Description == "ZORBLE \"MARKET\""));
+        Assert.Empty(Import(Write("simple.csv", File.ReadAllText(Simple).Replace("ZORBLE MARKET", "ZORBLE \"\"MARKET\"\"").Replace("QUIBBLE TRAVEL", "\"\"QUIBBLE\"\" TRAVEL"))).NewRowIds);
+        // Excel quotes only what needs it.
+        Assert.Empty(Import(Write("excel.csv", File.ReadAllText(Advanced).Replace("ZORBLE MARKET", "\"ZORBLE \"\"MARKET\"\"\"").Replace("DK 1234 \"ZORBLE", "\"DK 1234 ZORBLE").Replace("QUIBBLE TRAVEL", "\"\"\"QUIBBLE\"\" TRAVEL\""))).NewRowIds);
     }
 
     [Fact]
@@ -217,5 +228,59 @@ public sealed class SpiirTests : IDisposable
         Assert.Equal((ImportStatus.Imported, 0, before), (file.Status, file.NewRowIds.Count, _workspace.Rows.Count));
         _workspace.SetLeftOut([account[0].Id], true);
         Assert.Equal(before - 1, _workspace.Rows.Count);
+    }
+
+    [Fact]
+    public void Where_two_accounts_fit_the_payments_count_once_and_choices_stay()
+    {
+        var days = new[] { ("02-05-2026", "-20,00"), ("03-05-2026", "-30,00"), ("04-05-2026", "-40,00") };
+        Import(Write("spiir.csv", string.Join('\n', days.Select(d => Row(d.Item1, d.Item2)))));
+        _workspace.SetCategory([_workspace.Rows.Single(r => r.Tx.Amount == -30m).Id], TestWorkspace.Restaurant, onlyThese: true);
+        var bank = BankFile("bank.csv", days);
+        new StatementImporter(_workspace).Import(bank, "Mine");
+        Assert.Equal((3, 1), (_workspace.Rows.Count, _workspace.Rows.Count(r => r.IsUserCategory)));
+        var second = new StatementImporter(_workspace).Import(bank, "Theirs");
+        if (second.Status == ImportStatus.Repeated)
+            new StatementImporter(_workspace).ImportAnyway(second);
+        // Whose it was can't be told any more, so neither account's payment gets it.
+        Assert.Equal((6, 0), (_workspace.Rows.Count, _workspace.Rows.Count(r => r.IsUserCategory)));
+        Assert.DoesNotContain(_workspace.Rows, r => r.Tx.Bank == "Spiir");
+    }
+
+    [Fact]
+    public void A_choice_made_in_Spiirs_row_survives_both_of_Revoluts_layouts()
+    {
+        Import(RevolutAccountSample);
+        var account = _workspace.Rows.GroupBy(r => (r.Tx.Account, r.Tx.Currency)).MaxBy(g => g.Count())!.Select(r => r.Tx).ToList();
+        // One that nothing else is equal to.
+        var one = account.First(t => account.Count(o => (o.Date, o.Amount) == (t.Date, t.Amount)) == 1 && t.Amount < 0);
+        using var w = new Workspace(new StateStore(":memory:"));
+        var importer = new StatementImporter(w);
+        importer.Import(Write("spiir.csv", string.Join('\n', account.Select(t => Row(t.Date.ToString("dd-MM-yyyy"), t.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', ','), currency: t.Currency)))));
+        var id = w.Rows.First(r => (r.Tx.Date, r.Tx.Amount) == (one.Date, one.Amount)).Id;
+        w.SetCategory([id], TestWorkspace.Restaurant, onlyThese: true);
+        foreach (var path in new[] { RevolutSample, RevolutAccountSample })
+        {
+            importer.Import(path);
+            var shown = Assert.Single(w.Rows, r => (r.Tx.Date, r.Tx.Amount, r.Tx.Currency) == (one.Date, one.Amount, one.Currency) && r.CategoryId == TestWorkspace.Restaurant);
+            Assert.Equal(("Revolut", true), (shown.Tx.Bank, shown.IsUserCategory));
+        }
+        // Said of the row that is shown, it is the later one.
+        var last = w.Rows.Single(r => r.CategoryId == TestWorkspace.Restaurant && r.IsUserCategory);
+        w.SetCategory([last.Id], TestWorkspace.Takeaway, onlyThese: true);
+        Assert.Equal(TestWorkspace.Takeaway, w.Rows.Single(r => r.Id == last.Id).CategoryId);
+        var count = w.Rows.Count;
+        w.SetLeftOut([last.Id], true);
+        Assert.Equal(count - 1, w.Rows.Count);
+        w.SetLeftOut([last.Id], false);
+        Assert.Equal(count, w.Rows.Count);
+    }
+
+    [Fact]
+    public void A_pension_payment_is_offered_and_not_filed()
+    {
+        Import(Write("pension.csv", Row("02-05-2026", "-20,00", category: "\"Pension & Opsparing\";\"Pensionsopsparing\"")));
+        var row = Assert.Single(_workspace.Rows);
+        Assert.Equal((null, CategoryTree.SeedId("Investments", "Investments", "Pension")), (row.CategoryId, row.Suggestion?.CategoryId));
     }
 }

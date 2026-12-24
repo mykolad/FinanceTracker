@@ -110,18 +110,28 @@ public sealed partial class SpiirCsvParser : IStatementParser
     }
 
     // The advanced export doesn't quote, so a quotation mark in a shop's name is part of it. Taken for the start of a quoted text it would
-    // hide columns, or every row up to the next one.
+    // be lost, and hide columns or every row up to the next one. A program that saved the file again may have quoted some.
     private static IEnumerable<DelimitedRecord> Records(string text, Layout layout) =>
-        DelimitedReader.ParseRecords(text, layout.Delimiter).SelectMany(r => r.Fields.Length == layout.Columns ? [r]
-            : r.Raw.Split('\n').Select((line, i) => new DelimitedRecord(line.TrimEnd('\r').Split(layout.Delimiter, StringSplitOptions.TrimEntries), r.Line + i, line.TrimEnd('\r'))));
+        DelimitedReader.ParseRecords(text, layout.Delimiter).SelectMany(r => r.Raw.Contains('\n') && r.Fields.Length == layout.Columns ? [r]
+            : r.Raw.Split('\n').Select((line, i) => Line(line.TrimEnd('\r'), r.Line + i, layout)));
+
+    private static DelimitedRecord Line(string line, int number, Layout layout)
+    {
+        var plain = line.Split(layout.Delimiter, StringSplitOptions.TrimEntries);
+        var quoted = DelimitedReader.Parse(line, layout.Delimiter).FirstOrDefault() ?? [];
+        return new DelimitedRecord(quoted.Length == layout.Columns && (plain.Length != layout.Columns || plain.Any(f => Quoted().IsMatch(f))) ? quoted : plain, number, line);
+    }
 
     private static DateOnly? Day(string text) =>
         DateOnly.TryParseExact(text.Split(' ', 'T')[0], ["dd-MM-yyyy", "yyyy-MM-dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
 
     // "1.234" could be either, and a point taken for the wrong thing makes an amount a thousand times too large.
     private static decimal? Number(string text) =>
-        Amount().IsMatch(text) ? decimal.Parse(text.Replace(".", "").Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture) : null;
+        Amount().IsMatch(text) && decimal.TryParse(text.Replace(".", "").Replace(',', '.'), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ? amount : null;
 
     [GeneratedRegex(@"^-?(?:[0-9]+(?:,[0-9]+)?|[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]+)$")]
     private static partial Regex Amount();
+
+    [GeneratedRegex("^\"(?:[^\"]|\"\")*\"$")]
+    private static partial Regex Quoted();
 }

@@ -243,7 +243,8 @@ public static class LedgerBuilder
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
             IsReviewed = assignment.Reviewed && !hasLostSplit,
-            Suggestion = assignment.Suggestion,
+            // One that files nothing by itself is offered in the list of categories.
+            Suggestion = Suggested(tx, assignment, tree) is { } hint && hint.IsOnlyAHint(tree) ? hint : assignment.Suggestion,
             Split = split,
             Events = assignment.Events,
             Repeats = assignment.Repeats,
