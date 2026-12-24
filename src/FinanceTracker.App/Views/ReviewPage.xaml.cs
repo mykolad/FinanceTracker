@@ -45,10 +45,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private const int MostInGroup = 5, ShownOfGroup = 3;
 
-    // With "Group by merchant": all rows of each merchant in view, and the merchants shown in full.
+    // All rows of each group in view, and the merchants shown in full. The other groups always are: with many merchants in one,
+    // an action would change rows that nobody saw.
     private Dictionary<string, List<LedgerRow>> _groups = [];
     private readonly HashSet<string> _open = [];
     private bool _isTicking;
+    private GroupBy _groupBy;
 
     public ReviewPage()
     {
@@ -74,7 +76,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         if (e.Parameter is EveryMonthByMerchant)
-            AllMonths.IsChecked = ByMerchant.IsChecked = true;
+            (AllMonths.IsChecked, _groupBy) = (true, GroupBy.Merchant);
         OnlyReview.IsChecked = HasSomethingToReview;
         if (e.Parameter is ReviewRequest request)
         {
@@ -103,12 +105,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, bool? ByMerchant, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
 
-    public bool HasUnsaved => IsGrouped && _picks.Any(p => !p.Value.IsNothing && _groups.ContainsKey(p.Key));
+    // Also for a group that the search hides just now.
+    public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(RowsInView().Select(r => RowGroups.KeyOf(r, By, Data.Sharing.HasKinds))).Any();
 
     public string SaveViewState() => ViewStates.Write(
-        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]));
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]));
 
     public void RestoreViewState(string state)
     {
@@ -116,7 +119,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         _request = view.Request;
         (TransfersView.IsChecked, TransactionsView.IsChecked) = (view.IsTransfers, !view.IsTransfers);
-        (OnlyReview.IsChecked, ByMerchant.IsChecked, AllMonths.IsChecked) = (view.OnlyReview, view.ByMerchant, view.AllMonths);
+        (OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked) = (view.OnlyReview, view.GroupBy, view.AllMonths);
         _open.UnionWith(view.Open);
         // Setting the text runs the search, which shows the list.
         if (SearchBox.Text != view.Search)
@@ -230,12 +233,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             wanted = PairsTogether(wanted);
         var isGrouped = IsGrouped;
         Layout.IsGrouped = Ui.Show(isGrouped);
-        if (isGrouped)
-            wanted = MerchantsTogether(wanted);
-        _groups = wanted.GroupBy(r => Merchant.GroupKey(r.Tx)).ToDictionary(g => g.Key, g => g.ToList());
+        GroupButton.Content = $"Group by: {NameOf(By).ToLowerInvariant()}";
+        var groups = isGrouped ? RowGroups.Of(wanted, By, Data.Tree, Data.Sharing) : [];
+        _groups = groups.ToDictionary(g => g.Key, g => g.Rows);
         // A merchant can have dozens of rows, and its first few say who it is. One with an Undo or a question under it stays.
         var withInfo = _shown.Where(r => r.InfoText != "").Select(r => r.Id).ToHashSet();
-        Show(!isGrouped ? wanted : _groups.Values.SelectMany(g => g.Count <= MostInGroup || _open.Contains(Merchant.GroupKey(g[0].Tx)) ? g : g.Where((r, i) => i < ShownOfGroup || withInfo.Contains(r.Id))).ToList());
+        Show(!isGrouped ? wanted : groups.SelectMany(g => IsWhole(g.Key, g.Rows) ? g.Rows : g.Rows.Where((r, i) => i < ShownOfGroup || withInfo.Contains(r.Id))).ToList());
         TitleGroups(isGrouped);
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
@@ -412,10 +415,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         return result;
     }
 
-    // Merchants with the most rows first; those with one row keep their place at the end.
-    private static List<LedgerRow> MerchantsTogether(List<LedgerRow> rows) =>
-        rows.GroupBy(r => Merchant.GroupKey(r.Tx)).OrderByDescending(g => g.Count()).SelectMany(g => g).ToList();
-
     private void TitleGroups(bool isGrouped)
     {
         if (!isGrouped)
@@ -429,22 +428,65 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     // What stands above each merchant with more than one row. The buttons apply to its ticked rows when there are any.
     // Transfers are shown in pairs, whatever the button said before.
-    private bool IsGrouped => ByMerchant.IsChecked == true && TransfersView.IsChecked != true;
+    private bool IsGrouped => By != GroupBy.None && TransfersView.IsChecked != true;
+
+    // Nobody sees tags who shares no costs.
+    private GroupBy By => _groupBy == GroupBy.Tag && !Data.SharesCosts ? GroupBy.None : _groupBy;
+
+    private bool IsWhole(string key, List<LedgerRow> group) => By != GroupBy.Merchant || group.Count <= MostInGroup || _open.Contains(key);
+
+    private static string NameOf(GroupBy by) => by switch { GroupBy.Merchant => "Merchant", GroupBy.Category => "Category", GroupBy.Tag => "Tag", _ => "None" };
+
+    private void OnGroupMenuOpening(object sender, object e)
+    {
+        var menu = (MenuFlyout)sender;
+        menu.Items.Clear();
+        foreach (var by in Enum.GetValues<GroupBy>().Where(b => b != GroupBy.Tag || Data.SharesCosts))
+        {
+            var item = new RadioMenuFlyoutItem { Text = NameOf(by), GroupName = "group", IsChecked = by == By };
+            item.Click += (_, _) => SetGroupBy(by);
+            menu.Items.Add(item);
+        }
+    }
+
+    private void SetGroupBy(GroupBy by)
+    {
+        if (by == _groupBy)
+            return;
+        // A tick or a choice was made for a group that is no more.
+        Tick(_shown, false);
+        _groupBy = by;
+        StartOver();
+    }
+
+    // "Groceries" for the group of a category, with what it is part of beside it.
+    private (string Title, string Within, string Icon) TitleOf(string key, LedgerRow row) =>
+        By == GroupBy.Merchant ? (NameOf(row), "", "")
+        : key == RowGroups.Open ? (By == GroupBy.Category ? "No category yet" : "No tag", "", "")
+        : key == RowGroups.Split ? ("Split", "", "")
+        : key == RowGroups.PaysBack ? ("Paying back", "", "")
+        : By == GroupBy.Tag ? (RowGroups.KindOf(key) is { } kind ? Data.Sharing.Find(kind)?.Name ?? Tags.Shared : key, "", "")
+        : Data.Tree.Find(key) is { } category ? (category.Name, category.ParentId is { } parent ? Data.Tree.Path(parent) : "", CategoryIcons.Of(Data.Tree, key)) : (key, "", "");
+
+    // How a sentence names some of a group's rows.
+    private string RowsOf(int count, string key, LedgerRow row, string ticked = "") =>
+        By == GroupBy.Merchant ? $"{count:N0} {ticked}{NameOf(row)} rows" : $"{count:N0} {ticked}rows under '{TitleOf(key, row).Title}'";
 
     private void ShowHeaders()
     {
-        foreach (var shown in _shown.GroupBy(r => Merchant.GroupKey(r.Row.Tx)))
+        foreach (var shown in _shown.GroupBy(KeyOf))
         {
             var first = shown.First();
             var group = _groups.GetValueOrDefault(shown.Key) ?? [];
             foreach (var row in shown.Skip(1))
                 row.Header = GroupHeader.None;
-            if (group.Count < 2)
+            // One row says itself whose it is, but not that its category has no other.
+            if (group.Count < (By == GroupBy.Merchant ? 2 : 1))
             {
                 (first.Header, first.IsAskedInGroup) = (GroupHeader.None, false);
                 continue;
             }
-            var name = NameOf(first.Row);
+            var (name, within, icon) = TitleOf(shown.Key, first.Row);
             var currencies = group.Select(r => r.Tx.Currency).Distinct().ToList();
             var ticked = shown.Count(r => r.IsTicked);
             var left = group.Count(OwesText.IsOpen);
@@ -454,17 +496,18 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var pick = PickOf(shown.Key);
             var sharedAs = Data.Sharing.Find(pick.Kind)?.Name ?? Tags.Shared;
             var goesTo = string.Join(", ", new[] { pick.CategoryId is null ? "" : Data.Tree.Path(pick.CategoryId), pick.Tag == Tags.Shared ? sharedAs : pick.Tag ?? "" }.Where(t => t != ""));
-            var isTransfer = group.All(r => r.LikelyTransfer is not null && r.NeedsReview);
+            var isTransfer = By == GroupBy.Merchant && group.All(r => r.LikelyTransfer is not null && r.NeedsReview);
             foreach (var row in shown)
                 row.IsAskedInGroup = isTransfer;
             first.Header = new GroupHeader
             {
                 Title = name,
-                Sum = Ui.Rows(group.Count) + (currencies.Count == 1 ? $" · {Money.Format(group.Sum(r => r.Tx.Amount), currencies[0])}" : "") + (left == 0 ? " · all done" : left < group.Count ? $" · {left:N0} left" : ""),
-                More = group.Count > MostInGroup && !_open.Contains(shown.Key) ? $"Show all {group.Count:N0}" : "",
+                Icon = icon,
+                Sum = (within == "" ? "" : $"{within} · ") + Ui.Rows(group.Count) + (currencies.Count == 1 ? $" · {Money.Format(group.Sum(r => r.Tx.Amount), currencies[0])}" : "") + (left == 0 ? " · all done" : left < group.Count ? $" · {left:N0} left" : ""),
+                More = !IsWhole(shown.Key, group) ? $"Show all {group.Count:N0}" : "",
                 IsTicked = ticked == 0 ? false : ticked == group.Count ? true : null,
                 HasTicks = ticked > 0,
-                Scope = ticked > 0 ? $"{ticked:N0} of {group.Count:N0} ticked:" : count < group.Count ? $"The {count:N0} left:" : $"All {group.Count:N0} rows:",
+                Scope = ticked > 0 ? $"{ticked:N0} of {group.Count:N0} ticked:" : count < group.Count ? $"The {count:N0} left:" : group.Count == 1 ? "1 row:" : $"All {group.Count:N0} rows:",
                 IsTransfer = isTransfer,
                 Confirm = ticked > 0 ? $"Confirm {ticked:N0} as {(ticked == 1 ? "a transfer" : "transfers")}" : $"Confirm all {group.Count:N0} as transfers",
                 CategoryLabel = pick.CategoryId is null ? "Set category…" : Data.Tree.ShortPath(pick.CategoryId),
@@ -495,23 +538,23 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnTickGroup(object sender, RoutedEventArgs e)
     {
-        var key = Merchant.GroupKey(RowOf(sender).Row.Tx);
+        var key = KeyOf(RowOf(sender));
         if (_groups.GetValueOrDefault(key) is not { } group)
             return;
-        var isTicked = _shown.Count(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key) == group.Count;
+        var isTicked = _shown.Count(r => r.IsTicked && KeyOf(r) == key) == group.Count;
         // All of it is ticked, so all of it is shown.
-        if (!isTicked && group.Count > MostInGroup && _open.Add(key))
+        if (!isTicked && !IsWhole(key, group) && _open.Add(key))
             Refresh();
-        Tick(_shown.Where(r => Merchant.GroupKey(r.Row.Tx) == key), !isTicked);
+        Tick(_shown.Where(r => KeyOf(r) == key), !isTicked);
         // The box has changed by itself on the click, perhaps to the state between the two.
         ((CheckBox)sender).IsChecked = !isTicked;
     }
 
     private void OnClearTicks(object sender, RoutedEventArgs e)
     {
-        var key = Merchant.GroupKey(RowOf(sender).Row.Tx);
+        var key = KeyOf(RowOf(sender));
         _picks.Remove(key);
-        Tick(_shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key), false);
+        Tick(_shown.Where(r => r.IsTicked && KeyOf(r) == key), false);
     }
 
     // The headers are worked out once, rather than again for each of what can be hundreds of rows.
@@ -707,7 +750,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var ids = rows.Select(r => r.Id).ToHashSet();
         if (ids.Count == 0)
             return;
-        var onlyThese = isTicked || OthersOf(rows, ids, null, Tags.Shared).Any();
+        var onlyThese = isTicked || By != GroupBy.Merchant || OthersOf(rows, ids, null, Tags.Shared).Any();
         _picks.Remove(KeyOf(first));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
         TellAbove($"{Ui.Rows(ids.Count)} shared as {Data.Sharing.Find(kind)!.Name}.", Data.SetTag(ids, Tags.Shared, kind, onlyThese));
@@ -726,36 +769,37 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnGroupCategory(object sender, RoutedEventArgs e)
     {
-        var first = RowOf(sender);
-        CategoryPicker.Show((FrameworkElement)sender, PickOf(KeyOf(first)).CategoryId, new PickerOptions(), (id, added) =>
+        // Taken now: the AI can file the row, which puts it in another group, while a category is being picked.
+        var key = KeyOf(RowOf(sender));
+        CategoryPicker.Show((FrameworkElement)sender, PickOf(key).CategoryId, new PickerOptions(), (id, added) =>
         {
             // A category made here stays, whatever becomes of the group.
             if (added is not null)
                 Data.Confirm(added);
             if (id is not null)
-                Pick(first, p => IsTransferPick(id) ? new GroupPick(id) : p with { CategoryId = id, Kind = Data.Tree.SectionOf(id) == CategoryTree.Spending ? p.Kind : null });
+                Pick(key, p => IsTransferPick(id) ? new GroupPick(id) : p with { CategoryId = id, Kind = Data.Tree.SectionOf(id) == CategoryTree.Spending ? p.Kind : null });
         });
     }
 
     private void OnGroupShared(object sender, RoutedEventArgs e)
     {
-        var first = RowOf(sender);
-        var pick = PickOf(KeyOf(first));
+        var key = KeyOf(RowOf(sender));
+        var pick = PickOf(key);
         // The click has turned the button already, and the menu can be closed without a choice.
         ((ToggleButton)sender).IsChecked = pick.Tag == Tags.Shared;
         // Only spending has kinds.
         if (Data.Sharing.HasKinds && (pick.CategoryId is not { } id || Data.Tree.SectionOf(id) == CategoryTree.Spending))
-            KindMenu(pick.Kind, null, kind => Pick(first, p => p with { Tag = Tags.Shared, Kind = kind })).ShowAt((FrameworkElement)sender);
+            KindMenu(pick.Kind, null, kind => Pick(key, p => p with { Tag = Tags.Shared, Kind = kind })).ShowAt((FrameworkElement)sender);
         else
-            PickTag(first, Tags.Shared);
+            PickTag(key, Tags.Shared);
     }
 
-    private void OnGroupPrivate(object sender, RoutedEventArgs e) => PickTag(RowOf(sender), Tags.Private);
+    private void OnGroupPrivate(object sender, RoutedEventArgs e) => PickTag(KeyOf(RowOf(sender)), Tags.Private);
 
     // Once more takes it back.
-    private void PickTag(ReviewRow first, string tag) => Pick(first, p => p with { Tag = p.Tag == tag ? null : tag, Kind = null });
+    private void PickTag(string key, string tag) => Pick(key, p => p with { Tag = p.Tag == tag ? null : tag, Kind = null });
 
-    private static string KeyOf(ReviewRow row) => Merchant.GroupKey(row.Row.Tx);
+    private string KeyOf(ReviewRow row) => RowGroups.KeyOf(row.Row, By, Data.Sharing.HasKinds);
 
     private static bool IsTransferPick(string? categoryId) => categoryId is not null && Data.Tree.SectionOf(categoryId) == CategoryTree.Transfers;
 
@@ -766,9 +810,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         return pick with { CategoryId = Data.Tree.Leaf(pick.CategoryId)?.Id, Kind = Data.Sharing.HasKinds ? Data.Sharing.Find(pick.Kind)?.Id : null };
     }
 
-    private void Pick(ReviewRow first, Func<GroupPick, GroupPick> change)
+    private void Pick(string key, Func<GroupPick, GroupPick> change)
     {
-        _picks[KeyOf(first)] = change(PickOf(KeyOf(first)));
+        _picks[key] = change(PickOf(key));
         if (IsGrouped)
             ShowHeaders();
     }
@@ -788,11 +832,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnGroupTransfer(object sender, RoutedEventArgs e) => _ = FileGroupAsync(RowOf(sender), CategoryTree.OwnAccounts, null);
 
-    // The ticked rows of a merchant's group, or all of it when none is ticked. A split row keeps its lines.
+    // The ticked rows of a group, or all of it when none is ticked. A split row keeps its lines.
+    // A group of many merchants is as ticked rows are: about just these. Rules for all its merchants at once are more than anybody would expect.
     private (List<LedgerRow> Rows, bool IsTicked) GroupRows(ReviewRow first)
     {
-        var key = Merchant.GroupKey(first.Row.Tx);
-        var ticked = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).Select(r => r.Row).ToList();
+        var key = KeyOf(first);
+        var ticked = _shown.Where(r => r.IsTicked && KeyOf(r) == key).Select(r => r.Row).ToList();
         // Ticks first: with only a split row ticked nothing is changed, rather than everything else.
         // The group can be gone by now: the AI goes on while a category is being picked.
         return ((ticked.Count > 0 ? ticked : Untouched(_groups.GetValueOrDefault(key) ?? [])).Where(r => !r.IsSplit && !r.IsPayingBack).ToList(), ticked.Count > 0);
@@ -810,15 +855,16 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var ids = rows.Select(r => r.Id).ToHashSet();
         // All of a merchant that goes one way teaches the app; ticked rows are about themselves. The search and the
         // month can keep some of it out of sight, and a rule would change those unseen.
-        var others = isTicked ? 0 : OthersOf(rows, ids, categoryId, tag).Count();
-        var isTaught = !isTicked && Data.WouldTeach(rows, categoryId, tag);
+        var isOnlyThese = isTicked || By != GroupBy.Merchant;
+        var others = isOnlyThese ? 0 : OthersOf(rows, ids, categoryId, tag).Count();
+        var isTaught = !isOnlyThese && Data.WouldTeach(rows, categoryId, tag);
         var tagged = tag is null ? "" : Data.Sharing.Find(kind)?.Name ?? tag;
         var andTag = categoryId is null || tag is null ? "" : $", {tagged}";
         if (isAsked && rows.Count > 1)
         {
             var isTransfer = categoryId == CategoryTree.OwnAccounts;
             var place = categoryId is null ? "" : Data.Tree.ShortPath(categoryId) + andTag;
-            var them = $"The {rows.Count:N0} {(isTicked ? "ticked " : "")}{NameOf(first.Row)} rows{(isTicked || IsAnyMonth ? "" : $" in {AppServices.Month.Label}")}";
+            var them = $"The {RowsOf(rows.Count, KeyOf(first), first.Row, isTicked ? "ticked " : "")}{(isTicked || IsAnyMonth ? "" : $" in {AppServices.Month.Label}")}";
             var what = isTransfer ? $"{them} are filed under {Data.Tree.Path(categoryId!)} and left out of spending."
                 : categoryId is null ? $"{them} become {tag}." : $"{them} go to {place}.";
             var rest = isTaught ? " Future ones are filed the same way." : isTicked || others > 0 ? " Its other rows stay as they are." : "";
@@ -834,9 +880,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         _picks.Remove(KeyOf(first));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
         // What isn't among them stays as it is, so it may not be filed after them either.
-        var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught, onlyThese: isTicked || others > 0);
+        var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught, onlyThese: isOnlyThese || others > 0);
         if (kind is not null)
-            undo = Data.After(undo, () => Data.SetTag(rows.Select(r => r.Id), Tags.Shared, kind, isTicked || others > 0));
+            undo = Data.After(undo, () => Data.SetTag(rows.Select(r => r.Id), Tags.Shared, kind, isOnlyThese || others > 0));
         TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}{andTag}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo);
     }
 
@@ -856,10 +902,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private async void OnGroupLeaveOut(object sender, RoutedEventArgs e)
     {
         var first = RowOf(sender);
-        var key = Merchant.GroupKey(first.Row.Tx);
-        var ids = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).Select(r => r.Id).ToHashSet();
+        var key = KeyOf(first);
+        var ids = _shown.Where(r => r.IsTicked && KeyOf(r) == key).Select(r => r.Id).ToHashSet();
         if (ids.Count > 1 && !await Question.BulkChange.AskAsync($"Leave out {ids.Count:N0} rows?",
-                $"The {ids.Count:N0} ticked {NameOf(first.Row)} rows disappear from Review and count in no total and no export. You can bring them back at any time.", $"Leave out {ids.Count:N0} rows"))
+                $"The {RowsOf(ids.Count, key, first.Row, "ticked ")} disappear from Review and count in no total and no export. You can bring them back at any time.", $"Leave out {ids.Count:N0} rows"))
             return;
         // As they are now: something can have changed while the question was open.
         LeaveOut(Data.Rows.Where(r => ids.Contains(r.Id)).ToList());
@@ -871,7 +917,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         var undo = Data.SetLeftOut(rows.Select(r => r.Id), true);
         TellAbove(rows is [var row] ? $"Left out '{row.Tx.Description}' of {Ui.ShortDate(row.Tx.Date)}. It counts in no total and no export."
-            : $"Left out {Ui.Rows(rows.Count)} of {NameOf(rows[0])}. They count in no total and no export.", undo, ("Show left out", ShowLeftOut));
+            : $"Left out {Ui.Rows(rows.Count)}{(rows.Select(r => Merchant.GroupKey(r.Tx)).Distinct().Count() == 1 ? $" of {NameOf(rows[0])}" : "")}. They count in no total and no export.", undo, ("Show left out", ShowLeftOut));
     }
 
     private void OnLeftOut(object sender, RoutedEventArgs e) => ShowLeftOut();
@@ -880,7 +926,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnShowGroup(object sender, RoutedEventArgs e)
     {
-        _open.Add(Merchant.GroupKey(RowOf(sender).Row.Tx));
+        _open.Add(KeyOf(RowOf(sender)));
         Refresh();
     }
 
@@ -939,8 +985,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // As for the other buttons, but with split rows: all their lines go along.
     private List<LedgerRow> EventRows(ReviewRow first)
     {
-        var key = Merchant.GroupKey(first.Row.Tx);
-        var ticked = _shown.Where(r => r.IsTicked && Merchant.GroupKey(r.Row.Tx) == key).Select(r => r.Row).ToList();
+        var key = KeyOf(first);
+        var ticked = _shown.Where(r => r.IsTicked && KeyOf(r) == key).Select(r => r.Row).ToList();
         return ticked.Count > 0 ? ticked : Untouched(_groups.GetValueOrDefault(key) ?? []);
     }
 
@@ -1450,7 +1496,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "pickgroup":
                 // "pickgroup QUIBBLE": what waits for Apply above that merchant's rows.
-                Pick(_shown.First(r => r.Description.StartsWith(step[10..], StringComparison.Ordinal)), _ => new GroupPick(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Tags.Shared, Data.Sharing.HasKinds ? Data.Sharing.Kinds[^1].Id : null));
+                Pick(KeyOf(_shown.First(r => r.Description.StartsWith(step[10..], StringComparison.Ordinal))), _ => new GroupPick(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Tags.Shared, Data.Sharing.HasKinds ? Data.Sharing.Kinds[^1].Id : null));
                 break;
             case "accept":
                 OnAccept(this, new RoutedEventArgs());
@@ -1537,8 +1583,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 _ = FileGroupAsync(_shown.First(r => r.IsAskedInGroup), CategoryTree.OwnAccounts, null);
                 break;
             case "group":
-                ByMerchant.IsChecked = true;
-                StartOver();
+                // "group category"
+                SetGroupBy(step.Length > 6 ? Enum.Parse<GroupBy>(step[6..], ignoreCase: true) : GroupBy.Merchant);
                 break;
             case "event":
                 // In a dialog: a flyout closes itself when the window isn't in front.

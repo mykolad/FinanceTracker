@@ -17,6 +17,11 @@ public sealed class GroupHeader
     internal static readonly GroupHeader None = new();
 
     public string Title { get; init; } = "";
+
+    /// <summary>A category's, or "" for any other group.</summary>
+    public string Icon { get; init; } = "";
+    public Microsoft.UI.Xaml.Media.FontFamily IconFont => Ui.IconFont(Icon);
+    public Visibility HasIcon => Ui.Show(Icon != "");
     public string Sum { get; init; } = "";
     public string More { get; init; } = "";
 
