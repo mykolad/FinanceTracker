@@ -37,7 +37,7 @@ public sealed class Transaction
     /// <summary>What the statement says the amount is in another currency, where it does, and which one: Revolut gives euros next to dollars.</summary>
     public (decimal Amount, string Currency)? BankValue { get; init; }
 
-    /// <summary>Bank's own category, when it ships one (Revolut does, SEB does not).</summary>
+    /// <summary>Bank's own category, when it ships one (Revolut does, SEB does not), or the one it had in Spiir.</summary>
     public string BankCategory { get; init; } = "";
 
     /// <summary>Bank reference/archive id, used to keep rows stable across re-runs.</summary>
@@ -122,8 +122,10 @@ public sealed class Transaction
     /// <summary>What the user wrote about it.</summary>
     public string Notes { get; init; } = "";
 
-    /// <summary>Text the rules match against.</summary>
-    public string MatchText => _matchText ??= $"{Description} {Counterparty} {BankCategory}";
+    /// <summary>
+    /// Text the rules match against. Without Spiir's category: a rule for "Hotel" is about shops, and would file every flight under "Fly &amp; Hotel".
+    /// </summary>
+    public string MatchText => _matchText ??= Bank == Parsing.SpiirCsvParser.Name ? $"{Description} {Counterparty}" : $"{Description} {Counterparty} {BankCategory}";
 
     private string? _matchText;
 

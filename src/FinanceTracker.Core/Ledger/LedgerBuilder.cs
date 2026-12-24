@@ -257,9 +257,9 @@ public static class LedgerBuilder
         return row;
     }
 
-    // The model's guess gives way to a plain word in the name. What the user's own rows say doesn't, nor what was approved.
+    // The model's guess gives way to where the payment was in Spiir, and to a plain word in the name. What the user's own rows say doesn't, nor what was approved.
     private static Suggestion? Suggested(Transaction tx, Assignment assignment, CategoryTree tree) =>
-        assignment.Suggestion is { } stored && (assignment.Reviewed || !ModelPrompt.IsGuess(stored)) ? stored : PlainWords.Suggest(tx, tree) ?? assignment.Suggestion;
+        assignment.Suggestion is { } stored && (assignment.Reviewed || !ModelPrompt.IsGuess(stored)) ? stored : SpiirCategories.Suggest(tx, tree) ?? PlainWords.Suggest(tx, tree) ?? assignment.Suggestion;
 
     // A kind that was deleted can have made its payments private, and then the row says so too.
     private static void Fill(LedgerRow row, LedgerInput input)

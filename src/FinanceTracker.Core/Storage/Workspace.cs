@@ -93,7 +93,7 @@ public sealed partial class Workspace : IDisposable
     private IReadOnlyList<PartnerPayment>? _partnerPayments;
     private Dictionary<string, LedgerRow>? _byId;
     private string? _baseCurrency;
-    private List<StatementPair>? _pairs;
+    private List<StatementPair>? _pairs, _allPairs;
     private Dictionary<string, string>? _covered;
     private ILookup<string, string>? _leftOutBy;
 
@@ -362,19 +362,23 @@ public sealed partial class Workspace : IDisposable
     public Transaction? Transaction(string id) => _transactions.GetValueOrDefault(id);
 
     /// <summary>The rows the user will have more of once these come in.</summary>
-    public IReadOnlyList<string> Added(IReadOnlyList<Transaction> incoming) => RevolutAccounts.Added(_transactions.Values, incoming);
+    public IReadOnlyList<string> Added(IReadOnlyList<Transaction> incoming) => StatementPairs.Added(_transactions.Values, incoming);
 
     /// <summary>Which rows the user has because of these, looking back over several files: the ids as they are shown now.</summary>
     public IReadOnlySet<string> AddedBy(IEnumerable<string> importedIds)
     {
         var imported = importedIds.ToHashSet();
         var all = _transactions.Values.ToLookup(t => imported.Contains(t.Id));
-        return RevolutAccounts.Added(all[false].ToList(), all[true].ToList()).ToHashSet();
+        return StatementPairs.Added(all[false].ToList(), all[true].ToList()).ToHashSet();
     }
 
     // Rows that came in from two statement layouts. Both stay stored, so it doesn't matter which came
     // first or on which PC.
-    private List<StatementPair> Pairs => _pairs ??= RevolutAccounts.Pair(_transactions.Values);
+    private List<StatementPair> AllPairs => _allPairs ??= StatementPairs.Find(_transactions.Values);
+
+    // Each row with one other at most: what was said of the one counts for the other. A row can stand for two, one of Revolut's other
+    // layout and one of Spiir's, and then it goes with the first.
+    private List<StatementPair> Pairs => _pairs ??= AllPairs.DistinctBy(p => p.Full.Id).ToList();
 
     // Where it is certain which two are the same: the id of the row shown, and of the one it stands for.
     private Dictionary<string, string> Covered =>
@@ -382,7 +386,7 @@ public sealed partial class Workspace : IDisposable
 
     private IEnumerable<Transaction> Shown()
     {
-        var covered = Pairs.Select(p => p.Brief.Id).ToHashSet();
+        var covered = AllPairs.Select(p => p.Brief.Id).ToHashSet();
         return _transactions.Values.Where(t => !covered.Contains(t.Id)).Concat(_byHand.Values);
     }
 
@@ -442,7 +446,7 @@ public sealed partial class Workspace : IDisposable
         if (!gone.Any(id => SaidLeftOut(id) is not null))
             return writes;
         var left = _transactions.Values.Where(t => !gone.Contains(t.Id)).OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
-        var fulls = RevolutAccounts.Pair(left).ToDictionary(p => p.Brief.Id, p => p.Full.Id);
+        var fulls = StatementPairs.Find(left).ToDictionary(p => p.Brief.Id, p => p.Full.Id);
         string RowOf(string id) => fulls.GetValueOrDefault(id, id);
         var others = Pairs.SelectMany(p => new[] { (Id: p.Full.Id, Other: p.Brief.Id), (Id: p.Brief.Id, Other: p.Full.Id) }).ToDictionary(p => p.Id, p => p.Other);
         var before = Shown().Select(t => t.Id).ToHashSet();
@@ -1013,7 +1017,7 @@ public sealed partial class Workspace : IDisposable
         {
             case Tx or BriefTx:
                 Update(_transactions, id, isDeleted ? null : Read<StoredTransaction>(kind, id, Doc)?.ToTransaction(id, isBrief: kind == BriefTx));
-                (_pairs, _covered) = (null, null);
+                (_pairs, _allPairs, _covered) = (null, null, null);
                 break;
             case ByHand:
                 Update(_byHand, id, isDeleted ? null : Read<StoredByHand>(ByHand, id, Doc)?.ToTransaction(id));

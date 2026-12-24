@@ -2,7 +2,7 @@
 
 Offline replacement for Spiir. Feed it SEB, Revolut and LHV statements, get an Excel
 report with two-level categories (e.g. `Transport` → `Fuel`) that you can edit by
-hand afterwards.
+hand afterwards. The CSV export you saved from Spiir works too.
 
 It reads as a cash-flow statement — **Income, Spending, Investments, Transfers** —
 with a second `Shared`/`Private` tag on every row, so the family budget falls out

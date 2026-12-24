@@ -7,9 +7,6 @@ namespace FinanceTracker.Importing;
 /// <param name="Rows">How many rows of the file it has.</param>
 public sealed record RepeatedStatement(string Account, int Rows)
 {
-    private const int FewestRows = 3;
-    private const decimal MostOfIt = 0.8m;
-
     /// <summary>
     /// Finds a file whose payments came in before from another kind of statement, such as the bank's XML after its CSV. Where
     /// the two give a payment different references, or the account another name, nothing else tells that it is the same one, and
@@ -19,8 +16,9 @@ public sealed record RepeatedStatement(string Account, int Rows)
     public static RepeatedStatement? Find(IReadOnlyList<Transaction> rows, IReadOnlyCollection<Transaction> stored)
     {
         var (ids, known) = (rows.Select(r => r.Id).ToHashSet(), stored.Select(t => t.Id).ToHashSet());
-        // Of rows that are in both of Revolut's CSV layouts only one counts, so there is nothing to warn about.
-        var paired = rows.Any(r => r.Bank == RevolutAccounts.Bank) ? RevolutAccounts.Pair([.. stored.Where(t => !ids.Contains(t.Id)), .. rows]).SelectMany(p => new[] { p.Full.Id, p.Brief.Id }).ToHashSet() : [];
+        // Of rows that are in both of Revolut's CSV layouts, or in Spiir's export and the bank's own, only one counts, so there is nothing to warn about.
+        var paired = rows.Any(r => r.Bank is RevolutAccounts.Bank or SpiirCsvParser.Name) || stored.Any(t => t.Bank == SpiirCsvParser.Name)
+            ? StatementPairs.Find([.. stored.Where(t => !ids.Contains(t.Id)), .. rows]).SelectMany(p => new[] { p.Full.Id, p.Brief.Id }).ToHashSet() : [];
         var others = stored.Where(t => !ids.Contains(t.Id)).GroupBy(t => (t.Account, t.Currency, t.Bank, t.IsXml, HasNumber: t.AccountIban != "")).ToList();
         foreach (var account in rows.Where(r => !known.Contains(r.Id) && !paired.Contains(r.Id)).GroupBy(r => (r.Account, r.Currency, r.Bank, r.IsXml, HasNumber: r.AccountIban != "")))
         {
@@ -32,7 +30,7 @@ public sealed record RepeatedStatement(string Account, int Rows)
                 var fresh = account.Where(r => r.Date >= from && r.Date <= to).ToList();
                 var left = other.GroupBy(t => (t.Date, t.Amount)).ToDictionary(g => g.Key, g => g.Count());
                 var same = fresh.Count(r => left.GetValueOrDefault((r.Date, r.Amount)) > 0 && left[(r.Date, r.Amount)]-- > 0);
-                if (same >= FewestRows && same >= fresh.Count * MostOfIt)
+                if (same >= StatementPairs.FewestRows && same >= fresh.Count * StatementPairs.MostOfIt)
                     return new RepeatedStatement(other.Key.Account, same);
             }
         }

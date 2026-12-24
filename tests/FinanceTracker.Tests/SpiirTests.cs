@@ -1,0 +1,221 @@
+using System.Text;
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Parsing;
+using FinanceTracker.Storage;
+using FinanceTracker.Suggestions;
+using static FinanceTracker.Tests.TestData;
+
+namespace FinanceTracker.Tests;
+
+/// <summary>Spiir's two exports. The layouts are those of a forum post from 2021, the payments are invented.</summary>
+public sealed class SpiirTests : IDisposable
+{
+    private static readonly string Advanced = Fixture("spiir-advanced-sample.csv"), Simple = Fixture("spiir-simple-sample.csv");
+    private const string Account = "Spiir Example account";
+
+    private readonly Workspace _workspace = new(new StateStore(":memory:"));
+    private readonly string _folder = Directory.CreateTempSubdirectory("ft-spiir").FullName;
+
+    public void Dispose()
+    {
+        _workspace.Dispose();
+        Directory.Delete(_folder, true);
+    }
+
+    private string Write(string name, string text, Encoding? encoding = null)
+    {
+        var path = Path.Combine(_folder, name);
+        File.WriteAllText(path, text, encoding ?? new UTF8Encoding(false));
+        return path;
+    }
+
+    private ImportedFile Import(string path) => new StatementImporter(_workspace).Import(path);
+
+    private static string Row(string date, string amount, string what = "QUIBBLE", string account = "Example account", string category = "\"Husholdning\";\"Dagligvarer\"", string currency = "DKK") =>
+        $"\"{account}\";\"{date}\";\"{what}\";{category};\"Forbrug\";\"{amount}\";;\"\";\"{currency}\"";
+
+    // A bank the user described, whose statement has these payments.
+    private string BankFile(string name, params (string Date, string Amount)[] rows)
+    {
+        if (_workspace.Formats.Count == 0)
+            _workspace.SaveFormat("bank", new CsvFormat { Bank = "Example Bank", Account = "Everyday", Header = "Day;Text;Sum", DateFormat = "dd-MM-yyyy", DateColumn = 0, DescriptionColumn = 1, AmountColumn = 2, Currency = "DKK" });
+        return Write(name, string.Join('\n', rows.Select(r => $"{r.Date};BANK TEXT;{r.Amount}").Prepend("Day;Text;Sum")));
+    }
+
+    private ImportedFile ImportBank(string path) => new StatementImporter(_workspace).Import(path, "Everyday");
+
+    [Fact]
+    public void The_advanced_export_is_read_by_its_header()
+    {
+        Assert.True(new SpiirCsvParser().CanParse(Advanced));
+        var result = new SpiirCsvParser().Read(Advanced);
+        Assert.Empty(result.Problems);
+        Assert.Equal([21500.5m, -245.75m, -245.75m, -1899m, -1000m, 1000m], result.Transactions.Select(t => t.Amount));
+        Assert.Equal([Account, "Spiir Example savings"], result.Transactions.Select(t => t.Account).Distinct());
+        var salary = result.Transactions[0];
+        Assert.Equal((new DateOnly(2025, 11, 1), "QUIBBLE SALARY", "DKK", "Indkomst › Løn", 2), (salary.Date, salary.Description, salary.Currency, salary.BankCategory, salary.SourceLine));
+    }
+
+    [Fact]
+    public void Columns_can_be_in_another_order()
+    {
+        var path = Write("other.csv", "Currency;CategoryName;MainCategoryName;Amount;Description;Date;AccountName\nDKK;Dagligvarer;Husholdning;-1.234,5;QUIBBLE;2025-11-30 00:00:00;Example account\n");
+        var row = Assert.Single(new SpiirCsvParser().Read(path).Transactions);
+        Assert.Equal((new DateOnly(2025, 11, 30), -1234.5m, "QUIBBLE", Account), (row.Date, row.Amount, row.Description, row.Account));
+    }
+
+    [Fact]
+    public void Both_exports_give_a_payment_only_once()
+    {
+        Assert.Equal((ImportStatus.Imported, 4), (Import(Simple) is var first ? first.Status : default, first.NewRowIds.Count));
+        // The simple one leaves out what Spiir didn't show, such as transfers.
+        Assert.Equal((ImportStatus.Imported, 2, 4), (Import(Advanced) is var second ? second.Status : default, second.NewRowIds.Count, second.DuplicateRows));
+        Assert.Equal(6, _workspace.Rows.Count);
+    }
+
+    [Fact]
+    public void Other_files_are_not_taken_for_Spiirs()
+    {
+        foreach (var path in new[] { SebSample, RevolutSample, RevolutAccountSample, Fixture("lhv-sample.csv") })
+            Assert.False(new SpiirCsvParser().CanParse(path));
+        Assert.False(new SpiirCsvParser().CanParse(Write("empty.csv", "\n")));
+        Assert.False(new SpiirCsvParser().CanParse(Write("ten.csv", "a;b;c;d;e;f;g;h;i;j\n")));
+        Assert.Equal(ImportStatus.Unrecognised, Import(Write("header.csv", "AccountName;Date;Description;Amount;Currency\nA;01-11-2025;B;-1;DKK\n")).Status);
+    }
+
+    [Theory]
+    [InlineData("31-13-2025", "-5,00", "DKK", "date")]
+    [InlineData("11/30/2025", "-5,00", "DKK", "date")]
+    [InlineData("30-11-2025", "-45.50", "DKK", "amount")]
+    // One krone or a thousand.
+    [InlineData("30-11-2025", "-1.234", "DKK", "amount")]
+    [InlineData("30-11-2025", "", "DKK", "amount")]
+    [InlineData("30-11-2025", "-5,00", "kr.", "currency")]
+    public void What_does_not_fit_is_reported_and_not_guessed(string date, string amount, string currency, string field)
+    {
+        var file = Import(Write("bad.csv", Row("29-11-2025", "-1,00") + "\n" + Row(date, amount, currency: currency) + "\n"));
+        var problem = Assert.Single(file.Result.Problems);
+        Assert.Equal((ImportStatus.ImportedWithWarnings, field, 2, 1), (file.Status, problem.Field, problem.Line, file.Rows.Count));
+    }
+
+    [Theory]
+    // In both of the columns that have the name, as the export has it, and in one.
+    [InlineData("ZORBLE MARKET", "ZORBLE 12\" MARKET")]
+    [InlineData(";ZORBLE MARKET;", ";ZORBLE 12\" MARKET;")]
+    public void A_quotation_mark_in_a_name_hides_nothing(string name, string withMark)
+    {
+        var lines = File.ReadAllLines(Advanced);
+        lines[2] = lines[2].Replace(name, withMark);
+        var result = new SpiirCsvParser().Read(Write("quote.csv", string.Join("\r\n", lines)));
+        Assert.Empty(result.Problems);
+        Assert.Equal((6, "ZORBLE 12\" MARKET", 3), (result.Transactions.Count, result.Transactions[1].Description, result.Transactions[1].SourceLine));
+    }
+
+    [Fact]
+    public void A_row_with_a_column_too_many_is_reported()
+    {
+        var lines = File.ReadAllLines(Advanced);
+        lines[2] = lines[2].Replace(";ZORBLE MARKET;", ";ZORBLE; MARKET;");
+        var result = new SpiirCsvParser().Read(Write("columns.csv", string.Join('\n', lines)));
+        Assert.Equal((5, "row", 3), (result.Transactions.Count, Assert.Single(result.Problems).Field, result.Problems[0].Line));
+    }
+
+    [Fact]
+    public void Danish_letters_are_read_in_both_character_sets()
+    {
+        var text = Row("30-11-2025", "-5,00", "SMØRREBRØD") + "\n";
+        foreach (var encoding in new[] { new UTF8Encoding(true), new UTF8Encoding(false), Encoding.Latin1 })
+            Assert.Equal("SMØRREBRØD", Assert.Single(new SpiirCsvParser().Read(Write("letters.csv", text, encoding)).Transactions).Description);
+    }
+
+    [Fact]
+    public void What_a_payment_was_in_Spiir_is_suggested_and_never_beats_a_rule()
+    {
+        Import(Advanced);
+        var market = _workspace.Rows.First(r => r.Tx.Description == "ZORBLE MARKET");
+        Assert.Equal((TestWorkspace.Supermarket, RowSource.Suggested, true), (market.CategoryId, market.Source, market.IsGuessToAccept));
+        // "Hotel" in the name of Spiir's category isn't a hotel's name.
+        Assert.Null(_workspace.Rows.Single(r => r.Tx.Description == "QUIBBLE TRAVEL").CategoryId);
+        // A transfer is never filed on a suggestion alone.
+        Assert.All(_workspace.Rows.Where(r => r.Tx.BankCategory.EndsWith("Kontooverførsel", StringComparison.Ordinal)), r => Assert.NotEqual(CategoryTree.Transfers, r.SectionId));
+
+        _workspace.SaveRules([TestWorkspace.Rule("ZORBLE", TestWorkspace.Takeaway)]);
+        Assert.All(_workspace.Rows.Where(r => r.Tx.Description == "ZORBLE MARKET"), r => Assert.Equal(TestWorkspace.Takeaway, r.CategoryId));
+    }
+
+    [Fact]
+    public void Every_category_that_is_suggested_exists() =>
+        Assert.All(SpiirCategories.CategoryIds, id => Assert.NotNull(_workspace.Tree.Leaf(id)));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Months_that_the_bank_has_too_count_once(bool isBankFirst)
+    {
+        var spiir = Write("spiir.csv", string.Join('\n', Row("10-04-2026", "-10,00"), Row("02-05-2026", "-20,00"), Row("03-05-2026", "-30,00"), Row("04-05-2026", "-40,00"), Row("05-05-2026", "-50,00")));
+        var bank = BankFile("bank.csv", ("02-05-2026", "-20,00"), ("03-05-2026", "-30,00"), ("04-05-2026", "-40,00"), ("05-05-2026", "-50,00"), ("20-05-2026", "-60,00"));
+        var files = isBankFirst ? new[] { ImportBank(bank), Import(spiir) } : [Import(spiir), ImportBank(bank)];
+        Assert.All(files, f => Assert.Equal(ImportStatus.Imported, f.Status));
+        Assert.Equal([5, 1], files.Select(f => f.NewRowIds.Count));
+        Assert.Equal(-210m, _workspace.Rows.Sum(r => r.Tx.Amount));
+        Assert.Equal(Account, Assert.Single(_workspace.Rows, r => r.Tx.Bank == "Spiir").Tx.Account);
+        // Taken back, the other one's rows are there again.
+        new StatementImporter(_workspace).UndoImports([files[1]]);
+        Assert.Equal(5, _workspace.Rows.Count);
+    }
+
+    [Fact]
+    public void What_was_said_of_Spiirs_row_counts_for_the_banks()
+    {
+        Import(Write("spiir.csv", string.Join('\n', Row("02-05-2026", "-20,00"), Row("03-05-2026", "-30,00"), Row("04-05-2026", "-40,00"))));
+        var row = _workspace.Rows.Single(r => r.Tx.Amount == -30m);
+        _workspace.SetCategory([row.Id], TestWorkspace.Restaurant);
+        ImportBank(BankFile("bank.csv", ("02-05-2026", "-20,00"), ("03-05-2026", "-30,00"), ("04-05-2026", "-40,00")));
+        var shown = _workspace.Rows.Single(r => r.Tx.Amount == -30m);
+        Assert.Equal(("Example Bank", TestWorkspace.Restaurant, true), (shown.Tx.Bank, shown.CategoryId, shown.IsUserCategory));
+    }
+
+    [Fact]
+    public void Another_account_is_not_taken_for_the_same()
+    {
+        ImportBank(BankFile("bank.csv", ("02-05-2026", "-20,00"), ("03-05-2026", "-30,00"), ("04-05-2026", "-40,00"), ("20-05-2026", "-60,00")));
+        // Two of five are the same, by chance.
+        Import(Write("spiir.csv", string.Join('\n', Row("02-05-2026", "-20,00"), Row("03-05-2026", "-30,00"), Row("04-05-2026", "-41,00"), Row("05-05-2026", "-51,00"), Row("06-05-2026", "-61,00"))));
+        Assert.Equal(9, _workspace.Rows.Count);
+    }
+
+    [Fact]
+    public void A_month_without_the_banks_statement_keeps_Spiirs()
+    {
+        ImportBank(BankFile("march.csv", ("02-03-2026", "-20,00"), ("03-03-2026", "-30,00"), ("04-03-2026", "-40,00")));
+        ImportBank(BankFile("may.csv", ("02-05-2026", "-21,00")));
+        var file = Import(Write("spiir.csv", string.Join('\n', Row("02-03-2026", "-20,00"), Row("03-03-2026", "-30,00"), Row("04-03-2026", "-40,00"),
+            Row("02-04-2026", "-1,00"), Row("03-04-2026", "-2,00"), Row("04-04-2026", "-3,00"), Row("02-05-2026", "-21,00"))));
+        Assert.Equal((ImportStatus.Imported, 3), (file.Status, file.NewRowIds.Count));
+        Assert.Equal(-117m, _workspace.Rows.Sum(r => r.Tx.Amount));
+    }
+
+    [Fact]
+    public void Equal_payments_of_one_day_pair_one_for_one()
+    {
+        ImportBank(BankFile("bank.csv", ("02-05-2026", "-20,00"), ("02-05-2026", "-20,00"), ("04-05-2026", "-40,00"), ("05-05-2026", "-50,00")));
+        Import(Write("spiir.csv", string.Join('\n', Row("02-05-2026", "-20,00"), Row("02-05-2026", "-20,00"), Row("02-05-2026", "-20,00"), Row("04-05-2026", "-40,00"), Row("05-05-2026", "-50,00"))));
+        Assert.Equal(3, _workspace.Rows.Count(r => r.Tx.Amount == -20m));
+    }
+
+    [Fact]
+    public void A_row_that_stands_for_two_others_is_fine()
+    {
+        // A payment in both of Revolut's layouts and in Spiir's export.
+        Import(RevolutSample);
+        Import(RevolutAccountSample);
+        var before = _workspace.Rows.Count;
+        var account = _workspace.Rows.GroupBy(r => (r.Tx.Account, r.Tx.Currency)).MaxBy(g => g.Count())!.ToList();
+        var file = Import(Write("spiir.csv", string.Join('\n', account.Select(r => Row(r.Tx.Date.ToString("dd-MM-yyyy"), r.Tx.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', ','), currency: r.Tx.Currency)))));
+        Assert.Equal((ImportStatus.Imported, 0, before), (file.Status, file.NewRowIds.Count, _workspace.Rows.Count));
+        _workspace.SetLeftOut([account[0].Id], true);
+        Assert.Equal(before - 1, _workspace.Rows.Count);
+    }
+}
