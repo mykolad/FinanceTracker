@@ -13,7 +13,7 @@ namespace FinanceTracker.Parsing;
 public sealed partial class Camt053Parser : IStatementParser
 {
     // By the bank part of the BIC. Any other bank goes by the name in the file.
-    private static readonly Dictionary<string, string> Banks = new() { ["LHVB"] = "LHV", ["EEUH"] = "SEB", ["HABA"] = "Swedbank", ["REVO"] = RevolutAccounts.Bank };
+    private static readonly Dictionary<string, string> Banks = new() { ["LHVB"] = "LHV", ["EEUH"] = "SEB", ["HABA"] = "Swedbank", ["REVO"] = RevolutAccounts.Bank, ["TRWI"] = WiseStatement.Name };
 
     private static readonly XmlReaderSettings Settings = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
 
@@ -204,7 +204,7 @@ public sealed partial class Camt053Parser : IStatementParser
     private static string BankName(XElement? institution)
     {
         var bic = FirstOf(institution.Text("BICFI"), institution.Text("BIC"));
-        // Wise gives no BIC, and its name depends on the country: "Wise Europe SA", "Wise Payments Ltd.".
+        // Wise gave no BIC so far, and its name depends on the country: "Wise Europe SA", "Wise Payments Ltd.".
         if (bic == "" && institution.Text("Nm").StartsWith("Wise ", StringComparison.Ordinal))
             return WiseStatement.Name;
         return bic.Length >= 4 && Banks.TryGetValue(bic[..4].ToUpperInvariant(), out var known) ? known : FirstOf(institution.Text("Nm"), bic, "Bank");

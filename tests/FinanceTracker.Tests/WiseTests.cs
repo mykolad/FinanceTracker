@@ -60,6 +60,8 @@ public sealed class WiseTests : IDisposable
         // Only the XML has the account's number.
         Assert.All(_workspace.Transactions, t => Assert.Equal(Iban, t.AccountIban));
         Assert.Empty(Import(Eur).NewRowIds);
+        // Nor would one that names the bank by its BIC too.
+        Assert.Empty(Import(Write("bic.xml", File.ReadAllText(EurXml).Replace("<Nm>Wise Europe SA</Nm>", "<BICFI>TRWIBEB1XXX</BICFI><Nm>Wise Europe SA</Nm>"))).NewRowIds);
     }
 
     [Fact]
