@@ -75,6 +75,10 @@ public sealed class WiseTests : IDisposable
         var apart = xml.Replace(entry, fee + entry.Replace("50.00</Amt>", "49.77</Amt>"));
         foreach (var text in new[] { apart, apart.Replace(">0.23</Ttl", ">0.00</Ttl") })
             Assert.Equal(rows.Select(Facts).ToHashSet(), new Camt053Parser().Read(Write("apart.xml", text)).Transactions.Select(Facts).ToHashSet());
+        // An entry that lists two payments has the fee once.
+        var two = entry.Replace("</Ntry>", "<NtryDtls><TxDtls><Amt Ccy=\"EUR\">20.00</Amt></TxDtls><TxDtls><Amt Ccy=\"EUR\">30.00</Amt></TxDtls></NtryDtls></Ntry>");
+        two = System.Text.RegularExpressions.Regex.Replace(two, "<NtryDtls>(?!<TxDtls><Amt Ccy=\"EUR\">20.00).*?</NtryDtls>", "", System.Text.RegularExpressions.RegexOptions.Singleline);
+        Assert.Equal(rows.Take(2).Select(t => (t.Amount, t.Reference)), new Camt053Parser().Read(Write("two.xml", xml.Replace(entry, two))).Transactions.Take(2).Select(t => (t.Amount, t.Reference)));
         // Taken off what came in, but not on the arriving side of a conversion, whose other side has it.
         var income = new WiseCsvParser().Read(Write("in.csv", File.ReadAllText(Eur).Replace(",0.00,,CREDIT,DEPOSIT", ",0.30,,CREDIT,DEPOSIT"))).Transactions;
         Assert.Equal([25.30m, -0.30m], income.Where(t => t.Reference.EndsWith("TRANSFER-1000005")).Select(t => t.Amount));

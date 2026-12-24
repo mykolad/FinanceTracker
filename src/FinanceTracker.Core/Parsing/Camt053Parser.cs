@@ -81,7 +81,8 @@ public sealed partial class Camt053Parser : IStatementParser
                         problems.Add(new RowProblem(number, "transaction code", "", Raw(entry), "Expected one like TRANSFER-123.") { Unit = "Entry" });
                         continue;
                     }
-                    wise.AddRange(Rows(entry, number, problems).Select(t => new WiseEntry(t.Date, t.Amount, t.Currency, FeeIn(entry, t.Currency), entry.Text("BkTxCd", "Prtry", "Cd"),
+                    // One row as in the CSV, or each payment in it would get the whole fee.
+                    wise.AddRange(Rows(entry, number, problems, isWhole: true).Select(t => new WiseEntry(t.Date, t.Amount, t.Currency, FeeIn(entry, t.Currency), entry.Text("BkTxCd", "Prtry", "Cd"),
                         entry.Text("AddtlNtryInf"), entry.Text("NtryRef"), t.Name, t.Iban, number, t.Raw)));
                     continue;
                 }
@@ -131,7 +132,7 @@ public sealed partial class Camt053Parser : IStatementParser
     private sealed record Row(DateOnly Date, decimal Amount, string Currency, string Description, string Name, string Iban, string Reference, string Raw);
 
     // Usually one payment. A batch, such as salaries sent together, can list each one, and then those are the rows as long as they add up.
-    private static List<Row> Rows(XElement entry, int number, List<RowProblem> problems)
+    private static List<Row> Rows(XElement entry, int number, List<RowProblem> problems, bool isWhole = false)
     {
         List<Row> Bad(string field, string value, string hint)
         {
@@ -165,7 +166,7 @@ public sealed partial class Camt053Parser : IStatementParser
             // Only in the currency of the account. What was sent in another one says nothing about what was booked.
             decimal? Booked(XElement? value) => (value?.Attribute("Ccy")?.Value ?? currency) == currency ? Money(value) : null;
             var parts = details.Select(d => (Payment: d, Amount: (Booked(d.One("Amt")) ?? Booked(d.One("AmtDtls", "TxAmt", "Amt"))) * (Sign(d) ?? sign))).ToList();
-            if (parts.All(p => p.Amount is not null) && parts.Sum(p => p.Amount) == amount * sign)
+            if (!isWhole && parts.All(p => p.Amount is not null) && parts.Sum(p => p.Amount) == amount * sign)
             {
                 // Each keeps the entry with its own payment only. With all of them, a thousand salaries would be stored a thousand times.
                 var shell = new XElement(entry);
