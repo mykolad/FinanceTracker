@@ -124,6 +124,9 @@ public sealed class WiseTests : IDisposable
         Assert.All(other.Rows, r => Assert.Equal((true, null), (r.IsTransfer, r.OtherSide)));
         // The two amounts don't cancel out, so the report can't call them a pair.
         Assert.All(FinanceTracker.Excel.MonthExport.ToTransactions([row, row.OtherSide], _workspace.Tree), t => Assert.Equal(TransferMatcher.Unmatched, t.Transfer));
+        // Nor does either side go with an equal amount that moved between other accounts, as in the console app, which knows no conversions.
+        var (left, arrived) = (Tx(-49.77m, "QUIBBLE", account: "SEB …0001", date: row.Tx.Date.AddDays(3)), Tx(49.77m, "QUIBBLE", account: "SEB …0002", date: row.Tx.Date));
+        Assert.Equal([(left, arrived)], new TransferMatcher().Pair([row.Tx, row.OtherSide.Tx, arrived, left]));
     }
 
     [Fact]

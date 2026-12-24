@@ -22,6 +22,10 @@ internal static partial class WiseStatement
 {
     internal const string Name = "Wise";
     private const string FeeId = "FEE-";
+    private const string Conversion = "Transfer between own accounts";
+
+    /// <summary>One side of a change from one currency into another. The other side has another amount, so an equal one is never it.</summary>
+    public static bool IsConversion(Transaction tx) => tx.Bank == Name && tx.BankCategory == Conversion;
 
     public static string Account(string currency) => $"{Name} ({currency})";
 
@@ -49,7 +53,7 @@ internal static partial class WiseStatement
                 var name = known.Groups["shop"].Success ? known.Groups["shop"].Value : entry.Name != "" ? entry.Name : known.Groups["name"].Value;
                 // In plain words, which the rules for transfers go by.
                 var category = entry.Type == "MONEY_ADDED" || entry.Text == "Topped up account" ? "Top up"
-                    : isConversion ? "Transfer between own accounts" : "";
+                    : isConversion ? Conversion : "";
                 return Row(amount, entry.Id, entry.Reference != "" ? entry.Reference : entry.Text != "" ? entry.Text : name, name, entry.Iban, category);
             }
             Transaction Row(decimal amount, string id, string description, string name, string iban, string category) => new()
