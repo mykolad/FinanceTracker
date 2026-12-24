@@ -108,7 +108,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
 
     // Also for a group that the search hides just now.
-    public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(RowsInView().Select(r => RowGroups.KeyOf(r, By, Data.Sharing.HasKinds))).Any();
+    public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(RowsInView().Where(CanFile).Select(r => RowGroups.KeyOf(r, By, Data.Sharing.HasKinds))).Any();
 
     public string SaveViewState() => ViewStates.Write(
         new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]));
@@ -514,7 +514,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 SharedLabel = sharedAs,
                 IsShared = pick.Tag == Tags.Shared,
                 IsPrivate = pick.Tag == Tags.Private,
-                CanApply = !pick.IsNothing,
+                CanFile = chosen.Any(CanFile),
+                CanApply = !pick.IsNothing && chosen.Any(CanFile),
                 IsToTransfers = IsTransferPick(pick.CategoryId),
                 ApplyTip = pick.IsNothing ? "Choose a category, Shared or Private, or both first." : $"Files {which}: {goesTo}.",
                 CategoryTip = pick.CategoryId is null ? $"Choose one category for {which}." : $"{Data.Tree.Path(pick.CategoryId)}. Nothing changes until you press Apply.",
@@ -832,6 +833,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnGroupTransfer(object sender, RoutedEventArgs e) => _ = FileGroupAsync(RowOf(sender), CategoryTree.OwnAccounts, null);
 
+    private static bool CanFile(LedgerRow row) => !row.IsSplit && !row.IsPayingBack;
+
     // The ticked rows of a group, or all of it when none is ticked. A split row keeps its lines.
     // A group of many merchants is as ticked rows are: about just these. Rules for all its merchants at once are more than anybody would expect.
     private (List<LedgerRow> Rows, bool IsTicked) GroupRows(ReviewRow first)
@@ -840,7 +843,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var ticked = _shown.Where(r => r.IsTicked && KeyOf(r) == key).Select(r => r.Row).ToList();
         // Ticks first: with only a split row ticked nothing is changed, rather than everything else.
         // The group can be gone by now: the AI goes on while a category is being picked.
-        return ((ticked.Count > 0 ? ticked : Untouched(_groups.GetValueOrDefault(key) ?? [])).Where(r => !r.IsSplit && !r.IsPayingBack).ToList(), ticked.Count > 0);
+        return ((ticked.Count > 0 ? ticked : Untouched(_groups.GetValueOrDefault(key) ?? [])).Where(CanFile).ToList(), ticked.Count > 0);
     }
 
     // Payments and refunds are in one group, and each gets a rule of its own.

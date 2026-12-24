@@ -43,6 +43,9 @@ public sealed class GroupHeader
     public bool IsShared { get; init; }
     public bool IsPrivate { get; init; }
     public bool CanApply { get; init; }
+
+    /// <summary>Not for split rows and paying back only: those keep what they are.</summary>
+    public bool CanFile { get; init; } = true;
     public string ApplyTip { get; init; } = "";
 
     /// <summary>The category that was chosen is among the transfers, which have no tag.</summary>
@@ -60,8 +63,9 @@ public sealed class GroupHeader
     public Visibility CanLeaveOut => Ui.Show(HasTicks);
     public Visibility CanClear => Ui.Show(HasTicks || CanApply);
     public Visibility HasActions => Ui.Show(!IsTransfer);
+    public Visibility HasFileActions => Ui.Show(!IsTransfer && CanFile);
     public Visibility AsksTransfer => Ui.Show(IsTransfer);
-    public Visibility HasTagActions => Ui.Show(!IsTransfer && !IsToTransfers && AppServices.Workspace.SharesCosts);
+    public Visibility HasTagActions => Ui.Show(!IsTransfer && CanFile && !IsToTransfers && AppServices.Workspace.SharesCosts);
     public Visibility HasKinds => Ui.Show(AppServices.Workspace.Sharing.HasKinds);
 }
 
