@@ -24,11 +24,6 @@ internal sealed partial class UnlockWindow : Window
     private readonly HyperlinkButton _forgotten = new() { Content = "Forgot the passphrase?", HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock _problem = Ui.Text("", "BadTextStyle");
     private readonly Grid _root;
-    private readonly UIElement _content;
-    // What is there instead while Windows asks: its question covers most of this window, so who wants to know stands at the top.
-    private readonly Grid _asking;
-    // Where the window was before it made way for the question.
-    private PointInt32? _before;
     // How the window that was locked was shown, or null at an ordinary start.
     private readonly string? _locked;
     private bool _isByHello = AppServices.DataFile.Way == Unlocking.Hello;
@@ -79,21 +74,7 @@ internal sealed partial class UnlockWindow : Window
                 new StackPanel { Children = { _other, _forgotten } },
             },
         };
-        _content = new ScrollViewer { Content = new Grid { Children = { content } } };
-        var who = new StackPanel
-        {
-            VerticalAlignment = VerticalAlignment.Center,
-            Children = { Ui.Text(AppServices.Name, "SubtitleTextBlockStyle"), Ui.Text("Confirm that it's you to open your data.", "MutedTextStyle") },
-        };
-        Grid.SetColumn(who, 1);
-        // Below the window's own buttons.
-        _asking = new Grid
-        {
-            ColumnSpacing = 16, Padding = new(24, 40, 24, 16), VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Collapsed,
-            ColumnDefinitions = { new() { Width = GridLength.Auto }, new() },
-            Children = { new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri("ms-appx:///Assets/AppIcon.256.png")), Width = 48, Height = 48 }, who },
-        };
-        _root = new Grid { Children = { _content, _asking } };
+        _root = new Grid { Children = { new ScrollViewer { Content = new Grid { Children = { content } } } } };
         // The user's choice of light or dark is among the data, so only the open app knows it.
         if (AppLock.IsLocked)
             _root.RequestedTheme = App.MainWindow.Root.ActualTheme;
@@ -105,10 +86,8 @@ internal sealed partial class UnlockWindow : Window
             var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
             var (width, height) = (Math.Min((int)(460 * scale), area.Width), Math.Min((int)(500 * scale), area.Height));
             AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
+            // Windows Hello waits for the button, on which Enter is enough: a question that comes up by itself doesn't say who is asking.
             Focus();
-            // Only when the user has just opened the app. After it was locked nobody may be there to answer.
-            if (_isByHello && locked is null)
-                DispatcherQueue.Later(async () => await TryHelloAsync());
         };
         Problems.WatchForShutdown(WinRT.Interop.WindowNative.GetWindowHandle(this));
         Closed += (_, _) =>
@@ -217,14 +196,12 @@ internal sealed partial class UnlockWindow : Window
         if (_isBusy || _isDone || AppServices.DataFile.Note is not { Hello: { } hello } note)
             return;
         SetBusy(true);
-        SetAsking(true);
-        var answer = await WindowsHello.AskAsync(hello, KeepClearOf);
+        var answer = await WindowsHello.AskAsync(hello);
         if (_isDone)
             return;
         var key = answer.Signature is { } signature ? DataFile.TryHello(note, signature) : null;
         if (key is null)
         {
-            SetAsking(false);
             SetBusy(false);
             // Trying again doesn't help when Windows Hello has another key by now.
             if (answer.Signature is not null || answer.Problem is not null)
@@ -235,32 +212,6 @@ internal sealed partial class UnlockWindow : Window
         }
         AppServices.DataFile.Unlock(key);
         Finish();
-    }
-
-    private void SetAsking(bool isAsking)
-    {
-        (_content.Visibility, _asking.Visibility) = (Ui.Show(!isAsking), Ui.Show(isAsking));
-        if (!isAsking && _before is { } before)
-            AppWindow.Move(before);
-        _before = null;
-    }
-
-    // Moves up as far as it takes for the app's name to show above Windows' question.
-    private void KeepClearOf(RectInt32 question)
-    {
-        if (_isDone || _asking.Visibility != Visibility.Visible)
-            return;
-        _root.UpdateLayout();
-        var (at, size) = (AppWindow.Position, AppWindow.Size);
-        var bottom = at.Y + (int)Math.Ceiling(_asking.ActualHeight * _root.XamlRoot.RasterizationScale);
-        if (question.Y >= bottom || question.Y + question.Height <= at.Y || question.X >= at.X + size.Width || question.X + question.Width <= at.X)
-            return;
-        var top = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea.Y;
-        _before ??= at;
-        AppWindow.Move(new(at.X, Math.Max(Math.Min(top, at.Y), at.Y - (bottom - question.Y))));
-#if DEBUG
-        DebugCapture.Note($"question {question.X},{question.Y} {question.Width}x{question.Height}; window {at.X},{at.Y} to {AppWindow.Position.X},{AppWindow.Position.Y}, {size.Width}x{size.Height}; name ends {bottom - at.Y + AppWindow.Position.Y}");
-#endif
     }
 
     private void Finish()

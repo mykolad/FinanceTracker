@@ -200,7 +200,7 @@ readable there. Use `Microsoft.Data.Sqlite.Core` only: the full package brings a
 **Three ways open the encrypted data** (`DataFile.Way`): Windows Hello, the passphrase, or Windows without asking ("Windows sign-in" on screen, which always says what it doesn't protect from). The strictest that works on the PC is
 preselected. The passphrase always works too. With Hello the key is encrypted with what Hello signs (`WindowsHello`, `HelloNote`), so
 there is nothing to open it with until the user has confirmed; never turn that into a yes or no with the key kept elsewhere. It needs the same signature every
-time, which is checked when it is set up. A new Hello PIN can take its key away, and then only the passphrase is left. Windows' question says no app's name and covers the unlock window, so the window moves up until its name shows above it (`UnlockWindow.KeepClearOf`). Never let a test show Windows' own question: use `FINANCETRACKER_SIMULATE_HELLO`.
+time, which is checked when it is set up. A new Hello PIN can take its key away, and then only the passphrase is left. Windows asks only after the user pressed the button, never by itself at the start or after a lock, as its question doesn't say which app is asking. Never let a test show Windows' own question: use `FINANCETRACKER_SIMULATE_HELLO`.
 
 **Locking hands over to a new process** (`AppLock`), as only that is sure to leave neither the key nor a payment in memory. The window goes at once. While something is
 half done (`WhatIsGoingOn`: a dialog, the model, sync, an import, something typed), the old process stays, hidden and with the data open, and tries again every few seconds. A new
@@ -465,7 +465,7 @@ Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
 (use it whenever you try something out), `FINANCETRACKER_SIMULATE_TRIAL=1` acts
 as an unbought copy, and in Debug builds `FINANCETRACKER_CAPTURE` runs a list of
 steps and saves screenshots (`Services/DebugCapture.cs`), `FINANCETRACKER_CAPTURE_UNLOCK` does so on the unlock screen,
-`FINANCETRACKER_CAPTURE_THEN` in the process after a lock, and `FINANCETRACKER_SIMULATE_HELLO` (`1`, `cancel` or `wait`) stands in for Windows Hello.
+`FINANCETRACKER_CAPTURE_THEN` in the process after a lock, and `FINANCETRACKER_SIMULATE_HELLO` (`1` or `cancel`) stands in for Windows Hello.
 
 ## Non-obvious constraints
 
