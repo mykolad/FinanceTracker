@@ -108,16 +108,17 @@
                 <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" />
             </StackPanel>
             <StackPanel x:Name="Controls" Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Bottom">
-            <ToggleSwitch x:Name="LeaveOut" OnContent="Leave out events" OffContent="Leave out events" MinWidth="0" VerticalAlignment="Bottom" Toggled="OnLeaveOut" AutomationProperties.Name="Leave out events" />
-            <Border x:Name="TagChoice" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Bottom">
+            <!-- It is higher than the choices beside it, and may not make the row so. -->
+            <ToggleSwitch x:Name="LeaveOut" OnContent="Leave out events" OffContent="Leave out events" MinWidth="0" Margin="0,-6" VerticalAlignment="Center" Toggled="OnLeaveOut" AutomationProperties.Name="Leave out events" />
+            <Border x:Name="TagChoice" Style="{StaticResource SegmentTrackStyle}" VerticalAlignment="Center">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="AllTags" Content="Everything" GroupName="HistoryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
                     <RadioButton x:Name="SharedTag" Content="Shared" GroupName="HistoryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
                     <RadioButton x:Name="PrivateTag" Content="Private" GroupName="HistoryTag" Style="{StaticResource SegmentStyle}" Click="OnTag" />
                 </StackPanel>
             </Border>
-            <controls:CountChoice x:Name="CountAs" VerticalAlignment="Bottom" Changed="OnCount" />
-            <ComboBox x:Name="Ranges" MinWidth="190" VerticalAlignment="Bottom" SelectionChanged="OnRange" AutomationProperties.Name="Range" />
+            <controls:CountChoice x:Name="CountAs" VerticalAlignment="Center" Changed="OnCount" />
+            <ComboBox x:Name="Ranges" MinWidth="190" VerticalAlignment="Center" SelectionChanged="OnRange" AutomationProperties.Name="Range" />
             </StackPanel>
             <StackPanel x:Name="Showing" Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="8">
                 <TextBlock x:Name="ShowingText" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
