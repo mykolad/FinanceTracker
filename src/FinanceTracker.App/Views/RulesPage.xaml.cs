@@ -147,7 +147,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         var request = e.Parameter as RulesRequest ?? new RulesRequest();
         if (request.FromRow is { } row)
         {
-            Edit(RuleAnalysis.FromRow(row, Data.TopOrder(RuleKind.Category), learned: false) ?? GenericFromRow(row), isNew: true);
+            var start = RuleAnalysis.FromRow(row, Data.TopOrder(RuleKind.Category), learned: false);
+            Edit(start is null ? GenericFromRow(row) : Data.GoesByText(row) ? RuleAnalysis.WithDescription(start, row.Tx) : start, isNew: true);
             FromReviewBar.Title = $"New rule from {Merchant.Text(row.Tx)}, {Ui.ShortDate(row.Tx.Date)}";
             FromReviewBar.IsOpen = true;
         }

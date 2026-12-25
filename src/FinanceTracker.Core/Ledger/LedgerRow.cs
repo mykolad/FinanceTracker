@@ -81,7 +81,7 @@ public sealed record Assignment
     /// <summary>The <see cref="DecidedAt"/> of a decision that was about this row alone. A later decision has another one, and so isn't.</summary>
     public string OnlyThis { get; init; } = "";
 
-    /// <summary>As <see cref="OnlyThis"/>, where the user said so, rather than leaving open what the merchant's others are.</summary>
+    /// <summary>As <see cref="OnlyThis"/>, where not even the same amount in a later month goes the same way.</summary>
     public string KeptToRow { get; init; } = "";
 }
 
@@ -180,6 +180,9 @@ public sealed class LedgerRow
 
     /// <summary>It is in the statement of such an account. What happens there was counted when the money went in, so it is in no total.</summary>
     public bool IsInsideInvesting => IsByInvestingAccount && IsTransfer;
+
+    /// <summary>What is offered of past choices was each said about one other row only.</summary>
+    internal bool IsOfferedFromSingleRows { get; init; }
 
     /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
     public bool IsFromOwnName { get; init; }

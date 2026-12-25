@@ -19,13 +19,16 @@ public sealed record InvestingAccount(string CategoryId, string MarkedAt)
 /// <param name="CategoryId">Where money put into it counts, or null when it isn't for investing.</param>
 public sealed record AccountSeen(string Number, string Name, string Example, int Payments, string? CategoryId)
 {
+    /// <summary>Numbers that several accounts have, such as Revolut's pockets. They don't say which of them it is.</summary>
+    internal static HashSet<string> SharedNumbers(IEnumerable<Transaction> imported) =>
+        imported.Where(t => t.AccountIban != "").Select(t => (t.AccountIban, t.Account)).Distinct().GroupBy(a => a.AccountIban).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+
     /// <summary>Every account that could be for investing: those with a statement, and those that transfers and investments go to.</summary>
     public static IReadOnlyList<AccountSeen> All(IReadOnlyList<LedgerRow> rows, IReadOnlyDictionary<string, InvestingAccount> marked)
     {
-        // A number that several accounts have, such as Revolut's pockets, doesn't say which of them it is.
         var names = rows.Where(r => r.Tx.AccountIban != "" && !r.Tx.IsCard).GroupBy(r => r.Tx.AccountIban).ToDictionary(g => g.Key, g => g.Select(r => r.Tx.Account).Distinct().ToList());
         var named = rows.Where(r => r.Tx.CounterpartyIban != "" && r.Tx.CounterpartyIban != r.Tx.AccountIban)
-            .Where(r => r.IsTransfer || r.SectionId == CategoryTree.Investments || marked.ContainsKey(r.Tx.CounterpartyIban)).ToLookup(r => r.Tx.CounterpartyIban);
+            .Where(r => (r.IsTransfer && !r.IsInsideInvesting) || r.SectionId == CategoryTree.Investments || marked.ContainsKey(r.Tx.CounterpartyIban)).ToLookup(r => r.Tx.CounterpartyIban);
         return names.Keys.Concat(named.Select(g => g.Key)).Concat(marked.Keys).Distinct()
             .Where(n => marked.ContainsKey(n) || !names.TryGetValue(n, out var several) || several.Count == 1)
             .Select(n => new AccountSeen(n, names.TryGetValue(n, out var own) ? own[0] : "", named[n].MaxBy(r => r.Tx.Date)?.Tx.Description.Trim() ?? "", named[n].Count(), marked.GetValueOrDefault(n)?.CategoryId))
