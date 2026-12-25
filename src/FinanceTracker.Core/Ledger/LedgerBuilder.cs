@@ -440,19 +440,26 @@ public static class LedgerBuilder
             row.IsDoubtfulRepayment = !repayment.IsProven && !row.IsUserCategory && !IsRuledOut(row);
         }
         var (topUps, invested) = (new List<(Transaction Out, Transaction In)>(), new List<(Transaction Out, Transaction In)>());
-        if (!HasOwnAccounts(input.Tree))
-            return (topUps, invested);
-        // Both or neither: with one side left in Income, the other wouldn't be spending any more.
-        foreach (var (card, arrived) in CreditCards.TopUps(input.Transactions, t => rows[index[t]] is var row && !IsRuledOut(row) && CanBeTopUp(row)))
+        // The card names no account, but the money is in one for investing. That beats the rules, as where a payment names the account. A transfer
+        // the user made of it since the mark stays one.
+        foreach (var (card, arrived) in input.Investing.Count == 0 ? [] : CreditCards.TopUps(input.Transactions, t => rows[index[t]] is var row && !IsRuledOut(row)
+                     && (CanBeTopUp(row) || row.IsByInvestingAccount || (t.Amount < 0 && !row.IsUserCategory))))
         {
-            // The card names no account, but the money is in one for investing. A transfer the user made of it since the mark stays one.
-            if (rows[index[arrived]].IsInsideInvesting && input.Investing.GetValueOrDefault(own.NumberOf(arrived)) is { } marked && Invested(marked, input.Tree) is { } investedIn
+            if (rows[index[arrived]].IsByInvestingAccount && input.Investing.GetValueOrDefault(own.NumberOf(arrived)) is { } marked && Invested(marked, input.Tree) is { } investedIn
                 && !(rows[index[card]].IsUserCategory && string.CompareOrdinal(input.Assignments.GetValueOrDefault(card.Id, Assignment.None).CategoryAt, marked.MarkedAt) >= 0))
             {
                 rows[index[card]] = file(card, new(investedIn, string.Create(CultureInfo.InvariantCulture, $"The same amount arrived by card on {arrived.Date:d MMM} in {arrived.Account}, which you marked as being for investing."), true));
                 invested.Add((card, arrived));
-                continue;
             }
+        }
+        if (!HasOwnAccounts(input.Tree))
+            return (topUps, invested);
+        var settled = invested.SelectMany(p => new[] { p.Out, p.In }).ToHashSet();
+        // Both or neither: with one side left in Income, the other wouldn't be spending any more.
+        foreach (var (card, arrived) in CreditCards.TopUps(input.Transactions, t => settled.Contains(t) || (rows[index[t]] is var row && !IsRuledOut(row) && CanBeTopUp(row))))
+        {
+            if (settled.Contains(card) || settled.Contains(arrived))
+                continue;
             foreach (var (leg, other) in new[] { (card, arrived), (arrived, card) })
                 if (!rows[index[leg]].IsTransfer)
                     rows[index[leg]] = AsTransfer(rows[index[leg]], string.Create(CultureInfo.InvariantCulture, $"The same amount {(other == arrived ? "arrived in" : "left")} {other.Account} on {other.Date:d MMM}, by card."), input);

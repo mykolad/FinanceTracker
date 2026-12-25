@@ -133,6 +133,13 @@ public sealed class CreditCardTests : IDisposable
         _workspace.SetInvestingAccounts(new Dictionary<string, string?> { [revolut] = CategoryTree.Securities });
         Assert.All(new[] { 2, 3 }, i => Assert.Equal((CategoryTree.Securities, false), (_workspace.Row(i).CategoryId, _workspace.Row(i).NeedsReview)));
         Assert.All(new[] { 6, 7 }, i => Assert.Equal((true, false), (_workspace.Row(i).IsInsideInvesting, _workspace.Row(i).NeedsReview)));
+        // The mark beats a rule for spending, and needs no category for transfers.
+        var rule = _workspace.SaveRules([TestWorkspace.Rule("Revolut", TestWorkspace.Supermarket)]);
+        Assert.All(new[] { 2, 3 }, i => Assert.Equal(CategoryTree.Securities, _workspace.Row(i).CategoryId));
+        var deleted = _workspace.DeleteNode(CategoryTree.OwnAccounts, null, keepRules: true);
+        Assert.All(new[] { 2, 3 }, i => Assert.Equal(CategoryTree.Securities, _workspace.Row(i).CategoryId));
+        _workspace.Undo(deleted);
+        _workspace.Undo(rule);
         // What the user says of the row itself goes above the mark.
         _workspace.SetCategory(["r2"], CategoryTree.OwnAccounts);
         Assert.Equal((CategoryTree.OwnAccounts, CategoryTree.Securities), (_workspace.Row(2).CategoryId, _workspace.Row(3).CategoryId));
