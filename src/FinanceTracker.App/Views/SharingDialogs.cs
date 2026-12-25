@@ -243,7 +243,7 @@ internal static class SharingDialogs
             {
                 dialog.IsPrimaryButtonEnabled = true;
                 var at = Since();
-                Say(preview, at is { } day ? $"Payments before {EventText.LongDate(day)} {(kind.Steps.Count > 2 ? "keep the ratios they have" : $"are at {SharingText.Pair(earlier!.Mine)}")}." : $"All payments are at {SharingText.Pair(mine)}.",
+                Say(preview, at is { } day ? $"Payments before {EventText.LongDate(day)} {(kind.Steps.Count > 2 ? "go by the ratios set before it" : $"are at {SharingText.Pair(earlier!.Mine)}")}." : $"All payments are at {SharingText.Pair(mine)}.",
                     isSetup && Data.Rows.Count == 0 ? "" : Changes(kind, at is null ? [kind.Steps[0] with { Mine = mine }] : [.. kind.Steps.SkipLast(1), now with { From = at, Mine = mine }]));
             }
         }
