@@ -245,6 +245,16 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(w.Tree.LeavesUnder(CategoryTree.Investments).Select(l => l.Id).Order(), shown.SelectMany(c => w.Tree.LeavesUnder(c.Id)).Select(l => l.Id).Order());
         Assert.Equal("Investments › Quibbles › Quibbles", w.Tree.Path(w.Tree.Children(id).Single().Id));
         Assert.Equal(w.Tree.Children(CategoryTree.Spending), w.Tree.ShownChildren(CategoryTree.Spending));
+
+        // The whole section can be searched for, and be what a tag rule is about, with the user's own too.
+        var (_, own) = w.AddNode(id, "Zorbles");
+        TestWorkspace.Add(w, Tx(-7m, "VOLTA"), Tx(-8m, "QUIBBLE"), Tx(-9m, "SNORKEL"));
+        w.SetCategory(["r0"], own);
+        w.SetCategory(["r1"], CategoryTree.Securities);
+        w.SaveRules([new AppRule { Id = "t", Kind = RuleKind.Tag, Tag = Tags.Shared, Conditions = [new RuleCondition { Field = RuleFields.Category, Op = RuleOps.Is, Values = [CategoryTree.Investments] }] }]);
+        Assert.Equal([Tags.Shared, Tags.Shared], [w.Row(0).Tag, w.Row(1).Tag]);
+        Assert.NotEqual(Tags.Shared, w.Row(2).Tag);
+        Assert.Equal(2, new RowSearch { CategoryId = CategoryTree.Investments }.Find(w).Hits.Count);
     }
 
     [Fact]

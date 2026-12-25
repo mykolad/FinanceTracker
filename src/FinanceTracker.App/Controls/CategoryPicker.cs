@@ -187,10 +187,13 @@ internal static class CategoryPicker
         foreach (var section in tree.Sections)
         {
             entries.Add(new Entry(null, section.Name, true, ""));
+            // The section itself, as the user can have categories of their own beside the one that repeats it.
+            if (options.Categories && tree.RepeatOf(section.Id) is not null)
+                entries.Add(new Entry(section.Id, $"All {section.Name.ToLowerInvariant()}", false, section.Name));
             foreach (var category in tree.Children(section.Id))
             {
-                if (options.Categories)
-                    entries.Add(new Entry(category.Id, tree.IsRepeat(category) ? $"All {category.Name.ToLowerInvariant()}" : category.Name, false, tree.Path(category.Id)));
+                if (options.Categories && !tree.IsRepeat(category))
+                    entries.Add(new Entry(category.Id, category.Name, false, tree.Path(category.Id)));
                 entries.AddRange(tree.Children(category.Id).Select(leaf => new Entry(leaf.Id, tree.PathInSection(leaf.Id), false, tree.Path(leaf.Id))));
             }
         }
