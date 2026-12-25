@@ -37,6 +37,18 @@ public sealed class EventNames(IReadOnlyList<string?> names)
     public string? Of(int line, int lines) => names.Count == lines ? names[line] : names.Distinct().Count() == 1 ? names[0] : null;
 }
 
+/// <summary>A category or a split that the app worked out, kept when what it goes by changes, so that a month that is done stays as it was.</summary>
+/// <param name="At">When, in the store's clock. A rule saved later outranks it.</param>
+public sealed record FiledAs(string? CategoryId, List<SplitLine>? Split, string At)
+{
+    /// <summary>A rule filed it and the user accepted that. While a rule covers the row, that one says what it is, and no past choice. So it names no category itself.</summary>
+    public bool IsByRule { get; init; }
+
+    /// <summary>What a newer version of the app, on another PC, put in it that this one doesn't know. Kept and written back.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+}
+
 /// <summary>What the user, or the Suggested step, has said about a row. What the rules say is not stored: they are applied afresh.</summary>
 public sealed record Assignment
 {
@@ -57,6 +69,12 @@ public sealed record Assignment
     /// <summary>The user left the payment out of everything: the id of the row this was said of, which can be its other version.</summary>
     public string? LeftOut { get; init; }
     public bool Reviewed { get; init; }
+
+    /// <summary>How the row was filed after past choices, when one of those changed later. It counts only while the user says nothing about the row itself.</summary>
+    public FiledAs? Filed { get; init; }
+
+    /// <summary>The <see cref="DecidedAt"/> of a decision that wasn't about the category: that was only written down as it was.</summary>
+    public string KeptAt { get; init; } = "";
 
     /// <summary>The user answered "Not a transfer".</summary>
     public bool NotTransfer { get; init; }
@@ -80,12 +98,6 @@ public sealed record Assignment
 
     /// <summary>When the user last said the category. Another tag or a yes to the row moves <see cref="DecidedAt"/> alone.</summary>
     public string CategoryAt { get; init; } = "";
-
-    /// <summary>The <see cref="DecidedAt"/> of a decision that was about this row alone. A later decision has another one, and so isn't.</summary>
-    public string OnlyThis { get; init; } = "";
-
-    /// <summary>As <see cref="OnlyThis"/>, where not even the same amount in a later month goes the same way.</summary>
-    public string KeptToRow { get; init; } = "";
 }
 
 /// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
@@ -139,11 +151,9 @@ public sealed class LedgerRow
     public bool IsRefundByRule { get; init; }
     public string DecidedAt { get; init; } = "";
 
-    /// <summary>The user filed this row and didn't say that the merchant's others go the same way, so none of them may be filed after it.</summary>
-    public bool IsOnlyThis { get; init; }
+    /// <summary>The user chose a tag and nothing else, so the category was only written down as it was. It teaches nothing.</summary>
+    public bool IsKept { get; init; }
 
-    /// <summary>The user said that it is only about this row. So not even the same amount in a later month is filed after it.</summary>
-    public bool IsKeptToRow { get; init; }
     public bool IsUserCategory { get; init; }
     public bool IsUserTag { get; init; }
     public bool IsReviewed { get; init; }
@@ -183,9 +193,6 @@ public sealed class LedgerRow
 
     /// <summary>It is in the statement of such an account. What happens there was counted when the money went in, so it is in no total.</summary>
     public bool IsInsideInvesting => IsByInvestingAccount && IsTransfer;
-
-    /// <summary>What is offered of past choices was each said about one other row only.</summary>
-    internal bool IsOfferedFromSingleRows { get; init; }
 
     /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
     public bool IsFromOwnName { get; init; }
@@ -236,6 +243,9 @@ public sealed class LedgerRow
 
     /// <summary>The accounts of the cards it pays for, or of all it could be for.</summary>
     public IReadOnlySet<string> RepaidCards { get; internal set; } = new HashSet<string>();
+
+    /// <summary>Whether it is certain that it is for all of <see cref="RepaidCards"/>, and not for one of them.</summary>
+    public bool AreRepaidCardsKnown { get; internal set; }
 
     /// <summary>It pays for a card whose payments are here, but isn't what they add up to, and the user hasn't said what it is.</summary>
     public bool IsDoubtfulRepayment { get; internal set; }

@@ -265,7 +265,7 @@ public sealed class SpiirTests : IDisposable
     {
         var days = new[] { ("02-05-2026", "-20,00"), ("03-05-2026", "-30,00"), ("04-05-2026", "-40,00") };
         Import(Write("spiir.csv", string.Join('\n', days.Select(d => Row(d.Item1, d.Item2)))));
-        _workspace.SetCategory([_workspace.Rows.Single(r => r.Tx.Amount == -30m).Id], TestWorkspace.Restaurant, onlyThese: true);
+        _workspace.SetCategory([_workspace.Rows.Single(r => r.Tx.Amount == -30m).Id], TestWorkspace.Restaurant);
         var bank = BankFile("bank.csv", days);
         new StatementImporter(_workspace).Import(bank, "Mine");
         Assert.Equal((3, 1), (_workspace.Rows.Count, _workspace.Rows.Count(r => r.IsUserCategory)));
@@ -289,7 +289,7 @@ public sealed class SpiirTests : IDisposable
         var importer = new StatementImporter(w);
         importer.Import(Write("spiir.csv", string.Join('\n', account.Select(t => Row(t.Date.ToString("dd-MM-yyyy"), t.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', ','), currency: t.Currency)))));
         var id = w.Rows.First(r => (r.Tx.Date, r.Tx.Amount) == (one.Date, one.Amount)).Id;
-        w.SetCategory([id], TestWorkspace.Restaurant, onlyThese: true);
+        w.SetCategory([id], TestWorkspace.Restaurant);
         foreach (var path in new[] { RevolutSample, RevolutAccountSample })
         {
             importer.Import(path);
@@ -298,7 +298,7 @@ public sealed class SpiirTests : IDisposable
         }
         // Said of the row that is shown, it is the later one.
         var last = w.Rows.Single(r => r.CategoryId == TestWorkspace.Restaurant && r.IsUserCategory);
-        w.SetCategory([last.Id], TestWorkspace.Takeaway, onlyThese: true);
+        w.SetCategory([last.Id], TestWorkspace.Takeaway);
         Assert.Equal(TestWorkspace.Takeaway, w.Rows.Single(r => r.Id == last.Id).CategoryId);
         var count = w.Rows.Count;
         w.SetLeftOut([last.Id], true);
@@ -318,11 +318,11 @@ public sealed class SpiirTests : IDisposable
         LedgerRow Shown() => w.Rows.Single(r => (r.Tx.Date, r.Tx.Amount, r.Tx.Currency, r.Tx.Account) == (one.Date, one.Amount, one.Currency, w.Rows.Any(o => o.Tx.Bank == "Revolut") ? one.Account : Account));
         importer.Import(Write("spiir.csv", string.Join('\n', account.Select(t => Row(t.Date.ToString("dd-MM-yyyy"), t.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture).Replace('.', ','), currency: t.Currency)))));
         w.SetNoteAndFiles(Shown().Id, "first", [], [], new DateOnly(2026, 6, 1));
-        w.SetCategory([Shown().Id], TestWorkspace.Restaurant, onlyThese: true);
+        w.SetCategory([Shown().Id], TestWorkspace.Restaurant);
         importer.Import(RevolutAccountSample);
         Assert.Equal("first", w.NoteOf(Shown().Id));
         w.Undo(w.SetNoteAndFiles(Shown().Id, "second", [], [], new DateOnly(2026, 6, 1)));
-        w.Undo(w.SetCategory([Shown().Id], TestWorkspace.Takeaway, onlyThese: true));
+        w.Undo(w.SetCategory([Shown().Id], TestWorkspace.Takeaway));
         Assert.Equal(("first", TestWorkspace.Restaurant), (w.NoteOf(Shown().Id), Shown().CategoryId));
         importer.Import(RevolutSample);
         Assert.False(Shown().Tx.IsBrief);

@@ -27,6 +27,9 @@ internal static partial class WiseStatement
     /// <summary>One side of a change from one currency into another. The other side has another amount, so an equal one is never it.</summary>
     public static bool IsConversion(Transaction tx) => tx.Bank == Name && tx.BankCategory == Conversion;
 
+    /// <summary>To or from somebody. Of what comes in, Wise doesn't give the other account's number.</summary>
+    public static bool IsTransfer(Transaction tx) => tx.Bank == Name && tx.BankCategory == "" && tx.Reference.StartsWith("TRANSFER-", StringComparison.Ordinal);
+
     public static string Account(string currency) => $"{Name} ({currency})";
 
     /// <summary>

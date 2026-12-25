@@ -60,7 +60,7 @@ public class InvestingAccountTests
         w.SetCategory(["r1"], CategoryTree.OwnAccounts);
         w.SetInvestingAccounts(All);
         Assert.Equal([Fees, Savings, Savings, Savings], w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId));
-        w.SetCategory(["r2"], CategoryTree.OwnAccounts, onlyThese: true);
+        w.SetCategory(["r2"], CategoryTree.OwnAccounts);
         w.SetInvestingAccounts(new Dictionary<string, string?> { [Child] = CategoryTree.Securities });
         Assert.Equal([Fees, CategoryTree.Securities, CategoryTree.OwnAccounts, CategoryTree.Securities], w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId));
     }

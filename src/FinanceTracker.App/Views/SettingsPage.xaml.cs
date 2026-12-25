@@ -325,15 +325,11 @@ public sealed partial class SettingsPage : Page
         _goals = InvestingGoals.Choices.Contains(goal) ? [.. InvestingGoals.Choices] : [.. InvestingGoals.Choices, goal];
         GoalBox.ItemsSource = _goals.Select(g => g is null ? "No goal" : InvestingGoals.Text(g)).Append("Another goal…").ToList();
         GoalBox.SelectedIndex = _goals.IndexOf(goal);
-        var outside = Data.InvestedOutside;
-        var now = outside[^1];
-        OutsideText.Text = outside.All(o => o.Amount == 0) ? "A fixed amount each month that your statements don't show, such as pension taken from your salary. It counts toward your goal."
-            : $"{Money.Format(now.Amount, now.Currency)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. {(now.Amount == 0 || now.Currency == Data.BaseCurrency ? "It counts toward your goal." : InvestingGoals.NotCounted)}";
+        (OutsideText.Text, OutsideButton.Content) = (InvestingGoals.OutsideText(), InvestingGoals.OutsideAction());
         var tree = Data.Tree;
         var investing = Data.InvestingAccounts.Count == 0 ? [] : AccountSeen.All(Data.Rows, Data.InvestingAccounts).Where(a => a.CategoryId is not null).ToList();
         SharingDialogs.Say(InvestingAccountsText, investing.Count == 0 ? "Money you put into them counts as invested, not as a transfer. It works without their statements too."
             : string.Join(", ", investing.Select(a => $"{InvestingAccountsDialog.NameOf(a)}{(tree.Leaf(a.CategoryId) is { } leaf ? $" ({leaf.Name})" : "")}")));
-        OutsideButton.Content = outside.All(o => o.Amount == 0) ? "Add…" : "Change…";
         _isFilling = wasFilling;
     }
 

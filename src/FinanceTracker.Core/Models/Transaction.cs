@@ -68,6 +68,9 @@ public sealed class Transaction
     /// <summary>From an XML statement. A bank's XML and CSV can tell the same payment differently.</summary>
     public bool IsXml => RawLine.StartsWith('<');
 
+    /// <summary>Money sent from account to account, as the statement says, and not a purchase by card.</summary>
+    public bool IsBankTransfer => !IsCard && (CounterpartyIban != "" || Parsing.WiseStatement.IsTransfer(this));
+
     /// <summary>From a credit card's own statement.</summary>
     public bool IsCard => Bank == Parsing.SebCsvParser.Name && Parsing.SebCsvParser.IsCard(Account);
 
