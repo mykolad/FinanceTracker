@@ -23,11 +23,13 @@ internal static class CategoryDialogs
         foreach (var section in tree.Sections)
         {
             parents.Items.Add(new ComboBoxItem { Content = $"{section.Name} (new category)", Tag = section.Id });
-            foreach (var category in tree.Children(section.Id))
+            // First, and as the section itself: a subcategory there is shown right under it.
+            foreach (var category in tree.Children(section.Id).OrderBy(c => !tree.IsRepeat(c)))
                 parents.Items.Add(new ComboBoxItem { Content = tree.Path(category.Id), Tag = category.Id, Padding = new Thickness(28, 6, 8, 6) });
         }
         // A subcategory can't hold anything, so a new one goes next to it.
         var start = tree.Leaf(underId)?.ParentId ?? underId ?? CategoryTree.Spending;
+        start = tree.RepeatOf(start)?.Id ?? start;
         parents.SelectedItem = parents.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == start);
         var problem = Ui.Text("", "BadTextStyle");
         string? icon = null;

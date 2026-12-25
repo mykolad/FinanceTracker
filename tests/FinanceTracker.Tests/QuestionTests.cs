@@ -284,4 +284,15 @@ public sealed class QuestionTests : IDisposable
     [InlineData("My private spending in November", "Private")]
     [InlineData("What did it cost all together in November?", null)]
     public void Shared_and_private_come_from_the_question(string question, string? tag) => Assert.Equal(tag, Ask(question, Says("spent"))!.Search.Tag);
+
+    [Theory]
+    [InlineData("My private spending in November", "", "spending")]
+    [InlineData("My private spending in November", "Private", "spending")]
+    [InlineData("How much private money went on groceries?", "Private", "spending/groceries")]
+    [InlineData("What did I pay back of my private debt?", "Private > Private debt", "spending/private debt/private debt")]
+    public void Private_in_a_question_is_the_tag_and_not_the_category_of_that_name(string question, string category, string expected)
+    {
+        var search = Ask(question, Says("spent", category))!.Search;
+        Assert.Equal((Tags.Private, expected), (search.Tag, search.CategoryId));
+    }
 }

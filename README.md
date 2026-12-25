@@ -370,7 +370,7 @@ the `/põhiosa/` rule and be filed as `Home loan & rent / Home loan`. It must st
 above the loan rules.
 
 Put the card's own statement (SEB) into `input/` as well and its payments become the
-spending. The repayment is then filed as `Transfer / Credit card payment`, whatever
+spending. The repayment is then filed as `Transfer / Between own accounts`, whatever
 the rules say, when it is exactly what the card's payments of the month before add up
 to. When it isn't, such as with a statement that starts halfway, it stays for you to
 file and the console says so.

@@ -59,7 +59,8 @@ public static partial class QuestionPrompt
         foreach (var section in tree.Sections.Where(s => s.Id != CategoryTree.Transfers))
             foreach (var category in tree.ChildrenAsStored(section.Id))
             {
-                text.AppendLine(category.Name);
+                if (!IsOnlyATag(category))
+                    text.AppendLine(category.Name);
                 foreach (var leaf in tree.ChildrenAsStored(category.Id).Where(l => l.Name != category.Name))
                     text.AppendLine($"{category.Name} > {leaf.Name}");
             }
@@ -103,7 +104,11 @@ public static partial class QuestionPrompt
                 categoryId = kinds[0];
             else if (kinds.Count > 1 && kinds.All(k => k is not null) && kinds.Select(k => tree.Find(k)!.ParentId).Distinct().ToList() is [var above] && above is not null && !CategoryTree.IsSection(above))
                 categoryId = above;
-            var isUnclear = categories.Length > 0 && categoryId is null && !IsEverything().IsMatch(Text("category"));
+            // "My private spending" is about the tag, and the category of that name would leave out nearly all of it.
+            var isTheTag = categoryId is not null && IsOnlyATag(tree.Find(categoryId)!);
+            if (isTheTag)
+                categoryId = null;
+            var isUnclear = !isTheTag && categories.Length > 0 && categoryId is null && !IsEverything().IsMatch(Text("category"));
             var words = RowSearch.Words(Punctuation().Replace(question, " "));
             // Models put a time or anything else there. Nothing in the question has to say which event it is, but something has to say that it is one.
             var found = events.FirstOrDefault(e => Same(e.Name, Text("event")));
@@ -131,7 +136,7 @@ public static partial class QuestionPrompt
             if (name == "" && RowSearch.Words(Punctuation().Replace(SpokenPeriod.Without(question, now), " ")).All(w => PlainWords.Contains(w)))
                 (categoryId, isUnclear) = (null, false);
             // It named one kind of a category where the question has all of it, or missed one that is there word for word.
-            if (categoryId is not null && !Shares(tree.Find(categoryId)!.Name) && tree.Find(tree.Find(categoryId)!.ParentId) is { } parent && Shares(parent.Name) && !CategoryTree.IsSection(parent.Id))
+            if (categoryId is not null && !Shares(tree.Find(categoryId)!.Name) && tree.Find(tree.Find(categoryId)!.ParentId) is { } parent && Shares(parent.Name) && !CategoryTree.IsSection(parent.Id) && !IsOnlyATag(parent))
                 categoryId = parent.Id;
             // Or all of it where the question names one kind, by more than what they all have in the name: "travel" isn't "Other travel".
             else if (categoryId is not null && RowSearch.Words(Punctuation().Replace(tree.Find(categoryId)!.Name, " ")) is var ofAll
@@ -142,7 +147,7 @@ public static partial class QuestionPrompt
                 categoryId = tree.LeavesUnder(CategoryTree.Income).Where(l => Shares(l.Name)).ToList() is [var income] ? income.Id : categoryId;
             if (categoryId is null && name == "")
                 categoryId = tree.Sections.Where(s => s.Id != CategoryTree.Transfers).SelectMany(s => tree.ChildrenAsStored(s.Id)).SelectMany(c => tree.ChildrenAsStored(c.Id).Prepend(c))
-                    .Where(c => RowSearch.Words(Punctuation().Replace(c.Name, " ")).All(Has)).ToList() is [var only] ? only.Id : null;
+                    .Where(c => !IsOnlyATag(c) && RowSearch.Words(Punctuation().Replace(c.Name, " ")).All(Has)).ToList() is [var only] ? only.Id : null;
             if (isUnclear && categoryId is null && name == "" && eventId is null)
                 return null;
             // With a shop or an event the category is often a guess at what that is, and would leave some of it out.
@@ -185,6 +190,9 @@ public static partial class QuestionPrompt
         is it joint jointly just largest left lot many me money month monthly most much my normally of often on one our out over own paid pay payment payments per private privately purchase purchases remain
         remained shared show so far spend spending spent summary tell the there three time times to together top total typical typically us usual usually was we were what which with year
         """.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)];
+
+    /// <summary>A category called "Private" or "Shared": in a question that word is the tag.</summary>
+    private static bool IsOnlyATag(CategoryNode node) => Same(node.Name.Trim(), Tags.Private) || Same(node.Name.Trim(), Tags.Shared);
 
     private static bool Same(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
 

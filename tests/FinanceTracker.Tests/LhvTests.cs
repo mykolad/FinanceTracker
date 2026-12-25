@@ -350,7 +350,7 @@ public sealed class LhvTests : IDisposable
         TestWorkspace.Add(_workspace, Of("SEB …0001", Seb, Revolut, -50m, 5, "SNORKEL"), Of("Revolut", Revolut, "", 50m, 5, "QUIBBLE"));
         _workspace.SaveRules([TestWorkspace.Rule("QUIBBLE", null) with { Name = "" }]);
         Assert.Equal((RowSource.OwnAccount, RowSource.None, null), (_workspace.Row(0).Source, _workspace.Row(1).Source, _workspace.Row(1).CategoryId));
-        _workspace.SaveRules([TestWorkspace.Rule("SNORKEL", _workspace.Tree.Children(_workspace.Tree.Find(CategoryTree.OwnAccounts)!.ParentId!).First(c => c.Id != CategoryTree.OwnAccounts).Id)]);
+        _workspace.SaveRules([TestWorkspace.Rule("SNORKEL", _workspace.AddNode(_workspace.Tree.Find(CategoryTree.OwnAccounts)!.ParentId!, "Snorkels").Id)]);
         _workspace.MoveNode(CategoryTree.OwnAccounts, CategoryTree.SeedId("Spending", "Home"));
         Assert.Equal((true, null), (_workspace.Row(0).IsTransfer, _workspace.Row(1).CategoryId));
         using var other = TestWorkspace.With(_workspace.Transactions.ToArray());

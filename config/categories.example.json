@@ -27,8 +27,8 @@
     "Spending": {
       "Home loan & rent": [ "Home loan", "Rent" ],
       "Utilities": [ "Electricity", "Heating", "Gas", "Water", "Waste", "Internet & TV" ],
-      "Home": [ "Maintenance", "Security", "Furniture & DIY", "Garden", "Home insurance" ],
-      "Transport": [ "Fuel", "Parking", "Car lease", "Car insurance", "Car maintenance", "Public transport" ],
+      "Home": [ "Maintenance", "Security", "Furniture & DIY", "Garden", "Home insurance", "Property tax" ],
+      "Transport": [ "Fuel", "Parking", "Car lease", "Car insurance", "Car maintenance", "Road tax", "Public transport" ],
       "Groceries": [ "Supermarket", "Convenience" ],
       "Eating out": [ "Restaurant", "Everyday meal", "Takeaway" ],
       "Health & Beauty": [ "Pharmacy", "Doctor", "Beauty", "Sport" ],
@@ -39,9 +39,9 @@
       "Leisure": [ "Events & tickets", "Concerts & cinema", "Books & games" ],
       "Hobbies": [ "Other hobbies" ],
       "Gifts": [ "Gifts", "Charity" ],
-      "Financial": [ "Loan principal", "Loan interest", "Bank fees", "Insurance" ],
-      "Taxes": [ "Income tax", "Property tax", "Road tax", "Other taxes" ],
-      "Private debt": [ "Private debt" ],
+      "Financial": [ "Loan principal", "Loan interest", "Bank fees", "Life insurance", "Insurance" ],
+      "Taxes": [ "Income tax", "Other taxes" ],
+      "Private": [ "Private debt" ],
       "Cash": [ "ATM" ],
       "Uncategorized": [ "Uncategorized" ]
     },
@@ -51,7 +51,7 @@
     },
 
     "Transfers": {
-      "Transfer": [ "Between own accounts", "Credit card payment" ]
+      "Transfer": [ "Between own accounts" ]
     }
   }
 }
