@@ -488,7 +488,12 @@ public sealed class CreditCardTests : IDisposable
         using var one = TestWorkspace.With(Paid(30m, "000001"), Paid(70m, "000002"), Repayment(30m), Repayment(70m, agreement: "0001"));
         sides = new TransferSides(one.Input);
         Assert.Equal([true, false], one.Rows.Where(r => r.IsTransfer).Select(r => sides.IsBetween(r, new("SEB", "SEB card …000001"), null)));
-        // All of them together are known, equal or not.
+        // Two payments under one agreement cover both cards, but not each of them both.
+        using var together = TestWorkspace.With(Paid(30m, "000001"), Paid(30m, "000002"), Repayment(30m), Repayment(30m));
+        sides = new TransferSides(together.Input);
+        Assert.Equal([true, true], together.Rows.Where(r => r.Tx.Account == "SEB …0001").Select(r => r.IsTransfer && sides.IsBetween(r, new("SEB", ""), null)));
+        Assert.DoesNotContain(together.Rows, r => r.IsTransfer && sides.IsBetween(r, new("SEB", "SEB card …000001"), null));
+        // One payment for all of them is known, equal or not.
         using var all = TestWorkspace.With(Paid(30m, "000001"), Paid(30m, "000002"), Repayment(60m));
         Assert.True(new TransferSides(all.Input).IsBetween(all.Row(2), new("SEB", "SEB card …000002"), null));
     }

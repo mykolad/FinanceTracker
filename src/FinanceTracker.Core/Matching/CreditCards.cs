@@ -10,7 +10,7 @@ namespace FinanceTracker.Matching;
 /// <param name="Cards">The accounts of the cards it pays for, or of all it could be for when it isn't proven.</param>
 public sealed record CardRepayment(Transaction Payment, YearMonth Month, bool IsProven, IReadOnlySet<string> Cards)
 {
-    /// <summary>It is proven and also for which cards. Where two cards have the same total, it can be for either.</summary>
+    /// <summary>It is proven and also for which cards. Where two cards have the same total, or several payments cover several cards, nothing says which was for which.</summary>
     public bool AreCardsKnown { get; init; }
 }
 
@@ -63,7 +63,7 @@ public static partial class CreditCards
             found.AddRange(payments.Select(p => new CardRepayment(p, group.Key.Month, proven.Contains(p),
                 cards.Where(c => all.Count > 0 || !proven.Contains(p) || c.Total == -p.Amount).Select(c => c.Account).ToHashSet())
             {
-                AreCardsKnown = proven.Contains(p) && (all.Count > 0 || cards.Count(c => c.Total == -p.Amount) == 1),
+                AreCardsKnown = proven.Contains(p) && (all.Count > 0 ? cards.Count == 1 || all[0].Count() == 1 : cards.Count(c => c.Total == -p.Amount) == 1),
             }));
         }
         return found;
