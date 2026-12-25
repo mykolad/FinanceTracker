@@ -147,6 +147,10 @@ without a category, and what may be a transfer or an investment, wait for an ans
 "Open Review" after an import starts afresh. The month is the app's, so one picked on Summary holds here too. When the app starts, "Needs review" is on only for something to
 review. A row that the app asks something about counts as one (`OwesText.IsOpen`), and the page says when what is left is under Transfers.
 
+**What is kept of the From and To lists in Transfers are the accounts without a tick** (`HiddenSides`, on this PC only), so one that is new is seen. A
+transfer hides when either of its sides is hidden. Each side is an account, only a bank, only a number, or "Not known" (`TransferSides`), and never matches another by being
+vague. The page always says how many are hidden, what another page or a shortcut opens is shown in full, and nothing is done to rows that are hidden (`ReviewPage.Seen`).
+
 **Taking a merchant out of a rule isn't a new decision** (`Workspace.TrimRules`): the
 rule keeps the time it was saved, or it would outrank every choice made since about
 the merchants that are left.

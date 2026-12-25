@@ -70,10 +70,9 @@ public sealed class CreditCardTests : IDisposable
         Add(Repayment(122m));
         using var other = TestWorkspace.With([.. Card, Repayment(100m)]);
         other.SetCategory(["r6"], CategoryTree.CardPayment);
-        TransferSide card = new("SEB", Card[0].Account), bank = new("SEB", ""), account = new("SEB", "SEB …0001");
-        bool Is(Workspace w, TransferSide side) => new TransferSides(w.Input).IsBetween(w.Row(6), account, side);
-        Assert.Equal((true, true), (Is(_workspace, card), Is(_workspace, bank)));
-        Assert.Equal((false, true), (Is(other, card), Is(other, bank)));
+        TransferSide card = new("SEB", Card[0].Account), bank = new("SEB", "");
+        Assert.Contains(card, new TransferSides(_workspace.Input).To(_workspace.Row(6)));
+        Assert.Equal([bank], new TransferSides(other.Input).To(other.Row(6)));
     }
 
     [Fact]
@@ -482,24 +481,24 @@ public sealed class CreditCardTests : IDisposable
         Assert.All(new[] { w.Row(2), w.Row(3) }, r =>
         {
             Assert.True(r.IsTransfer);
-            Assert.False(sides.IsBetween(r, new("SEB", "SEB card …000001"), null));
-            Assert.True(sides.IsBetween(r, new("SEB", ""), null));
+            Assert.Equal([new("SEB", "")], sides.To(r));
         });
         using var one = TestWorkspace.With(Paid(30m, "000001"), Paid(70m, "000002"), Repayment(30m), Repayment(70m, agreement: "0001"));
         sides = new TransferSides(one.Input);
-        Assert.Equal([true, false], one.Rows.Where(r => r.IsTransfer).Select(r => sides.IsBetween(r, new("SEB", "SEB card …000001"), null)));
+        Assert.Equal([true, false], one.Rows.Where(r => r.IsTransfer).Select(r => sides.To(r).Contains(new("SEB", "SEB card …000001"))));
         // Two payments under one agreement cover both cards, but not each of them both.
         using var together = TestWorkspace.With(Paid(30m, "000001"), Paid(30m, "000002"), Repayment(30m), Repayment(30m));
         sides = new TransferSides(together.Input);
-        Assert.Equal([true, true], together.Rows.Where(r => r.Tx.Account == "SEB …0001").Select(r => r.IsTransfer && sides.IsBetween(r, new("SEB", ""), null)));
-        Assert.DoesNotContain(together.Rows, r => r.IsTransfer && sides.IsBetween(r, new("SEB", "SEB card …000001"), null));
+        Assert.Equal([true, true], together.Rows.Where(r => r.Tx.Account == "SEB …0001").Select(r => r.IsTransfer && sides.To(r) is [("SEB", "", "")]));
+        Assert.DoesNotContain(together.Rows, r => r.IsTransfer && sides.To(r).Contains(new("SEB", "SEB card …000001")));
         // A card that comes to nothing, as what was bought with it went back, can have had no part in it.
         using var nothing = TestWorkspace.With(Paid(60m, "000001"), Paid(30m, "000002"), Paid(-30m, "000002"), Repayment(60m));
         sides = new TransferSides(nothing.Input);
-        Assert.Equal((true, false, true), (nothing.Row(3).IsTransfer, sides.IsBetween(nothing.Row(3), new("SEB", "SEB card …000002"), null), sides.IsBetween(nothing.Row(3), new("SEB", ""), null)));
+        Assert.True(nothing.Row(3).IsTransfer);
+        Assert.Equal([new("SEB", "")], sides.To(nothing.Row(3)));
         // One payment for all of them is known, equal or not.
         using var all = TestWorkspace.With(Paid(30m, "000001"), Paid(30m, "000002"), Repayment(60m));
-        Assert.True(new TransferSides(all.Input).IsBetween(all.Row(2), new("SEB", "SEB card …000002"), null));
+        Assert.Contains(new("SEB", "SEB card …000002"), new TransferSides(all.Input).To(all.Row(2)));
     }
 
     [Fact]

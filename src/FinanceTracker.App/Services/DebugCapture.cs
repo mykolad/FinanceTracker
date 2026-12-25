@@ -228,6 +228,9 @@ internal static class DebugCapture
         {
             var bitmap = new RenderTargetBitmap();
             await bitmap.RenderAsync(element);
+            // Nothing comes of a flyout itself, but what is in it can be drawn.
+            if (bitmap.PixelWidth == 0 && VisualTreeHelper.GetChildrenCount(element) > 0)
+                await bitmap.RenderAsync((UIElement)VisualTreeHelper.GetChild(element, 0));
             var pixels = (await bitmap.GetPixelsAsync()).ToArray();
             if (canvas is null)
             {
