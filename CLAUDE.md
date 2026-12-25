@@ -364,7 +364,7 @@ category. The partner's name at the bank is enough only once the user said "Alwa
 money out of income unseen. In the report it is in Transfers, as every row there needs a category.
 
 **Money from the partner is asked about, not filed** (`Sharing.IsLikelyPartner`): the name the user confirmed, or money coming in from a
-person who has the partner's name. That is so for one filed as a transfer too, as the partner's account isn't the user's own. A repayment just after
+person who has the partner's name. That is so for one filed as a transfer too, as the partner's account isn't the user's own. It is asked whether or not who owes whom is counted (`Workspace.AsksPayingBack`), and such money is never offered as a transfer. A repayment just after
 the count starts is often for the month before. That isn't a special kind of repayment: it was owed at the start, so the message offers the starting balance.
 
 **A transfer without its other side is only a warning where a statement can be missing** (`LedgerRow.IsSideMissing`): not for a pocket or

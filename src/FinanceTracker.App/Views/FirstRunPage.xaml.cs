@@ -327,7 +327,7 @@ public sealed partial class FirstRunPage : Page
         else if (step == "ratio")
             _ = Ratios.AskAsync();
         else if (step == "half")
-            AppServices.Workspace.StartSharing("Partner", Ratio.Half, null);
+            AppServices.Workspace.StartSharing("Anna", Ratio.Half, null);
         else if (step == "outside")
             OnInvestedOutside(this, new RoutedEventArgs());
         else if (step == "later")
