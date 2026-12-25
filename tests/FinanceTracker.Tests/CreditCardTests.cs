@@ -65,6 +65,18 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void Only_a_repayment_that_adds_up_says_which_cards_a_transfer_is_for()
+    {
+        Add(Repayment(122m));
+        using var other = TestWorkspace.With([.. Card, Repayment(100m)]);
+        other.SetCategory(["r6"], CategoryTree.CardPayment);
+        TransferSide card = new("SEB", Card[0].Account), bank = new("SEB", ""), account = new("SEB", "SEB …0001");
+        bool Is(Workspace w, TransferSide side) => new TransferSides(w.Input).IsBetween(w.Row(6), account, side);
+        Assert.Equal((true, true), (Is(_workspace, card), Is(_workspace, bank)));
+        Assert.Equal((false, true), (Is(other, card), Is(other, bank)));
+    }
+
+    [Fact]
     public void It_beats_a_rule_but_not_the_user_who_is_told()
     {
         Add(Repayment(122m));

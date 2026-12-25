@@ -77,5 +77,18 @@ public class TransferSideTests
         using var two = TestWorkspace.With(Move(-10, "SEB", "SEB Main", Main, Other, 1), Move(-20, "SEB", "SEB Main", Savings, Other, 2));
         two.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
         Assert.Equal(chosen, new TransferSides(two.Input).Now(chosen));
+        // The same for one chosen by its number, before there was a statement.
+        Assert.Equal(new("SEB", "SEB Main", Main), new TransferSides(one.Input).Now(new("", "", Main)));
+        Assert.Equal(new("", "", Unknown), new TransferSides(one.Input).Now(new("", "", Unknown)));
+    }
+
+    [Fact]
+    public void Another_banks_account_of_the_same_name_has_no_part_in_the_number()
+    {
+        using var w = TestWorkspace.With(Move(-10, "Wise", "Wise (EUR)", Main, Other, 1), Move(-20, "My bank", "Wise (EUR)", "", Other, 2), Move(-30, "Wise", "Wise (EUR)", "", Other, 3));
+        w.SetCategory(["r0", "r1", "r2"], CategoryTree.OwnAccounts);
+        var sides = new TransferSides(w.Input);
+        Assert.Equal(["r0", "r2"], w.Rows.Where(r => sides.IsBetween(r, new("", "", Main), null)).Select(r => r.Id).Order());
+        Assert.Contains(new("My bank", "Wise (EUR)"), sides.In(w.Rows));
     }
 }

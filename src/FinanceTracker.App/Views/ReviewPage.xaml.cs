@@ -394,7 +394,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var (isTransfers, with) = (TransfersView.IsChecked == true, _request is { WithTransfers: true } request ? request.RowIds.ToHashSet() : []);
         if (IsBetween)
         {
-            var sides = new TransferSides(Data.Input);
+            var sides = Sides;
             return rows.Where(r => r.IsTransfer && sides.IsBetween(r, _between.One, _between.Two));
         }
         return rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && with.Contains(r.Id)));
@@ -404,6 +404,27 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private (TransferSide? One, TransferSide? Two) _between;
 
+    // Goes over everything that was imported, so once for each state of the data and not with every letter typed into the search.
+    private (LedgerInput Of, TransferSides Sides, IReadOnlyList<TransferSide> All)? _sides;
+
+    private TransferSides Sides => KnownSides().Sides;
+
+    private (LedgerInput Of, TransferSides Sides, IReadOnlyList<TransferSide> All) KnownSides()
+    {
+        if (_sides is { } known && ReferenceEquals(known.Of, Data.Input))
+            return known;
+        var sides = new TransferSides(Data.Input);
+        _sides = (Data.Input, sides, sides.In(Data.Rows));
+        return _sides.Value;
+    }
+
+    // Two accounts can have one name, when their numbers end the same.
+    private string FullNameOf(TransferSide side)
+    {
+        var name = NameOf(side);
+        return side.Number != "" && KnownSides().All.Any(s => s != side && s.Bank == side.Bank && NameOf(s) == name) ? $"{name} ({side.Number})" : name;
+    }
+
     // Only where the two buttons are seen.
     private bool IsBetween => TransfersView.IsChecked == true && _request is null && _between is not (null, null);
 
@@ -412,7 +433,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Between.Visibility = Ui.Show(isShown);
         foreach (var (button, side, which) in new[] { (OneSide, _between.One, "First account"), (OtherSide, _between.Two, "Second account") })
         {
-            var name = side is null ? "Any account" : NameOf(side);
+            var name = side is null ? "Any account" : FullNameOf(Sides.Now(side)!);
             button.Content = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
             ToolTipService.SetToolTip(button, side is null ? "Show only transfers with this account or bank on one side" : name);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{which}: {name}");
@@ -441,14 +462,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             menu.Items.Add(item);
         }
         Add("Any account", null);
-        var sides = new TransferSides(Data.Input);
-        now = sides.Now(now);
-        foreach (var bank in sides.In(Data.Rows).GroupBy(s => s.Bank))
+        now = Sides.Now(now);
+        foreach (var bank in KnownSides().All.GroupBy(s => s.Bank))
         {
             menu.Items.Add(new MenuFlyoutSeparator());
-            // Two accounts can have one name, when their numbers end the same.
             foreach (var side in bank)
-                Add(bank.Count(s => NameOf(s) == NameOf(side)) > 1 ? $"{NameOf(side)} ({side.Number})" : NameOf(side), side);
+                Add(FullNameOf(side), side);
         }
     }
 

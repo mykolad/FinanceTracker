@@ -20,14 +20,16 @@ public sealed class TransferSides
 
     private readonly ILookup<(string, string), TransferSide> _byName;
 
-    private readonly OwnAccounts _own;
+    private readonly Dictionary<(string, string), string> _numbers;
 
     /// <param name="input">All there is, of every month and also what was left out, as any of it can say whose account a number is.</param>
     public TransferSides(LedgerInput input)
     {
         var imported = input.Transactions.Concat(input.LeftOut).ToList();
-        _own = new OwnAccounts(imported);
-        var accounts = imported.Select(t => (t.AccountIban, Side: Of(t))).Distinct().ToList();
+        // Only within a bank, and where it is the only one of that name: another bank's account can be called the same.
+        _numbers = imported.Where(t => t.AccountIban != "").GroupBy(t => (t.Bank, t.Account)).Select(g => (g.Key, Numbers: g.Select(t => t.AccountIban).Distinct().ToList()))
+            .Where(g => g.Numbers.Count == 1).ToDictionary(g => g.Key, g => g.Numbers[0]);
+        var accounts = imported.Select(t => (AccountIban: NumberOf(t), Side: Of(t))).Distinct().ToList();
         // A number that several accounts have only says which bank it is.
         _byNumber = accounts.Where(a => a.AccountIban != "").GroupBy(a => a.AccountIban)
             .ToDictionary(g => g.Key, g => g.Count() == 1 ? g.First().Side : new TransferSide(g.Select(a => a.Side.Bank).Distinct().Count() == 1 ? g.First().Side.Bank : "", "", g.Key));
@@ -42,7 +44,8 @@ public sealed class TransferSides
 
     /// <summary>The account that was chosen, as it is known by now: a later statement can be the first to say its number.</summary>
     public TransferSide? Now(TransferSide? side) =>
-        side is not { Bank: not "", Account: not "" } || _byName[(side.Bank, side.Account)].ToList() is not [var only] ? side : side.Number == "" ? only : side;
+        side is { Bank: "" } ? _byNumber.GetValueOrDefault(side.Number) is { Account: not "" } known ? known : side
+        : side is not { Bank: not "", Account: not "" } || _byName[(side.Bank, side.Account)].ToList() is not [var only] ? side : side.Number == "" ? only : side;
 
     /// <summary>Whether money moved between the two, whichever way it went. Null is any account.</summary>
     public bool IsBetween(LedgerRow row, TransferSide? one, TransferSide? two)
@@ -54,12 +57,14 @@ public sealed class TransferSides
         return Others(row).Any(there => (one.Holds(here) && two.Holds(there)) || (two.Holds(here) && one.Holds(there)));
     }
 
-    private TransferSide Of(Transaction tx) => new(tx.Bank, tx.Account, _own.NumberOf(tx));
+    private TransferSide Of(Transaction tx) => new(tx.Bank, tx.Account, NumberOf(tx));
 
-    // A card's repayment can be for several cards.
+    private string NumberOf(Transaction tx) => tx.AccountIban != "" ? tx.AccountIban : _numbers.GetValueOrDefault((tx.Bank, tx.Account), "");
+
+    // A card's repayment can be for several cards. One that doesn't add up could be for any of them, so then only the bank is known.
     private IEnumerable<TransferSide> Others(LedgerRow row) =>
         row.OtherSide is { } other ? [Of(other.Tx)]
-        : row.RepaysCard is not null ? row.RepaidCards.Select(c => new TransferSide(row.Tx.Bank, c))
+        : row.RepaysCard is not null ? row.IsRepaymentProven ? row.RepaidCards.Select(c => new TransferSide(row.Tx.Bank, c)) : [new TransferSide(row.Tx.Bank, "")]
         : row.Tx.CounterpartyIban is "" or null || row.Tx.CounterpartyIban == row.Tx.AccountIban ? []
         : [_byNumber.GetValueOrDefault(row.Tx.CounterpartyIban) ?? new TransferSide("", "", row.Tx.CounterpartyIban)];
 }
