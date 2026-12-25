@@ -1,0 +1,251 @@
+using FinanceTracker.Categorization;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Storage;
+
+namespace FinanceTracker.Tests;
+
+public class InvestingAccountTests
+{
+    private const string Main = "EE000000000000000001", Invest = "EE000000000000000002", Robot = "EE000000000000000003", Child = "EE000000000000000004";
+    private static readonly string Savings = CategoryTree.SeedId("Investments", "Investments", "Child savings");
+    private static readonly string Fees = TestWorkspace.Supermarket;
+
+    private static Transaction Row(decimal amount, string account, string iban, string to, string text, int day, string name = "Your Name") => new()
+    {
+        Date = new(2026, 1, day), Bank = "QUIBBLE", Account = account, AccountIban = iban, CounterpartyIban = to, Description = text, Counterparty = name, Amount = amount, Currency = "EUR",
+    };
+
+    // 102 goes in, of which 100 is invested by way of a third account and the rest is the fee.
+    private static readonly Transaction[] MainRows = [Row(-102, "Main", Main, Invest, "Monthly", 1), Row(-60, "Main", Main, Child, "For the child", 3), Row(-9, "Main", Main, "", "ZORBLE", 4, "ZORBLE")];
+    private static readonly Transaction[] InvestRows = [Row(102, "Invest", Invest, Main, "Monthly", 1), Row(-1.64m, "Invest", Invest, Robot, "Fee", 1), Row(-100, "Invest", Invest, Robot, "Regular", 2)];
+    private static readonly Transaction[] RobotRows = [Row(1.64m, "Robot", Robot, Invest, "Fee", 1), Row(-1.64m, "Robot", Robot, "", "Fee", 2, ""), Row(100, "Robot", Robot, Invest, "Regular", 2),
+        Row(-60, "Robot", Robot, "", "ABC/1/60/Buy", 5, ""), Row(-38, "Robot", Robot, "", "XYZ/2/19/Buy", 5, ""), Row(3, "Robot", Robot, "", "Dividend", 6, "")];
+
+    private static readonly Dictionary<string, string?> All = new() { [Invest] = CategoryTree.Securities, [Robot] = CategoryTree.Securities, [Child] = Savings };
+
+    private static decimal Sum(Workspace w, string section) => w.Rows.SelectMany(r => r.Parts).Where(p => p.SectionId == section).Sum(p => p.Amount);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void What_goes_in_is_counted_once_with_and_without_the_statements(bool withInvest, bool withRobot)
+    {
+        using var w = TestWorkspace.With([.. MainRows, .. withInvest ? InvestRows : [], .. withRobot ? RobotRows : []]);
+        w.OwnNames = ["Your Name"];
+        w.SaveRules([TestWorkspace.Rule("Fee", Fees, 1), TestWorkspace.Rule("Dividend", CategoryTree.SeedId("Income", "Income", "Salary"), 2), TestWorkspace.Rule("Buy", CategoryTree.Securities, 3), TestWorkspace.Rule("Monthly", CategoryTree.OwnAccounts, 4), TestWorkspace.Rule("ZORBLE", Fees, 5)]);
+        w.SetInvestingAccounts(All);
+
+        Assert.Equal((-162m, -9m, 0m), (Sum(w, CategoryTree.Investments), Sum(w, CategoryTree.Spending), Sum(w, CategoryTree.Income)));
+        Assert.Equal((CategoryTree.Securities, Savings), (w.Row(0).CategoryId, w.Row(1).CategoryId));
+        Assert.DoesNotContain(w.Rows, r => r.NeedsReview);
+        // Only what moved between the two is a pair.
+        Assert.Equal(withRobot ? 4 : 0, w.Rows.Count(r => r.PairId is not null));
+    }
+
+    [Fact]
+    public void What_comes_back_takes_from_what_was_invested()
+    {
+        using var w = TestWorkspace.With(Row(-100, "Main", Main, Child, "In", 1), Row(30, "Main", Main, Child, "Back", 9));
+        w.SetInvestingAccounts(All);
+        Assert.Equal((-70m, 0m), (Sum(w, CategoryTree.Investments), Sum(w, CategoryTree.Income)));
+    }
+
+    [Fact]
+    public void What_the_user_says_of_a_row_stands_but_not_a_transfer_accepted_before()
+    {
+        using var w = TestWorkspace.With(Row(-1, "Main", Main, Child, "a", 1), Row(-2, "Main", Main, Child, "b", 2), Row(-3, "Main", Main, Child, "c", 3), Row(-4, "Main", Main, Child, "d", 4));
+        w.SetCategory(["r0"], Fees);
+        w.SetCategory(["r1"], CategoryTree.OwnAccounts);
+        w.SetInvestingAccounts(All);
+        Assert.Equal([Fees, Savings, Savings, Savings], w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId));
+        w.SetCategory(["r2"], CategoryTree.OwnAccounts);
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Child] = CategoryTree.Securities });
+        Assert.Equal([Fees, CategoryTree.Securities, CategoryTree.OwnAccounts, CategoryTree.Securities], w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId));
+    }
+
+    [Fact]
+    public void Undo_and_unmarking_bring_the_transfers_back()
+    {
+        using var w = TestWorkspace.With(MainRows);
+        w.OwnNames = ["Your Name"];
+        var before = w.Rows.Select(r => (r.Id, r.CategoryId)).ToList();
+        w.Undo(w.SetInvestingAccounts(All));
+        Assert.Equal(before, w.Rows.Select(r => (r.Id, r.CategoryId)));
+        w.SetInvestingAccounts(All);
+        w.SetInvestingAccounts(All.ToDictionary(a => a.Key, _ => (string?)null));
+        Assert.Equal(before, w.Rows.Select(r => (r.Id, r.CategoryId)));
+    }
+
+    [Fact]
+    public void A_category_that_goes_takes_the_account_along()
+    {
+        var pension = CategoryTree.SeedId("Investments", "Investments", "Pension");
+        using var w = TestWorkspace.With(MainRows);
+        w.SetInvestingAccounts(All);
+        w.MergeInto(Savings, pension);
+        Assert.Equal(pension, w.Row(1).CategoryId);
+        w.DeleteNode(pension, null, keepRules: false);
+        Assert.Equal(CategoryTree.Securities, w.Row(1).CategoryId);
+    }
+
+    [Fact]
+    public void A_payment_from_a_statement_that_names_nobody_counts_when_the_other_one_names_it()
+    {
+        using var w = TestWorkspace.With(Row(-102, "Main", Main, "", "To savings", 1, ""), InvestRows[0]);
+        w.SetInvestingAccounts(All);
+        Assert.Equal((CategoryTree.Securities, true), (w.Row(0).CategoryId, w.Row(1).IsTransfer));
+    }
+
+    [Fact]
+    public void Money_from_an_own_account_that_is_not_here_says_so()
+    {
+        using var w = TestWorkspace.With(InvestRows);
+        w.OwnNames = ["Your Name"];
+        w.SetInvestingAccounts(All);
+        Assert.Equal((true, false), (w.Row(0).IsSideMissing, w.Row(2).IsSideMissing));
+    }
+
+    [Fact]
+    public void Accounts_are_found_by_their_statement_and_by_the_transfers_that_name_them()
+    {
+        using var w = TestWorkspace.With([.. MainRows, .. InvestRows, Row(-5, "Main", Main, "EE000000000000000008", "Shoes", 8, "GRUMBLE")]);
+        w.OwnNames = ["Your Name"];
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Child] = Savings });
+        var seen = AccountSeen.All(w.Rows, w.InvestingAccounts);
+        Assert.Equal([(Child, "", "For the child", 1, Savings), (Robot, "", "Regular", 2, null), (Main, "Main", "Monthly", 1, null), (Invest, "Invest", "Monthly", 1, null)],
+            seen.Select(a => (a.Number, a.Name, a.Example, a.Payments, a.CategoryId)));
+    }
+
+    [Fact]
+    public void Money_that_came_in_a_month_the_other_account_has_no_statement_for_says_so()
+    {
+        using var w = TestWorkspace.With(InvestRows[0], Row(-9, "Main", Main, "", "ZORBLE", 28, "ZORBLE"));
+        w.SetInvestingAccounts(All);
+        Assert.True(w.Row(0).IsSideMissing);
+    }
+
+    [Fact]
+    public void A_number_that_several_accounts_turn_out_to_have_marks_none_of_them()
+    {
+        using var w = TestWorkspace.With(Row(-9, "Pocket A", Invest, "", "ZORBLE", 1, "ZORBLE"), Row(-8, "Pocket B", Invest, "", "ZORBLE", 2, "ZORBLE"));
+        w.SaveRules([TestWorkspace.Rule("ZORBLE", Fees, 1)]);
+        w.SetInvestingAccounts(All);
+        Assert.Equal(-17m, Sum(w, CategoryTree.Spending));
+        // It can still be taken away.
+        Assert.Contains(AccountSeen.All(w.Rows, w.InvestingAccounts), a => a.Number == Invest && a.CategoryId is not null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_mark_beats_a_rule_and_an_earlier_yes_also_where_only_the_other_statement_names_it(bool isRule)
+    {
+        using var w = TestWorkspace.With(Row(-102, "Main", Main, "", "QUIBBLE", 1, ""), InvestRows[0]);
+        if (isRule)
+            w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fees, 1)]);
+        else
+            w.SetCategory(["r0"], CategoryTree.OwnAccounts);
+        w.SetInvestingAccounts(All);
+        Assert.Equal(CategoryTree.Securities, w.Row(0).CategoryId);
+        w.SetCategory(["r0"], Fees);
+        Assert.Equal(Fees, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void One_payment_that_could_be_with_two_accounts_of_different_categories_waits()
+    {
+        using var w = TestWorkspace.With(Row(-102, "Main", Main, "", "To savings", 1, ""), InvestRows[0], Row(102, "Child", Child, Main, "Monthly", 1));
+        w.SetInvestingAccounts(All);
+        Assert.Null(w.Row(0).CategoryId);
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Child] = CategoryTree.Securities });
+        Assert.Equal(CategoryTree.Securities, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void Who_is_paid_from_an_account_for_investing_is_no_account_of_the_users()
+    {
+        using var w = TestWorkspace.With(InvestRows[0], Row(-1, "Invest", Invest, "EE000000000000000008", "Fee", 2, "GRUMBLE"));
+        w.SetInvestingAccounts(All);
+        Assert.DoesNotContain(AccountSeen.All(w.Rows, w.InvestingAccounts), a => a.Number == "EE000000000000000008");
+    }
+
+    [Fact]
+    public void What_happens_inside_says_nothing_about_a_shop_of_the_same_name()
+    {
+        Transaction Shop(int month, int day, decimal amount, string account, string iban) => new()
+        {
+            Date = new(2026, month, day), Bank = "QUIBBLE", Account = account, AccountIban = iban, Description = "ZORBLE", Counterparty = "ZORBLE", Amount = amount, Currency = "EUR",
+        };
+        string? Filed(params Transaction[] more)
+        {
+            using var w = TestWorkspace.With([Shop(1, 1, -31, "Main", Main), Shop(1, 5, -7, "Main", Main), Shop(2, 1, -31, "Main", Main), .. more]);
+            w.SetInvestingAccounts(All);
+            w.SetCategory(["r0"], Fees);
+            w.SetCategory(["r1"], TestWorkspace.Takeaway);
+            return w.Row(2).CategoryId;
+        }
+        Assert.Equal(Filed(), Filed(Shop(1, 20, -31, "Invest", Invest), Shop(2, 20, -31, "Invest", Invest)));
+    }
+
+    [Fact]
+    public void Another_tag_or_a_yes_to_the_row_is_no_word_against_the_mark()
+    {
+        using var w = TestWorkspace.With(Row(-1, "Main", Main, Child, "a", 1), Row(-102, "Main", Main, "", "To savings", 1, ""), InvestRows[0]);
+        w.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
+        w.SetInvestingAccounts(All);
+        w.SetTag(["r0", "r1"], Tags.Private);
+        w.MarkReviewed(["r0", "r1"]);
+        Assert.Equal([Savings, CategoryTree.Securities], new[] { w.Row(0).CategoryId, w.Row(1).CategoryId });
+        // Saying the same category again is one.
+        w.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
+        Assert.All([w.Row(0), w.Row(1)], r => Assert.Equal(CategoryTree.OwnAccounts, r.CategoryId));
+    }
+
+    [Fact]
+    public void A_receipt_that_names_nobody_takes_no_payment_that_another_one_needs()
+    {
+        // Both payments name the account. The first receipt could go with either, the second only with the one from Main.
+        const string second = "EE000000000000000005";
+        using var w = TestWorkspace.With(Row(-100, "Main", Main, Invest, "a", 1), Row(-100, "Second", second, Invest, "b", 2),
+            Row(100, "Invest", Invest, "", "Payment", 2), Row(100, "Invest", Invest, Main, "a", 3));
+        w.OwnNames = ["Your Name"];
+        w.SetInvestingAccounts(All);
+        Assert.Equal((-200m, false), (Sum(w, CategoryTree.Investments), w.Rows.Any(r => r.NeedsReview)));
+    }
+
+    [Fact]
+    public void Without_a_category_for_transfers_what_happens_inside_is_still_in_no_total()
+    {
+        using var w = TestWorkspace.With([.. MainRows, .. InvestRows, .. RobotRows]);
+        w.SaveRules([TestWorkspace.Rule("Fee", Fees, 1), TestWorkspace.Rule("Buy", CategoryTree.Securities, 2), TestWorkspace.Rule("ZORBLE", Fees, 3)]);
+        w.SetInvestingAccounts(All);
+        foreach (var leaf in w.Tree.LeavesUnder(CategoryTree.Transfers).ToList())
+            w.DeleteNode(leaf.Id, null, keepRules: false);
+        Assert.Empty(w.Tree.LeavesUnder(CategoryTree.Transfers));
+        Assert.Equal((-162m, -9m, 0m), (Sum(w, CategoryTree.Investments), Sum(w, CategoryTree.Spending), Sum(w, CategoryTree.Income)));
+    }
+
+    [Fact]
+    public void A_category_stays_once_an_account_for_investing_uses_it()
+    {
+        using var w = TestWorkspace.With(MainRows);
+        var parent = CategoryTree.SeedId("Investments", "Investments");
+        var (undo, used) = w.AddNode(parent, "Zorble fund");
+        var (undoOther, unused) = w.AddNode(parent, "Quibble fund");
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Invest] = used });
+        w.UndoUnlessUsed(undo);
+        w.UndoUnlessUsed(undoOther);
+        Assert.Equal((true, false), (w.Tree.Leaf(used) is not null, w.Tree.Leaf(unused) is not null));
+    }
+
+    [Fact]
+    public void No_statement_is_missing_where_the_other_one_names_the_account()
+    {
+        using var w = TestWorkspace.With(MainRows[0], Row(102, "Invest", Invest, "", "Payment from Your Name", 1));
+        w.OwnNames = ["Your Name"];
+        w.SetInvestingAccounts(All);
+        Assert.Equal((-102m, false), (Sum(w, CategoryTree.Investments), w.Rows.Any(r => r.NeedsReview)));
+    }
+}

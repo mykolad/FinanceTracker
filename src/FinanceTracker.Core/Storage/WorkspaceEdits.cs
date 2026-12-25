@@ -88,7 +88,7 @@ public sealed partial class Workspace
     private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
 
     // A transfer has the bank's word or a rule's, except for one by the user's name: that gives way to a past choice.
-    private static bool IsToKeep(LedgerRow was, LedgerRow now) => was is { IsFromPastChoices: true, NeedsReview: false } && !now.IsPayingBack && (!now.IsTransfer || now.IsFromOwnName)
+    private static bool IsToKeep(LedgerRow was, LedgerRow now) => was is { IsFromPastChoices: true, NeedsReview: false } && !now.IsPayingBack && !now.IsByInvestingAccount && (!now.IsTransfer || now.IsFromOwnName)
         && !(IsFiledAlike(was, now) && was.Source == now.Source);
 
     private static (Entry, string?) AsFiled(LedgerRow row, string now) => Set(Assign, row.Id, "filed", new FiledAs(row.CategoryId, row.IsSplit ? row.Split.ToList() : null, now));
@@ -715,6 +715,10 @@ public sealed partial class Workspace
             if (Read<string>(Paid, id, "category") is { } category && Goes(category))
                 yield return Set(Paid, id, "category", New(category));
         }
+
+        // Without another place for it, what is put there counts as securities.
+        foreach (var (number, account) in InvestingAccounts.Where(a => Goes(a.Value.CategoryId) && New(a.Value.CategoryId) is not null))
+            yield return Set(Setting, Investing + number, "value", account with { CategoryId = New(account.CategoryId)! });
 
         foreach (var saved in SavedSearches.Where(s => Goes(s.Search.CategoryId)))
             yield return Set(Setting, saved.Id, "value", Read<StoredSearch>(Setting, saved.Id, "value")! with { Search = saved.Search with { CategoryId = New(saved.Search.CategoryId) ?? RowSearch.None } });

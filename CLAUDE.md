@@ -238,6 +238,11 @@ button on its row. Any other guess is confirmed by Accept, together with the res
 account" too: the whole text and nothing else, after rules and what the user did before. The money counts once, as the parser
 leaves the investment sections out. Should those be imported one day, this has to become a transfer.
 
+**An account for investing is one the user marked, by its number, with a category** (`InvestingAccount`, `LedgerBuilder.InvestingAccount`). Nothing goes by a bank or its wording. What goes there from another
+account counts in that category and what comes back is subtracted. Every row of the account's own statement is neutral: purchases, fees and dividends too, so the totals are the same with that statement and without
+it (`InvestingAccountTests`). It beats the rules, but not what the user said of a row, except a transfer they accepted before they marked the account. Money that is invested by way of a second account needs both marked. Such rows teach
+`Habits` nothing, and pair only with each other. A number that several accounts share, as Revolut's pockets do, can't be marked.
+
 **The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
 past choice covers the row, and the other side is the whole name and nothing else, in any order. A relative, a company with the
 name in it or a first name alone never counts. Setup asks for the name, and Import does while there is none. Banks can write it

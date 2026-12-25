@@ -326,6 +326,10 @@ public sealed partial class SettingsPage : Page
         GoalBox.ItemsSource = _goals.Select(g => g is null ? "No goal" : InvestingGoals.Text(g)).Append("Another goal…").ToList();
         GoalBox.SelectedIndex = _goals.IndexOf(goal);
         (OutsideText.Text, OutsideButton.Content) = (InvestingGoals.OutsideText(), InvestingGoals.OutsideAction());
+        var tree = Data.Tree;
+        var investing = Data.InvestingAccounts.Count == 0 ? [] : AccountSeen.All(Data.Rows, Data.InvestingAccounts).Where(a => a.CategoryId is not null).ToList();
+        SharingDialogs.Say(InvestingAccountsText, investing.Count == 0 ? "Money you put into them counts as invested, not as a transfer. It works without their statements too."
+            : string.Join(", ", investing.Select(a => $"{InvestingAccountsDialog.NameOf(a)}{(tree.Leaf(a.CategoryId) is { } leaf ? $" ({leaf.Name})" : "")}")));
         _isFilling = wasFilling;
     }
 
@@ -340,6 +344,13 @@ public sealed partial class SettingsPage : Page
             await InvestingGoals.AskAsync();
             ShowInvesting();
         }
+    }
+
+    private async void OnInvestingAccounts(object sender, RoutedEventArgs e)
+    {
+        if (await InvestingAccountsDialog.AskAsync() is { } done)
+            Data.Describe(done.Undo, "Changed which accounts are for investing");
+        ShowInvesting();
     }
 
     private async void OnInvestedOutside(object sender, RoutedEventArgs e)

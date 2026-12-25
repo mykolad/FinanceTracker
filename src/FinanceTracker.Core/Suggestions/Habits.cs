@@ -71,7 +71,7 @@ internal sealed class Habits
     public Habits(IEnumerable<LedgerRow> rows, Func<LedgerRow, RuleChoice?> ruleChoice, Func<Transaction, string?, string?> tag, IEnumerable<string> ownNames)
     {
         var names = ownNames.Select(n => new OwnName(n)).ToList();
-        var all = rows.Where(r => !r.IsPayingBack && Merchant.IsNamed(r.Tx)).ToList();
+        var all = rows.Where(r => !r.IsPayingBack && !r.IsByInvestingAccount && Merchant.IsNamed(r.Tx)).ToList();
         _byText = all.Where(r => GoesByText(r.Tx, names)).Select(r => Merchant.Key(r.Tx)).ToHashSet();
         _dates = all.GroupBy(r => Key(r.Tx)).ToDictionary(g => g.Key, g => g.Select(r => r.Tx.Date).Order().ToList());
         _repeatedInMonth = all.GroupBy(r => (Key(r.Tx), Math.Abs(r.Tx.Amount), r.Month)).Where(g => g.Count() > 1).Select(g => (g.Key.Item1, g.Key.Item2)).ToHashSet();
@@ -121,7 +121,7 @@ internal sealed class Habits
 
     /// <summary>The user said what this row is, rather than leaving it to the rules.</summary>
     public static bool IsDecided(LedgerRow row) =>
-        !row.IsPayingBack && (row.IsSplit || row.IsUserCategory || (row.CategoryId is not null && (row.IsReviewed || (row.IsUserTag && row.Source != RowSource.Suggested))));
+        !row.IsPayingBack && !row.IsByInvestingAccount && (row.IsSplit || row.IsUserCategory || (row.CategoryId is not null && (row.IsReviewed || (row.IsUserTag && row.Source != RowSource.Suggested))));
 
     private (string, bool, string) Key(Transaction tx) => (_byText.Contains(Merchant.Key(tx)) ? $"{Merchant.Key(tx)}\n{Merchant.Memo(tx).ToUpperInvariant()}" : Merchant.Key(tx), tx.Amount < 0, tx.Currency);
 

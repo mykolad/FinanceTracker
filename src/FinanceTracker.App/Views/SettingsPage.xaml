@@ -324,6 +324,21 @@
                     <Button x:Name="OutsideButton" Grid.Column="2" Click="OnInvestedOutside" VerticalAlignment="Center" AutomationProperties.Name="Invested outside your bank accounts" />
                 </Grid>
             </Border>
+            <Border Style="{StaticResource SettingCardStyle}">
+                <Grid ColumnSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Glyph="&#xEAFC;" FontSize="18" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="Accounts for investing" />
+                        <TextBlock x:Name="InvestingAccountsText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="Choose…" Click="OnInvestingAccounts" VerticalAlignment="Center" AutomationProperties.Name="Accounts for investing" />
+                </Grid>
+            </Border>
 
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">

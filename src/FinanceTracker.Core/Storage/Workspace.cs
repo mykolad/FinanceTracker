@@ -72,7 +72,7 @@ public sealed partial class Workspace : IDisposable
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
     // store's stamps, so undoing an edit also puts back when the earlier one was made.
-    private const string DecidedAt = "decidedAt", KeptAt = "keptAt", ChangedAt = "changedAt";
+    private const string DecidedAt = "decidedAt", CategoryAt = "categoryAt", KeptAt = "keptAt", ChangedAt = "changedAt";
 
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
@@ -145,7 +145,7 @@ public sealed partial class Workspace : IDisposable
     private LedgerInput BuildInput()
     {
         // What the user left out gets no row at all, so nothing that goes over the rows has to know about it.
-        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, LeftOut = LeftOut };
+        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, Investing = InvestingAccounts, LeftOut = LeftOut };
     }
 
     /// <summary>What the user left out of everything, newest first.</summary>
@@ -556,6 +556,25 @@ public sealed partial class Workspace : IDisposable
         _store.Ids(Setting).Where(id => id == OldOwnName || id.StartsWith(OwnNameKey, StringComparison.Ordinal)).Order(StringComparer.Ordinal)
             .Where(id => GetSetting(id) is not null).Select(id => (id, GetSetting(id)!)).ToList();
 
+    // Each account is a setting of its own, by number, so two PCs can each mark one.
+    private const string Investing = "investing:";
+
+    /// <summary>The accounts the user marked as being for investing, by number.</summary>
+    public IReadOnlyDictionary<string, InvestingAccount> InvestingAccounts =>
+        _store.Ids(Setting).Where(id => id.StartsWith(Investing, StringComparison.Ordinal)).Select(id => (Number: id[Investing.Length..], Marked: Read<InvestingAccount>(Setting, id, "value")))
+            .Where(s => s.Marked is not null).ToDictionary(s => s.Number, s => s.Marked!);
+
+    /// <param name="accounts">Those that change, by number, with where money put into them counts from now on. Null for one that isn't for investing.</param>
+    public UndoStep SetInvestingAccounts(IReadOnlyDictionary<string, string?> accounts)
+    {
+        var known = InvestingAccounts;
+        // With another category it is still marked since then, or it would go over what the user said of a row meanwhile.
+        var writes = accounts.Where(a => known.GetValueOrDefault(a.Key)?.CategoryId != a.Value).Select(a => Set(Setting, Investing + a.Key, "value",
+            a.Value is null ? null : known.GetValueOrDefault(a.Key) is { } marked ? marked with { CategoryId = a.Value } : new InvestingAccount(a.Value, _store.NextStamp()))).ToList();
+        // What goes to the account teaches nothing any more, and finished rows that learned from it stay.
+        return Commit([.. writes, .. KeptAsFiled(writes, _ => true)]);
+    }
+
     /// <summary>Whether a transaction is split by itself when the user split the same merchant and amount before.</summary>
     public bool SplitsLikeBefore
     {
@@ -709,7 +728,13 @@ public sealed partial class Workspace : IDisposable
     internal static (Entry, string?) Set<T>(string kind, string id, string field, T? value) =>
         (new Entry(kind, id, field), value is null ? null : JsonSerializer.Serialize(value, Json));
 
-    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes) => Commit(writes, _ => false);
+    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes)
+    {
+        // A decision that is about the category says so, also when that stays the same.
+        var all = writes.ToList();
+        var categories = all.Where(w => w.Entry is { Kind: Assign, Field: "category" }).Select(w => w.Entry.Id).ToHashSet();
+        return Commit([.. all, .. all.Where(w => w.Entry is { Kind: Assign, Field: DecidedAt } && categories.Contains(w.Entry.Id)).Select(w => (w.Entry with { Field = CategoryAt }, w.Value))], _ => false);
+    }
 
     /// <summary>For what isn't among the <see cref="Changes"/>: what the app does by itself, imports, and settings that are as easily set back.</summary>
     private UndoStep CommitQuietly(IEnumerable<(Entry Entry, string? Value)> writes) => Commit(writes, _ => false, isQuiet: true);
@@ -1001,6 +1026,8 @@ public sealed partial class Workspace : IDisposable
             .. _events.Values.Where(e => !events.Contains(e.Id) || staying.Contains(e.Id)).Select(e => e.Into),
             .. _rules.Values.Where(r => !rules.Contains(r.Id)).SelectMany(r => r.Conditions.Where(c => c.Field == Categorization.RuleFields.Category).SelectMany(c => c.Values).Append(r.CategoryId)),
             .. _nodes.Values.Where(n => !nodes.Contains(n.Id) || staying.Contains(n.Id)).Select(n => n.ParentId),
+            // Where money put into an account for investing counts, unless that was said along with it and goes too.
+            .. InvestingAccounts.Where(a => !(new Entry(Setting, Investing + a.Key, "value") is var entry && step.Values.TryGetValue(entry, out var ours) && _store.Get(entry) == ours)).Select(a => a.Value.CategoryId),
         ];
         IEnumerable<string?> shared =
         [
@@ -1127,6 +1154,7 @@ public sealed partial class Workspace : IDisposable
             RepeatEnds = Value<string>("repeatEnds"),
             RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
+            CategoryAt = Value<string>(CategoryAt) ?? "",
             KeptAt = Value<string>(KeptAt) ?? "",
             Filed = Value<FiledAs>("filed"),
         };

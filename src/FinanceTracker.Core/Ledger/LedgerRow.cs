@@ -95,6 +95,9 @@ public sealed record Assignment
 
     /// <summary>When the user last said something about the row, in the store's clock.</summary>
     public string DecidedAt { get; init; } = "";
+
+    /// <summary>When the user last said the category. Another tag or a yes to the row moves <see cref="DecidedAt"/> alone.</summary>
+    public string CategoryAt { get; init; } = "";
 }
 
 /// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
@@ -184,6 +187,12 @@ public sealed class LedgerRow
         && (IsPayingBack, IsReviewed, NeedsReview, Repeats, RepeatEnds, RepeatKind) == (other.IsPayingBack, other.IsReviewed, other.NeedsReview, other.Repeats, other.RepeatEnds, other.RepeatKind);
 
     public bool IsSplit => Split.Count > 0;
+
+    /// <summary>Filed by what the user said of an account that is for investing.</summary>
+    public bool IsByInvestingAccount { get; init; }
+
+    /// <summary>It is in the statement of such an account. What happens there was counted when the money went in, so it is in no total.</summary>
+    public bool IsInsideInvesting => IsByInvestingAccount && IsTransfer;
 
     /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
     public bool IsFromOwnName { get; init; }
