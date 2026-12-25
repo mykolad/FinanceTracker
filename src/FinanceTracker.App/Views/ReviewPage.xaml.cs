@@ -261,7 +261,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {left:N0} for you to decide";
         AcceptButton.Content = $"Accept {done + guesses:N0}";
         AcceptButton.Visibility = Ui.Show(done + guesses > 0);
-        var approvable = Approvable(Seen(rows)).Count;
+        var approvable = Approvable(InReach(rows)).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         // One button of the kind is enough.
         ApproveButton.Visibility = Ui.Show(approvable > 0 && done + guesses == 0);
@@ -425,10 +425,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // Without the transfers that the user has hidden, as nothing may happen to those unseen. Only where the two lists are.
     private IEnumerable<LedgerRow> Seen(IEnumerable<LedgerRow> rows)
     {
-        if (TransfersView.IsChecked != true || _request is not null || _showsHidden || Hidden.IsNone)
-            return rows;
-        return rows.Except(Sides.HiddenOf(rows, Hidden));
+        return IsNarrowed ? rows.Except(Sides.HiddenOf(rows, Hidden)) : rows;
     }
+
+    private bool IsNarrowed => TransfersView.IsChecked == true && _request is null && !_showsHidden && !Hidden.IsNone;
+
+    // What Accept and Approve are about. With accounts chosen only the transfers between them, and nothing under Transactions.
+    private IEnumerable<LedgerRow> InReach(List<LedgerRow> rows) => IsNarrowed ? InTab(rows) : rows;
 
     // Two accounts can have one name: at one bank when their numbers end the same, and at two when the user called both the same.
     private string FullNameOf(TransferSide side)
@@ -1546,7 +1549,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnApprove(object sender, RoutedEventArgs e)
     {
-        var rows = Approvable(Seen(RowsInView()));
+        var rows = Approvable(InReach(RowsInView()));
         TellAbove(rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
 
@@ -1561,7 +1564,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var only = _request?.RowIds.ToHashSet();
         var words = RowSearch.Words(SearchBox.Text);
-        return Seen(rows).Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
+        return InReach(rows).Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
     }
 
     private void OnAccept(object sender, RoutedEventArgs e)
