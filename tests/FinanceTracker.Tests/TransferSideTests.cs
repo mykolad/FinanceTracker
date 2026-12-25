@@ -30,7 +30,7 @@ public class TransferSideTests
         TransferSide seb = new("SEB", ""), lhv = new("LHV", ""), main = new("SEB", "SEB Main", Main), savings = new("SEB", "SEB Savings", Savings), unknown = new("", "", Unknown);
         string Found(TransferSide? one, TransferSide? two) => string.Join(" ", w.Rows.Where(r => sides.IsBetween(r, one, two)).Select(r => r.Id).Order());
 
-        Assert.Equal([new("LHV", "LHV", Other), main, savings, unknown], sides.In(w.Rows));
+        Assert.Equal([lhv, new("LHV", "LHV", Other), seb, main, savings, unknown], sides.In(w.Rows));
         Assert.Equal("r0 r1 r2 r3 r6", Found(seb, lhv));
         Assert.Equal(Found(seb, lhv), Found(lhv, seb));
         Assert.Equal("r0 r1 r2 r3", Found(main, lhv));
@@ -50,7 +50,32 @@ public class TransferSideTests
         w.SetCategory(["r0", "r1", "r2"], CategoryTree.OwnAccounts);
         w.SetLeftOut(["r2"], true);
         var sides = new TransferSides(w.Input);
-        Assert.Equal([new("LHV", "LHV", Other), new("SEB", "SEB 01", Main), new("SEB", "SEB 01", Savings)], sides.In(w.Rows));
+        Assert.Equal([new("LHV", ""), new("LHV", "LHV", Other), new("SEB", ""), new("SEB", "SEB 01", Main), new("SEB", "SEB 01", Savings)], sides.In(w.Rows));
         Assert.Equal("r1", Assert.Single(w.Rows, r => sides.IsBetween(r, new("SEB", "SEB 01", Savings), new("LHV", ""))).Id);
+    }
+
+    [Fact]
+    public void A_number_that_several_accounts_have_only_says_which_bank_it_is()
+    {
+        using var w = TestWorkspace.With(Move(-5, "Revolut", "Pocket A", Savings, "", 1), Move(-6, "Revolut", "Pocket B", Savings, "", 2), Move(-40, "LHV", "LHV", Other, Savings, 7));
+        w.SetCategory(["r2"], CategoryTree.OwnAccounts);
+        var sides = new TransferSides(w.Input);
+        bool Is(TransferSide side) => sides.IsBetween(w.Rows.Single(r => r.Id == "r2"), side, new("LHV", ""));
+        Assert.True(Is(new("Revolut", "")));
+        Assert.True(Is(new("", "", Savings)));
+        Assert.DoesNotContain(sides.In(w.Rows), s => s.Bank == "Revolut" && (s.Account != "" || s.Number != "") && Is(s));
+    }
+
+    [Fact]
+    public void An_account_chosen_by_name_is_the_same_once_a_statement_says_its_number()
+    {
+        TransferSide chosen = new("SEB", "SEB Main");
+        using var one = TestWorkspace.With(Move(-10, "SEB", "SEB Main", Main, Other, 1));
+        one.SetCategory(["r0"], CategoryTree.OwnAccounts);
+        Assert.True(new TransferSides(one.Input).IsBetween(one.Rows[0], chosen, null));
+        // With two of that name nobody can tell which was meant.
+        using var two = TestWorkspace.With(Move(-10, "SEB", "SEB Main", Main, Other, 1), Move(-20, "SEB", "SEB Main", Savings, Other, 2));
+        two.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
+        Assert.Equal(chosen, new TransferSides(two.Input).Now(chosen));
     }
 }

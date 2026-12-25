@@ -441,11 +441,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             menu.Items.Add(item);
         }
         Add("Any account", null);
-        foreach (var bank in new TransferSides(Data.Input).In(Data.Rows).GroupBy(s => s.Bank))
+        var sides = new TransferSides(Data.Input);
+        now = sides.Now(now);
+        foreach (var bank in sides.In(Data.Rows).GroupBy(s => s.Bank))
         {
             menu.Items.Add(new MenuFlyoutSeparator());
-            if (bank.Key != "" && bank.Count() > 1)
-                Add(NameOf(new TransferSide(bank.Key, "")), new TransferSide(bank.Key, ""));
             // Two accounts can have one name, when their numbers end the same.
             foreach (var side in bank)
                 Add(bank.Count(s => NameOf(s) == NameOf(side)) > 1 ? $"{NameOf(side)} ({side.Number})" : NameOf(side), side);

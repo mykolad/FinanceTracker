@@ -5,7 +5,7 @@ namespace FinanceTracker.Ledger;
 
 /// <summary>One side of a transfer: an account, or a whole bank.</summary>
 /// <param name="Bank">"" for an account that is only known by its number, as none of its statements were imported.</param>
-/// <param name="Account">Its name. "" for any account of the bank, or where there is no statement.</param>
+/// <param name="Account">Its name. "" for any account of the bank, where the number is that of several, or where there is no statement.</param>
 /// <param name="Number">Tells two accounts of one name apart. "" where the statement doesn't say it. Several accounts can have one, such as Revolut's pockets.</param>
 public sealed record TransferSide(string Bank, string Account, string Number = "")
 {
@@ -16,7 +16,9 @@ public sealed record TransferSide(string Bank, string Account, string Number = "
 /// <summary>Which accounts a transfer is between. Both sides of a pair are found, and one whose other side is only named by the statement.</summary>
 public sealed class TransferSides
 {
-    private readonly Dictionary<string, TransferSide> _byNumber = [];
+    private readonly Dictionary<string, TransferSide> _byNumber;
+
+    private readonly ILookup<(string, string), TransferSide> _byName;
 
     private readonly OwnAccounts _own;
 
@@ -25,18 +27,27 @@ public sealed class TransferSides
     {
         var imported = input.Transactions.Concat(input.LeftOut).ToList();
         _own = new OwnAccounts(imported);
-        foreach (var tx in imported.Where(t => t.AccountIban != ""))
-            _byNumber.TryAdd(tx.AccountIban, Of(tx));
+        var accounts = imported.Select(t => (t.AccountIban, Side: Of(t))).Distinct().ToList();
+        // A number that several accounts have only says which bank it is.
+        _byNumber = accounts.Where(a => a.AccountIban != "").GroupBy(a => a.AccountIban)
+            .ToDictionary(g => g.Key, g => g.Count() == 1 ? g.First().Side : new TransferSide(g.Select(a => a.Side.Bank).Distinct().Count() == 1 ? g.First().Side.Bank : "", "", g.Key));
+        _byName = accounts.Select(a => a.Side).Distinct().ToLookup(s => (s.Bank, s.Account));
     }
 
-    /// <summary>Every side the transfers have, by bank and name, those without a statement last.</summary>
+    /// <summary>Every side the transfers have, each bank before its accounts, those without a statement last.</summary>
     public IReadOnlyList<TransferSide> In(IEnumerable<LedgerRow> rows) =>
-        rows.Where(r => r.IsTransfer).SelectMany(r => Others(r).Prepend(Of(r.Tx))).Distinct()
+        rows.Where(r => r.IsTransfer).SelectMany(r => Others(r).Prepend(Of(r.Tx)))
+            .SelectMany(s => s.Bank == "" ? [s] : s.Account == "" ? [new(s.Bank, "")] : new TransferSide[] { new(s.Bank, ""), s }).Distinct()
             .OrderBy(s => s.Bank == "").ThenBy(s => s.Bank, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.Account, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.Number, StringComparer.Ordinal).ToList();
+
+    /// <summary>The account that was chosen, as it is known by now: a later statement can be the first to say its number.</summary>
+    public TransferSide? Now(TransferSide? side) =>
+        side is not { Bank: not "", Account: not "" } || _byName[(side.Bank, side.Account)].ToList() is not [var only] ? side : side.Number == "" ? only : side;
 
     /// <summary>Whether money moved between the two, whichever way it went. Null is any account.</summary>
     public bool IsBetween(LedgerRow row, TransferSide? one, TransferSide? two)
     {
+        (one, two) = (Now(one), Now(two));
         if (one is null || two is null)
             return (one ?? two) is not { } only || only.Holds(Of(row.Tx)) || Others(row).Any(only.Holds);
         var here = Of(row.Tx);
