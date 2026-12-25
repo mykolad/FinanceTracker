@@ -493,6 +493,10 @@ public sealed class CreditCardTests : IDisposable
         sides = new TransferSides(together.Input);
         Assert.Equal([true, true], together.Rows.Where(r => r.Tx.Account == "SEB …0001").Select(r => r.IsTransfer && sides.IsBetween(r, new("SEB", ""), null)));
         Assert.DoesNotContain(together.Rows, r => r.IsTransfer && sides.IsBetween(r, new("SEB", "SEB card …000001"), null));
+        // A card that comes to nothing, as what was bought with it went back, can have had no part in it.
+        using var nothing = TestWorkspace.With(Paid(60m, "000001"), Paid(30m, "000002"), Paid(-30m, "000002"), Repayment(60m));
+        sides = new TransferSides(nothing.Input);
+        Assert.Equal((true, false, true), (nothing.Row(3).IsTransfer, sides.IsBetween(nothing.Row(3), new("SEB", "SEB card …000002"), null), sides.IsBetween(nothing.Row(3), new("SEB", ""), null)));
         // One payment for all of them is known, equal or not.
         using var all = TestWorkspace.With(Paid(30m, "000001"), Paid(30m, "000002"), Repayment(60m));
         Assert.True(new TransferSides(all.Input).IsBetween(all.Row(2), new("SEB", "SEB card …000002"), null));

@@ -91,4 +91,14 @@ public class TransferSideTests
         Assert.Equal(["r0", "r2"], w.Rows.Where(r => sides.IsBetween(r, new("", "", Main), null)).Select(r => r.Id).Order());
         Assert.Contains(new("My bank", "Wise (EUR)"), sides.In(w.Rows));
     }
+
+    [Fact]
+    public void A_statement_that_names_its_own_account_on_the_other_side_says_nothing_of_another_one()
+    {
+        using var w = TestWorkspace.With(Move(-10, "SEB", "SEB Main", "", Main, 1), Move(-20, "SEB", "SEB Main", Main, Other, 2));
+        w.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
+        var sides = new TransferSides(w.Input);
+        TransferSide main = new("SEB", "SEB Main", Main);
+        Assert.Equal((true, false), (sides.IsBetween(w.Row(0), main, null), sides.IsBetween(w.Row(0), main, main)));
+    }
 }

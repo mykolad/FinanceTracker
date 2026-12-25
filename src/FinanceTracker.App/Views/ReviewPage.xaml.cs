@@ -92,7 +92,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     internal bool IsForRequest => _request is not null;
 
     // Also what is done and waits for Accept.
-    private bool HasSomethingToReview => RowsInView().Any(r => r.IsTransfer == (TransfersView.IsChecked == true) && (OwesText.IsOpen(r) || Data.InReview.Contains(r.Id)));
+    private bool HasSomethingToReview => InTab(RowsInView().ToList()).Any(r => OwesText.IsOpen(r) || Data.InReview.Contains(r.Id));
 
     /// <summary>When the app starts, the filter is on only for something to review.</summary>
     internal void ShowAllWhenDone()
@@ -264,7 +264,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         // One button of the kind is enough.
         ApproveButton.Visibility = Ui.Show(approvable > 0 && done + guesses == 0);
-        AskPayBack(rows);
+        AskPayBack(isBetween ? view : rows);
     }
 
     // ------------------------------------------------------------------- paying back
@@ -724,6 +724,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var toTransfers = TransfersView.IsChecked != true;
         (TransfersView.IsChecked, TransactionsView.IsChecked, OnlyReview.IsChecked) = (toTransfers, !toTransfers, true);
+        // Those it counted can be between any accounts.
+        _between = (null, null);
         StartOver();
     }
 

@@ -65,6 +65,6 @@ public sealed class TransferSides
     private IEnumerable<TransferSide> Others(LedgerRow row) =>
         row.OtherSide is { } other ? [Of(other.Tx)]
         : row.RepaysCard is not null ? row.AreRepaidCardsKnown ? row.RepaidCards.Select(c => new TransferSide(row.Tx.Bank, c)) : [new TransferSide(row.Tx.Bank, "")]
-        : row.Tx.CounterpartyIban is "" or null || row.Tx.CounterpartyIban == row.Tx.AccountIban ? []
+        : row.Tx.CounterpartyIban is "" or null || row.Tx.CounterpartyIban == NumberOf(row.Tx) ? []
         : [_byNumber.GetValueOrDefault(row.Tx.CounterpartyIban) ?? new TransferSide("", "", row.Tx.CounterpartyIban)];
 }
