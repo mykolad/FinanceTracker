@@ -171,13 +171,13 @@ internal sealed class Habits
             return null;
         var amount = Math.Abs(tx.Amount);
         // Only what came before, as anywhere a row is filed without asking.
-        var decided = seen.Where(o => o.IsDecision && o.Date <= tx.Date && (rule is null || !IsOverruled(o.Choice, rule))).ToList();
+        var decided = seen.Where(o => o.IsDecision && IsBefore(o, tx) && (rule is null || !IsOverruled(o.Choice, rule))).ToList();
         var same = decided.Where(o => o.Amount == amount && o.Date < new DateOnly(tx.Date.Year, tx.Date.Month, 1)).ToList();
-        if (same.Count == 0 || same[0].Choice.IsSplit || same.Any(o => o.Choice.Key != same[0].Choice.Key) || _repeatedInMonth.Contains((key, amount)))
+        if (same.Count == 0 || same[0].Choice.IsSplit || decided.Any(o => o.Amount == amount && o.Choice.Key != same[0].Choice.Key) || _repeatedInMonth.Contains((key, amount)))
             return null;
         var best = same[0].Choice;
         // Where the merchant has only gone one way so far, that is for the rest of what is learned to say.
-        if (seen.Where(o => o.IsDecision && o.Date <= tx.Date).All(o => o.Choice.CategoryId == best.CategoryId) && (rule is null || rule.Choice.CategoryId == best.CategoryId))
+        if (seen.Where(o => o.IsDecision && IsBefore(o, tx)).All(o => o.Choice.CategoryId == best.CategoryId) && (rule is null || rule.Choice.CategoryId == best.CategoryId))
             return null;
         return new Habit(Ranked(decided, best), true, $"You chose this {Times(same.Count)} for exactly {amount:0.00} {tx.Currency}.");
     }
@@ -191,8 +191,7 @@ internal sealed class Habits
         var amount = Math.Abs(tx.Amount);
         // Only what came before may file a row without asking. Otherwise a choice made today could
         // quietly refile last spring.
-        // Of the same day only what is known to have been before it.
-        var earlier = all.Where(o => (o.Date < tx.Date || (o.Date == tx.Date && o.At < tx.BookedAt)) && (o.IsDecision || YearMonth.Of(o.Date) != YearMonth.Of(tx.Date))).ToList();
+        var earlier = all.Where(o => IsBefore(o, tx) && (o.IsDecision || YearMonth.Of(o.Date) != YearMonth.Of(tx.Date))).ToList();
 
         if (SplitLikeBefore(all, earlier, amount, splitByItself) is { } split)
             return split;
@@ -222,6 +221,9 @@ internal sealed class Habits
         }
         return WithSplitOffered(habit, all, amount, byRule);
     }
+
+    // Of the same day only what is known to have been before it.
+    private static bool IsBefore(Observation o, Transaction tx) => o.Date < tx.Date || (o.Date == tx.Date && o.At < tx.BookedAt);
 
     // A rule stands until the user has gone against it more than now and then.
     private bool GoesAgainst(List<Observation> seen, Func<Observation, bool> isCorrection, Transaction tx, DateOnly until)

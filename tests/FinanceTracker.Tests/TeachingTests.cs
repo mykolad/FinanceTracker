@@ -336,9 +336,82 @@ public class TeachingTests
         w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10)]);
         w.KeepInReview(["r0"]);
         w.AcceptReview(["r0"]);
-        Assert.Equal((Fuel, true, false), (w.Row(0).CategoryId, w.Row(0).IsReviewed, w.Row(0).IsUserCategory));
+        Assert.Equal((Fuel, RowSource.Rule, false, false), (w.Row(0).CategoryId, w.Row(0).Source, w.Row(0).IsUserCategory, w.Row(0).NeedsReview));
         w.SaveRules([w.Rules.Single(r => r.CategoryId == Fuel && r.Conditions.Any(c => c.Values.Contains("QUIBBLE"))) with { CategoryId = Takeaway }]);
         Assert.Equal(Takeaway, w.Row(0).CategoryId);
+        // Without the rule nothing says what it is any more.
+        w.DeleteRule(w.Rules.Single(r => r.Conditions.Any(c => c.Values.Contains("QUIBBLE"))).Id);
+        Assert.Equal((null, true), (w.Row(0).CategoryId, w.Row(0).NeedsReview));
+    }
+
+    [Fact]
+    public void What_a_rule_filed_and_was_accepted_stands_against_later_choices()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 4).Select(d => On(1, d, -5m, "QUIBBLE")), On(2, 1, -5m, "QUIBBLE"), On(2, 2, -5m, "QUIBBLE")]);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10)]);
+        w.KeepInReview(["r4"]);
+        w.AcceptReview(["r4"]);
+        w.SetCategory(["r0", "r1", "r2", "r3"], Takeaway);
+        Assert.Equal((Takeaway, Fuel), (w.Row(5).CategoryId, w.Row(4).CategoryId));
+        Assert.False(w.Row(4).NeedsReview);
+    }
+
+    [Fact]
+    public void A_decision_and_what_it_keeps_are_one_step_and_undo_shows_nothing_in_between()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Fuel);
+        ImportLater(w, On(2, 1, -7m, "QUIBBLE"));
+        var seen = new List<(string?, bool)>();
+        w.Changed += (_, _) => seen.Add((Later(w).CategoryId, Later(w).NeedsReview));
+        var undo = w.SetCategory(["r0"], Takeaway);
+        w.Undo(undo);
+        Assert.Equal([(Fuel, false), (Fuel, false)], seen);
+        Assert.DoesNotContain(Later(w).Id, w.InReview);
+    }
+
+    [Fact]
+    public void A_payment_kept_in_spending_does_not_become_a_transfer_by_the_users_name()
+    {
+        const string me = "Your Name";
+        using var w = TestWorkspace.With(On(1, 1, -67m, "Pocket money", me));
+        w.OwnNames = [me];
+        w.SetCategory(["r0"], Takeaway);
+        ImportLater(w, On(2, 1, -40m, "Pocket money", me));
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        w.SetLeftOut(["r0"], true);
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).IsTransfer));
+    }
+
+    [Fact]
+    public void Rows_filed_with_a_tag_follow_the_rule_that_was_made_of_them()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 5, -7m, "QUIBBLE"));
+        var (_, ruleId) = w.FileAlike(w.Rows.ToList(), Fuel, Tags.Private, forLater: true);
+        Assert.All(w.Rows, r => Assert.Equal((Fuel, Tags.Private, false), (r.CategoryId, r.Tag, r.IsUserCategory)));
+        w.SaveRules([w.Rules.Single(r => r.Id == ruleId) with { CategoryId = Takeaway }]);
+        Assert.All(w.Rows, r => Assert.Equal((Takeaway, Tags.Private), (r.CategoryId, r.Tag)));
+    }
+
+    [Fact]
+    public void A_kept_row_whose_category_is_deleted_waits_for_review()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Fuel);
+        ImportLater(w, On(2, 1, -7m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        w.DeleteNode(Fuel, null, keepRules: false);
+        Assert.Equal((null, true), (Later(w).CategoryId, Later(w).NeedsReview));
+    }
+
+    [Fact]
+    public void The_same_amount_goes_by_no_earlier_month_when_it_went_elsewhere_this_month()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -60m, "QUIBBLE"), On(2, 1, -5m, "QUIBBLE"), On(2, 3, 5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        w.SetCategory(["r1"], Fuel);
+        w.SetCategory(["r2"], Fuel);
+        Assert.True(w.Row(3).NeedsReview);
     }
 
     [Fact]

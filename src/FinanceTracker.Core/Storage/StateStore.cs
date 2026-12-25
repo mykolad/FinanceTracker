@@ -186,7 +186,26 @@ public sealed class StateStore : IDisposable
         }
     }
 
-    public string? Get(Entry entry) => !_state.TryGetValue(entry, out var cell) ? null : entry.Kind != Content ? cell.Value : OfContent("value", entry) as string;
+    private const string Newest = "~";
+
+    // What a change would store, while it is only tried out.
+    private Dictionary<Entry, string?>? _tried;
+
+    /// <summary>Whatever asks for a value meanwhile gets what it would be with these. Nothing is stored.</summary>
+    internal T Try<T>(IEnumerable<(Entry Entry, string? Value)> writes, Func<T> look)
+    {
+        _tried = writes.GroupBy(w => w.Entry).ToDictionary(g => g.Key, g => g.Last().Value);
+        try
+        {
+            return look();
+        }
+        finally
+        {
+            _tried = null;
+        }
+    }
+
+    public string? Get(Entry entry) => _tried is not null && _tried.TryGetValue(entry, out var tried) ? tried : !_state.TryGetValue(entry, out var cell) ? null : entry.Kind != Content ? cell.Value : OfContent("value", entry) as string;
 
     /// <summary>Whether there is a value, without reading all of it.</summary>
     internal bool HasContent(Entry entry) => _state.ContainsKey(entry) && OfContent("value IS NOT NULL", entry) is 1L;
@@ -197,7 +216,7 @@ public sealed class StateStore : IDisposable
         return command.ExecuteScalar();
     }
 
-    public string? StampOf(Entry entry) => _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
+    public string? StampOf(Entry entry) => _tried?.ContainsKey(entry) == true ? Newest : _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
 
     public IEnumerable<string> Ids(string kind) => _fields.Keys.Where(k => k.Kind == kind).Select(k => k.Id).ToList();
 

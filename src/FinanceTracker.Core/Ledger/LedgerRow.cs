@@ -39,7 +39,11 @@ public sealed class EventNames(IReadOnlyList<string?> names)
 
 /// <summary>A category or a split that the app worked out, kept when what it goes by changes, so that a month that is done stays as it was.</summary>
 /// <param name="At">When, in the store's clock. A rule saved later outranks it.</param>
-public sealed record FiledAs(string? CategoryId, List<SplitLine>? Split, string At);
+public sealed record FiledAs(string? CategoryId, List<SplitLine>? Split, string At)
+{
+    /// <summary>A rule filed it and the user accepted that. It only counts while a rule covers the row.</summary>
+    public bool IsByRule { get; init; }
+}
 
 /// <summary>What the user, or the Suggested step, has said about a row. What the rules say is not stored: they are applied afresh.</summary>
 public sealed record Assignment

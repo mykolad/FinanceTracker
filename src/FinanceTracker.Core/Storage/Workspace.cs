@@ -100,9 +100,6 @@ public sealed partial class Workspace : IDisposable
     private Dictionary<string, List<string>>? _covered;
     private ILookup<string, string>? _leftOutBy;
 
-    // While a change still has something to do before anybody hears of it: whether there is something to hear by now.
-    private bool? _isChangedMeanwhile;
-
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
 
@@ -685,14 +682,15 @@ public sealed partial class Workspace : IDisposable
         var ids = rowIds.ToHashSet();
         var guesses = Rows.Where(r => ids.Contains(r.Id) && (r.IsGuessToAccept || r is { IsFromPastChoices: true, NeedsReview: false }
             // Tagged while its category was only a suggestion, so now the user says yes to that too.
-            || (r is { IsKept: true, IsUserCategory: true } && InReview.Contains(r.Id))
-            // What a rule filed is right as well. The rule still says what it is, but other choices for the merchant no longer do.
-            || (r is { Source: RowSource.Rule or RowSource.Learned, IsReviewed: false, NeedsReview: false, IsTransfer: false, IsPayingBack: false } && InReview.Contains(r.Id)))).Select(r => r.Id).ToList();
-        var step = guesses.Count == 0 ? new UndoStep() : MarkReviewed(guesses);
+            || (r is { IsKept: true, IsUserCategory: true } && InReview.Contains(r.Id)))).Select(r => r.Id).ToList();
+        // What a rule filed is right as well. The rule still says what it is, but other choices for the merchant no longer do.
+        var byRule = Rows.Where(r => ids.Contains(r.Id) && !guesses.Contains(r.Id) && InReview.Contains(r.Id)
+            && r is { Source: RowSource.Rule or RowSource.Learned, CategoryId: not null, IsReviewed: false, NeedsReview: false, IsTransfer: false, IsPayingBack: false }).ToList();
+        var step = guesses.Count + byRule.Count == 0 ? new UndoStep() : MarkReviewed(guesses, byRule);
         step.Accepted = InReview.Intersect(ids).ToList();
         SetInReview(InReview.Except(ids).ToHashSet());
         // With only finished rows nothing was written, but it is a change to take back all the same.
-        if (guesses.Count == 0)
+        if (step.Previous.Count == 0)
             Remember(step);
         return step;
     }
@@ -1022,10 +1020,25 @@ public sealed partial class Workspace : IDisposable
             return;
         foreach (var (kind, id) in changes.Select(c => (c.Kind, c.Id)).Distinct())
             Reload(kind, id);
-        if (_isChangedMeanwhile is not null)
-            _isChangedMeanwhile = true;
-        else
-            Changed?.Invoke(this, EventArgs.Empty);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // The rows as they would be with these changes.
+    private IReadOnlyList<LedgerRow> RowsWith(IReadOnlyList<(Entry Entry, string? Value)> writes)
+    {
+        var changed = writes.Select(w => (w.Entry.Kind, w.Entry.Id)).Distinct().ToList();
+        try
+        {
+            return _store.Try(writes, () =>
+            {
+                changed.ForEach(c => Reload(c.Kind, c.Id));
+                return Rows;
+            });
+        }
+        finally
+        {
+            changed.ForEach(c => Reload(c.Kind, c.Id));
+        }
     }
 
     private void Reload(string kind, string id)

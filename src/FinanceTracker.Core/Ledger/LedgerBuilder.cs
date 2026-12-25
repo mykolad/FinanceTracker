@@ -110,7 +110,7 @@ public static class LedgerBuilder
             var rule = Choice(row);
             var habit = habits.For(row.Tx, rule, input.SplitLikeBefore);
             if (input.Assignments.GetValueOrDefault(row.Id)?.Filed is { } filed && (filed.Split ?? []).Select(l => l.CategoryId).Append(filed.CategoryId).All(c => c is null || input.Tree.Leaf(c) is not null)
-                && (filed.Split is null || filed.Split.Sum(l => l.Amount) == row.Tx.Amount) && !(rule is not null && string.CompareOrdinal(rule.ChangedAt, filed.At) > 0))
+                && (filed.Split is null || filed.Split.Sum(l => l.Amount) == row.Tx.Amount) && (rule is null ? !filed.IsByRule : string.CompareOrdinal(rule.ChangedAt, filed.At) <= 0))
                 habit = habits.AsFiled(row.Tx, filed, habit);
             if (habit is not null)
                 rows[i] = Refile(row, habit, input, tagRule);
@@ -220,6 +220,13 @@ public static class LedgerBuilder
             {
                 (categoryId, source, confidence, reason) =
                     (suggestion.CategoryId, RowSource.Suggested, suggestion.Confidence, suggestion.Reason);
+            }
+            // The category it was kept in is gone. As with one the user chose, nothing else fills in.
+            if (assignment is { Split: null, Filed: { Split: null, IsByRule: false } filed } && tree.Leaf(filed.CategoryId) is null && (ruleId == "" || string.CompareOrdinal(ruleChangedAt, filed.At) <= 0))
+            {
+                (isLeftOpen, isLost) = (true, filed.CategoryId != Assignment.Uncategorized);
+                (categoryId, source, confidence, ruleName, ruleId, ruleChangedAt, isRefundByRule) = (null, RowSource.None, Confidence.High, "", "", "", false);
+                reason = isLost ? "The category it had was deleted." : "";
             }
         }
 
