@@ -26,11 +26,11 @@ public class TransferSideTests
             Move(-40, "LHV", "LHV", Other, Savings, 7), Move(-50, "LHV", "LHV", Other, Unknown, 9));
         w.SetCategory(["r7"], CategoryTree.OwnAccounts);
         Assert.All(w.Rows, r => Assert.True(r.IsTransfer));
-        var sides = new TransferSides(w.Rows);
-        TransferSide seb = new("SEB", ""), lhv = new("LHV", ""), main = new("SEB", "SEB Main"), savings = new("SEB", "SEB Savings"), unknown = new("", Unknown);
+        var sides = new TransferSides(w.Input);
+        TransferSide seb = new("SEB", ""), lhv = new("LHV", ""), main = new("SEB", "SEB Main", Main), savings = new("SEB", "SEB Savings", Savings), unknown = new("", "", Unknown);
         string Found(TransferSide? one, TransferSide? two) => string.Join(" ", w.Rows.Where(r => sides.IsBetween(r, one, two)).Select(r => r.Id).Order());
 
-        Assert.Equal([new("LHV", "LHV"), main, savings, unknown], sides.In(w.Rows));
+        Assert.Equal([new("LHV", "LHV", Other), main, savings, unknown], sides.In(w.Rows));
         Assert.Equal("r0 r1 r2 r3 r6", Found(seb, lhv));
         Assert.Equal(Found(seb, lhv), Found(lhv, seb));
         Assert.Equal("r0 r1 r2 r3", Found(main, lhv));
@@ -38,6 +38,19 @@ public class TransferSideTests
         Assert.Equal("r4 r5", Found(seb, seb));
         Assert.Equal("r7", Found(unknown, null));
         Assert.Equal("r4 r5 r6", Found(null, savings));
+        // Chosen when its statement wasn't there yet.
+        Assert.Equal("r4 r5 r6", Found(new("", "", Savings), null));
         Assert.Equal(8, w.Rows.Count(r => sides.IsBetween(r, null, null)));
+    }
+
+    [Fact]
+    public void Two_accounts_of_one_name_are_told_apart_and_one_whose_payments_are_left_out_is_still_known()
+    {
+        using var w = TestWorkspace.With(Move(-10, "SEB", "SEB 01", Main, Other, 1), Move(-20, "SEB", "SEB 01", Savings, Other, 3), Move(10, "LHV", "LHV", Other, Main, 1));
+        w.SetCategory(["r0", "r1", "r2"], CategoryTree.OwnAccounts);
+        w.SetLeftOut(["r2"], true);
+        var sides = new TransferSides(w.Input);
+        Assert.Equal([new("LHV", "LHV", Other), new("SEB", "SEB 01", Main), new("SEB", "SEB 01", Savings)], sides.In(w.Rows));
+        Assert.Equal("r1", Assert.Single(w.Rows, r => sides.IsBetween(r, new("SEB", "SEB 01", Savings), new("LHV", ""))).Id);
     }
 }

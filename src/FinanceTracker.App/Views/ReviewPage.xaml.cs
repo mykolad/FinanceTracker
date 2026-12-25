@@ -260,7 +260,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {left:N0} for you to decide";
         AcceptButton.Content = $"Accept {done + guesses:N0}";
         AcceptButton.Visibility = Ui.Show(done + guesses > 0);
-        var approvable = Approvable(rows).Count;
+        var approvable = Approvable(IsBetween ? InTab(rows) : rows).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         // One button of the kind is enough.
         ApproveButton.Visibility = Ui.Show(approvable > 0 && done + guesses == 0);
@@ -394,7 +394,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var (isTransfers, with) = (TransfersView.IsChecked == true, _request is { WithTransfers: true } request ? request.RowIds.ToHashSet() : []);
         if (IsBetween)
         {
-            var sides = new TransferSides(Data.Rows);
+            var sides = new TransferSides(Data.Input);
             return rows.Where(r => r.IsTransfer && sides.IsBetween(r, _between.One, _between.Two));
         }
         return rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && with.Contains(r.Id)));
@@ -410,18 +410,18 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void ShowSides(bool isShown)
     {
         Between.Visibility = Ui.Show(isShown);
-        foreach (var (button, side) in new[] { (OneSide, _between.One), (OtherSide, _between.Two) })
+        foreach (var (button, side, which) in new[] { (OneSide, _between.One, "First account"), (OtherSide, _between.Two, "Second account") })
         {
             var name = side is null ? "Any account" : NameOf(side);
             button.Content = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
             ToolTipService.SetToolTip(button, side is null ? "Show only transfers with this account or bank on one side" : name);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"Transfers between: {name}");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{which}: {name}");
         }
     }
 
     // An account that is only known by its number says so: nobody imported its statement.
     private static string NameOf(TransferSide side) =>
-        side.Bank == "" ? $"Account …{side.Account[Math.Max(0, side.Account.Length - 4)..]}, no statement" : side.Account == "" ? $"{side.Bank}, any account" : side.Account;
+        side.Bank == "" ? $"Account …{side.Number[Math.Max(0, side.Number.Length - 4)..]}, no statement" : side.Account == "" ? $"{side.Bank}, any account" : side.Account;
 
     private void OnOneSideOpening(object sender, object e) => ListSides((MenuFlyout)sender, "one", _between.One, s => _between.One = s);
 
@@ -441,13 +441,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             menu.Items.Add(item);
         }
         Add("Any account", null);
-        foreach (var bank in new TransferSides(Data.Rows).In(Data.Rows).GroupBy(s => s.Bank))
+        foreach (var bank in new TransferSides(Data.Input).In(Data.Rows).GroupBy(s => s.Bank))
         {
             menu.Items.Add(new MenuFlyoutSeparator());
             if (bank.Key != "" && bank.Count() > 1)
                 Add(NameOf(new TransferSide(bank.Key, "")), new TransferSide(bank.Key, ""));
+            // Two accounts can have one name, when their numbers end the same.
             foreach (var side in bank)
-                Add(NameOf(side), side);
+                Add(bank.Count(s => NameOf(s) == NameOf(side)) > 1 ? $"{NameOf(side)} ({side.Number})" : NameOf(side), side);
         }
     }
 
@@ -1479,7 +1480,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnApprove(object sender, RoutedEventArgs e)
     {
-        var rows = Approvable(RowsInView());
+        var rows = Approvable(IsBetween ? InTab(RowsInView()) : RowsInView());
         TellAbove(rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
 
@@ -1528,7 +1529,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "between":
                 // "between 1 3": the choices with those numbers, counted from 0, or -1 for all of SEB.
-                var sides = new TransferSides(Data.Rows).In(Data.Rows);
+                var sides = new TransferSides(Data.Input).In(Data.Rows);
                 var picked = step.Split(' ').Skip(1).Select(int.Parse).ToList();
                 _between = (picked[0] < 0 ? new TransferSide("SEB", "") : sides[picked[0]], picked.Count > 1 ? sides[picked[1]] : null);
                 StartOver();
