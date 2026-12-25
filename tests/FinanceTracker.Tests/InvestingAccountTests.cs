@@ -204,6 +204,43 @@ public class InvestingAccountTests
     }
 
     [Fact]
+    public void A_receipt_that_names_nobody_takes_no_payment_that_another_one_needs()
+    {
+        // Both payments name the account. The first receipt could go with either, the second only with the one from Main.
+        const string second = "EE000000000000000005";
+        using var w = TestWorkspace.With(Row(-100, "Main", Main, Invest, "a", 1), Row(-100, "Second", second, Invest, "b", 2),
+            Row(100, "Invest", Invest, "", "Payment", 2), Row(100, "Invest", Invest, Main, "a", 3));
+        w.OwnNames = ["Your Name"];
+        w.SetInvestingAccounts(All);
+        Assert.Equal((-200m, false), (Sum(w, CategoryTree.Investments), w.Rows.Any(r => r.NeedsReview)));
+    }
+
+    [Fact]
+    public void Without_a_category_for_transfers_what_happens_inside_is_still_in_no_total()
+    {
+        using var w = TestWorkspace.With([.. MainRows, .. InvestRows, .. RobotRows]);
+        w.SaveRules([TestWorkspace.Rule("Fee", Fees, 1), TestWorkspace.Rule("Buy", CategoryTree.Securities, 2), TestWorkspace.Rule("ZORBLE", Fees, 3)]);
+        w.SetInvestingAccounts(All);
+        foreach (var leaf in w.Tree.LeavesUnder(CategoryTree.Transfers).ToList())
+            w.DeleteNode(leaf.Id, null, keepRules: false);
+        Assert.Empty(w.Tree.LeavesUnder(CategoryTree.Transfers));
+        Assert.Equal((-162m, -9m, 0m), (Sum(w, CategoryTree.Investments), Sum(w, CategoryTree.Spending), Sum(w, CategoryTree.Income)));
+    }
+
+    [Fact]
+    public void A_category_stays_once_an_account_for_investing_uses_it()
+    {
+        using var w = TestWorkspace.With(MainRows);
+        var parent = CategoryTree.SeedId("Investments", "Investments");
+        var (undo, used) = w.AddNode(parent, "Zorble fund");
+        var (undoOther, unused) = w.AddNode(parent, "Quibble fund");
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Invest] = used });
+        w.UndoUnlessUsed(undo);
+        w.UndoUnlessUsed(undoOther);
+        Assert.Equal((true, false), (w.Tree.Leaf(used) is not null, w.Tree.Leaf(unused) is not null));
+    }
+
+    [Fact]
     public void No_statement_is_missing_where_the_other_one_names_the_account()
     {
         using var w = TestWorkspace.With(MainRows[0], Row(102, "Invest", Invest, "", "Payment from Your Name", 1));

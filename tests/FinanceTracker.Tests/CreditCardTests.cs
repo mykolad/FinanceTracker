@@ -125,6 +125,20 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void A_top_up_into_an_account_for_investing_counts_as_invested()
+    {
+        const string revolut = "LT000000000000000002";
+        Add(TopUp(12).WithIbans(revolut, ""), TopUp(12).WithIbans(revolut, ""));
+        Assert.All(new[] { 2, 3, 6, 7 }, i => Assert.True(_workspace.Row(i).IsTransfer));
+        _workspace.SetInvestingAccounts(new Dictionary<string, string?> { [revolut] = CategoryTree.Securities });
+        Assert.All(new[] { 2, 3 }, i => Assert.Equal((CategoryTree.Securities, false), (_workspace.Row(i).CategoryId, _workspace.Row(i).NeedsReview)));
+        Assert.All(new[] { 6, 7 }, i => Assert.Equal((true, false), (_workspace.Row(i).IsInsideInvesting, _workspace.Row(i).NeedsReview)));
+        // What the user says of the row itself goes above the mark.
+        _workspace.SetCategory(["r2"], CategoryTree.OwnAccounts);
+        Assert.Equal((CategoryTree.OwnAccounts, CategoryTree.Securities), (_workspace.Row(2).CategoryId, _workspace.Row(3).CategoryId));
+    }
+
+    [Fact]
     public void One_that_does_not_add_up_stays_open_and_counts_twice_as_spending()
     {
         Add(Repayment(100m));

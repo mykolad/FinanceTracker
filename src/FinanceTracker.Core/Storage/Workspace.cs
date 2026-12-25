@@ -1026,6 +1026,8 @@ public sealed partial class Workspace : IDisposable
             .. _events.Values.Where(e => !events.Contains(e.Id) || staying.Contains(e.Id)).Select(e => e.Into),
             .. _rules.Values.Where(r => !rules.Contains(r.Id)).SelectMany(r => r.Conditions.Where(c => c.Field == Categorization.RuleFields.Category).SelectMany(c => c.Values).Append(r.CategoryId)),
             .. _nodes.Values.Where(n => !nodes.Contains(n.Id) || staying.Contains(n.Id)).Select(n => n.ParentId),
+            // Where money put into an account for investing counts, unless that was said along with it and goes too.
+            .. InvestingAccounts.Where(a => !(new Entry(Setting, Investing + a.Key, "value") is var entry && step.Values.TryGetValue(entry, out var ours) && _store.Get(entry) == ours)).Select(a => a.Value.CategoryId),
         ];
         IEnumerable<string?> shared =
         [
