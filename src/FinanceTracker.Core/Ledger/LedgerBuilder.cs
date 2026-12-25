@@ -599,7 +599,8 @@ public static class LedgerBuilder
     // offered as a transfer. Filing it would silently take a real payment out of spending.
     private static void FindLikelyTransfers(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
     {
-        var open = rows.Where(r => r is { CategoryId: null, IsSplit: false, IsPayingBack: false }
+        // The partner's account isn't the user's own, and Review asks about that money in another way.
+        var open = rows.Where(r => r is { CategoryId: null, IsSplit: false, IsPayingBack: false } && !input.Sharing.IsLikelyPartner(r.Tx)
             && !input.Assignments.GetValueOrDefault(r.Id, Assignment.None).NotTransfer).ToList();
         if (open.Count == 0)
             return;

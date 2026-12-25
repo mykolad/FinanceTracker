@@ -1,6 +1,7 @@
 using FinanceTracker.Ledger;
 using FinanceTracker.Models;
 using FinanceTracker.Storage;
+using FinanceTracker.Suggestions;
 using static FinanceTracker.Tests.TestData;
 
 namespace FinanceTracker.Tests;
@@ -90,6 +91,37 @@ public class OwedTests
         Assert.True(IsAsked("EXAMPLE ANNA", -80));
         w.SharesCosts = false;
         Assert.False(IsAsked("EXAMPLE ANNA"));
+    }
+
+    [Fact]
+    public void Money_from_the_partner_is_asked_about_and_never_offered_as_a_transfer()
+    {
+        using var w = TestWorkspace.With(Tx(80m, "Private transfer", counterparty: "EXAMPLE ANNA"), Tx(-9m, "QUIBBLE"));
+        void Guess() => w.SetSuggestions([("r0", new Suggestion(CategoryTree.OwnAccounts, Confidence.Medium, "Looks like a transfer", []))]);
+        Guess();
+        Assert.NotNull(w.Row(0).LikelyTransfer);
+        // As the setup leaves it: a share, and nothing said about counting who owes whom.
+        w.StartSharing("Anna", Ratio.Half);
+        Guess();
+        Assert.Null(w.Sharing.Start);
+        Assert.Equal((null, true), (w.Row(0).LikelyTransfer, w.AsksPayingBack(w.Row(0))));
+        Assert.False(w.AsksPayingBack(w.Row(1)));
+
+        w.SetPayingBack(["r0"], true);
+        Assert.Equal((true, false), (w.Row(0).IsPayingBack, w.AsksPayingBack(w.Row(0))));
+        w.SetPayingBack(["r0"], false);
+        Assert.Equal((null, false), (w.Row(0).LikelyTransfer, w.AsksPayingBack(w.Row(0))));
+    }
+
+    [Fact]
+    public void Money_from_the_partner_before_the_count_starts_isnt_asked_about()
+    {
+        using var w = TestWorkspace.With(Tx(80m, "Private transfer", counterparty: "EXAMPLE ANNA"));
+        var day = w.Row(0).Tx.Date;
+        w.StartSharing("Anna", Ratio.Half, new OweStart(day, 0));
+        Assert.True(w.AsksPayingBack(w.Row(0)));
+        w.SetOweStart(new OweStart(day.AddDays(1), 0));
+        Assert.False(w.AsksPayingBack(w.Row(0)));
     }
 
     [Fact]

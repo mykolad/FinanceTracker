@@ -52,10 +52,10 @@ internal static class OwesText
     public static string Direction(decimal amount) => amount > 0 ? $"{Partner} paid you back" : $"You paid {Partner}";
 
     /// <summary>Whether a row can be the two paying each other back: not in another currency or on a joint account, as those aren't in the balance.</summary>
-    public static bool CanPayBack(LedgerRow row) => Data.Sharing.HasRatio && !row.IsSplit && row.Added is null && row.Tx.Currency == OwesText.Currency && !Data.Sharing.IsJoint(row.Tx);
+    public static bool CanPayBack(LedgerRow row) => Data.CanPayBack(row);
 
     /// <summary>A payment from or to the partner that nobody has said anything about. Filed as a transfer it is asked about too: the partner's account isn't the user's own.</summary>
-    public static bool IsAsked(LedgerRow row) => Data.Sharing is { Start: { } start } sharing && row.Tx.Date >= start.From && !row.IsPayingBack && row.OtherSide is null && (!row.IsUserCategory || row.IsTransfer) && sharing.IsLikelyPartner(row.Tx) && CanPayBack(row) && !Data.HasSaidPayingBack(row.Id);
+    public static bool IsAsked(LedgerRow row) => Data.AsksPayingBack(row);
 
     /// <summary>Whether a row waits for the user: for its category, or for the answer whether it is paying back.</summary>
     public static bool IsOpen(LedgerRow row) => row.NeedsReview || IsAsked(row);
