@@ -37,6 +37,7 @@ public sealed partial class Workspace
         if (earlier is null)
             return change();
         var at = _changes.IndexOf(earlier);
+        var wasRemembering = IsRemembering;
         IsRemembering = false;
         UndoStep step;
         try
@@ -45,7 +46,7 @@ public sealed partial class Workspace
         }
         finally
         {
-            IsRemembering = true;
+            IsRemembering = wasRemembering;
         }
         if (step.IsEmpty)
         {
@@ -54,7 +55,8 @@ public sealed partial class Workspace
         }
         if (at >= 0)
             _changes.RemoveAt(at);
-        step.Earlier = earlier;
+        // The change can be made of several itself.
+        AndEarlier(step).Last().Earlier = earlier;
         Remember(step);
         return step;
     }
