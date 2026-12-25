@@ -63,6 +63,44 @@ public class OwedTests
             File.Delete(path);
         }
 
+        // Nor does another PC, which settles the start it knew, change one that was set since.
+        var (mine, theirs, folder) = (path + "1", path + "2", path + "sync");
+        Directory.CreateDirectory(folder);
+        void Sync(Workspace pc)
+        {
+            pc.Sync.Connect(folder);
+            var job = pc.Sync.Prepare()!;
+            job.Run();
+            pc.FinishSync(job);
+        }
+        try
+        {
+            using (var a = new Workspace(new StateStore(mine)))
+            using (var b = new Workspace(new StateStore(theirs)))
+            {
+                a.StartSharing("Anna", Ratio.Half);
+                a.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 0, ""));
+                Sync(a);
+                Sync(b);
+                TestWorkspace.Add(b, Tx(-10m, "QUIBBLE", currency: "SEK"));
+                TestWorkspace.Add(a, Tx(-10m, "QUIBBLE", currency: "EUR"));
+            }
+            using var here = new Workspace(new StateStore(mine));
+            here.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "EUR"));
+            using var there = new Workspace(new StateStore(theirs));
+            Sync(there);
+            Sync(here);
+            Sync(there);
+            Assert.All([here, there], pc => Assert.Equal((50m, "EUR"), (pc.Sharing.Start!.Owed, pc.Sharing.Start.Currency)));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(mine);
+            File.Delete(theirs);
+            Directory.Delete(folder, true);
+        }
+
         // What was typed in as owed keeps its own.
         w.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "EUR"));
         Assert.Equal((50m, "EUR"), (w.Sharing.Start!.Owed, w.Sharing.Start.Currency));
