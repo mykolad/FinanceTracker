@@ -294,12 +294,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var (name, sum) = (NameOf(first), Money.Format(Math.Abs(first.Tx.Amount), first.Tx.Currency));
             var isIn = first.Tx.Amount > 0;
             PayBackBar.Title = isIn ? $"{name} sent you {sum} on {Ui.ShortDate(first.Tx.Date)}." : $"You sent {name} {sum} on {Ui.ShortDate(first.Tx.Date)}.";
-            PayBackBar.Message = isIn ? $"Count it as {partner} paying you back? Then it isn't income, and {partner} owes you {sum} less." : $"Count it as you paying {partner}? Then it isn't spending, and {partner} owes you {sum} more.";
+            var owes = Data.Sharing.Start is null ? "." : $", and {partner} owes you {sum} {(isIn ? "less" : "more")}.";
+            PayBackBar.Message = (isIn ? $"Count it as {partner} paying you back? Then it isn't income" : $"Count it as you paying {partner}? Then it isn't spending") + owes;
         }
         else
         {
             PayBackBar.Title = $"{asked.Count:N0} payments between you and {partner} wait for your answer.";
-            PayBackBar.Message = "Are they paying back? Then they are neither income nor spending, and count in who owes whom.";
+            PayBackBar.Message = "Are they paying back? Then they are neither income nor spending" + (Data.Sharing.Start is null ? "." : ", and count in who owes whom.");
         }
         PayBackAlways.Content = $"Always for {NameOf(first)}";
         PayBackAlways.Visibility = Ui.Show(names.Count == 1 && (isKnown || Data.Sharing.Payee == ""));
@@ -372,6 +373,16 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void TellPaidBack(List<LedgerRow> rows, bool isSure = false)
     {
         var done = OwesText.PayBack(rows, isSure);
+        if (Data.Sharing.Start is null)
+        {
+            // The setup doesn't ask about it, as there is no payment yet that it could start with.
+            TellAbove(done.Text, done.Undo, ("Count who owes whom…", async () =>
+            {
+                if (await OwesDialogs.StartAsync() is { } set)
+                    TellPayBack(set);
+            }));
+            return;
+        }
         var before = rows.Max(OwesText.PaidForBefore);
         if (before <= 0 || Data.Sharing.Start is not { } start)
         {
@@ -791,7 +802,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // What the user did with the merchant before comes first. It is offered here and nowhere on the row.
         var before = row.Row.PastChoices.Where(c => !c.IsSplit && Data.Tree.Leaf(c.CategoryId) is not null).Select(c => (Id: c.CategoryId!, Confidence.Medium));
         var guessed = suggestion is null ? [] : suggestion.Alternatives.Select(a => (Id: a, Confidence.Low)).Prepend((Id: suggestion.CategoryId, suggestion.Confidence));
-        var options = new PickerOptions(before.Concat(guessed).DistinctBy(s => s.Id).Take(3).ToList());
+        // Money from the partner is paying back or a payment, and the partner's account isn't the user's own.
+        var isPartner = Data.Sharing.IsLikelyPartner(row.Row.Tx);
+        var options = new PickerOptions(before.Concat(guessed).Where(s => !isPartner || Data.Tree.Leaf(s.Id) is not { } leaf || Data.Tree.SectionOf(leaf.Id) != CategoryTree.Transfers).DistinctBy(s => s.Id).Take(3).ToList());
         CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, options, (id, added) => SetCategory(row, id, added));
     }
 
