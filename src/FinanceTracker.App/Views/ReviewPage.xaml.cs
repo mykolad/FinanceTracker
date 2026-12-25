@@ -806,7 +806,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // What the user did with the merchant before comes first. It is offered here and nowhere on the row.
         var before = row.Row.PastChoices.Where(c => !c.IsSplit && Data.Tree.Leaf(c.CategoryId) is not null).Select(c => (Id: c.CategoryId!, Confidence.Medium));
         var guessed = suggestion is null ? [] : suggestion.Alternatives.Select(a => (Id: a, Confidence.Low)).Prepend((Id: suggestion.CategoryId, suggestion.Confidence));
-        var options = new PickerOptions(before.Concat(guessed).DistinctBy(s => s.Id).Take(3).ToList());
+        // Money from the partner is paying back or a payment, and the partner's account isn't the user's own.
+        var isPartner = Data.Sharing.IsLikelyPartner(row.Row.Tx);
+        var options = new PickerOptions(before.Concat(guessed).Where(s => !isPartner || Data.Tree.Leaf(s.Id) is not { } leaf || Data.Tree.SectionOf(leaf.Id) != CategoryTree.Transfers).DistinctBy(s => s.Id).Take(3).ToList());
         CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, options, (id, added) => SetCategory(row, id, added));
     }
 
