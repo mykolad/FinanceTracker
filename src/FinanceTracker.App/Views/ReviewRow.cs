@@ -432,11 +432,49 @@ public sealed partial class ReviewRow : ObservableObject
     internal static string LabelFor(IReadOnlyList<RelatedMerchant> related) => related.Count == 1 ? $"'{related[0].Name}' too?" : $"{related.Count:N0} similar names too?";
     public InfoBarSeverity InfoSeverity => _isAsking ? InfoBarSeverity.Informational : InfoBarSeverity.Success;
 
-    internal void Ask(string title, string text, string label, IReadOnlyList<LedgerRow> similar, bool isForLater, bool isTagOnly, UndoStep change, string done)
+    /// <summary>What a yes would change, a few at first.</summary>
+    public IReadOnlyList<AskedRow> Asked => Similar.Take(_showsAllAsked ? int.MaxValue : AskedAtFirst).Select(r => new AskedRow(r)).ToList();
+    public string AskedLater { get; private set; } = "";
+    public Visibility HasAskedLater => Ui.Show(AskedLater != "");
+    public Visibility HasMoreAsked => Ui.Show(!_showsAllAsked && Similar.Count > AskedAtFirst);
+    public string MoreAsked => $"Show all {Similar.Count:N0}";
+    private const int AskedAtFirst = 3;
+    private bool _showsAllAsked;
+
+    internal void ShowAllAsked()
     {
-        InfoTitle = title;
-        (_isAsking, InfoText, AskLabel, Similar, IsForLater, IsTagOnly, Related, LastChange, NewRuleId) = (true, text, label, similar, isForLater, isTagOnly, [], change, null);
+        _showsAllAsked = true;
+        OnPropertyChanged(string.Empty);
+    }
+
+    private IReadOnlyList<AskChoice> _askChoices = [];
+    private int _asked;
+
+    /// <summary>The user chose to go by the description too, and not by the name alone.</summary>
+    internal bool IsAskedByText => _isAsking && _askChoices[_asked].ByText;
+
+    /// <summary>The question is about later payments of exactly this amount.</summary>
+    internal bool IsAskedByAmount => _isAsking && _askChoices[_asked].IsAmountOnly;
+    public Visibility HasAskChoices => Ui.Show(_isAsking && _askChoices.Count > 1);
+    public string ByNameLabel => _askChoices.Count > 0 ? _askChoices[0].Option : "";
+    public string ByTextLabel => _askChoices.Count > 1 ? _askChoices[1].Option : "";
+    public bool IsByName => _asked == 0;
+    public bool IsByText => _asked == 1;
+
+    /// <param name="choices">What it can be about: the name alone, and the name with the description.</param>
+    internal void Ask(IReadOnlyList<AskChoice> choices, int chosen, bool isTagOnly, UndoStep change, string done)
+    {
+        (_isAsking, _askChoices, IsTagOnly, Related, LastChange, NewRuleId) = (true, choices, isTagOnly, [], change, null);
         Describe(change, done);
+        ChooseAsked(Math.Min(chosen, choices.Count - 1));
+    }
+
+    internal void ChooseAsked(int index)
+    {
+        if (!_isAsking || index >= _askChoices.Count)
+            return;
+        var choice = _askChoices[index];
+        (_asked, _showsAllAsked, InfoTitle, InfoText, AskedLater, AskLabel, Similar, IsForLater) = (index, false, choice.Title, choice.Text, choice.Later, choice.Label, choice.Similar, choice.IsForLater);
         OnPropertyChanged(string.Empty);
     }
 
@@ -456,4 +494,20 @@ public sealed partial class ReviewRow : ObservableObject
         (_isAsking, InfoText, Similar, Related, LastChange, NewRuleId) = (false, "", [], [], null, null);
         OnPropertyChanged(string.Empty);
     }
+}
+
+/// <summary>One way to understand the question under a row.</summary>
+/// <param name="Later">What a yes means for payments that come in later, or nothing.</param>
+internal sealed record AskChoice(string Option, string Title, string Text, string Later, string Label, IReadOnlyList<LedgerRow> Similar, bool IsForLater, bool ByText)
+{
+    public bool IsAmountOnly { get; init; }
+}
+
+/// <summary>One of the rows that a yes to the question under a row would change.</summary>
+public sealed class AskedRow(LedgerRow row)
+{
+    public string Date => $"{Ui.ShortDate(row.Tx.Date)} {row.Tx.Date.Year}";
+    public string Text => Merchant.IsCounterparty(row.Tx) ? $"{row.Tx.Description} · {row.Tx.Counterparty}" : row.Tx.Description;
+    public string Account => row.Tx.Account;
+    public string Amount => Services.Money.Signed(row.Tx.Amount, row.Tx.Currency);
 }

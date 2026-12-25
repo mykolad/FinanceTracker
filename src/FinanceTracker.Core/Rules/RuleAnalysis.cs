@@ -134,6 +134,18 @@ public static class RuleAnalysis
     /// The rule that files every row like this one the same way: keyed on the counterparty, or on the
     /// description when there is none. Null when the text is only a bank's wording for any payment.
     /// </summary>
+    /// <summary>The rule for only those payments that have this description too.</summary>
+    public static AppRule WithDescription(AppRule rule, Models.Transaction tx)
+    {
+        var text = tx.Description.Trim();
+        var stem = Merchant.Stem(text);
+        return rule with
+        {
+            Name = stem,
+            Conditions = [.. rule.Conditions, new RuleCondition { Field = RuleFields.Description, Op = stem == text ? RuleOps.Is : RuleOps.StartsWith, Values = [stem] }],
+        };
+    }
+
     public static AppRule? FromRow(LedgerRow row, double order, bool learned)
     {
         var text = Merchant.Text(row.Tx);

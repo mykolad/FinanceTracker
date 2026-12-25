@@ -33,6 +33,9 @@ internal sealed record Habit(IReadOnlyList<PastChoice> Choices, bool IsCertain, 
 
     /// <summary>Shown to choose from, without filing the row that way.</summary>
     public bool IsOnlyOffered { get; init; }
+
+    /// <summary>All of it was said about single rows, each about that one only.</summary>
+    public bool IsFromSingleRows { get; init; }
 }
 
 /// <summary>
@@ -132,11 +135,15 @@ internal sealed class Habits
         if (SameEveryMonth(tx, rule, seen) is { } same)
             return same;
         var habit = Learned(tx, rule, splitByItself, seen.Where(o => !o.IsOnlyThat).ToList());
+        // The user filed this amount otherwise, if only for one row. So it isn't filed the usual way without asking.
+        var amount = Math.Abs(tx.Amount);
+        if (rule is null && habit is { IsOnlyOffered: false } && seen.Any(o => o.IsOnlyThat && o.Amount == amount && o.Date <= tx.Date && o.Choice.CategoryId != habit.Best.CategoryId))
+            habit = habit with { IsCertain = false };
         var single = rule is null && habit is null or { IsOnlyOffered: true } ? seen.Where(o => o.IsOnlyThat).ToList() : [];
         if (single.Count == 0)
             return habit;
         IReadOnlyList<PastChoice> others = habit?.Choices ?? [];
-        return new Habit([.. Ranked(single, Nearest(single, Math.Abs(tx.Amount), 1)[0].Choice).Take(ChoicesOffered - others.Count), .. others], false, "") { IsOnlyOffered = true };
+        return new Habit([.. Ranked(single, Nearest(single, Math.Abs(tx.Amount), 1)[0].Choice).Take(ChoicesOffered - others.Count), .. others], false, "") { IsOnlyOffered = true, IsFromSingleRows = others.Count == 0 };
     }
 
     // One insurer for the car and the home, each at its own price: where a merchant goes different ways, the very same amount goes the way it
@@ -154,9 +161,12 @@ internal sealed class Habits
             return null;
         var best = same[0].Choice;
         // Where the merchant has only gone one way so far, that is for the rest of what is learned to say.
-        if (decided.All(o => o.Choice.CategoryId == best.CategoryId) && (rule is null || rule.Choice.CategoryId == best.CategoryId))
+        if (seen.Where(o => o.IsDecision && o.Date <= tx.Date).All(o => o.Choice.CategoryId == best.CategoryId) && (rule is null || rule.Choice.CategoryId == best.CategoryId))
             return null;
-        return WithRuleTag(new Habit(Ranked(decided, best), true, $"You chose this {Times(same.Count)} for exactly {amount:0.00} {tx.Currency}."), decided, tx);
+        // The same amount kept to its row since then went another way, so it isn't clear any more.
+        var since = same.Select(o => o.Choice.DecidedAt).Max(StringComparer.Ordinal);
+        var isClear = !seen.Any(o => o.IsKeptToRow && o.Amount == amount && o.Date <= tx.Date && o.Choice.CategoryId != best.CategoryId && string.CompareOrdinal(o.Choice.DecidedAt, since) > 0);
+        return WithRuleTag(new Habit(Ranked(decided, best), isClear, $"You chose this {Times(same.Count)} for exactly {amount:0.00} {tx.Currency}."), decided, tx);
     }
 
     private Habit? Learned(Transaction tx, RuleChoice? rule, bool splitByItself, List<Observation> all)
