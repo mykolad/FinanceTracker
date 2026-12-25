@@ -169,6 +169,44 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void Merging_the_card_payment_loses_no_rule_that_another_PC_changed_before()
+    {
+        const string card = "transfers/transfer/credit card payment", rule = "mine";
+        var (earlier, later) = (Path.Combine(_folder, "earlier.db"), Path.Combine(_folder, "later.db"));
+        var folder = Path.Combine(_folder, "rules");
+        Directory.CreateDirectory(folder);
+        void Sync(Workspace pc)
+        {
+            pc.Sync.Connect(folder);
+            var job = pc.Sync.Prepare()!;
+            job.Run();
+            pc.FinishSync(job);
+        }
+        AppRule Rule(string word, string category) => new() { Id = rule, Name = "Card", Kind = RuleKind.Category, CategoryId = category, Conditions = [new RuleCondition { Field = RuleFields.Text, Values = [word] }] };
+        using (var here = new Workspace(new StateStore(earlier)))
+        using (var there = new Workspace(new StateStore(later)))
+        {
+            here.SaveRules([Rule("QUIBBLE", CategoryTree.OwnAccounts)]);
+            Sync(here);
+            Sync(there);
+        }
+        using (var store = new StateStore(earlier))
+        {
+            var doc = store.Get(new Entry("rule", rule, "doc"))!;
+            store.Write([(new Entry("rule", rule, "doc"), doc.Replace(CategoryTree.OwnAccounts, card))], new HashSet<Entry> { new("rule", rule, "doc") });
+        }
+        using var other = new Workspace(new StateStore(later));
+        other.SaveRules([Rule("ZORBLE", CategoryTree.OwnAccounts)]);
+        // The other one merges only now, so after that change was made.
+        using var merged = new Workspace(new StateStore(earlier));
+        Assert.Equal(CategoryTree.OwnAccounts, merged.Rules.Single(r => r.Id == rule).CategoryId);
+        Sync(merged);
+        Sync(other);
+        Sync(merged);
+        Assert.All([merged, other], pc => Assert.Equal("ZORBLE", pc.Rules.Single(r => r.Id == rule).Conditions[0].Values[0]));
+    }
+
+    [Fact]
     public void A_default_keeps_its_old_name_where_the_user_moved_it_beside_one_that_has_the_new_name()
     {
         const string id = "spending/eating out/canteen", groceries = "spending/groceries";

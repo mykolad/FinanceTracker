@@ -155,7 +155,8 @@ public sealed partial class Workspace : IDisposable
         if (isThere)
             writes.Add(Delete(Node, CategoryTree.OldCardPayment));
         if (writes.Count > 0)
-            Commit(writes, e => e.Kind == Assign, isQuiet: true, IsDecisionTime);
+            // Everything keeps its place in time, or this would beat what the user changed on another PC before it got there.
+            Commit(writes, e => e.Kind != Node, isQuiet: true, IsDecisionTime);
     }
 
     public CategoryTree Tree => _tree ??= new CategoryTree(_nodes.Values);
