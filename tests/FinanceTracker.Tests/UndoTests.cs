@@ -709,9 +709,10 @@ public class UndoTests
         switch (random.Next(36))
         {
             case 0: w.SetCategory([Some(), Some()], Leaf()); break;
-            case 32: var one = Some(); w.Remember(one, w.SetCategory([one], Leaf(), onlyThese: true)); break;
+            case 32: var one = Some(); w.After(w.SetCategory([one], Leaf(), onlyThese: true, keptToRow: true), () => w.Remember(one, byText: random.Next(2) == 0).Undo); break;
             case 34: w.KeepInReview(w.Rows.Select(r => r.Id)); w.AcceptReview([Some(), Some()]); break;
-            case 33: var only = Some(); w.KeepToRow(only, w.Remember(only, w.SetTag([only], random.Next(2) == 0 ? Tags.Shared : Tags.Private, onlyThese: true)).Undo); break;
+            case 33: var only = Some(); w.SetTag([only], random.Next(2) == 0 ? Tags.Shared : Tags.Private, onlyThese: true, keptToRow: true); break;
+            case 35: w.FollowAmount(Some()); break;
             case 1: w.SetTag([Some(), Some(), Some()], random.Next(2) == 0 ? Tags.Shared : Tags.Private); break;
             case 2: w.FileAlike(w.Rows.Where(r => r.Tx.Description == "QUIBBLE" && !r.IsSplit).ToList(), Leaf(), Tags.Shared, forLater: true); break;
             case 3: w.MergeInto(Leaf(), Leaf() is var to && to == Leaf() ? Restaurant : to); break;

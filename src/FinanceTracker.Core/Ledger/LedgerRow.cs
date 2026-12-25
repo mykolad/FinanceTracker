@@ -81,7 +81,7 @@ public sealed record Assignment
     /// <summary>The <see cref="DecidedAt"/> of a decision that was about this row alone. A later decision has another one, and so isn't.</summary>
     public string OnlyThis { get; init; } = "";
 
-    /// <summary>As <see cref="OnlyThis"/>, where the user said so, rather than leaving open what the merchant's others are.</summary>
+    /// <summary>As <see cref="OnlyThis"/>, where not even the same amount in a later month goes the same way.</summary>
     public string KeptToRow { get; init; } = "";
 }
 

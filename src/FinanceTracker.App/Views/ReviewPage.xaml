@@ -228,7 +228,7 @@
                                 <HyperlinkButton Content="{x:Bind MoreAsked, Mode=OneWay}" Click="OnShowAllAsked" Tag="{x:Bind}" Padding="0,2" Style="{StaticResource LinkStyle}" Visibility="{x:Bind HasMoreAsked, Mode=OneWay}" />
                                 <TextBlock Text="{x:Bind AskedLater, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind HasAskedLater, Mode=OneWay}" />
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button Content="{x:Bind AskLabel, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="OnFileAlike" Tag="{x:Bind}" />
+                                    <Button Content="{x:Bind AskLabel, Mode=OneWay}" Click="OnFileAlike" Tag="{x:Bind}" />
                                     <Button Content="Only this row" Click="OnJustOnce" Tag="{x:Bind}" />
                                 </StackPanel>
                             </StackPanel>

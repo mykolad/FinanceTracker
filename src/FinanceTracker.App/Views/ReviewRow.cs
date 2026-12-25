@@ -452,6 +452,9 @@ public sealed partial class ReviewRow : ObservableObject
 
     /// <summary>The user chose to go by the description too, and not by the name alone.</summary>
     internal bool IsAskedByText => _isAsking && _askChoices[_asked].ByText;
+
+    /// <summary>The question is about later payments of exactly this amount.</summary>
+    internal bool IsAskedByAmount => _isAsking && _askChoices[_asked].IsAmountOnly;
     public Visibility HasAskChoices => Ui.Show(_isAsking && _askChoices.Count > 1);
     public string ByNameLabel => _askChoices.Count > 0 ? _askChoices[0].Option : "";
     public string ByTextLabel => _askChoices.Count > 1 ? _askChoices[1].Option : "";
@@ -495,7 +498,10 @@ public sealed partial class ReviewRow : ObservableObject
 
 /// <summary>One way to understand the question under a row.</summary>
 /// <param name="Later">What a yes means for payments that come in later, or nothing.</param>
-internal sealed record AskChoice(string Option, string Title, string Text, string Later, string Label, IReadOnlyList<LedgerRow> Similar, bool IsForLater, bool ByText);
+internal sealed record AskChoice(string Option, string Title, string Text, string Later, string Label, IReadOnlyList<LedgerRow> Similar, bool IsForLater, bool ByText)
+{
+    public bool IsAmountOnly { get; init; }
+}
 
 /// <summary>One of the rows that a yes to the question under a row would change.</summary>
 public sealed class AskedRow(LedgerRow row)
