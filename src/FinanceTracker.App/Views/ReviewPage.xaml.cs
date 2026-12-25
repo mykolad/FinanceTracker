@@ -418,11 +418,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         return _sides.Value;
     }
 
-    // Two accounts can have one name, when their numbers end the same.
+    // Two accounts can have one name: at one bank when their numbers end the same, and at two when the user called both the same.
     private string FullNameOf(TransferSide side)
     {
         var name = NameOf(side);
-        return side.Number != "" && KnownSides().All.Any(s => s != side && s.Bank == side.Bank && NameOf(s) == name) ? $"{name} ({side.Number})" : name;
+        var others = KnownSides().All.Where(s => s != side && NameOf(s) == name).ToList();
+        var full = side.Number != "" && others.Any(s => s.Bank == side.Bank) ? $"{name} ({side.Number})" : name;
+        return side.Bank != "" && others.Any(s => s.Bank != side.Bank) ? $"{side.Bank}: {full}" : full;
     }
 
     // Only where the two buttons are seen.

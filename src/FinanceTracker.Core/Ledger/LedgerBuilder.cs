@@ -150,7 +150,7 @@ public static class LedgerBuilder
             RepeatKind = row.RepeatKind,
             RepaysCard = row.RepaysCard,
             RepaidCards = row.RepaidCards,
-            IsRepaymentProven = row.IsRepaymentProven,
+            AreRepaidCardsKnown = row.AreRepaidCardsKnown,
             IsDoubtfulRepayment = row.IsDoubtfulRepayment,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
@@ -331,7 +331,7 @@ public static class LedgerBuilder
             if (repayment.IsProven && category is not null && !row.IsTransfer && !IsRuledOut(row) && !(row.IsReviewed && row.CategoryId is not null))
                 rows[index[repayment.Payment]] = row = AsTransfer(row, $"It is exactly what you paid with your credit card in {repayment.Month.Label}, and those payments are here themselves.", input, category);
             // Also as a transfer that doesn't add up: its other side is the card's payments all the same, and not an equal amount elsewhere.
-            (row.RepaysCard, row.RepaidCards, row.IsRepaymentProven) = (repayment.Month, repayment.Cards, repayment.IsProven);
+            (row.RepaysCard, row.RepaidCards, row.AreRepaidCardsKnown) = (repayment.Month, repayment.Cards, repayment.AreCardsKnown);
             // A rule can have filed it, such as one for loans or transfers, and nobody would look at it again.
             row.IsDoubtfulRepayment = !repayment.IsProven && !row.IsUserCategory && !IsRuledOut(row);
         }

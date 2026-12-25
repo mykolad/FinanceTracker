@@ -475,6 +475,25 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void A_repayment_that_two_cards_come_to_is_not_shown_as_either()
+    {
+        using var w = TestWorkspace.With(Paid(30m, "000001"), Paid(30m, "000002"), Repayment(30m), Repayment(30m, agreement: "0001"));
+        var sides = new TransferSides(w.Input);
+        Assert.All(new[] { w.Row(2), w.Row(3) }, r =>
+        {
+            Assert.True(r.IsTransfer);
+            Assert.False(sides.IsBetween(r, new("SEB", "SEB card …000001"), null));
+            Assert.True(sides.IsBetween(r, new("SEB", ""), null));
+        });
+        using var one = TestWorkspace.With(Paid(30m, "000001"), Paid(70m, "000002"), Repayment(30m), Repayment(70m, agreement: "0001"));
+        sides = new TransferSides(one.Input);
+        Assert.Equal([true, false], one.Rows.Where(r => r.IsTransfer).Select(r => sides.IsBetween(r, new("SEB", "SEB card …000001"), null)));
+        // All of them together are known, equal or not.
+        using var all = TestWorkspace.With(Paid(30m, "000001"), Paid(30m, "000002"), Repayment(60m));
+        Assert.True(new TransferSides(all.Input).IsBetween(all.Row(2), new("SEB", "SEB card …000002"), null));
+    }
+
+    [Fact]
     public void The_users_own_name_does_not_settle_a_repayment()
     {
         Add(Tx(-100m, "Krediitkaardi leping 0000/põhiosa/L0000", "FRIEND EXAMPLE", "SEB …0001", date: new DateOnly(2026, 2, 5)), Tx(-7m, "Move", "FRIEND EXAMPLE", "SEB …0001", date: new DateOnly(2026, 2, 5)));

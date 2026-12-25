@@ -61,10 +61,10 @@ public sealed class TransferSides
 
     private string NumberOf(Transaction tx) => tx.AccountIban != "" ? tx.AccountIban : _numbers.GetValueOrDefault((tx.Bank, tx.Account), "");
 
-    // A card's repayment can be for several cards. One that doesn't add up could be for any of them, so then only the bank is known.
+    // A card's repayment can be for several cards. One that doesn't add up, or is what two of them come to, could be for any of them, so then only the bank is known.
     private IEnumerable<TransferSide> Others(LedgerRow row) =>
         row.OtherSide is { } other ? [Of(other.Tx)]
-        : row.RepaysCard is not null ? row.IsRepaymentProven ? row.RepaidCards.Select(c => new TransferSide(row.Tx.Bank, c)) : [new TransferSide(row.Tx.Bank, "")]
+        : row.RepaysCard is not null ? row.AreRepaidCardsKnown ? row.RepaidCards.Select(c => new TransferSide(row.Tx.Bank, c)) : [new TransferSide(row.Tx.Bank, "")]
         : row.Tx.CounterpartyIban is "" or null || row.Tx.CounterpartyIban == row.Tx.AccountIban ? []
         : [_byNumber.GetValueOrDefault(row.Tx.CounterpartyIban) ?? new TransferSide("", "", row.Tx.CounterpartyIban)];
 }

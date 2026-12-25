@@ -8,7 +8,11 @@ namespace FinanceTracker.Matching;
 /// <param name="Month">The month whose card payments it pays for.</param>
 /// <param name="IsProven">It is all that was paid with the cards that month, to the cent.</param>
 /// <param name="Cards">The accounts of the cards it pays for, or of all it could be for when it isn't proven.</param>
-public sealed record CardRepayment(Transaction Payment, YearMonth Month, bool IsProven, IReadOnlySet<string> Cards);
+public sealed record CardRepayment(Transaction Payment, YearMonth Month, bool IsProven, IReadOnlySet<string> Cards)
+{
+    /// <summary>It is proven and also for which cards. Where two cards have the same total, it can be for either.</summary>
+    public bool AreCardsKnown { get; init; }
+}
 
 /// <summary>
 /// A credit card whose own statement was imported. Its payments are the spending, so what the current account pays for the card
@@ -57,7 +61,10 @@ public static partial class CreditCards
                 _ => [],
             }).ToHashSet();
             found.AddRange(payments.Select(p => new CardRepayment(p, group.Key.Month, proven.Contains(p),
-                cards.Where(c => all.Count > 0 || !proven.Contains(p) || c.Total == -p.Amount).Select(c => c.Account).ToHashSet())));
+                cards.Where(c => all.Count > 0 || !proven.Contains(p) || c.Total == -p.Amount).Select(c => c.Account).ToHashSet())
+            {
+                AreCardsKnown = proven.Contains(p) && (all.Count > 0 || cards.Count(c => c.Total == -p.Amount) == 1),
+            }));
         }
         return found;
     }
