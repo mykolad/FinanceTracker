@@ -18,7 +18,7 @@ public sealed record SupportedBank(string Name, string Statements, string FilesT
     };
 
     /// <summary>The formats the app comes with.</summary>
-    internal static IStatementParser[] BuiltIn => [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new WiseCsvParser(), AnyBank];
+    internal static IStatementParser[] BuiltIn => [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new WiseCsvParser(), new SpiirCsvParser(), AnyBank];
 
     /// <summary>Reads a standard rather than one bank's files, so it isn't in the list of banks.</summary>
     private static readonly Camt053Parser AnyBank = new();

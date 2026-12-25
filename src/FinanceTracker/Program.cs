@@ -47,7 +47,7 @@ if (files.Length == 0)
     return 1;
 }
 
-IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new WiseCsvParser(), new Camt053Parser()];
+IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new WiseCsvParser(), new SpiirCsvParser(), new Camt053Parser()];
 
 var transactions = new List<Transaction>();
 var unread = new List<string>();
@@ -127,13 +127,13 @@ foreach (var file in files.OrderBy(f => f))
 if (unread.Count > 0 && transactions.FindIndex(t => t.IsCard) is >= 0 and var aCard)
     transactions[aCard] = transactions[aCard].WithUnread(string.Join('\n', unread));
 
-// Revolut's two statement layouts have the same rows. Only once every file is in can each be matched
+// Revolut's two statement layouts have the same rows, and so do Spiir's export and the bank's own statement. Only once every file is in can each be matched
 // to exactly one other.
-var covered = RevolutAccounts.Pair(transactions).Select(p => p.Brief.Id).ToHashSet();
+var covered = StatementPairs.Find(transactions).Select(p => p.Brief.Id).ToHashSet();
 if (covered.Count > 0)
 {
     transactions.RemoveAll(t => covered.Contains(t.Id));
-    Console.WriteLine($"  =  {covered.Count} transactions are in two Revolut statements and count once");
+    Console.WriteLine($"  =  {covered.Count} transactions are in two kinds of statement and count once");
 }
 
 if (transactions.Count == 0)

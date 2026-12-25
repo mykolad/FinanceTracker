@@ -94,7 +94,7 @@ public sealed partial class Workspace : IDisposable
     private Dictionary<string, LedgerRow>? _byId;
     private string? _baseCurrency;
     private List<StatementPair>? _pairs;
-    private Dictionary<string, string>? _covered;
+    private Dictionary<string, List<string>>? _covered;
     private ILookup<string, string>? _leftOutBy;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
@@ -362,23 +362,24 @@ public sealed partial class Workspace : IDisposable
     public Transaction? Transaction(string id) => _transactions.GetValueOrDefault(id);
 
     /// <summary>The rows the user will have more of once these come in.</summary>
-    public IReadOnlyList<string> Added(IReadOnlyList<Transaction> incoming) => RevolutAccounts.Added(_transactions.Values, incoming);
+    public IReadOnlyList<string> Added(IReadOnlyList<Transaction> incoming) => StatementPairs.Added(_transactions.Values, incoming);
 
     /// <summary>Which rows the user has because of these, looking back over several files: the ids as they are shown now.</summary>
     public IReadOnlySet<string> AddedBy(IEnumerable<string> importedIds)
     {
         var imported = importedIds.ToHashSet();
         var all = _transactions.Values.ToLookup(t => imported.Contains(t.Id));
-        return RevolutAccounts.Added(all[false].ToList(), all[true].ToList()).ToHashSet();
+        return StatementPairs.Added(all[false].ToList(), all[true].ToList()).ToHashSet();
     }
 
     // Rows that came in from two statement layouts. Both stay stored, so it doesn't matter which came
     // first or on which PC.
-    private List<StatementPair> Pairs => _pairs ??= RevolutAccounts.Pair(_transactions.Values);
+    private List<StatementPair> Pairs => _pairs ??= StatementPairs.Find(_transactions.Values);
 
-    // Where it is certain which two are the same: the id of the row shown, and of the one it stands for.
-    private Dictionary<string, string> Covered =>
-        _covered ??= Pairs.Where(p => p.IsSure).ToDictionary(p => p.Full.Id, p => p.Brief.Id);
+    // Where it is certain which two are the same: the id of the row shown, and of those it stands for: one of Revolut's other layout, one of Spiir's
+    // export, or both.
+    private Dictionary<string, List<string>> Covered =>
+        _covered ??= Pairs.Where(p => p.IsSure).GroupBy(p => p.Full.Id).ToDictionary(g => g.Key, g => g.Select(p => p.Brief.Id).ToList());
 
     private IEnumerable<Transaction> Shown()
     {
@@ -401,7 +402,7 @@ public sealed partial class Workspace : IDisposable
     {
         var assignments = new Dictionary<string, Assignment>(_assignments);
         foreach (var (shown, covered) in Covered)
-            if (assignments.Remove(covered) || assignments.ContainsKey(shown))
+            if (covered.Count(assignments.Remove) > 0 || assignments.ContainsKey(shown))
                 assignments[shown] = ReadAssignment(shown, Current);
         // What was suggested for one typed in says nothing about it once it is another payment, wherever that was changed or undone.
         foreach (var (id, tx) in _byHand)
@@ -419,8 +420,8 @@ public sealed partial class Workspace : IDisposable
     {
         if (!_assignments.Values.Any(a => a.LeftOut is not null))
             return Array.Empty<(string Id, string Said)>().ToLookup(c => c.Id, c => c.Said);
-        var briefs = Pairs.ToDictionary(p => p.Full.Id, p => p.Brief.Id);
-        return Shown().SelectMany(t => new[] { (Said: SaidLeftOut(t.Id), t.Id, Rank: 1), (Said: briefs.TryGetValue(t.Id, out var brief) ? SaidLeftOut(brief) : null, t.Id, Rank: 2) })
+        var briefs = Pairs.ToLookup(p => p.Full.Id, p => p.Brief.Id);
+        return Shown().SelectMany(t => briefs[t.Id].Select(brief => (Said: SaidLeftOut(brief), t.Id, Rank: 2)).Prepend((Said: SaidLeftOut(t.Id), t.Id, Rank: 1)))
             .Where(c => c.Said is not null).GroupBy(c => c.Said!)
             .Select(g => (g.Key, g.OrderBy(c => c.Id == g.Key ? 0 : c.Rank).ThenBy(c => c.Id, StringComparer.Ordinal).First().Id)).ToLookup(c => c.Id, c => c.Key);
     }
@@ -432,7 +433,7 @@ public sealed partial class Workspace : IDisposable
     // such as on two PCs, each keeps its own word: replaced by each other's, neither would hold.
     private IEnumerable<(string From, string To, string Said)> LeftOutToPassOn() => Pairs
         .SelectMany(p => new[] { (From: p.Full.Id, To: p.Brief.Id), (From: p.Brief.Id, To: p.Full.Id) })
-        .Where(c => SaidLeftOut(c.From) is not null && SaidLeftOut(c.To) is null).Select(c => (c.From, c.To, SaidLeftOut(c.From)!));
+        .Where(c => SaidLeftOut(c.From) is not null && SaidLeftOut(c.To) is null).Select(c => (c.From, c.To, SaidLeftOut(c.From)!)).DistinctBy(c => c.To);
 
     // Taking an import back can bring the other layout's row into view, or an equal one. What was left out stays out: the row that
     // takes its place is told. Never one that counted before, nor one that says so of another payment.
@@ -442,15 +443,15 @@ public sealed partial class Workspace : IDisposable
         if (!gone.Any(id => SaidLeftOut(id) is not null))
             return writes;
         var left = _transactions.Values.Where(t => !gone.Contains(t.Id)).OrderBy(t => t.Id, StringComparer.Ordinal).ToList();
-        var fulls = RevolutAccounts.Pair(left).ToDictionary(p => p.Brief.Id, p => p.Full.Id);
+        var fulls = StatementPairs.Find(left).ToDictionary(p => p.Brief.Id, p => p.Full.Id);
         string RowOf(string id) => fulls.GetValueOrDefault(id, id);
-        var others = Pairs.SelectMany(p => new[] { (Id: p.Full.Id, Other: p.Brief.Id), (Id: p.Brief.Id, Other: p.Full.Id) }).ToDictionary(p => p.Id, p => p.Other);
+        var others = Pairs.SelectMany(p => new[] { (Id: p.Full.Id, Other: p.Brief.Id), (Id: p.Brief.Id, Other: p.Full.Id) }).ToLookup(p => p.Id, p => p.Other);
         var before = Shown().Select(t => t.Id).ToHashSet();
         var kept = left.Where(t => SaidLeftOut(t.Id) is not null).ToList();
         var (known, isOut) = (kept.Select(t => SaidLeftOut(t.Id)!).ToHashSet(), kept.Select(t => RowOf(t.Id)).ToHashSet());
         foreach (var id in gone.Order(StringComparer.Ordinal))
         {
-            if (SaidLeftOut(id) is not { } said || !others.TryGetValue(id, out var other) || gone.Contains(other) || !known.Add(said))
+            if (SaidLeftOut(id) is not { } said || others[id].FirstOrDefault(o => !gone.Contains(o)) is not { } other || !known.Add(said))
                 continue;
             // Both versions say so of the same payment, such as on two PCs.
             if (SaidLeftOut(other) is { } theirs && LeftOutBy.Any(row => row.Contains(said) && row.Contains(theirs)))
@@ -490,9 +491,15 @@ public sealed partial class Workspace : IDisposable
     private static bool IsOfBoth(Entry entry) => entry.Kind == Assign && entry.Field != "leftOut";
 
     private bool IsOutranked(Entry entry, string? stamp) => IsOfBoth(entry) && Covered.TryGetValue(entry.Id, out var covered)
-        && string.CompareOrdinal(_store.StampOf(entry with { Id = covered }), stamp) > 0;
+        && string.CompareOrdinal(_store.StampOf(entry with { Id = Latest(entry, covered) }), stamp) > 0;
 
-    private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Covered[entry.Id] } : entry);
+    private string Latest(Entry entry, List<string> covered) => covered.MaxBy(id => _store.StampOf(entry with { Id = id }) ?? "", StringComparer.Ordinal)!;
+
+    private string? Current(Entry entry) => Own(IsInherited(entry) ? entry with { Id = Source(entry, Covered[entry.Id]) } : entry);
+
+    // A row that stood for another one once can itself be stood for now. Taken back to what that one said, it still says that, as of then.
+    private string Source(Entry entry, List<string> covered) => Latest(entry, covered) is var latest && IsMarked(_store.Get(entry with { Id = latest }))
+        && covered.Where(id => _store.StampOf(entry with { Id = id }) is not null && !IsMarked(_store.Get(entry with { Id = id }))).ToList() is { Count: > 0 } others ? Latest(entry, others) : latest;
 
     /// <summary>The months there are statements of, newest first, also where all of one was left out.</summary>
     public IReadOnlyList<YearMonth> Months => Imported.Select(t => YearMonth.Of(t.Date)).Distinct().OrderDescending().ToList();
@@ -810,7 +817,7 @@ public sealed partial class Workspace : IDisposable
         bool IsWhole(Entry entry) => !changedSince.Contains((entry.Kind == Assign ? ByHand : entry.Kind, entry.Id)) && !(entry.Kind is Event or Node or Kind && inUse.Contains(entry.Id)) && !(entry.Kind == RuleEntry && rules.Contains(entry.Id)) && IsTogether(entry);
         bool IsNewerThanStep(Entry entry) => string.CompareOrdinal(_store.StampOf(entry), step.Written.Values.Min(StringComparer.Ordinal)) > 0;
         // A choice for the version of a row that isn't shown stays behind a later one for the version that is.
-        var shown = Covered.ToDictionary(c => c.Value, c => c.Key);
+        var shown = Covered.SelectMany(c => c.Value.Select(brief => (Brief: brief, Full: c.Key))).ToDictionary(c => c.Brief, c => c.Full);
         bool IsBehind(Entry entry) => entry.Kind == Assign && step.Written.TryGetValue(entry, out var at) && shown.TryGetValue(entry.Id, out var full)
             && string.CompareOrdinal(_store.StampOf(entry with { Id = full }), at) > 0;
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))

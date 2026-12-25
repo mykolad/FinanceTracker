@@ -432,7 +432,7 @@ public sealed partial class Workspace
     {
         if (isLeftOut)
             // The other version can still name another payment, of before the two were paired. That one stays out as well.
-            return Commit(rowIds.SelectMany(id => Covered.TryGetValue(id, out var brief) && SaidLeftOut(brief) is null ? new[] { (Id: id, Said: id), (Id: brief, Said: id) } : [(Id: id, Said: id)])
+            return Commit(rowIds.SelectMany(id => (Covered.GetValueOrDefault(id) ?? []).Where(brief => SaidLeftOut(brief) is null).Prepend(id).Select(row => (Id: row, Said: id)))
                 .Select(c => Set(Assign, c.Id, "leftOut", c.Said)));
         // Everywhere it is stored, also with a row that isn't here now: its statement can be imported again. Nothing says "not left
         // out", as that would hold against whatever the row stands for later.

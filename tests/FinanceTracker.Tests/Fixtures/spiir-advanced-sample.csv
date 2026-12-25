@@ -1,0 +1,7 @@
+Id;AccountId;AccountName;AccountType;Date;Description;OriginalDescription;MainCategoryId;MainCategoryName;CategoryId;CategoryName;CategoryType;ExpenseType;Amount;Balance;CounterEntryId;Comment;Tags;Extraordinary;SplitGroupId;CustomDate;Currency;OriginalAmount;OriginalCurrency
+1,00001E+17;1,00000E+17;Example account;Consumption;01-11-2025;QUIBBLE SALARY;QUIBBLE SALARY;1;Indkomst;11;Løn;Income;None;21500,5;22000,5;;;;No;;;DKK;21500,5;DKK
+1,00001E+17;1,00000E+17;Example account;Consumption;03-11-2025;ZORBLE MARKET;DK 1234 ZORBLE MARKET;2;Husholdning;21;Dagligvarer;Expense;Variable;-245,75;21754,75;;;;No;;;DKK;-245,75;DKK
+1,00001E+17;1,00000E+17;Example account;Consumption;03-11-2025;ZORBLE MARKET;DK 1234 ZORBLE MARKET;2;Husholdning;21;Dagligvarer;Expense;Variable;-245,75;21509;;second trip;;No;;;DKK;-245,75;DKK
+1,00001E+17;1,00000E+17;Example account;Consumption;05-11-2025;QUIBBLE TRAVEL;QUIBBLE TRAVEL;3;Ferie;31;Fly & Hotel;Expense;Variable;-1899;19610;;;;Yes;;;DKK;-250;EUR
+1,00001E+17;1,00000E+17;Example account;Consumption;07-11-2025;To savings;To savings;4;Vis ikke;41;Kontooverførsel;Exclude;None;-1000;18610;1,00002E+17;;;No;;;DKK;-1000;DKK
+1,00002E+17;2,00000E+17;Example savings;Savings;07-11-2025;From everyday;From everyday;4;Vis ikke;41;Kontooverførsel;Exclude;None;1000;5000;1,00001E+17;;;No;;;DKK;1000;DKK
