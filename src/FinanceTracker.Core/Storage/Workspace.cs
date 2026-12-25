@@ -117,17 +117,46 @@ public sealed partial class Workspace : IDisposable
         RenameDefaults();
     }
 
-    // Not where the user has a category of that name beside it: the two would look the same, also in a file of rules.
+    // Not where the user has a category of that name there: the two would look the same, also in a file of rules. A category's name counts in
+    // every section.
     private void RenameDefaults()
     {
-        foreach (var (entry, value) in StarterData.NewNames())
+        foreach (var (id, name, parentId) in StarterData.Moved())
         {
-            var name = JsonSerializer.Deserialize<string>(value!, Json);
-            if (_nodes.GetValueOrDefault(entry.Id) is { } node && _nodes.Values.Any(n => n.Id != node.Id && n.ParentId == node.ParentId && n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            // What it comes to: a name or a place that the user chose stays.
+            string Then(string field, string usual, string now) => string.CompareOrdinal(_store.StampOf(new Entry(Node, id, field)), StateStore.RenamedStamp) > 0 ? now : usual;
+            if (!_nodes.TryGetValue(id, out var node))
                 continue;
+            var (thenName, thenParent) = (Then("name", name, node.Name), Then("parent", parentId, node.ParentId ?? ""));
+            if ((!CategoryTree.IsSection(thenParent) && !_nodes.ContainsKey(thenParent))
+                || _nodes.Values.Any(n => n.Id != id && (n.ParentId == thenParent || (CategoryTree.IsSection(thenParent) && CategoryTree.IsSection(n.ParentId ?? ""))) && n.Name.Equals(thenName, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            _store.Seed([Set(Node, id, "name", name), Set(Node, id, "parent", parentId)], StateStore.RenamedStamp);
+            Reload(Node, id);
+        }
+        foreach (var (entry, value) in StarterData.Changed())
+        {
             _store.Seed([(entry, value)], StateStore.RenamedStamp);
             Reload(entry.Kind, entry.Id);
         }
+        MergeCardPayment();
+    }
+
+    /// <summary>
+    /// Like merging the one into the other, but not a change of the user's that Undo should name. Also after a sync, as another PC may still
+    /// have filed something there. Not where the user moved one of the two out of Transfers: that would take payments into or out of spending.
+    /// </summary>
+    private void MergeCardPayment()
+    {
+        var isThere = _nodes.ContainsKey(CategoryTree.OldCardPayment);
+        if (!LedgerBuilder.IsTransferLeaf(Tree, CategoryTree.OwnAccounts) || (isThere && !LedgerBuilder.IsTransferLeaf(Tree, CategoryTree.OldCardPayment)))
+            return;
+        var writes = Redirect(new() { [CategoryTree.OldCardPayment] = CategoryTree.OwnAccounts }, keepRules: true).ToList();
+        if (isThere)
+            writes.Add(Delete(Node, CategoryTree.OldCardPayment));
+        if (writes.Count > 0)
+            // Everything keeps its place in time, or this would beat what the user changed on another PC before it got there.
+            Commit(writes, e => e.Kind != Node, isQuiet: true, IsDecisionTime);
     }
 
     public CategoryTree Tree => _tree ??= new CategoryTree(_nodes.Values);
@@ -668,6 +697,7 @@ public sealed partial class Workspace : IDisposable
     {
         var result = Sync.Finish(job);
         Refresh([.. result.Received, .. DateOlderData()]);
+        MergeCardPayment();
         return result;
     }
 

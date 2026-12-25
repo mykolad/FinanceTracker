@@ -439,13 +439,21 @@ dragging only moves one to another group. Only the four sections have an order o
 **What can be clicked and doesn't look like a button, such as a line of a list, has `LineButtonStyle`** or a style made from it: under the mouse the usual button only gets a little
 lighter, which nobody sees on a light page.
 
+**A category that only repeats its section is never shown** (`CategoryTree.RepeatOf`): Income under Income, Investments under Investments, Transfer under Transfers. The data and the Excel report have the level, so on
+screen use `ShownChildren`, `Path` and `PathInSection`, and add to it when the user adds to the section.
+
+**The category tree is one list that is updated, never filled anew** (`CategoriesPage.Refresh`, `CategoryItem.Show`): with new items WinUI's tree closes what was open.
+
+**Financial and Taxes are Private by default, except insurance; what the home and the car need is Shared** and stands there: Property tax under Home, Road tax under Transport. The tax office's name alone
+never says which tax it was. Paying off a credit card is "Between own accounts" and has no category of its own.
+
 **A category's icon is what the user chose, else its own default, else its category's, else a neutral one** (`CategoryIcons`). Only the
 choice is stored. The library has only characters that both Segoe Fluent Icons (Windows 11) and Segoe MDL2 Assets (Windows 10) have, so
 check both before adding one. An emoji needs a font of its own: set the icon with `Ui.IconFont` or `SetIcon`, or it shows as an empty box.
 
 **Rows refer to categories by id**, so renaming or moving one touches no row or
 rule. A default's id is made from its first name: to rename one, change the templates and add it to `CategoryTree.Renamed`, or everybody gets
-a second category. A name the user chose stays. Category *names* must still be unique across sections: the Excel report and
+a second category. A name the user chose stays. The category "Private" was "Private debt", so its id says that still. In a question "private" is the tag and never that category (`QuestionPrompt.IsOnlyATag`). Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.
 
 **Other currencies are converted for the totals only** (`Workspace.CountedRows`, `RowsAs`). `Rows` and `Tx` stay what the bank

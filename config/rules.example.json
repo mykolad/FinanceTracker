@@ -193,9 +193,10 @@
     { "name": "Toys", "any": [ "Toys", "Mängu" ], "category": "Kids", "subcategory": "Toys & clothes" },
 
     { "name": "Pension fund", "any": [ "Pensionikeskus", "Pension Fund" ], "category": "Investments", "subcategory": "Pension" },
+    { "name": "Life insurance", "any": [ "Life and Pension", "Elukindlustus", "Henkivakuutus", "Life insurance" ], "category": "Financial", "subcategory": "Life insurance" },
     {
       "name": "Insurance",
-      "any": [ "Life and Pension", "Laenukaitse", "Elukindlustus", "Tervisekindlustus", "Life insurance", "Health insurance" ],
+      "any": [ "Laenukaitse", "Tervisekindlustus", "Health insurance" ],
       "category": "Financial",
       "subcategory": "Insurance"
     },

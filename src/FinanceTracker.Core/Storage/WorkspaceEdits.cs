@@ -622,9 +622,13 @@ public sealed partial class Workspace
     public UndoStep SetUsualTag(string categoryId, string tag, bool alsoExisting) =>
         Commit(UsualTag(categoryId, tag, alsoExisting).ToList());
 
-    /// <summary>The same for several categories, with all their subcategories.</summary>
+    /// <summary>
+    /// The same for several categories, with all their subcategories. Where that is what a category is by default, so are its subcategories:
+    /// insurance can be shared though other financial costs are private.
+    /// </summary>
     public UndoStep SetUsualTags(IEnumerable<(string CategoryId, string Tag)> tags) =>
-        Commit(tags.SelectMany(t => UsualTag(t.CategoryId, t.Tag, alsoExisting: true)).ToList());
+        Commit(tags.SelectMany(t => UsualTag(t.CategoryId, t.Tag, alsoExisting: true)
+            .Select(w => StarterData.UsualTags.GetValueOrDefault(t.CategoryId) == t.Tag && StarterData.UsualTags.GetValueOrDefault(w.Item1.Id) is { } own ? Set(Node, w.Item1.Id, "tag", own) : w)).ToList());
 
     // A subcategory that went along with its category until now keeps what it had. Without one it stays without.
     private IEnumerable<(Entry, string?)> UsualTag(string categoryId, string tag, bool alsoExisting) =>

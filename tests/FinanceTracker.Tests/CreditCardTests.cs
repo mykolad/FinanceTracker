@@ -59,7 +59,7 @@ public sealed class CreditCardTests : IDisposable
         using var other = TestWorkspace.With([.. Card, Repayment(122m), Repayment(122m, month: 3)]);
         var row = other.Row(6);
         // Also with the rule that leaves repayments for the user, and without asking for a missing statement.
-        Assert.Equal((CategoryTree.CardPayment, RowSource.OwnAccount, false, false), (row.CategoryId, row.Source, row.IsOneSided, row.NeedsReview));
+        Assert.Equal((CategoryTree.OwnAccounts, RowSource.OwnAccount, false, false), (row.CategoryId, row.Source, row.IsOneSided, row.NeedsReview));
         // Of February the card has no rows, so nothing is known of March's.
         Assert.Equal((null, true, null), (other.Row(7).CategoryId, other.Row(7).NeedsReview, other.Row(7).RepaysCard));
     }
@@ -69,7 +69,7 @@ public sealed class CreditCardTests : IDisposable
     {
         Add(Repayment(122m));
         using var other = TestWorkspace.With([.. Card, Repayment(100m)]);
-        other.SetCategory(["r6"], CategoryTree.CardPayment);
+        other.SetCategory(["r6"], CategoryTree.OwnAccounts);
         TransferSide card = new("SEB", Card[0].Account), bank = new("SEB", "");
         Assert.Contains(card, new TransferSides(_workspace.Input).To(_workspace.Row(6)));
         Assert.Equal([bank], new TransferSides(other.Input).To(other.Row(6)));
@@ -550,11 +550,11 @@ public sealed class CreditCardTests : IDisposable
     public void A_transfer_rule_neither_settles_nor_pairs_one_that_does_not_add_up()
     {
         Add(Repayment(100m), Tx(100m, "Transfer to own account", account: "SEB …0002", date: new DateOnly(2026, 2, 6)));
-        _workspace.SaveRules([TestWorkspace.Rule("Krediitkaardi", CategoryTree.CardPayment, -1)]);
+        _workspace.SaveRules([TestWorkspace.Rule("Krediitkaardi", CategoryTree.OwnAccounts, -1)]);
         _workspace.SetCategory(["r7"], CategoryTree.OwnAccounts);
         Assert.Equal((true, true, null), (_workspace.Row(6).IsTransfer, _workspace.Row(6).NeedsReview, _workspace.Row(6).PairId));
         Assert.True(_workspace.Row(7).IsOneSided);
-        _workspace.SetCategory(["r6"], CategoryTree.CardPayment);
+        _workspace.SetCategory(["r6"], CategoryTree.OwnAccounts);
         Assert.Equal((false, null), (_workspace.Row(6).NeedsReview, _workspace.Row(6).PairId));
     }
 

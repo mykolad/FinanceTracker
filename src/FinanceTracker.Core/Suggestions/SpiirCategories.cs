@@ -26,7 +26,7 @@ public static class SpiirCategories
         [Of("Indkomst", "Udbytte & afkast")] = Income("Other income"),
         [Of("Indkomst", "Anden indkomst")] = Income("Other income"),
 
-        [Of("Bolig", "Ejendomsskat")] = Spending("Taxes", "Property tax"),
+        [Of("Bolig", "Ejendomsskat")] = Spending("Home", "Property tax"),
         [Of("Bolig", "Husforsikring")] = Spending("Home", "Home insurance"),
         [Of("Bolig", "Indbo- & familieforsikring")] = Spending("Home", "Home insurance"),
         [Of("Bolig", "Alarmsystem")] = Spending("Home", "Security"),
@@ -34,7 +34,7 @@ public static class SpiirCategories
 
         [Of("Transport", "Brændstof")] = Spending("Transport", "Fuel"),
         [Of("Transport", "Bilforsikring & autohjælp")] = Spending("Transport", "Car insurance"),
-        [Of("Transport", "Ejerafgift/grøn afgift")] = Spending("Taxes", "Road tax"),
+        [Of("Transport", "Ejerafgift/grøn afgift")] = Spending("Transport", "Road tax"),
         [Of("Transport", "Bus, tog, færge o.l.")] = Spending("Transport", "Public transport"),
         [Of("Transport", "Parkering")] = Spending("Transport", "Parking"),
         [Of("Transport", "Værksted & reservedele")] = Spending("Transport", "Car maintenance"),
@@ -50,7 +50,7 @@ public static class SpiirCategories
         [Of("Andre leveomkostninger", "Apotek & medicin")] = Spending("Health & Beauty", "Pharmacy"),
         [Of("Andre leveomkostninger", "Behandling & læger")] = Spending("Health & Beauty", "Doctor"),
         [Of("Andre leveomkostninger", "Institution")] = Spending("Kids", "Education"),
-        [Of("Andre leveomkostninger", "Livs- & ulykkesforsikring")] = Spending("Financial", "Insurance"),
+        [Of("Andre leveomkostninger", "Livs- & ulykkesforsikring")] = Spending("Financial", "Life insurance"),
         [Of("Andre leveomkostninger", "Sundheds- & sygeforsikring")] = Spending("Financial", "Insurance"),
         [Of("Andre leveomkostninger", "TV & streaming")] = Spending("Subscriptions", "Streaming"),
         [Of("Andre leveomkostninger", "Telefoni & internet")] = Spending("Subscriptions", "Mobile & Internet"),

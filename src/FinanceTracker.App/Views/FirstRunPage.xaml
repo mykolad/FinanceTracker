@@ -189,7 +189,7 @@
                                     </DataTemplate>
                                 </ItemsRepeater.ItemTemplate>
                             </ItemsRepeater>
-                            <TextBlock TextWrapping="Wrap" Text="A payment is Shared or Private because its category is. You can switch a single payment, and that changes nothing else. For a lasting exception, add a category of its own, such as a private one under Eating out." Style="{StaticResource MutedCaptionStyle}" />
+                            <TextBlock TextWrapping="Wrap" Text="A payment is Shared or Private because its category is. A few subcategories differ from their category, such as Everyday meal and Insurance: see Categories. You can switch a single payment, and that changes nothing else. For a lasting exception, add a category of its own." Style="{StaticResource MutedCaptionStyle}" />
                         </StackPanel>
                         <TextBlock x:Name="AloneText" Text="Shared and Private stay hidden. You can turn them on later in Settings." Style="{StaticResource MutedTextStyle}" />
                     </StackPanel>

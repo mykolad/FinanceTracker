@@ -47,9 +47,24 @@ public static class StarterData
         }
     }
 
-    /// <summary>The names of categories that were called something else in an earlier version. A name the user chose stays.</summary>
-    internal static IEnumerable<(Entry, string?)> NewNames() =>
-        Values().Where(v => v.Item1 is { Kind: "node", Field: "name" } entry && CategoryTree.Renamed.Values.Contains(entry.Id));
+    /// <summary>The names and places of categories that had others in an earlier version. What the user chose stays.</summary>
+    internal static IEnumerable<(string Id, string Name, string ParentId)> Moved()
+    {
+        var values = Values().Where(v => v.Item1 is { Kind: "node", Field: "name" or "parent" } entry && CategoryTree.Renamed.Values.Contains(entry.Id))
+            .ToDictionary(v => (v.Item1.Id, v.Item1.Field), v => JsonSerializer.Deserialize<string>(v.Item2!)!);
+        return values.Keys.Select(k => k.Id).Distinct().Select(id => (id, values[(id, "name")], values[(id, "parent")]));
+    }
+
+    /// <summary>What was usually Shared or Private in another way in an earlier version, and the rule that has less in it now.</summary>
+    internal static IEnumerable<(Entry, string?)> Changed()
+    {
+        string[] nodes = [CategoryTree.SeedId("Spending", "Financial"), CategoryTree.SeedId("Spending", "Taxes")];
+        return Values().Where(v => v.Item1 is { Kind: "node", Field: "tag" } node ? nodes.Contains(node.Id) : v.Item1 is { Kind: "rule", Id: "starter-insurance", Field: "doc" });
+    }
+
+    /// <summary>What a category and its subcategories usually are before the user says anything.</summary>
+    internal static IReadOnlyDictionary<string, string?> UsualTags { get; } =
+        Values().Where(v => v.Item1 is { Kind: "node", Field: "tag" }).ToDictionary(v => v.Item1.Id, v => v.Item2 is null ? null : JsonSerializer.Deserialize<string?>(v.Item2));
 
     private static IEnumerable<AppRule> StarterRules(CategoriesConfig categories)
     {
@@ -64,7 +79,9 @@ public static class StarterData
             if (rule.Regex is not null)
                 continue;
             rule.Any = rule.Any?.Where(v => !v.Contains(NamePlaceholder, StringComparison.Ordinal)).ToList();
-            yield return RuleJson.ToAppRule(rule, $"starter-{CategoryTree.SeedId(rule.Name)}", number++, Target(rule.Category, rule.Subcategory));
+            // One that came later goes halfway between two others, so that those keep their numbers and the order is the same for everybody.
+            var order = rule.Name == "Life insurance" ? number - 0.5 : number++;
+            yield return RuleJson.ToAppRule(rule, $"starter-{CategoryTree.SeedId(rule.Name)}", order, Target(rule.Category, rule.Subcategory));
         }
     }
 

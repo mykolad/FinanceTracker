@@ -213,7 +213,7 @@ public class CurrencyTests
     {
         using var w = With(On(9, -102m, "CASH", "USD"), On(9, -12m, "CASH", "USD"));
         w.Split(w.Row(5), [new(Transfer, null, -100m), new(TestWorkspace.Supermarket, Tags.Private, -2m)]);
-        w.Split(w.Row(6), [new(Transfer, null, -10m), new(CategoryTree.CardPayment, null, -2m)]);
+        w.Split(w.Row(6), [new(Transfer, null, -10m), new(CategoryTree.OwnAccounts, null, -2m)]);
         Assert.DoesNotContain("r6", w.WithoutRate.Select(r => r.Id));
         w.UseRates(Rates());
         var parts = w.RowsAs(false).Single(r => r.Id == "r5").Parts;
