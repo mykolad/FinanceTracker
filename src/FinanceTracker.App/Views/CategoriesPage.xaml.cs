@@ -175,9 +175,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
                 items.Insert(i, item);
             }
         }
-        // What is selected can be what goes, and the tree would keep it after freeing it: the next selection would crash the app.
-        if (Tree.SelectedItem is CategoryItem selected && selected.Node.Id != Selected.Id)
-            Tree.SelectedItem = null;
+        // What is selected can be what goes or moves, and the tree would keep it after freeing it: the next selection would crash the app.
+        Tree.SelectedItem = null;
         Fill(_items, Data.Tree.Sections);
         Tree.ItemsSource ??= _items;
         if (Find(_items, Selected.Id) is { } now && !ReferenceEquals(Tree.SelectedItem, now))
@@ -554,6 +553,11 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         {
             var (undo, id) = Data.AddNode(_selectedId, step[4..]);
             Added(id, undo);
+            return;
+        }
+        if (step.StartsWith("rename ", StringComparison.Ordinal))
+        {
+            Data.RenameNode(_selectedId, step[7..]);
             return;
         }
         if (step.StartsWith("under ", StringComparison.Ordinal))

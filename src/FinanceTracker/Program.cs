@@ -180,7 +180,8 @@ var topUps = new List<(Transaction Out, Transaction In)>();
 if (categoriesConfig.FlatCategories.TryGetValue(Categorizer.TransferCategory, out var transferKinds))
 {
     var repayments = CreditCards.Repayments(ordered);
-    var name = transferKinds.Contains("Between own accounts") ? "Between own accounts" : null;
+    // The second was one of the template's own before, so a file of the user's can have it, also without the other.
+    var name = new[] { "Between own accounts", "Credit card payment" }.FirstOrDefault(transferKinds.Contains);
     foreach (var tx in name is null ? [] : repayments.Where(r => r.IsProven).Select(r => r.Payment))
     {
         (tx.Category, tx.Subcategory, tx.MatchedRule) = (Categorizer.TransferCategory, name!, "Credit card repayment");
