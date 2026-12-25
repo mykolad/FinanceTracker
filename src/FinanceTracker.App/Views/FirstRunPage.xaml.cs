@@ -314,6 +314,8 @@ public sealed partial class FirstRunPage : Page
             await Ratios.DebugStepAsync(step[7..]);
         else if (step == "half")
             AppServices.Workspace.StartSharing("Partner", Ratio.Half, null);
+        else if (step == "goal")
+            _ = InvestingGoals.AskAsync();
         else if (step == "outside")
             Investing.DebugOutside();
         else if (step == "later")

@@ -42,22 +42,27 @@ internal static class InvestingGoals
     {
         var now = Data.InvestingGoal;
         // What the question says, even if a sync changes the currency of the totals while it is open.
-        var currency = Data.BaseCurrency;
+        // Before the first statement nothing says which currency that will be, so it is asked.
+        var isAsked = !Data.HasBaseCurrency;
+        var currency = isAsked ? now?.Currency ?? Money.Expected : Data.BaseCurrency;
+        var pick = new ComboBox { ItemsSource = Money.Currencies.Union([currency]).ToList(), SelectedItem = currency, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var inCurrency = Ui.Labelled("Currency", pick);
         var number = new TextBox { Text = now?.Percent is { } percent ? percent.ToString() : now?.Currency == currency ? Money.ForBox(now.Amount!.Value) : "" };
-        var unit = new ComboBox { ItemsSource = new[] { $"{currency} a month", "% of income" }, SelectedIndex = now?.Percent is null ? 0 : 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var unit = new ComboBox { ItemsSource = new[] { isAsked ? "Amount a month" : $"{currency} a month", "% of income" }, SelectedIndex = now?.Percent is null ? 0 : 1, HorizontalAlignment = HorizontalAlignment.Stretch };
         var problem = Ui.Text("", "MutedCaptionStyle");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
         var dialog = Ui.Dialog("Your investing goal", new StackPanel
         {
             Spacing = 12,
             Width = 380,
-            Children = { SharingDialogs.Side(Ui.Labelled("Goal", number), Ui.Labelled("Counted as", unit)), problem },
+            Children = { SharingDialogs.Side(Ui.Labelled("Goal", number), Ui.Labelled("Counted as", unit)), inCurrency, problem },
         }, "Save");
         InvestingGoal? Read() => !Money.TryParse(number.Text, out var value) || value <= 0 ? null
-            : unit.SelectedIndex == 0 ? decimal.Round(value, 2) is > 0 and <= Most and var amount ? InvestingGoal.Of(amount, currency) : null
+            : unit.SelectedIndex == 0 ? decimal.Round(value, 2) is > 0 and <= Most and var amount ? InvestingGoal.Of(amount, isAsked ? (string)pick.SelectedItem : currency) : null
             : value <= 100 && value == decimal.Truncate(value) ? InvestingGoal.OfIncome((int)value) : null;
         void Check()
         {
+            inCurrency.Visibility = Ui.Show(isAsked && unit.SelectedIndex == 0);
             dialog.IsPrimaryButtonEnabled = Read() is not null;
             SharingDialogs.Say(problem, number.Text.Trim() == "" || Read() is not null ? "" : unit.SelectedIndex == 0 ? "Type an amount, such as 600." : "Type a whole number from 1 to 100.");
         }
