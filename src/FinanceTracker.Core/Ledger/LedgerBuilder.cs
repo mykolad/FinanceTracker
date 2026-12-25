@@ -113,15 +113,19 @@ public static class LedgerBuilder
             // The user accepted it as the rules have it, so what covers it now says what it is, and not the choices for the merchant.
             if (filed is { IsByRule: true } && rule is not null)
                 continue;
-            if (filed is { IsByRule: false } && (filed.Split ?? []).Select(l => l.CategoryId).Append(filed.CategoryId).All(c => c is null || input.Tree.Leaf(c) is not null)
-                && (filed.Split is null || filed.Split.Sum(l => l.Amount) == row.Tx.Amount) && (rule is null || string.CompareOrdinal(rule.ChangedAt, filed.At) <= 0))
-                habit = habits.AsFiled(row.Tx, filed, habit);
+            // Without a rule, what was chosen for the merchant is another answer than the one that was accepted, so the user is asked.
+            if (filed is { IsByRule: true } && habit is not null)
+                habit = habit with { IsCertain = false };
+            var isKept = filed is { IsByRule: false } && (filed.Split ?? []).Select(l => l.CategoryId).Append(filed.CategoryId).All(c => c is null || input.Tree.Leaf(c) is not null)
+                && (filed.Split is null || filed.Split.Sum(l => l.Amount) == row.Tx.Amount) && (rule is null || string.CompareOrdinal(rule.ChangedAt, filed.At) <= 0);
+            if (isKept)
+                habit = habits.AsFiled(row.Tx, filed!, habit);
             if (habit is not null)
-                rows[i] = Refile(row, habit, input, tagRule);
+                rows[i] = Refile(row, habit, input, tagRule, isKept);
         }
     }
 
-    private static LedgerRow Refile(LedgerRow row, Habit habit, LedgerInput input, Func<Transaction, string?, AppRule?> tagRule)
+    private static LedgerRow Refile(LedgerRow row, Habit habit, LedgerInput input, Func<Transaction, string?, AppRule?> tagRule, bool isKept)
     {
         var tree = input.Tree;
         var best = Habits.Retagged(habit.Best, row.Tx, tagRule);
@@ -129,9 +133,9 @@ public static class LedgerBuilder
         if (best.IsSplit && best.Key != habit.Best.Key)
             habit = habit with { IsCertain = false, Choices = [best, .. habit.Choices.Take(Habits.ChoicesOffered - 1)] };
         var section = best.CategoryId is null ? null : tree.SectionOf(best.CategoryId);
-        // Never out of spending without a rule or the user's word for this very row.
-        var isOnlyOffered = habit.IsOnlyOffered || section is CategoryTree.Transfers or CategoryTree.Investments
-            || best.Split.Any(l => tree.Leaf(l.CategoryId) is { } leaf && tree.SectionOf(leaf.Id) is CategoryTree.Transfers or CategoryTree.Investments)
+        // Never out of spending without a rule or the user's word for this very row. One that is kept as it was is there only when the user moved its category.
+        var isOnlyOffered = habit.IsOnlyOffered || (!isKept && (section is CategoryTree.Transfers or CategoryTree.Investments
+            || best.Split.Any(l => tree.Leaf(l.CategoryId) is { } leaf && tree.SectionOf(leaf.Id) is CategoryTree.Transfers or CategoryTree.Investments)))
             || (row.CategoryId is null && row.RuleName != "")
             // A split has tags of its own, which would set aside the one the user gave this row.
             || (row.IsUserTag && best.Split.Any(l => l.Tag != row.Tag));

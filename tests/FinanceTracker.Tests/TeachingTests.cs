@@ -370,6 +370,45 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Without_its_rule_an_accepted_row_is_asked_about_and_not_refiled_by_other_choices()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10)]);
+        w.KeepInReview(["r1"]);
+        w.AcceptReview(["r1"]);
+        Assert.Equal((Fuel, false), (w.Row(1).CategoryId, w.Row(1).NeedsReview));
+        w.DeleteRule(w.Row(1).RuleId);
+        Assert.True(w.Row(1).NeedsReview);
+    }
+
+    [Fact]
+    public void A_rule_that_takes_over_the_choice_leaves_what_was_filed_by_it()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -60m, "QUIBBLE"));
+        w.SetCategory(["r0"], Fuel);
+        ImportLater(w, On(2, 1, -5m, "QUIBBLE"));
+        Assert.Equal((Fuel, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Takeaway, -9) with { AmountMin = 50 }]);
+        Assert.Equal((Fuel, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        // One that is about the row itself does say what it is.
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Takeaway, -10)]);
+        Assert.Equal(Takeaway, Later(w).CategoryId);
+    }
+
+    [Fact]
+    public void What_was_kept_goes_along_when_the_user_moves_its_category_to_investments()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Fuel);
+        ImportLater(w, On(2, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Equal(Fuel, Later(w).CategoryId);
+        w.DeleteNode(Fuel, CategoryTree.Securities, keepRules: false);
+        Assert.Equal((CategoryTree.Securities, false), (Later(w).CategoryId, Later(w).NeedsReview));
+    }
+
+    [Fact]
     public void An_import_leaves_what_was_filed_as_it_was_and_undo_takes_back_both()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -60m, "QUIBBLE"));

@@ -685,7 +685,7 @@ public sealed partial class Workspace : IDisposable
         var ids = rowIds.ToHashSet();
         var guesses = Rows.Where(r => ids.Contains(r.Id) && (r.IsGuessToAccept || r is { IsFromPastChoices: true, NeedsReview: false }
             // Tagged while its category was only a suggestion, so now the user says yes to that too.
-            || (r is { IsKept: true, IsUserCategory: true } && InReview.Contains(r.Id)))).Select(r => r.Id).ToList();
+            || (r is { IsKept: true, IsUserCategory: true } && InReview.Contains(r.Id)))).Select(r => r.Id).ToHashSet();
         // What a rule filed is right as well. The rule still says what it is, but other choices for the merchant no longer do.
         var byRule = Rows.Where(r => ids.Contains(r.Id) && !guesses.Contains(r.Id) && InReview.Contains(r.Id)
             && r is { Source: RowSource.Rule or RowSource.Learned, CategoryId: not null, IsReviewed: false, NeedsReview: false, IsTransfer: false, IsPayingBack: false }).ToList();
@@ -838,6 +838,9 @@ public sealed partial class Workspace : IDisposable
         static bool Counts(Entry entry) => entry is not { Kind: Assign, Field: "filed" };
         var (back, all) = (writes.Count(w => Counts(w.Item1)), step.Previous.Count(p => Counts(p.Entry)));
         var result = back == all ? UndoResult.All : back == 0 ? UndoResult.Nothing : UndoResult.Part;
+        // With a part of it still there, what it kept as it was has to be kept on.
+        if (result != UndoResult.All)
+            writes.RemoveAll(w => !Counts(w.Item1) && w.Item2 is null);
         // All in one go, so that nobody sees it count in between.
         writes.AddRange(LeftOutToKeep(writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet()));
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when

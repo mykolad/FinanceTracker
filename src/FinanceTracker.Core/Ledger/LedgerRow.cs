@@ -43,6 +43,10 @@ public sealed record FiledAs(string? CategoryId, List<SplitLine>? Split, string 
 {
     /// <summary>A rule filed it and the user accepted that. While a rule covers the row, that one says what it is, and no past choice. So it names no category itself.</summary>
     public bool IsByRule { get; init; }
+
+    /// <summary>What a newer version of the app, on another PC, put in it that this one doesn't know. Kept and written back.</summary>
+    [System.Text.Json.Serialization.JsonExtensionData]
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
 }
 
 /// <summary>What the user, or the Suggested step, has said about a row. What the rules say is not stored: they are applied afresh.</summary>

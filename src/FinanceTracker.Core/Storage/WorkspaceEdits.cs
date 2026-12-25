@@ -94,7 +94,9 @@ public sealed partial class Workspace
     private static (Entry, string?) AsFiled(LedgerRow row, string now) => Set(Assign, row.Id, "filed", new FiledAs(row.CategoryId, row.IsSplit ? row.Split.ToList() : null, now));
 
     // Without a tag of the user's own it goes on having the one of its category.
-    private static IEnumerable<(Entry, string?)> AsItIs(LedgerRow row) => Writes(row, new PastChoice(row.CategoryId, row.IsUserTag ? row.Tag : null, row.Split, 1));
+    private static IEnumerable<(Entry, string?)> AsItIs(LedgerRow row) => Writes(row, new PastChoice(row.CategoryId, null, row.Split, 1))
+        // One the user gave it is stored already, as they said it. What it comes to now, such as with a kind of shared that is gone, can be another one.
+        .Where(w => !(row.IsUserTag && w.Item1.Field == "tag"));
 
     // Whatever the user decides about it settles that its lines don't add up. Marked as reviewed it stays without a category, as it was shown.
     private static IEnumerable<(Entry, string?)> WithoutLostSplit(LedgerRow row, IEnumerable<(Entry Entry, string? Value)> writes)
@@ -536,7 +538,14 @@ public sealed partial class Workspace
 
     // ----------------------------------------------------------------- rules
 
-    public UndoStep SaveRules(IEnumerable<AppRule> rules) => Commit(rules.SelectMany(Writes).ToList());
+    public UndoStep SaveRules(IEnumerable<AppRule> rules) => CommitRules(rules.SelectMany(Writes).ToList());
+
+    // What was filed by earlier choices stays when a rule takes those over and says nothing of the row itself.
+    private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes)
+    {
+        var rules = writes.Select(w => w.Entry.Id).ToHashSet();
+        return Commit([.. writes, .. KeptAsFiled(writes, r => !rules.Contains(r.RuleId))]);
+    }
 
     /// <summary>
     /// Takes something out of rules: words they look for, or whole rules. What is left of one isn't a new decision of the
@@ -555,10 +564,10 @@ public sealed partial class Workspace
     private IEnumerable<(Entry, string?)> SameTime(string ruleId) => new Entry(RuleEntry, ruleId, ChangedAt) is var entry && _store.Get(entry) is { } at
         && at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
 
-    public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
+    public UndoStep DeleteRule(string id) => CommitRules([Delete(RuleEntry, id)]);
 
     public UndoStep ReplaceRules(RuleKind kind, IEnumerable<AppRule> rules) =>
-        Commit(_rules.Values.Where(r => r.Kind == kind).Select(r => Delete(RuleEntry, r.Id)).Concat(rules.SelectMany(Writes)).ToList());
+        CommitRules(_rules.Values.Where(r => r.Kind == kind).Select(r => Delete(RuleEntry, r.Id)).Concat(rules.SelectMany(Writes)).ToList());
 
     /// <summary>An order that puts a rule above every other of its kind.</summary>
     public double TopOrder(RuleKind kind) => _rules.Values.Where(r => r.Kind == kind).Select(r => r.Order).DefaultIfEmpty(1).Min() - 1;
@@ -749,10 +758,18 @@ public sealed partial class Workspace
         var writes = transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
             .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList();
         // More payments can make an amount one that repeats within a month. What was filed by it stays, as with a decision.
+        return CommitQuietly([.. writes, .. KeptAsFiled(writes, _ => true)]);
+    }
+
+    /// <summary>What has to be written along with a change so that rows filed by earlier choices, and not in review any more, stay as they are.</summary>
+    /// <param name="counts">Whether what the change makes of a row is only a side effect of it.</param>
+    private List<(Entry, string?)> KeptAsFiled(IReadOnlyList<(Entry, string?)> writes, Func<LedgerRow, bool> counts)
+    {
         var filed = Rows.Where(r => r is { IsFromPastChoices: true, NeedsReview: false } && !InReview.Contains(r.Id)).ToDictionary(r => r.Id);
+        if (filed.Count == 0)
+            return [];
         var now = _store.NextStamp();
-        var asBefore = filed.Count == 0 ? [] : RowsWith(writes).Where(r => filed.TryGetValue(r.Id, out var was) && IsToKeep(was, r)).Select(r => AsFiled(filed[r.Id], now)).ToList();
-        return CommitQuietly([.. writes, .. asBefore]);
+        return RowsWith(writes).Where(r => filed.TryGetValue(r.Id, out var was) && IsToKeep(was, r) && counts(r)).Select(r => AsFiled(filed[r.Id], now)).ToList();
     }
 
     private static string KindOf(Transaction t) => t.IsBrief ? BriefTx : Tx;
