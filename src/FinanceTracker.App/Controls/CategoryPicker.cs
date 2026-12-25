@@ -190,8 +190,8 @@ internal static class CategoryPicker
             foreach (var category in tree.Children(section.Id))
             {
                 if (options.Categories)
-                    entries.Add(new Entry(category.Id, category.Name, false, tree.Path(category.Id)));
-                entries.AddRange(tree.Children(category.Id).Select(leaf => new Entry(leaf.Id, tree.ShortPath(leaf.Id), false, tree.Path(leaf.Id))));
+                    entries.Add(new Entry(category.Id, tree.IsRepeat(category) ? $"All {category.Name.ToLowerInvariant()}" : category.Name, false, tree.Path(category.Id)));
+                entries.AddRange(tree.Children(category.Id).Select(leaf => new Entry(leaf.Id, tree.PathInSection(leaf.Id), false, tree.Path(leaf.Id))));
             }
         }
         return entries;

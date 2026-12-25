@@ -117,17 +117,27 @@ public sealed partial class Workspace : IDisposable
         RenameDefaults();
     }
 
-    // Not where the user has a category of that name beside it: the two would look the same, also in a file of rules.
+    // Not where the user has a category of that name there: the two would look the same, also in a file of rules. A category's name counts in
+    // every section.
     private void RenameDefaults()
     {
-        foreach (var (entry, value) in StarterData.NewNames())
+        foreach (var (id, name, parentId) in StarterData.Moved())
         {
-            var name = JsonSerializer.Deserialize<string>(value!, Json);
-            if (_nodes.GetValueOrDefault(entry.Id) is { } node && _nodes.Values.Any(n => n.Id != node.Id && n.ParentId == node.ParentId && n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            if (!_nodes.ContainsKey(id) || (!CategoryTree.IsSection(parentId) && !_nodes.ContainsKey(parentId))
+                || _nodes.Values.Any(n => n.Id != id && (n.ParentId == parentId || (CategoryTree.IsSection(parentId) && CategoryTree.IsSection(n.ParentId ?? ""))) && n.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
                 continue;
+            _store.Seed([Set(Node, id, "name", name), Set(Node, id, "parent", parentId)], StateStore.RenamedStamp);
+            Reload(Node, id);
+        }
+        foreach (var (entry, value) in StarterData.Changed())
+        {
             _store.Seed([(entry, value)], StateStore.RenamedStamp);
             Reload(entry.Kind, entry.Id);
         }
+        // Like merging the one into the other, but not a change of the user's that Undo should name.
+        if (_nodes.ContainsKey(CategoryTree.OldCardPayment) && Tree.Leaf(CategoryTree.OwnAccounts) is not null)
+            Commit([.. Redirect(new() { [CategoryTree.OldCardPayment] = CategoryTree.OwnAccounts }, keepRules: true), Delete(Node, CategoryTree.OldCardPayment)],
+                e => e.Kind == Assign, isQuiet: true, IsDecisionTime);
     }
 
     public CategoryTree Tree => _tree ??= new CategoryTree(_nodes.Values);

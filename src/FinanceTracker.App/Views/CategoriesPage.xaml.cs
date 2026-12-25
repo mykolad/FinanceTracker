@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.Ledger;
@@ -7,27 +8,54 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.UI.Text;
 
 namespace FinanceTracker.App.Views;
 
-/// <summary>A node of the category tree.</summary>
-public sealed class CategoryItem
+/// <summary>A node of the category tree. It stays the same one while the category is there, so the tree keeps what is open and where it is scrolled to.</summary>
+public sealed partial class CategoryItem : INotifyPropertyChanged
 {
+    private bool _isExpanded;
+
     internal CategoryItem(CategoryNode node) => Node = node;
 
-    internal CategoryNode Node { get; }
-    public required string Counts { get; init; }
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    internal CategoryNode Node { get; private set; }
+    public string Counts { get; private set; } = "";
 
     /// <summary>What its rows are usually tagged, "Mixed" when its subcategories differ, or empty.</summary>
-    public required string Tag { get; init; }
-    public required ObservableCollection<CategoryItem> Children { get; init; }
-    public bool IsExpanded { get; set; }
+    public string Tag { get; private set; } = "";
+    public ObservableCollection<CategoryItem> Children { get; } = [];
+
+    public bool IsExpanded
+    {
+        get => _isExpanded;
+        set
+        {
+            if (_isExpanded == value)
+                return;
+            _isExpanded = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExpanded)));
+        }
+    }
+
+    internal void Show(CategoryNode node, string counts, string tag, string icon)
+    {
+        var before = (Name, Counts, Tag, Icon);
+        (Node, Counts, Tag, Icon) = (node, counts, tag, icon);
+        if (before == (Name, Counts, Tag, Icon))
+            return;
+        foreach (var name in new[] { nameof(Name), nameof(Counts), nameof(Tag), nameof(Icon), nameof(HasIcon), nameof(Spoken) })
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+
     public string Name => Node.Name;
     public bool IsMovable => Node.ParentId is not null;
     public Visibility IsLocked => Ui.Show(!IsMovable);
-    public string Icon { get; init; } = "";
+    public string Icon { get; private set; } = "";
     public Visibility HasIcon => Ui.Show(Icon != "");
     public FontWeight Weight => IsMovable ? FontWeights.Normal : FontWeights.SemiBold;
     public string Spoken => $"{Name}{(Tag == "" ? "" : $", {Tag}")}, {Counts}";
@@ -38,6 +66,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     , IDebugSteps
 #endif
 {
+    private readonly ObservableCollection<CategoryItem> _items = [];
     private readonly HashSet<string> _collapsed = [];
     private string _selectedId = CategoryTree.Spending;
     private UndoStep? _undo, _undoTag;
@@ -46,6 +75,9 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     private string? _asked;
     private bool _isFilling;
     private bool _hasOpened;
+
+    // What the click that is being handled selected, as the tree says of it both that it was selected and that it was clicked.
+    private string? _justSelected;
 
     public CategoriesPage()
     {
@@ -77,8 +109,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
 
     public string SaveViewState()
     {
-        if (Tree.ItemsSource is IEnumerable<CategoryItem> items)
-            RememberExpanded(items);
+        RememberExpanded(_items);
         return ViewStates.Write(new ViewState(_selectedId, [.. _collapsed]));
     }
 
@@ -94,6 +125,9 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
 
     private static Workspace Data => AppServices.Workspace;
 
+    // The section in place of a category that isn't shown.
+    private static string Shown(string id) => Data.Tree.Find(id) is { } node && Data.Tree.IsRepeat(node) ? node.ParentId! : id;
+
     private CategoryNode Selected => Data.Tree.Find(_selectedId) ?? Data.Tree.Find(CategoryTree.Spending)!;
 
     /// <param name="remembersExpanded">What is open in the tree now stays open. False when what should be open was just decided.</param>
@@ -106,10 +140,10 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
             _selectedId = Selected.Id;
             _asked = null;
         }
-        if (Tree.ItemsSource is IEnumerable<CategoryItem> old)
+        if (_items.Count > 0)
         {
             if (remembersExpanded)
-                RememberExpanded(old);
+                RememberExpanded(_items);
         }
         else if (!_hasOpened)
             // Opens on the sections and their categories; subcategories are a click away.
@@ -118,24 +152,36 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
 
         var rows = Data.Rows.SelectMany(r => r.Parts.Select(p => p.CategoryId).OfType<string>().Distinct()).GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
         var rules = Data.Rules.Where(r => r.CategoryId is not null).GroupBy(r => r.CategoryId!).ToDictionary(g => g.Key, g => g.Count());
-        CategoryItem Item(CategoryNode node)
+        void Fill(ObservableCollection<CategoryItem> items, IEnumerable<CategoryNode> nodes)
         {
-            var leaves = Data.Tree.LeavesUnder(node.Id).Select(l => l.Id).ToList();
-            return new CategoryItem(node)
+            var wanted = nodes.ToList();
+            foreach (var gone in items.Where(i => wanted.All(n => n.Id != i.Node.Id)).ToList())
+                items.Remove(gone);
+            for (var i = 0; i < wanted.Count; i++)
             {
+                var node = wanted[i];
+                var at = items.TakeWhile(x => x.Node.Id != node.Id).Count();
+                var item = at < items.Count ? items[at] : new CategoryItem(node);
+                var leaves = Data.Tree.LeavesUnder(node.Id).Select(l => l.Id).ToList();
                 // The list keeps to spending, where Shared and Private matter most; the panel has it for the rest.
-                Tag = Data.Tree.SectionOf(node.Id) == CategoryTree.Spending ? TagOf(node) ?? "" : "",
-                Counts = $"{Ui.Transactions(leaves.Sum(l => rows.GetValueOrDefault(l)))} · {Ui.Rules(leaves.Sum(l => rules.GetValueOrDefault(l)))}",
-                Children = new(Data.Tree.Children(node.Id).Select(Item)),
-                IsExpanded = !_collapsed.Contains(node.Id),
-                Icon = CategoryIcons.Of(Data.Tree, node.Id),
-            };
+                item.Show(node, $"{Ui.Transactions(leaves.Sum(l => rows.GetValueOrDefault(l)))} · {Ui.Rules(leaves.Sum(l => rules.GetValueOrDefault(l)))}",
+                    Data.Tree.SectionOf(node.Id) == CategoryTree.Spending ? TagOf(node) ?? "" : "", CategoryIcons.Of(Data.Tree, node.Id));
+                Fill(item.Children, Data.Tree.ShownChildren(node.Id));
+                item.IsExpanded = !_collapsed.Contains(node.Id);
+                if (at == i && at < items.Count)
+                    continue;
+                if (at < items.Count)
+                    items.RemoveAt(at);
+                items.Insert(i, item);
+            }
         }
-        var items = new ObservableCollection<CategoryItem>(Data.Tree.Sections.Select(Item));
-        // Before its items go: the tree would keep what was selected after freeing it, and the next selection would crash the app.
-        Tree.SelectedItem = null;
-        Tree.ItemsSource = items;
-        Tree.SelectedItem = Find(items, Selected.Id);
+        // What is selected can be what goes, and the tree would keep it after freeing it: the next selection would crash the app.
+        if (Tree.SelectedItem is CategoryItem selected && selected.Node.Id != Selected.Id)
+            Tree.SelectedItem = null;
+        Fill(_items, Data.Tree.Sections);
+        Tree.ItemsSource ??= _items;
+        if (Find(_items, Selected.Id) is { } now && !ReferenceEquals(Tree.SelectedItem, now))
+            Tree.SelectedItem = now;
         _isFilling = false;
         ShowDetails();
     }
@@ -169,19 +215,26 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         // Not the tree's SelectedItem, which is still the one before while this runs.
         if (_isFilling || args.AddedItems.FirstOrDefault() is not CategoryItem item)
             return;
-        _selectedId = item.Node.Id;
+        _selectedId = _justSelected = item.Node.Id;
+        DispatcherQueue.Later(() => _justSelected = null);
         _asked = null;
         TaggedBar.IsOpen = false;
         ShowDetails();
     }
 
-    // A click anywhere on the row or Enter does what its small arrow does. The arrow itself doesn't come here.
-    private void OnInvoked(TreeView sender, TreeViewItemInvokedEventArgs args) => Toggle(args.InvokedItem as CategoryItem);
-
-    private void Toggle(CategoryItem? item)
+    // A click on a row, or Enter, selects and opens it. Only on the one that was selected already it does what the small arrow does, which
+    // doesn't come here itself. Which of the two events comes first isn't documented, so it holds either way.
+    private void OnInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
     {
-        if (item is { Children.Count: > 0 } && Tree.ContainerFromItem(item) is TreeViewItem row)
-            row.IsExpanded = !row.IsExpanded;
+        if (args.InvokedItem is CategoryItem item)
+            Click(item);
+    }
+
+    private void Click(CategoryItem item)
+    {
+        var wasSelected = item.Node.Id == _selectedId && _justSelected != item.Node.Id;
+        if (item.Children.Count > 0 && Tree.ContainerFromItem(item) is TreeViewItem row)
+            row.IsExpanded = !wasSelected || !row.IsExpanded;
     }
 
     private void ShowDetails()
@@ -209,8 +262,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         LockedText.Visibility = Ui.Show(isSection);
         RenameButton.IsEnabled = MergeButton.IsEnabled = DeleteButton.IsEnabled = !isSection;
 
-        var beside = isSection || isCategory ? node : Data.Tree.Find(node.ParentId)!;
-        ToolTipService.SetToolTip(AddButton, $"Add a {(isSection ? "category" : "subcategory")} to {beside.Name}.");
+        var beside = isSection || isCategory ? node : Data.Tree.Find(Shown(node.ParentId!))!;
+        ToolTipService.SetToolTip(AddButton, $"Add a {(isSection && Data.Tree.RepeatOf(node.Id) is null ? "category" : "subcategory")} to {beside.Name}.");
         ToolTipService.SetToolTip(RenameButton, $"Rename {node.Name}. Its transactions and rules stay with it.");
         ToolTipService.SetToolTip(MergeButton, $"Move {(rows == 1 ? "the 1 transaction" : $"all {Ui.Transactions(rows)}")} and {Ui.Rules(rules)} of {node.Name} into another category, then remove {node.Name}.");
         ToolTipService.SetToolTip(DeleteButton, $"Remove {node.Name}. You choose where its transactions and rules go.");
@@ -365,8 +418,12 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
 
     private async void OnAdd(object sender, RoutedEventArgs e)
     {
-        if (await CategoryDialogs.AddAsync(underId: _selectedId) is not var (id, undo))
-            return;
+        if (await CategoryDialogs.AddAsync(underId: _selectedId) is var (id, undo))
+            Added(id, undo);
+    }
+
+    private void Added(string id, UndoStep undo)
+    {
         Done($"Added {Data.Tree.ShortPath(id)}.", undo);
         _collapsed.ExceptWith(Data.Tree.SelfAndAncestors(id).Select(n => n.Id));
         _selectedId = id;
@@ -374,7 +431,32 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         TaggedBar.IsOpen = false;
         // Or what was just opened is closed again by how the tree looked before.
         Refresh(remembersExpanded: false);
+        ShowSelected();
     }
+
+    /// <summary>Scrolls to the selected row. What is out of sight opens only once it is shown, so from the section down.</summary>
+    private void ShowSelected()
+    {
+        if (ListIn(Tree) is not { } list)
+            return;
+        // The message above the list takes some of its height.
+        UpdateLayout();
+        foreach (var node in Data.Tree.SelfAndAncestors(_selectedId).Reverse())
+        {
+            if (Find(_items, node.Id) is not { } item)
+                return;
+            // The list holds the category itself or the tree's node of it.
+            if (list.Items.FirstOrDefault(i => ReferenceEquals(i, item) || (i as TreeViewNode)?.Content == item) is { } row)
+                list.ScrollIntoView(row);
+            Tree.UpdateLayout();
+        }
+        _isFilling = true;
+        Tree.SelectedItem = Find(_items, _selectedId);
+        _isFilling = false;
+    }
+
+    private static TreeViewList? ListIn(DependencyObject under) =>
+        under as TreeViewList ?? Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(under)).Select(i => ListIn(VisualTreeHelper.GetChild(under, i))).FirstOrDefault(l => l is not null);
 
     private void OnIcon(string? icon)
     {
@@ -399,7 +481,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     {
         var node = Selected;
         // Where to be once it's gone.
-        var parent = node.ParentId!;
+        var parent = Shown(node.ParentId!);
         if (await edit(node) is not var (message, undo))
             return;
         _selectedId = parent;
@@ -415,6 +497,8 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         var parent = (args.NewParentItem as CategoryItem)?.Node;
         // A category goes under a section and a subcategory under a category; anything else snaps back, also within the same one, as they are shown by name.
         var isCategory = CategoryTree.IsSection(item.Node.ParentId!);
+        if (!isCategory && parent is not null)
+            parent = tree.RepeatOf(parent.Id) ?? parent;
         if (parent is not null && isCategory == CategoryTree.IsSection(parent.Id) && tree.Leaf(parent.Id) is null
             && tree.NameProblem(item.Name, parent.Id, item.Node.Id) is null)
         {
@@ -439,7 +523,7 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         }
         if (step.StartsWith("toggle ", StringComparison.Ordinal))
         {
-            Toggle(Find((IEnumerable<CategoryItem>)Tree.ItemsSource, CategoryTree.SeedId("Spending", step[7..])));
+            Click(Find(_items, CategoryTree.SeedId("Spending", step[7..]))!);
             return;
         }
         if (step == "apply")
@@ -463,6 +547,22 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         {
             OnAdd(this, new RoutedEventArgs());
             await Task.Delay(300);
+            return;
+        }
+        if (step.StartsWith("new ", StringComparison.Ordinal))
+        {
+            var (undo, id) = Data.AddNode(_selectedId, step[4..]);
+            Added(id, undo);
+            return;
+        }
+        if (step.StartsWith("select ", StringComparison.Ordinal))
+        {
+            Tree.SelectedItem = Find(_items, CategoryTree.SeedId(step[7..].Split('/')));
+            return;
+        }
+        if (step == "undo")
+        {
+            OnUndo(this, new RoutedEventArgs());
             return;
         }
         if (step == "rows")

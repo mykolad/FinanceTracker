@@ -277,7 +277,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         var rules = LedgerBuilder.InOrder(Data.Rules, RuleKind.Category).ToLookup(KeyOf);
         // Where most of the money goes first.
         var groups = new[] { CategoryTree.Spending, CategoryTree.Income, CategoryTree.Investments, CategoryTree.Transfers }
-            .SelectMany(s => tree.LeavesUnder(s).Where(l => rules.Contains(l.Id)).Select(l => new Group(l.Id, tree.Find(s)!.Name, tree.ShortPath(l.Id), l.Id, null, rules[l.Id].ToList()))).ToList();
+            .SelectMany(s => tree.LeavesUnder(s).Where(l => rules.Contains(l.Id)).Select(l => new Group(l.Id, tree.Find(s)!.Name, tree.PathInSection(l.Id), l.Id, null, rules[l.Id].ToList()))).ToList();
         if (rules.Contains(Open))
             groups.Add(new Group(Open, Categorizer.UncategorizedCategory, "Left Uncategorized, for you to decide each time", null, null, rules[Open].ToList()));
         if (Data.SharesCosts)

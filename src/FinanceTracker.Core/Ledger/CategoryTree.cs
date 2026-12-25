@@ -44,11 +44,17 @@ public sealed class CategoryTree
     internal static readonly IReadOnlyDictionary<string, string> Renamed = new Dictionary<string, string>
     {
         ["spending/eating out/everyday meal"] = "spending/eating out/canteen",
+        ["spending/home/property tax"] = "spending/taxes/property tax",
+        ["spending/transport/road tax"] = "spending/taxes/road tax",
+        ["spending/private"] = "spending/private debt",
+        ["spending/private/private debt"] = "spending/private debt/private debt",
     };
+
+    /// <summary>Was a category of its own. Paying off a card is a transfer between own accounts like any other.</summary>
+    internal const string OldCardPayment = "transfers/transfer/credit card payment";
 
     /// <summary>The seeded subcategories the app itself refers to.</summary>
     public static readonly string OwnAccounts = SeedId("Transfers", "Transfer", "Between own accounts");
-    public static readonly string CardPayment = SeedId("Transfers", "Transfer", "Credit card payment");
     public static readonly string Securities = SeedId("Investments", "Investments", "Securities");
 
     private readonly Dictionary<string, CategoryNode> _nodes;
@@ -112,8 +118,24 @@ public sealed class CategoryTree
     public IEnumerable<CategoryNode> LeavesUnder(string id) =>
         _leafIds.Contains(id) ? [_nodes[id]] : Children(id).SelectMany(c => LeavesUnder(c.Id));
 
-    /// <summary>"Spending › Groceries › Supermarket".</summary>
-    public string Path(string id) => string.Join(" › ", SelfAndAncestors(id).Reverse().Select(n => n.Name));
+    /// <summary>
+    /// The category that only repeats its section, or null: "Investments" under Investments, "Transfer" under Transfers. Rows, rules and the
+    /// Excel report need the level, and the user never sees it: what is in it is shown right under the section.
+    /// </summary>
+    public CategoryNode? RepeatOf(string sectionId) => !IsSection(sectionId) ? null
+        : Children(sectionId).FirstOrDefault(c => c.Name.TrimEnd('s').Equals(Find(sectionId)!.Name.TrimEnd('s'), StringComparison.OrdinalIgnoreCase));
+
+    public bool IsRepeat(CategoryNode node) => node.ParentId is { } parent && RepeatOf(parent)?.Id == node.Id;
+
+    /// <summary>What is under a node on screen, by name.</summary>
+    public IEnumerable<CategoryNode> ShownChildren(string id) => RepeatOf(id) is not { } repeat ? Children(id)
+        : Children(id).Where(c => c.Id != repeat.Id).Concat(Children(repeat.Id)).OrderBy(n => IsCatchAll(n.Name)).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase);
+
+    /// <summary>"Groceries › Supermarket", or "Pension": the path under a heading that names the section.</summary>
+    public string PathInSection(string id) => string.Join(" › ", SelfAndAncestors(id).Reverse().Skip(1).Where(n => !IsRepeat(n)).Select(n => n.Name));
+
+    /// <summary>"Spending › Groceries › Supermarket", or "Investments › Pension" where the level between says the same as the section.</summary>
+    public string Path(string id) => string.Join(" › ", SelfAndAncestors(id).Reverse().Where(n => !IsRepeat(n)).Select(n => n.Name));
 
     /// <summary>"Groceries › Supermarket".</summary>
     public string ShortPath(string id) => string.Join(" › ", SelfAndAncestors(id).Reverse().Skip(1).Select(n => n.Name));

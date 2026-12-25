@@ -7,7 +7,7 @@
     xmlns:views="using:FinanceTracker.App.Views">
     <Page.Resources>
         <DataTemplate x:Key="NodeTemplate" x:DataType="views:CategoryItem">
-            <TreeViewItem ItemsSource="{x:Bind Children}" IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Spoken}" CanDrag="{x:Bind IsMovable}">
+            <TreeViewItem ItemsSource="{x:Bind Children}" IsExpanded="{x:Bind IsExpanded, Mode=TwoWay}" AutomationProperties.Name="{x:Bind Spoken, Mode=OneWay}" CanDrag="{x:Bind IsMovable}">
                 <Grid ColumnSpacing="8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -16,12 +16,12 @@
                         <ColumnDefinition Width="160" />
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE72E;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="{x:Bind IsLocked}" />
-                    <FontIcon Glyph="{x:Bind Icon}" FontFamily="{x:Bind controls:Ui.IconFont(Icon)}" FontSize="16" Width="20" Visibility="{x:Bind HasIcon}" AutomationProperties.AccessibilityView="Raw" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind Name}" FontWeight="{x:Bind Weight}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <FontIcon Glyph="{x:Bind Icon, Mode=OneWay}" FontFamily="{x:Bind controls:Ui.IconFont(Icon), Mode=OneWay}" FontSize="16" Width="20" Visibility="{x:Bind HasIcon, Mode=OneWay}" AutomationProperties.AccessibilityView="Raw" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind Name, Mode=OneWay}" FontWeight="{x:Bind Weight}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <ContentControl Grid.Column="2" IsTabStop="False" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center">
-                        <controls:TagLabel Text="{x:Bind Tag}" FontSize="12" />
+                        <controls:TagLabel Text="{x:Bind Tag, Mode=OneWay}" FontSize="12" />
                     </ContentControl>
-                    <TextBlock Grid.Column="3" Text="{x:Bind Counts}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Counts, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" />
                 </Grid>
             </TreeViewItem>
         </DataTemplate>

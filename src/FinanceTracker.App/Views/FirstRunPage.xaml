@@ -189,7 +189,7 @@
                                     </DataTemplate>
                                 </ItemsRepeater.ItemTemplate>
                             </ItemsRepeater>
-                            <TextBlock Text="Ticked categories start as Shared and the rest as Private. You can switch any single payment later." Style="{StaticResource MutedCaptionStyle}" />
+                            <TextBlock Text="Ticked categories start as Shared and the rest as Private. A few subcategories differ, such as Everyday meal and Insurance: see Categories. You can switch any single payment later." Style="{StaticResource MutedCaptionStyle}" />
                         </StackPanel>
                         <TextBlock x:Name="AloneText" Text="Shared and Private stay hidden. You can turn them on later in Settings." Style="{StaticResource MutedTextStyle}" />
                     </StackPanel>

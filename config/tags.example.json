@@ -72,10 +72,6 @@
       "tag": "Shared"
     },
     { "name": "Insurance is shared", "whenCategory": "Financial", "whenSubcategory": "Insurance", "tag": "Shared" },
-    { "name": "Bank fees are personal", "whenCategory": "Financial", "whenSubcategory": "Bank fees", "tag": "Private" },
-    { "name": "Income tax is personal", "whenCategory": "Taxes", "whenSubcategory": "Income tax", "tag": "Private" },
-    { "name": "Property tax is shared", "whenCategory": "Taxes", "whenSubcategory": "Property tax", "tag": "Shared" },
-    { "name": "Road tax is shared", "whenCategory": "Taxes", "whenSubcategory": "Road tax", "tag": "Shared" },
     { "name": "Home goods are shared", "whenCategory": "Shopping", "whenSubcategory": "Home goods", "tag": "Shared" },
 
     {
@@ -97,16 +93,18 @@
     { "name": "Personal leisure", "whenCategory": "Leisure", "tag": "Private" },
     { "name": "Personal hobbies", "whenCategory": "Hobbies", "tag": "Private" },
     { "name": "Gifts are personal", "whenCategory": "Gifts", "tag": "Private" },
+    { "name": "Bank, loans and life insurance are personal", "whenCategory": "Financial", "tag": "Private" },
+    { "name": "Taxes are personal", "whenCategory": "Taxes", "tag": "Private" },
 
     {
-      "$comment": "Private debt (money lent to / borrowed from friends and family) defaults to Private, matching the name. It sits in Spending, so a debt that is genuinely a shared-household matter can be re-tagged Shared on the row in Excel.",
-      "name": "Private debt is personal",
-      "whenCategory": "Private debt",
+      "$comment": "The category Private is for what is only yours, such as Private debt (money lent to / borrowed from friends and family). It sits in Spending, so a debt that is genuinely a shared-household matter can be re-tagged Shared on the row in Excel.",
+      "name": "Private is personal",
+      "whenCategory": "Private",
       "tag": "Private"
     }
 
     /* Deliberately left to defaultTag ("Untagged") because they are genuinely unknown,
-       and all of them are Spending: Shopping / Other shopping, Taxes / Other taxes, Cash / ATM, and
+       and all of them are Spending: Shopping / Other shopping, Cash / ATM, and
        whatever is still Uncategorized. Tag them by hand in Excel, or add rules here
        once you decide. */
   ]

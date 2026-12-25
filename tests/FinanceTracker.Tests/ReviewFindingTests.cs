@@ -82,6 +82,104 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(["Canteen", "Everyday meal", "Restaurant", "Takeaway"], w.Tree.Children(TestWorkspace.EatingOut).Select(c => c.Name));
     }
 
+    [Theory]
+    [InlineData("Financial", "Bank fees", Tags.Private)]
+    [InlineData("Financial", "Life insurance", Tags.Private)]
+    [InlineData("Financial", "Loan interest", Tags.Private)]
+    [InlineData("Financial", "Insurance", Tags.Shared)]
+    [InlineData("Home", "Home insurance", Tags.Shared)]
+    [InlineData("Transport", "Car insurance", Tags.Shared)]
+    [InlineData("Transport", "Road tax", Tags.Shared)]
+    [InlineData("Home", "Property tax", Tags.Shared)]
+    [InlineData("Taxes", "Income tax", Tags.Private)]
+    [InlineData("Taxes", "Other taxes", Tags.Private)]
+    public void Money_matters_are_private_by_default_and_what_the_home_and_the_car_need_is_shared(string category, string name, string tag)
+    {
+        using var w = TestWorkspace.With();
+        Assert.Equal(tag, w.Tree.DefaultTag(CategoryTree.SeedId("Spending", category, name)));
+        // Also after the setup, where the user leaves the categories as they are ticked.
+        var node = CategoryTree.SeedId("Spending", category);
+        w.SetUsualTags([(node, w.Tree.DefaultTag(node)!)]);
+        Assert.Equal(tag, w.Tree.DefaultTag(CategoryTree.SeedId("Spending", category, name)));
+    }
+
+    [Fact]
+    public void Road_and_property_tax_move_with_their_payments_and_the_card_payment_becomes_a_transfer()
+    {
+        const string road = "spending/taxes/road tax", property = "spending/taxes/property tax", card = "transfers/transfer/credit card payment";
+        var path = Path.Combine(_folder, "moved.db");
+        using (var before = new Workspace(new StateStore(path)))
+        {
+            TestWorkspace.Add(before, Tx(-7m, "QUIBBLE"), Tx(-8m, "ZORBLE"), Tx(-9m, "VOLTA"));
+            before.SetCategory(["r0"], road);
+            before.SetCategory(["r1"], property);
+        }
+        using (var store = new StateStore(path))
+        {
+            store.Write([(new Entry("node", road, "parent"), "\"spending/taxes\""), (new Entry("node", property, "parent"), "\"mine\""),
+                (new Entry("node", "mine", "name"), "\"Mine\""), (new Entry("node", "mine", "parent"), "\"spending\""),
+                (new Entry("node", card, "name"), "\"Credit card payment\""), (new Entry("node", card, "parent"), "\"transfers/transfer\""),
+                (new Entry("assign", "r2", "category"), $"\"{card}\"")]);
+        }
+        using var w = new Workspace(new StateStore(path));
+        // Where the user put one stays.
+        Assert.Equal("Mine › Property tax", w.Tree.ShortPath(w.Row(1).CategoryId!));
+        Assert.Equal("Taxes › Road tax", w.Tree.ShortPath(w.Row(0).CategoryId!));
+        Assert.Equal((CategoryTree.OwnAccounts, null, null), (w.Row(2).CategoryId, w.Tree.Find(card), w.LastChange));
+
+        var fresh = new StateStore(":memory:");
+        fresh.Seed([(new Entry("node", road, "name"), "\"Road tax\""), (new Entry("node", road, "parent"), "\"spending/taxes\"")]);
+        using var moved = new Workspace(fresh);
+        Assert.Equal("Transport › Road tax", moved.Tree.ShortPath(road));
+    }
+
+    [Fact]
+    public void A_category_that_repeats_its_section_is_left_out_on_screen()
+    {
+        using var w = TestWorkspace.With();
+        Assert.Equal("Investments › Pension", w.Tree.Path(CategoryTree.SeedId("Investments", "Investments", "Pension")));
+        Assert.Equal("Transfers › Between own accounts", w.Tree.Path(CategoryTree.OwnAccounts));
+        Assert.Equal("Salary", w.Tree.PathInSection(CategoryTree.SeedId("Income", "Income", "Salary")));
+        Assert.Equal("Investments", w.Tree.Path(CategoryTree.SeedId("Investments", "Investments")));
+        Assert.Contains(CategoryTree.Securities, w.Tree.ShownChildren(CategoryTree.Investments).Select(c => c.Id));
+
+        // One of the user's own beside it is shown with the rest, and everything is there once.
+        var (_, id) = w.AddNode(CategoryTree.Investments, "Quibbles");
+        var shown = w.Tree.ShownChildren(CategoryTree.Investments).ToList();
+        Assert.Contains(id, shown.Select(c => c.Id));
+        Assert.DoesNotContain(CategoryTree.SeedId("Investments", "Investments"), shown.Select(c => c.Id));
+        Assert.Equal(w.Tree.LeavesUnder(CategoryTree.Investments).Select(l => l.Id).Order(), shown.SelectMany(c => w.Tree.LeavesUnder(c.Id)).Select(l => l.Id).Order());
+        Assert.Equal("Investments › Quibbles › Quibbles", w.Tree.Path(w.Tree.Children(id).Single().Id));
+        Assert.Equal(w.Tree.Children(CategoryTree.Spending), w.Tree.ShownChildren(CategoryTree.Spending));
+    }
+
+    [Fact]
+    public void Private_debt_became_a_part_of_Private_and_keeps_what_was_filed_there()
+    {
+        const string category = "spending/private debt", debt = "spending/private debt/private debt";
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", category, "name"), "\"Private debt\"")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-7m, "QUIBBLE"));
+        w.SetCategory([w.Row(0).Id], debt);
+
+        Assert.Equal("Private › Private debt", w.Tree.ShortPath(w.Row(0).CategoryId!));
+        Assert.Equal(Tags.Private, w.Row(0).Tag);
+        Assert.Equal([debt], w.Tree.Children(category).Select(c => c.Id));
+        Assert.Single(w.Tree.Children(CategoryTree.Spending), c => c.Name.StartsWith("Private", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_default_isnt_renamed_to_a_category_of_another_section()
+    {
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", "spending/private debt", "name"), "\"Private debt\"")]);
+        store.Write([(new Entry("node", "mine", "name"), "\"Private\""), (new Entry("node", "mine", "parent"), $"\"{CategoryTree.Income}\"")]);
+        using var w = new Workspace(store);
+
+        Assert.Null(w.Tree.NameCollision);
+    }
+
     [Fact]
     public void Every_default_category_has_an_icon()
     {
@@ -351,7 +449,8 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.False(w.HasSaidSharesCosts);
         w.SetUsualTags([(groceries, Tags.Private), (eatingOut, Tags.Shared)]);
         Assert.All(w.Tree.Children(groceries), c => Assert.Equal(Tags.Private, w.Tree.DefaultTag(c.Id)));
-        Assert.All(w.Tree.Children(eatingOut), c => Assert.Equal(Tags.Shared, w.Tree.DefaultTag(c.Id)));
+        // As they are by default, so what is an exception there stays one.
+        Assert.All(w.Tree.Children(eatingOut), c => Assert.Equal(c.Name == "Everyday meal" ? Tags.Private : Tags.Shared, w.Tree.DefaultTag(c.Id)));
     }
 
     [Fact]
