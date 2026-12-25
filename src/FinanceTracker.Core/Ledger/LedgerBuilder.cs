@@ -239,6 +239,7 @@ public static class LedgerBuilder
             RuleChangedAt = ruleChangedAt,
             IsRefundByRule = isRefundByRule,
             DecidedAt = assignment.DecidedAt,
+            IsKept = assignment.KeptAt != "" && assignment.KeptAt == assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
             IsReviewed = assignment.Reviewed && !hasLostSplit,

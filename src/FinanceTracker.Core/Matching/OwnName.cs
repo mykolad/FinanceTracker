@@ -22,8 +22,11 @@ public sealed partial class OwnName(string? name)
             return false;
         var text = Merchant.Text(tx);
         // Revolut writes "Payment from" and "To" in front of the name.
-        return IsSame(text) || IsSame(Lead().Replace(text, ""));
+        return IsSame(text) || IsSame(WithoutLead(text));
     }
+
+    /// <summary>The name alone, without the "Payment from" or "To" that Revolut writes in front of it.</summary>
+    public static string WithoutLead(string text) => Lead().Replace(text, "");
 
     /// <summary>Each name once. Of two ways to write one, the one that can be used.</summary>
     public static IReadOnlyList<string> Distinct(IEnumerable<string> names) =>

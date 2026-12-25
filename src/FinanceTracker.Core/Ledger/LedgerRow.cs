@@ -58,6 +58,9 @@ public sealed record Assignment
     public string? LeftOut { get; init; }
     public bool Reviewed { get; init; }
 
+    /// <summary>The <see cref="DecidedAt"/> of a decision that wasn't about the category: that was only written down as it was.</summary>
+    public string KeptAt { get; init; } = "";
+
     /// <summary>The user answered "Not a transfer".</summary>
     public bool NotTransfer { get; init; }
     public Suggestion? Suggestion { get; init; }
@@ -129,6 +132,9 @@ public sealed class LedgerRow
     /// <summary>Money back, filed by the rule for the payments as no rule is about it itself.</summary>
     public bool IsRefundByRule { get; init; }
     public string DecidedAt { get; init; } = "";
+
+    /// <summary>The category wasn't said by the user, only written down as it was: with another tag, or so that a later choice leaves it alone. It teaches nothing.</summary>
+    public bool IsKept { get; init; }
 
     public bool IsUserCategory { get; init; }
     public bool IsUserTag { get; init; }

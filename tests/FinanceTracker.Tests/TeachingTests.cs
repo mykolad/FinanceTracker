@@ -237,6 +237,113 @@ public class TeachingTests
     }
 
     [Fact]
+    public void A_tag_alone_says_nothing_about_the_category_until_the_row_is_accepted()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -60m, "QUIBBLE"), On(1, 5, -4m, "ZORBLE"), On(1, 9, -4m, "ZORBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10) with { AmountMin = 50 }]);
+        w.SetTag(["r0"], Tags.Private);
+        w.SetCategory(["r2"], Takeaway);
+        // Only suggested, as it is the earlier one.
+        w.KeepInReview(["r1"]);
+        w.SetTag(["r1"], Tags.Private);
+        w.SetCategory(["r2"], Fuel);
+        Assert.Equal((Takeaway, true), (w.Row(1).CategoryId, w.Row(1).IsKept));
+        ImportLater(w, On(2, 1, -4m, "QUIBBLE"), On(2, 2, -4m, "ZORBLE"));
+        Assert.Null(Later(w).CategoryId);
+        Assert.Equal((Fuel, false), (Later(w, 1).CategoryId, Later(w, 1).NeedsReview));
+        w.AcceptReview(["r1"]);
+        Assert.False(w.Row(1).IsKept);
+        Assert.Equal((Takeaway, Tags.Private), (w.Row(1).CategoryId, w.Row(1).Tag));
+    }
+
+    [Fact]
+    public void What_was_kept_as_it_was_teaches_nothing()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Fuel);
+        ImportLater(w, On(2, 1, -7m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Equal((Fuel, true), (Later(w).CategoryId, Later(w).IsKept));
+        TestWorkspace.Add(w, On(3, 1, -7m, "QUIBBLE").WithId("march"));
+        var march = w.Rows.Single(r => r.Tx.Date.Month == 3);
+        Assert.Equal((Takeaway, false), (march.CategoryId, march.NeedsReview));
+    }
+
+    [Fact]
+    public void Cash_or_a_payment_left_out_changes_no_month_that_is_done()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Fuel);
+        ImportLater(w, On(3, 1, -7m, "QUIBBLE"));
+        var undo = w.AddByHand(new("cash", new(2026, 2, 1), "QUIBBLE", -7m, "EUR"), Takeaway);
+        Assert.Equal((Fuel, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        w.Undo(undo);
+        Assert.Equal(RowSource.Learned, Later(w).Source);
+        w.SetLeftOut(["r0"], true);
+        Assert.Equal((Fuel, false), (Later(w).CategoryId, Later(w).NeedsReview));
+    }
+
+    [Fact]
+    public void Rows_that_change_are_in_review_before_anybody_hears_of_it_and_undo_takes_them_out()
+    {
+        const string me = "Your Name";
+        using var w = TestWorkspace.With(On(1, 1, -67m, "Pocket money", me), On(1, 5, -40m, "Pocket money", me));
+        w.OwnNames = [me];
+        var isThere = false;
+        w.Changed += (_, _) => isThere = w.InReview.Contains("r1");
+        var undo = w.SetCategory(["r0"], Takeaway);
+        Assert.True(isThere);
+        w.Undo(undo);
+        Assert.False(isThere);
+    }
+
+    [Fact]
+    public void Of_the_same_day_only_what_came_later_is_filed()
+    {
+        static Transaction At(int hour) => new() { Date = new(2026, 1, 5), BookedAt = new DateTime(2026, 1, 5, hour, 0, 0), Bank = "Revolut", Account = "Personal Account (EUR)", Description = "QUIBBLE", Amount = -5m - hour };
+        using var w = TestWorkspace.With(At(9), At(12), At(18));
+        w.SetCategory(["r1"], Takeaway);
+        Assert.Equal([true, false], Rows(w, 0, 2).Select(r => r.NeedsReview));
+        Assert.All(w.Rows, r => Assert.Equal(Takeaway, r.CategoryId));
+    }
+
+    [Fact]
+    public void A_refund_goes_by_the_payments_also_where_other_money_came_in_and_not_by_an_amount_that_repeats()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -5m, "QUIBBLE"), On(1, 3, -60m, "QUIBBLE"), On(2, 1, 5m, "QUIBBLE"), On(2, 2, 5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Equal(Takeaway, w.Row(3).CategoryId);
+        w.SetCategory(["r2"], Fuel);
+        // Two at five euros in a month is no price that comes once a month.
+        Assert.True(w.Row(3).NeedsReview);
+    }
+
+    [Theory]
+    [InlineData(Friend, Friend, FriendIban)]
+    [InlineData("To " + Friend, "", "")]
+    [InlineData("Sent money to " + Friend, Friend, FriendIban)]
+    [InlineData("Transfer", Friend, FriendIban)]
+    public void Without_a_word_on_what_it_was_for_a_payment_to_a_person_is_only_suggested(string text, string name, string iban)
+    {
+        using var w = TestWorkspace.With(ToFriend(1, 1, -5m, text, name, iban), ToFriend(2, 1, -7m, text, name, iban));
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Equal((Takeaway, true), (w.Row(1).CategoryId, w.Row(1).NeedsReview));
+        Assert.False(w.WouldTeach(w.Rows.ToList(), Takeaway));
+    }
+
+    [Fact]
+    public void One_statement_that_shows_a_person_is_enough_for_all_and_Wise_does_without_a_number()
+    {
+        using var w = TestWorkspace.With(ToFriend(1, 1, -5m, "Lunch", iban: ""), ToFriend(1, 2, -40m, "Fuel share"));
+        Assert.False(w.WouldTeach(w.Rows.ToList(), Takeaway));
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Null(w.Row(1).CategoryId);
+        var wise = new FinanceTracker.Parsing.WiseCsvParser().Read(Directory.GetFiles(Path.GetDirectoryName(TestData.Fixture("wise"))!, "wise*.csv").Order().First()).Transactions;
+        Assert.True(Merchant.IsPerson(wise.Single(t => t.Description == "Lunch")));
+        Assert.DoesNotContain(wise, t => t.Counterparty == "Example Books" && Merchant.IsPerson(t));
+    }
+
+    [Fact]
     public void Filing_one_payment_to_the_users_name_leaves_the_others_transfers()
     {
         const string me = "Your Name";

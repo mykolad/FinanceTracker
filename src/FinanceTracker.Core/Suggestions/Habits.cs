@@ -54,7 +54,7 @@ internal sealed class Habits
     private const decimal AlikeRatio = 1.5m;
 
     /// <param name="CorrectedRule">The rule whose category the user replaced, or null.</param>
-    private sealed record Observation(DateOnly Date, decimal Amount, PastChoice Choice, bool IsDecision, string? CorrectedRule, bool IsSpending);
+    private sealed record Observation(DateOnly Date, DateTime? At, decimal Amount, PastChoice Choice, bool IsDecision, string? CorrectedRule, bool IsSpending);
 
     private readonly Dictionary<(string, bool, string), List<Observation>> _byMerchant = [];
 
@@ -62,15 +62,17 @@ internal sealed class Habits
     private readonly Dictionary<(string, bool, string), List<DateOnly>> _dates;
     private readonly HashSet<((string, bool, string), decimal)> _repeatedInMonth;
     private readonly Func<Transaction, string?, string?> _tag;
-    private readonly List<OwnName> _ownNames;
+    /// <summary>Those that go by the description as well. One statement can say that it is a person where another doesn't.</summary>
+    private readonly HashSet<string> _byText;
 
     /// <param name="rows">The rows as the user and the rules have them.</param>
     /// <param name="ruleChoice">What the rules alone say about a row, or null when none covers it.</param>
     /// <param name="tag">The tag a transaction has in a category while the user says nothing of it.</param>
     public Habits(IEnumerable<LedgerRow> rows, Func<LedgerRow, RuleChoice?> ruleChoice, Func<Transaction, string?, string?> tag, IEnumerable<string> ownNames)
     {
-        _ownNames = ownNames.Select(n => new OwnName(n)).ToList();
+        var names = ownNames.Select(n => new OwnName(n)).ToList();
         var all = rows.Where(r => !r.IsPayingBack && Merchant.IsNamed(r.Tx)).ToList();
+        _byText = all.Where(r => GoesByText(r.Tx, names)).Select(r => Merchant.Key(r.Tx)).ToHashSet();
         _dates = all.GroupBy(r => Key(r.Tx)).ToDictionary(g => g.Key, g => g.Select(r => r.Tx.Date).Order().ToList());
         _repeatedInMonth = all.GroupBy(r => (Key(r.Tx), Math.Abs(r.Tx.Amount), r.Month)).Where(g => g.Count() > 1).Select(g => (g.Key.Item1, g.Key.Item2)).ToHashSet();
         _tag = tag;
@@ -79,7 +81,8 @@ internal sealed class Habits
         var reviewed = all.Where(IsDecided).Select(r => r.Month).ToHashSet();
         foreach (var row in all)
         {
-            var isDecided = IsDecided(row);
+            // What was only written down as it was is the app's own answer, and no evidence that it was right.
+            var isDecided = IsDecided(row) && !row.IsKept;
             if (!isDecided && !(row.Source is RowSource.Rule or RowSource.Learned && reviewed.Contains(row.Month)))
                 continue;
             // A split is remembered as it was made, and offered next to what a later tag rule makes of it.
@@ -93,7 +96,7 @@ internal sealed class Habits
             var key = Key(row.Tx);
             if (!_byMerchant.TryGetValue(key, out var list))
                 _byMerchant[key] = list = [];
-            list.Add(new Observation(row.Tx.Date, Math.Abs(row.Tx.Amount), choice, isDecided,
+            list.Add(new Observation(row.Tx.Date, row.Tx.BookedAt, Math.Abs(row.Tx.Amount), choice, isDecided,
                 rule is not null && !choice.IsSplit && rule.Choice.CategoryId != choice.CategoryId ? rule.RuleId : null, !row.IsSplit && row.SectionId == CategoryTree.Spending));
         }
     }
@@ -118,21 +121,19 @@ internal sealed class Habits
     public static bool IsDecided(LedgerRow row) =>
         !row.IsPayingBack && (row.IsSplit || row.IsUserCategory || (row.CategoryId is not null && (row.IsReviewed || (row.IsUserTag && row.Source != RowSource.Suggested))));
 
-    private (string, bool, string) Key(Transaction tx) => (GoesByText(tx, _ownNames) ? $"{Merchant.Key(tx)}\n{TextOf(tx)}" : Merchant.Key(tx), tx.Amount < 0, tx.Currency);
-
-    private static string TextOf(Transaction tx) => Merchant.Stem(tx.Description.Trim()).ToUpperInvariant();
+    private (string, bool, string) Key(Transaction tx) => (_byText.Contains(Merchant.Key(tx)) ? $"{Merchant.Key(tx)}\n{Merchant.Memo(tx).ToUpperInvariant()}" : Merchant.Key(tx), tx.Amount < 0, tx.Currency);
 
     /// <summary>
     /// Whether what the user says of a payment is about those with the same description only: to a person, or to the user's own name, which is on
     /// savings, pocket money and plain transfers alike.
     /// </summary>
-    internal static bool GoesByText(Transaction tx, IEnumerable<OwnName> ownNames) => Merchant.IsCounterparty(tx) && (Merchant.IsPerson(tx) || ownNames.Any(n => n.IsUsable && n.IsOtherSide(tx)));
+    internal static bool GoesByText(Transaction tx, IEnumerable<OwnName> ownNames) => Merchant.IsPerson(tx) || ownNames.Any(n => n.IsUsable && n.IsOtherSide(tx));
 
-    // The tag comes from the category, and words that a bank writes for any payment don't say that this one is for the same thing.
+    // The tag comes from the category, and no words, or those that a bank writes for any payment, don't say that this one is for the same thing.
     private Habit Finished(Habit habit, Transaction tx) => habit with
     {
         Choices = habit.Choices.Select(c => c.IsSplit ? c : c with { Tag = _tag(tx, c.CategoryId) }).ToList(),
-        IsCertain = habit.IsCertain && !(GoesByText(tx, _ownNames) && (TextOf(tx) == "" || BankWording.IsGeneric(TextOf(tx)))),
+        IsCertain = habit.IsCertain && !(_byText.Contains(Merchant.Key(tx)) && Merchant.Memo(tx) == ""),
     };
 
     /// <param name="rule">What the rules say about the row, or null.</param>
@@ -141,20 +142,20 @@ internal sealed class Habits
     {
         if (!Merchant.IsNamed(tx))
             return null;
-        if (!_byMerchant.TryGetValue(Key(tx), out var seen))
-        {
-            // Money back from a shop goes where its payments go, as with a rule. A person sends money for all kinds of reasons.
-            if (tx.Amount <= 0 || rule is not null || GoesByText(tx, _ownNames) || !_byMerchant.TryGetValue(Key(tx) with { Item2 = true }, out var paid)
-                || paid.Where(o => o.IsSpending).ToList() is not { Count: > 0 } spent)
-                return null;
-            seen = spent;
-        }
-        return (SameEveryMonth(tx, rule, seen) ?? Learned(tx, rule, splitByItself, seen)) is { } habit ? Finished(habit, tx) : null;
+        var key = Key(tx);
+        var habit = _byMerchant.TryGetValue(key, out var seen) ? From(key, seen) : null;
+        // Money back from a shop goes where its payments go, as with a rule. A person sends money for all kinds of reasons.
+        if (habit is null && tx.Amount > 0 && rule is null && !_byText.Contains(Merchant.Key(tx)) && _byMerchant.TryGetValue(key with { Item2 = true }, out var paid)
+            && paid.Where(o => o.IsSpending).ToList() is { Count: > 0 } spent)
+            habit = From(key with { Item2 = true }, spent);
+        return habit is null ? null : Finished(habit, tx);
+
+        Habit? From((string, bool, string) of, List<Observation> its) => SameEveryMonth(tx, rule, its, of) ?? Learned(tx, rule, splitByItself, its);
     }
 
     // One insurer for the car and the home, each at its own price: where a merchant goes different ways, the very same amount goes the way it
     // went in an earlier month. Only for an amount that comes once a month at most, as coffee at one price doesn't.
-    private Habit? SameEveryMonth(Transaction tx, RuleChoice? rule, List<Observation> seen)
+    private Habit? SameEveryMonth(Transaction tx, RuleChoice? rule, List<Observation> seen, (string, bool, string) key)
     {
         // A rule somebody wrote stands against one exception. One made from a single payment only knew that one.
         if (rule is { IsLearned: false })
@@ -163,7 +164,7 @@ internal sealed class Habits
         // Only what came before, as anywhere a row is filed without asking.
         var decided = seen.Where(o => o.IsDecision && o.Date <= tx.Date && (rule is null || !IsOverruled(o.Choice, rule))).ToList();
         var same = decided.Where(o => o.Amount == amount && o.Date < new DateOnly(tx.Date.Year, tx.Date.Month, 1)).ToList();
-        if (same.Count == 0 || same[0].Choice.IsSplit || same.Any(o => o.Choice.Key != same[0].Choice.Key) || _repeatedInMonth.Contains((Key(tx), amount)))
+        if (same.Count == 0 || same[0].Choice.IsSplit || same.Any(o => o.Choice.Key != same[0].Choice.Key) || _repeatedInMonth.Contains((key, amount)))
             return null;
         var best = same[0].Choice;
         // Where the merchant has only gone one way so far, that is for the rest of what is learned to say.
@@ -181,7 +182,8 @@ internal sealed class Habits
         var amount = Math.Abs(tx.Amount);
         // Only what came before may file a row without asking. Otherwise a choice made today could
         // quietly refile last spring.
-        var earlier = all.Where(o => o.Date <= tx.Date && (o.IsDecision || YearMonth.Of(o.Date) != YearMonth.Of(tx.Date))).ToList();
+        // Of the same day only what is known to have been before it.
+        var earlier = all.Where(o => (o.Date < tx.Date || (o.Date == tx.Date && o.At < tx.BookedAt)) && (o.IsDecision || YearMonth.Of(o.Date) != YearMonth.Of(tx.Date))).ToList();
 
         if (SplitLikeBefore(all, earlier, amount, splitByItself) is { } split)
             return split;

@@ -46,6 +46,9 @@ public sealed class UndoStep
     /// <summary>The rows that left the review with it, and are in it again when it is taken back.</summary>
     internal IReadOnlyList<string> Accepted { get; set; } = [];
 
+    /// <summary>The rows that it put in review, as they changed with it.</summary>
+    internal IReadOnlyList<string> PutInReview { get; set; } = [];
+
     public bool IsEmpty => Previous.Count == 0 && Accepted.Count == 0;
 }
 
@@ -69,7 +72,7 @@ public sealed partial class Workspace : IDisposable
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
     // store's stamps, so undoing an edit also puts back when the earlier one was made.
-    private const string DecidedAt = "decidedAt", ChangedAt = "changedAt";
+    private const string DecidedAt = "decidedAt", KeptAt = "keptAt", ChangedAt = "changedAt";
 
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
@@ -96,6 +99,9 @@ public sealed partial class Workspace : IDisposable
     private List<StatementPair>? _pairs;
     private Dictionary<string, List<string>>? _covered;
     private ILookup<string, string>? _leftOutBy;
+
+    /// <summary>What a change still has to do before anybody hears of it.</summary>
+    private Action? _beforeChanged;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
@@ -677,7 +683,9 @@ public sealed partial class Workspace : IDisposable
     public UndoStep AcceptReview(IEnumerable<string> rowIds)
     {
         var ids = rowIds.ToHashSet();
-        var guesses = Rows.Where(r => ids.Contains(r.Id) && (r.IsGuessToAccept || r is { IsFromPastChoices: true, NeedsReview: false })).Select(r => r.Id).ToList();
+        var guesses = Rows.Where(r => ids.Contains(r.Id) && (r.IsGuessToAccept || r is { IsFromPastChoices: true, NeedsReview: false }
+            // Tagged while its category was only a suggestion, so now the user says yes to that too.
+            || (r is { IsKept: true, IsUserCategory: true } && InReview.Contains(r.Id)))).Select(r => r.Id).ToList();
         var step = guesses.Count == 0 ? new UndoStep() : MarkReviewed(guesses);
         step.Accepted = InReview.Intersect(ids).ToList();
         SetInReview(InReview.Except(ids).ToHashSet());
@@ -850,6 +858,8 @@ public sealed partial class Workspace : IDisposable
         }
         if (step.Accepted.Count > 0)
             KeepInReview(step.Accepted);
+        if (step.PutInReview.Count > 0)
+            SetInReview(InReview.Except(step.PutInReview).ToHashSet());
         Refresh(written);
         // The list has rows again, though nothing about them was written.
         if (written.Count == 0 && step.Accepted.Count > 0)
@@ -1010,6 +1020,7 @@ public sealed partial class Workspace : IDisposable
             return;
         foreach (var (kind, id) in changes.Select(c => (c.Kind, c.Id)).Distinct())
             Reload(kind, id);
+        _beforeChanged?.Invoke();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1088,6 +1099,7 @@ public sealed partial class Workspace : IDisposable
             RepeatEnds = Value<string>("repeatEnds"),
             RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
+            KeptAt = Value<string>(KeptAt) ?? "",
         };
     }
 

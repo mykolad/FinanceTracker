@@ -14,7 +14,7 @@ public static class Teaching
     /// </summary>
     /// <param name="chosen">The rows being filed, which say nothing about the others.</param>
     public static bool IsMixed(IReadOnlyList<LedgerRow> rows, Transaction of, string categoryId, IReadOnlySet<string> chosen) =>
-        rows.Any(r => !chosen.Contains(r.Id) && IsSameMerchant(r.Tx, of) && Habits.IsDecided(r)
+        rows.Any(r => !chosen.Contains(r.Id) && IsSameMerchant(r.Tx, of) && Habits.IsDecided(r) && !r.IsKept
             && (r.IsSplit ? !r.IsFromPastChoices : r.CategoryId != categoryId));
 
     /// <summary>

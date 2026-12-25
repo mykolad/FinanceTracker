@@ -1,4 +1,5 @@
 using FinanceTracker.Ledger;
+using FinanceTracker.Matching;
 using FinanceTracker.Models;
 
 namespace FinanceTracker.Suggestions;
@@ -62,9 +63,21 @@ public static class Merchant
     /// Whether it went to or came from a person, by bank transfer: two to four words, none of them a company's. The same person can be paid for very
     /// different things, so what is learned of them goes by the description too. A company taken for one is only learned a little slower.
     /// </summary>
-    public static bool IsPerson(Transaction tx) => !tx.IsCard && tx.CounterpartyIban != "" && IsCounterparty(tx)
-        && tx.Counterparty.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries) is { Length: >= 2 and <= 4 } words
+    public static bool IsPerson(Transaction tx) => !tx.IsCard && Text(tx) is var text && OwnName.WithoutLead(text) is var name && (tx.IsBankTransfer || name != text)
+        && name.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries) is { Length: >= 2 and <= 4 } words
         && words.All(w => w.All(c => char.IsLetter(c) || c is '-' or '\'' or '’' or '.')) && !words.Any(w => CompanyWords.Contains(w.Replace(".", "")));
+
+    /// <summary>What a payment to somebody was for, or "" where the bank only says the name again or writes the same for any payment.</summary>
+    public static string Memo(Transaction tx)
+    {
+        var (text, name) = (tx.Description.Trim(), OwnName.WithoutLead(Text(tx)));
+        // "To FRIEND EXAMPLE", "Sent money to FRIEND EXAMPLE".
+        if (text.EndsWith(name, StringComparison.OrdinalIgnoreCase) && text[..^name.Length].Split(' ', StringSplitOptions.RemoveEmptyEntries).All(LabelWords.Contains))
+            return "";
+        return Stem(text) is var memo && !BankWording.IsGeneric(memo) && !BankWording.IsGeneric(text) ? memo : "";
+    }
+
+    private static readonly HashSet<string> LabelWords = new(StringComparer.OrdinalIgnoreCase) { "sent", "received", "money", "payment", "transfer", "to", "from" };
 
     // How companies, associations and offices end or begin their names where the banks that are read are.
     private static readonly HashSet<string> CompanyWords = new(StringComparer.OrdinalIgnoreCase)

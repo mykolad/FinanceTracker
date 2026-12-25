@@ -28,8 +28,12 @@ public sealed partial class Workspace
         var learned = Rows.Where(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, IsSplit: false }).ToDictionary(r => r.Id, r => r.CategoryId);
         var now = _store.NextStamp();
         return CommitDecision(ids, now, [.. isKindOnly.SelectMany(id => Tagged(id, tag, kind).Skip(1)), .. ids.SelectMany(id => Tagged(id, tag, kind).Concat(Decided(id, now))),
-            .. learned.Select(l => Set(Assign, l.Key, "category", l.Value))]);
+            .. learned.Select(l => Set(Assign, l.Key, "category", l.Value)), .. Rows.Where(r => ids.Contains(r.Id)).SelectMany(r => TagOnly(r, now))]);
     }
+
+    // Unless the user has said what the category is, a decision about the tag alone doesn't.
+    private static IEnumerable<(Entry, string?)> TagOnly(LedgerRow row, string now) =>
+        row.IsKept || !(row.IsUserCategory || row.IsReviewed || (row.IsSplit && !row.IsFromPastChoices)) ? [Set(Assign, row.Id, KeptAt, now)] : [];
 
     // What an event or a category names can be a kind that was deleted and made private. Shared is what the user says now.
     private IEnumerable<(Entry, string?)> Tagged(string rowId, string? tag, string? kind)
@@ -58,16 +62,31 @@ public sealed partial class Workspace
     /// reviewed any more are written down first, so a month that is done stays as it was. Those that do change are among the ones in review until
     /// the user accepts them, and follow until then when the user changes their mind.
     /// </summary>
-    private UndoStep CommitDecision(IReadOnlySet<string> ids, string now, List<(Entry, string?)> writes)
+    /// <param name="alsoAbout">Payments it is about that have no row now, or will have another name.</param>
+    private UndoStep CommitDecision(IReadOnlySet<string> ids, string now, List<(Entry, string?)> writes, params IEnumerable<Transaction> alsoAbout)
     {
-        var merchants = Rows.Where(r => ids.Contains(r.Id) && Merchant.IsNamed(r.Tx)).Select(r => Merchant.Key(r.Tx)).ToHashSet();
+        var merchants = Rows.Where(r => ids.Contains(r.Id)).Select(r => r.Tx).Concat(alsoAbout).Where(Merchant.IsNamed).Select(Merchant.Key).ToHashSet();
         var others = Rows.Where(r => !ids.Contains(r.Id) && Merchant.IsNamed(r.Tx) && merchants.Contains(Merchant.Key(r.Tx))).ToList();
         foreach (var row in others.Where(r => r is { IsFromPastChoices: true, NeedsReview: false } && !InReview.Contains(r.Id)))
-            writes.AddRange(AsItIs(row).Concat(Decided(row.Id, now)));
+            writes.AddRange([.. AsItIs(row), .. Decided(row.Id, now), Set(Assign, row.Id, KeptAt, now)]);
         var before = others.ToDictionary(r => r.Id, r => (r.CategoryId, r.IsSplit, r.NeedsReview));
-        var step = Commit(writes);
-        KeepInReview(Rows.Where(r => before.TryGetValue(r.Id, out var was) && was != (r.CategoryId, r.IsSplit, r.NeedsReview)).Select(r => r.Id));
-        return step;
+        IReadOnlyList<string> added = [];
+        // Before the pages hear of the change, or they would leave these rows out.
+        _beforeChanged = () =>
+        {
+            added = Rows.Where(r => before.TryGetValue(r.Id, out var was) && was != (r.CategoryId, r.IsSplit, r.NeedsReview) && !InReview.Contains(r.Id)).Select(r => r.Id).ToList();
+            KeepInReview(added);
+        };
+        try
+        {
+            var step = Commit(writes);
+            step.PutInReview = added;
+            return step;
+        }
+        finally
+        {
+            _beforeChanged = null;
+        }
     }
 
     // Without a tag of the user's own it goes on having the one of its category.
@@ -139,6 +158,8 @@ public sealed partial class Workspace
                 if (tag is not null)
                     writes.AddRange(Tagged(row.Id, tag, null));
                 writes.AddRange(Decided(row.Id, now));
+                if (categoryId is null)
+                    writes.AddRange(TagOnly(row, now));
             }
         }
         return (CommitDecision(ids, now, writes), ruleId);
@@ -162,9 +183,9 @@ public sealed partial class Workspace
     public bool GoesByText(LedgerRow row) => Merchant.IsCounterparty(row.Tx)
         && (row.SectionId is CategoryTree.Transfers or CategoryTree.Investments || Habits.GoesByText(row.Tx, OwnNames.Select(n => new Matching.OwnName(n))));
 
-    // The merchant's rule, where one can be made that covers these rows and changes no others.
+    // The merchant's rule, where one can be made that covers these rows and changes no others. One statement can say that it is a person where another doesn't.
     private AppRule? RuleFor(Transaction of, string? categoryId, IReadOnlySet<string> ids) =>
-        categoryId is null || Habits.GoesByText(of, OwnNames.Select(n => new Matching.OwnName(n))) || Teaching.IsMixed(Rows, of, categoryId, ids)
+        categoryId is null || (OwnNames.Select(n => new Matching.OwnName(n)).ToList() is var names && Rows.Any(r => Merchant.Key(r.Tx) == Merchant.Key(of) && Habits.GoesByText(r.Tx, names))) || Teaching.IsMixed(Rows, of, categoryId, ids)
             || Teaching.Others(Rows, of, categoryId, ids, Tree).Count > 0 ? null : Teaching.ExactRule(Rows, of, Tree);
 
     /// <summary>Whether <see cref="FileAlike"/> would make a rule for every merchant among these rows, so that later ones go the same way.</summary>
@@ -212,7 +233,8 @@ public sealed partial class Workspace
     /// <summary>Adds a transaction that is in no statement, such as cash.</summary>
     /// <param name="categoryId">Null to leave it to the rules and to Review. <see cref="Assignment.Uncategorized"/> keeps the rules out.</param>
     public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null) =>
-        Commit([.. Writes(typed), .. categoryId is null ? [] : new[] { Set(Assign, typed.Id, "category", categoryId), Set(Assign, typed.Id, DecidedAt, _store.NextStamp()) }]);
+        categoryId is null ? Commit(Writes(typed)) : _store.NextStamp() is var now
+            ? CommitDecision(new HashSet<string> { typed.Id }, now, [.. Writes(typed), Set(Assign, typed.Id, "category", categoryId), .. Decided(typed.Id, now)], typed.ToTransaction()) : new();
 
     /// <summary>
     /// Changes one that was typed in. What was said about it stays, except a split: its lines don't add up to another
@@ -221,7 +243,8 @@ public sealed partial class Workspace
     public UndoStep ChangeByHand(TransactionByHand typed)
     {
         var isSplitGone = Stored(typed.Id).Split is not null && Rows.FirstOrDefault(r => r.Id == typed.Id) is { IsSplit: true } row && row.Tx.Amount != typed.Amount ? row : null;
-        return Commit([.. Writes(typed), .. isSplitGone is null ? [] : Joined(isSplitGone).Append(Set(Assign, typed.Id, DecidedAt, _store.NextStamp()))]);
+        var now = _store.NextStamp();
+        return CommitDecision(new HashSet<string> { typed.Id }, now, [.. Writes(typed), .. isSplitGone is null ? [] : Joined(isSplitGone).Concat(Decided(typed.Id, now))], typed.ToTransaction());
     }
 
     private IEnumerable<(Entry, string?)> Writes(TransactionByHand typed)
@@ -237,7 +260,7 @@ public sealed partial class Workspace
     /// Deletes one that was typed in. What was said about it stays stored, so undoing this brings that back too. Its files are
     /// taken out with it, or they would stay for good with nothing that shows them.
     /// </summary>
-    public UndoStep DeleteByHand(string id) => Commit([Delete(ByHand, id), .. FilesOf(id).Select(f => Set<bool?>(FileEntry, f.Id, Deleted, true))]);
+    public UndoStep DeleteByHand(string id) => CommitDecision(new HashSet<string> { id }, _store.NextStamp(), [Delete(ByHand, id), .. FilesOf(id).Select(f => Set<bool?>(FileEntry, f.Id, Deleted, true))]);
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
     private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => !row.Events.IsPerLine ? []
@@ -380,8 +403,8 @@ public sealed partial class Workspace
     {
         if (isLeftOut)
             // The other version can still name another payment, of before the two were paired. That one stays out as well.
-            return Commit(rowIds.SelectMany(id => (Covered.GetValueOrDefault(id) ?? []).Where(brief => SaidLeftOut(brief) is null).Prepend(id).Select(row => (Id: row, Said: id)))
-                .Select(c => Set(Assign, c.Id, "leftOut", c.Said)));
+            return CommitDecision(rowIds.ToHashSet(), _store.NextStamp(), rowIds.SelectMany(id => (Covered.GetValueOrDefault(id) ?? []).Where(brief => SaidLeftOut(brief) is null).Prepend(id).Select(row => (Id: row, Said: id)))
+                .Select(c => Set(Assign, c.Id, "leftOut", c.Said)).ToList());
         // Everywhere it is stored, also with a row that isn't here now: its statement can be imported again. Nothing says "not left
         // out", as that would hold against whatever the row stands for later.
         var said = rowIds.SelectMany(id => LeftOutBy[id]).ToHashSet();
@@ -389,7 +412,8 @@ public sealed partial class Workspace
         var passOn = LeftOutToPassOn().Where(c => said.Contains(c.Said)).Select(c => Set(Assign, c.To, "leftOut", c.Said)).ToList();
         if (passOn.Count > 0)
             CommitQuietly(passOn);
-        return Commit(_assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => Set<string>(Assign, a.Key, "leftOut", null)).ToList());
+        var back = _assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => a.Key).ToHashSet();
+        return CommitDecision(back, _store.NextStamp(), back.Select(id => Set<string>(Assign, id, "leftOut", null)).ToList(), LeftOut.Where(t => back.Contains(t.Id)));
     }
 
     /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
