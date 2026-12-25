@@ -151,13 +151,14 @@ internal static class SharingDialogs
     }
 
     /// <summary>Asks who costs are shared with, and the first ratio.</summary>
-    public static async Task<EventDone?> StartAsync()
+    /// <param name="canCount">Whether to ask about counting who owes whom as well.</param>
+    public static async Task<EventDone?> StartAsync(bool canCount = true)
     {
         var name = new TextBox { Text = Data.StoredPartner, PlaceholderText = "First name", MaxLength = 40 };
         var ratio = new RatioPicker(Ratio.Half, () => name.Text.Trim() is { Length: > 0 } n ? n : "the other");
         var dialog = Ui.Dialog("Who do you share costs with?", null!, "Done", "Not now");
         var latest = Data.Months is [var last, ..] ? last : YearMonth.Of(Today);
-        var count = new CheckBox { Content = "Count who owes whom, from", IsChecked = true };
+        var count = new CheckBox { Content = "Count who owes whom, from", IsChecked = canCount };
         var from = Dates(new DateOnly(latest.Year, latest.Month, 1));
         AutomationProperties.SetName(from, "Count who owes whom from");
         var who = new ComboBox { ItemsSource = new[] { "They owe you", "You owe them" }, SelectedIndex = 0 };
@@ -173,6 +174,8 @@ internal static class SharingDialogs
         name.TextChanged += (_, _) => { ratio.Show(name.Text.Trim() is { Length: > 0 } n ? n : "the other"); Check(); };
         ratio.Changed += (_, _) => Check();
         Check();
+        var owed = Ui.Labelled("Already owed on that day, such as for the month before (empty if nothing)", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { who, amount } });
+        owed.Visibility = Ui.Show(canCount);
         dialog.Content = new StackPanel
         {
             Spacing = 14,
@@ -182,8 +185,8 @@ internal static class SharingDialogs
                 Ui.Text("Offworld Budget only reads your own statements. Their name is only used on these screens."),
                 Ui.Labelled("Their name", name),
                 Ui.Labelled("Your share of shared costs", ratio),
-                new StackPanel { Spacing = 4, Children = { count, from } },
-                Ui.Labelled("Already owed on that day, such as for the month before (empty if nothing)", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { who, amount } }),
+                new StackPanel { Spacing = 4, Children = { count, from }, Visibility = Ui.Show(canCount) },
+                owed,
                 Ui.Text("You can change all of this in Settings › Shared and private. A new share can apply from a date, and what was before it stays as it is.", "MutedCaptionStyle"),
             },
         };
