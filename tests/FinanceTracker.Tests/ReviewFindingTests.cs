@@ -340,6 +340,10 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.StartsWith("All accounts in one file, or one account", banks[2].Statements);
         Assert.Equal(("Consolidated statement, or account statement, or statement", "a", "b", 0), (banks[2].FilesToExport, banks[0].FormatIds.Single(), banks[2].FormatIds.Single(), banks[3].FormatIds.Count));
         Assert.Equal(("One account in each file", "CSV", "CSV or XML"), (banks[0].Covers, banks[0].FileFormat, banks[1].FileFormat));
+        // Where there is room for a few, those the user has files from come first, and then those they set up.
+        Assert.Equal(["Example Bank", "SEB"], SupportedBank.Few(banks, ["seb"], 2).Select(b => b.Name));
+        Assert.Equal(["Example Bank", "LHV", "Wise"], SupportedBank.Few(banks, ["Wise", "Nobody"], 3).Select(b => b.Name));
+        Assert.Equal(banks, SupportedBank.Few(banks, [], 9));
     }
 
     [Fact]

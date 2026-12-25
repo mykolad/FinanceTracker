@@ -196,43 +196,86 @@ internal static class SharingDialogs
         return new EventDone($"Shared costs are {SharingText.Pair(mine)}. Summary counts your share now.", undo);
     }
 
-    /// <summary>A new ratio from a date on.</summary>
-    public static async Task<EventDone?> ChangeAsync(SharedKind kind)
+    /// <summary>
+    /// Opens the ratio as it is set, with the date it started, so that what was just saved is there to see and to correct. A ratio that
+    /// is another one from some day on is a choice of its own, as it leaves everything before that day alone.
+    /// </summary>
+    /// <param name="isSetup">In the first setup there is nothing yet that a date could protect, so none is asked for.</param>
+    public static async Task<EventDone?> ChangeAsync(SharedKind kind, bool isSetup = false)
     {
+        var now = kind.Now;
+        var earlier = kind.Steps.Count > 1 ? kind.Steps[^2] : null;
         var start = new DateOnly(Today.Year, Today.Month, 1);
-        if (kind.Now.From >= start)
-            start = kind.Now.From < Today ? Today : kind.Now.From.Value.AddDays(1);
-        var ratio = new RatioPicker(kind.Now.Mine, () => SharingText.Partner);
-        var date = Dates(start);
+        if (now.From >= start)
+            start = now.From < Today ? Today : now.From.Value.AddDays(1);
+        var ratio = new RatioPicker(now.Mine, () => SharingText.Partner);
+        var since = Dates(now.From ?? start, earlier?.From?.AddDays(1));
+        var always = new CheckBox { Content = "For all payments, also the earlier ones" };
+        var from = Dates(start);
+        var correct = new RadioButton { Content = "Correct what is set", GroupName = "change ratio", IsChecked = true };
+        var later = new RadioButton { Content = "Set a new share from a date on", GroupName = "change ratio" };
         var preview = Preview();
-        var dialog = Ui.Dialog(Data.Sharing.HasKinds ? $"New ratio for {kind.Name}" : "New ratio for shared costs", null!, "Save new ratio");
+        var dialog = Ui.Dialog(Data.Sharing.HasKinds ? $"Your share of {kind.Name}" : "Your share of shared costs", null!, "Save");
+        var sinceBox = Ui.Labelled("Since", since);
+        var fromBox = Ui.Labelled("From which date?", from);
+        var all = Ui.Labelled("Applies to", Ui.Text("All payments"));
+        // The date of the ratio as corrected. Null is for all payments.
+        DateOnly? Since() => earlier is null || always.IsChecked == true ? null : Day(since);
+        // Kept here, as the button that is left may still be checked while the other one says that it is.
+        var isNew = false;
         void Check()
         {
+            fromBox.Visibility = Ui.Show(isNew);
+            sinceBox.Visibility = Ui.Show(!isNew && earlier is not null);
+            all.Visibility = Ui.Show(!isNew && earlier is null);
+            always.Visibility = Ui.Show(!isNew && earlier is not null);
+            since.IsEnabled = always.IsChecked != true;
             dialog.IsPrimaryButtonEnabled = false;
-            if (ratio.Chosen is not { } mine || Day(date) is not { } from)
+            if (ratio.Chosen is not { } mine)
+                Say(preview, "Type your share as a fraction, such as 3/7, or as a percentage.");
+            else if (isNew)
+                CheckNew(mine);
+            else if (earlier is not null && always.IsChecked != true && Day(since) is null)
+                Say(preview, "Pick a date.");
+            else if (mine == now.Mine && Since() == now.From)
+                Say(preview, earlier is null ? "This is what is set now. Choose another share to correct it." : "This is what is set now. Change the share or the date to correct it.");
+            else
             {
-                Say(preview, ratio.Chosen is null ? "Type your share as a fraction, such as 3/7, or as a percentage." : "Pick a date.");
+                dialog.IsPrimaryButtonEnabled = true;
+                var at = Since();
+                Say(preview, at is { } day ? $"Payments before {EventText.LongDate(day)} are at {SharingText.Pair(earlier!.Mine)}." : $"All payments are at {SharingText.Pair(mine)}.",
+                    isSetup && Data.Rows.Count == 0 ? "" : Changes(kind, at is null ? [kind.Steps[0] with { Mine = mine }] : [.. kind.Steps.SkipLast(1), now with { From = at, Mine = mine }]));
+            }
+        }
+        void CheckNew(Ratio mine)
+        {
+            if (Day(from) is not { } day)
+            {
+                Say(preview, "Pick a date.");
                 return;
             }
-            var before = kind.On(from);
-            if (before.Mine == mine)
+            if (kind.On(day).Mine == mine)
             {
-                Say(preview, $"It is {SharingText.Pair(mine)} on {EventText.LongDate(from)} already.");
+                Say(preview, $"It is {SharingText.Pair(mine)} on {EventText.LongDate(day)} already. Choose another share.");
                 return;
             }
             dialog.IsPrimaryButtonEnabled = true;
-            var steps = Sharing.InOrder([.. kind.Steps.Where(s => s.From != from), new RatioStep("", from, mine)]);
-            var next = steps.FirstOrDefault(s => s.From > from);
-            var month = new YearMonth(from.Year, from.Month);
-            var kept = kind.On(from.AddDays(-1));
-            var hasTwo = from.Day > 1 && kept.Mine != mine;
-            Say(preview, $"Stays as it is: payments before {EventText.LongDate(from)} keep {SharingText.Pair(kept.Mine)}. No earlier total moves.",
+            var steps = Sharing.InOrder([.. kind.Steps.Where(s => s.From != day), new RatioStep("", day, mine)]);
+            var next = steps.FirstOrDefault(s => s.From > day);
+            var month = new YearMonth(day.Year, day.Month);
+            var kept = kind.On(day.AddDays(-1));
+            var hasTwo = day.Day > 1 && kept.Mine != mine;
+            Say(preview, $"Stays as it is: payments before {EventText.LongDate(day)} keep {SharingText.Pair(kept.Mine)}. No earlier total moves.",
                 $"Changes: {Changes(kind, steps)}",
                 hasTwo ? $"{month.Label} will have two ratios. Each payment uses the one of its own date." : "",
                 next is null ? "" : $"From {EventText.LongDate(next.From!.Value)} it is {SharingText.Pair(next.Mine)}, as you set before.");
         }
         ratio.Changed += (_, _) => Check();
-        date.DateChanged += (_, _) => Check();
+        since.DateChanged += (_, _) => Check();
+        from.DateChanged += (_, _) => Check();
+        always.Click += (_, _) => Check();
+        correct.Checked += (_, _) => { isNew = false; Check(); };
+        later.Checked += (_, _) => { isNew = true; Check(); };
         Check();
         dialog.Content = new StackPanel
         {
@@ -240,15 +283,21 @@ internal static class SharingDialogs
             Width = 460,
             Children =
             {
-                Ui.Text($"Now: {SharingText.Pair(kind.Now.Mine)} · {char.ToLowerInvariant(SharingText.Since(kind)[0])}{SharingText.Since(kind)[1..]}", "MutedTextStyle"),
-                Side(Ui.Labelled("Your share", ratio), Ui.Labelled("From which date?", date)),
+                new StackPanel { Children = { correct, later }, Visibility = Ui.Show(!isSetup) },
+                Side(Ui.Labelled("Your share", ratio), new StackPanel { Children = { sinceBox, all, fromBox } }),
+                always,
                 Framed(preview),
-                Ui.Text("A wrong change can be removed later in its history. The earlier ratio then applies again.", "MutedCaptionStyle"),
+                Ui.Text(isSetup ? "If your share changes one day, you can add that then in Settings › Shared and private." : "You can undo this, and see every ratio in the history.", "MutedCaptionStyle"),
             },
         };
-        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } chosen || Day(date) is not { } day || Data.Sharing.Find(kind.Id) is null)
+        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } chosen)
             return null;
-        return Changed(kind, day, chosen);
+        if (isNew)
+            return Day(from) is { } day && Data.Sharing.Find(kind.Id) is not null ? Changed(kind, day, chosen) : null;
+        if (!Has(kind, now))
+            return null;
+        var date = Since();
+        return new EventDone($"{SharingText.Name(kind)} is {SharingText.Pair(chosen)} {(date is { } d ? $"from {EventText.LongDate(d)}" : "for all payments")} now.", Data.CorrectRatio(kind, date, chosen));
     }
 
     internal static EventDone Changed(SharedKind kind, DateOnly from, Ratio mine) =>
@@ -276,7 +325,7 @@ internal static class SharingDialogs
             Children =
             {
                 Ui.Text(kind.Steps.Count > 1 ? $"This changes every shared payment until {EventText.LongDate(kind.Steps[1].From!.Value.AddDays(-1))}, and the totals of those months."
-                    : "This changes every shared payment so far, and the totals of those months. If your share changed at some point, use Change… instead."),
+                    : "This changes every shared payment so far, and the totals of those months. If your share changed at some point, use Change… and set a new share from a date on instead."),
                 Ui.Labelled("Your share", ratio), Framed(preview),
             },
         };

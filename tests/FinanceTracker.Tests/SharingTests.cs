@@ -90,6 +90,25 @@ public class SharingTests
     }
 
     [Fact]
+    public void The_latest_ratio_can_be_corrected_with_its_date_or_made_to_hold_for_all_payments()
+    {
+        using var w = With();
+        string Steps() => string.Join(" ", w.Sharing.Usual!.Steps.Select(s => $"{s.From:yyyy-MM-dd}:{s.Mine}"));
+        var before = Steps();
+        var moved = w.CorrectRatio(w.Sharing.Usual!, new(2026, 10, 1), new Ratio(2, 3));
+        Assert.Equal(":1/3 2026-10-01:2/3", Steps());
+        var all = w.CorrectRatio(w.Sharing.Usual!, null, new Ratio(3, 4));
+        Assert.Equal(":3/4", Steps());
+        // With one ratio there is only the share to correct.
+        var share = w.CorrectRatio(w.Sharing.Usual!, null, new Ratio(1, 4));
+        Assert.Equal(":1/4", Steps());
+        w.Undo(share);
+        w.Undo(all);
+        w.Undo(moved);
+        Assert.Equal(before, Steps());
+    }
+
+    [Fact]
     public void A_kind_comes_from_the_user_then_the_event_then_the_category()
     {
         using var w = With();

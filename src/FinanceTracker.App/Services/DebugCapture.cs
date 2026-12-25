@@ -106,7 +106,9 @@ internal static class DebugCapture
                 break;
             case "press":
                 // The first button called so, also one in a dialog.
-                if (Called(root, step[1]) is { } pressed)
+                if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Inside<Microsoft.UI.Xaml.Controls.RadioButton>(p.Child)).FirstOrDefault(r => r.Content as string == step[1]) is { } choice)
+                    choice.IsChecked = true;
+                else if (Called(root, step[1]) is { } pressed)
                     new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(pressed).Invoke();
                 await Task.Delay(300);
                 break;
