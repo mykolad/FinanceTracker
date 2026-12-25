@@ -74,6 +74,9 @@ internal static class Money
         ["EUR"] = "€", ["USD"] = "$", ["GBP"] = "£", ["PLN"] = "zł", ["SEK"] = "kr", ["NOK"] = "kr", ["DKK"] = "kr", ["CHF"] = "CHF", ["UAH"] = "₴", ["CZK"] = "Kč",
     };
 
+    /// <summary>To choose from where no statement says it yet.</summary>
+    public static IReadOnlyList<string> Currencies { get; } = [.. Symbols.Keys];
+
     public static string Format(decimal amount, string currency, int decimals = 2)
     {
         var format = (NumberFormatInfo)CultureInfo.CurrentCulture.NumberFormat.Clone();

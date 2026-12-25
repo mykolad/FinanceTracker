@@ -28,7 +28,7 @@ internal static class InvestingGoals
         var outside = Data.InvestedOutside;
         var now = outside[^1];
         return outside.All(o => o.Amount == 0) ? "A fixed amount each month that your statements don't show, such as pension taken from your salary. It counts toward your goal."
-            : $"{Money.Format(now.Amount, now.Currency)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. {(now.Amount == 0 || now.Currency == Data.BaseCurrency ? "It counts toward your goal." : NotCounted)}";
+            : $"{Money.Format(now.Amount, now.Currency)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. {(now.Amount == 0 || !Data.HasBaseCurrency || now.Currency == Data.BaseCurrency ? "It counts toward your goal." : NotCounted)}";
     }
 
     /// <summary>What the button that asks for it says.</summary>
@@ -72,7 +72,10 @@ internal static class InvestingGoals
     public static async Task AskOutsideAsync()
     {
         var known = Data.InvestedOutside;
-        var currency = Data.BaseCurrency;
+        // Before the first statement nothing says which currency the totals will be in.
+        var currencies = Data.HasBaseCurrency ? [] : Money.Currencies.Union([known[^1].Currency]).ToList();
+        var currency = currencies.Count > 0 && known[^1].Amount > 0 ? known[^1].Currency : Data.BaseCurrency;
+        var pick = new ComboBox { ItemsSource = currencies, SelectedItem = currency, HorizontalAlignment = HorizontalAlignment.Stretch };
         var now = known[^1].Currency == currency ? known[^1].Amount : 0;
         var hasOne = known.Any(s => s.Amount > 0);
         var amount = new TextBox { Text = now == 0 ? "" : Money.ForBox(now), PlaceholderText = Money.ForBox(0) };
@@ -86,6 +89,8 @@ internal static class InvestingGoals
         var from = new ComboBox { ItemsSource = months.Select(m => m?.Label ?? "Every month").ToList(), SelectedIndex = hasOne ? 0 : months.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch };
         var problem = Ui.Text("", "MutedCaptionStyle");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
+        FrameworkElement when = currencies.Count == 0 ? SharingDialogs.Side(Ui.Labelled($"Each month, in {currency}", amount), Ui.Labelled("Counts from", from))
+            : new StackPanel { Spacing = 12, Children = { SharingDialogs.Side(Ui.Labelled("Each month", amount), Ui.Labelled("Currency", pick)), Ui.Labelled("Counts from", from) } };
         var dialog = Ui.Dialog("Invested outside your bank accounts", new StackPanel
         {
             Spacing = 12,
@@ -93,7 +98,7 @@ internal static class InvestingGoals
             Children =
             {
                 Ui.Text("A fixed amount you invest every month that your statements don't show, such as pension taken from your salary."),
-                SharingDialogs.Side(Ui.Labelled($"Each month, in {currency}", amount), Ui.Labelled("Counts from", from)), problem,
+                when, problem,
                 Ui.Text("It counts toward your goal and in the Investing card on Summary. Income, spending and what is left over stay as your statements have them, and so do History and the Excel report.", "MutedCaptionStyle"),
             },
         }, "Save");
@@ -109,6 +114,7 @@ internal static class InvestingGoals
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Read() is not { } chosen)
             return;
+        currency = pick.SelectedItem as string ?? currency;
         Data.Describe(Data.SetInvestedOutside(chosen, months[from.SelectedIndex], currency), $"Invested outside your bank accounts: {Money.Format(chosen, currency)} a month");
     }
 }

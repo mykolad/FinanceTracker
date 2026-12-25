@@ -201,7 +201,7 @@
                             <TextBlock Text="How do you divide shared costs?" Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <TextBlock Text="Set your share, and add another kind of shared for costs you divide differently, such as holidays." Style="{StaticResource BodyTextBlockStyle}" />
                             <!-- The same as in Settings, where it stands further in. -->
-                            <controls:SharingSettings x:Name="Ratios" Margin="-24,0,0,0" />
+                            <controls:SharingSettings x:Name="Ratios" IsSetup="True" Margin="-24,0,0,0" />
                         </StackPanel>
                         <StackPanel Spacing="8">
                             <TextBlock Text="Do you invest money that your statements won't show?" Style="{StaticResource BodyStrongTextBlockStyle}" />

@@ -41,6 +41,9 @@ public sealed partial class SharingSettings : UserControl
         Unloaded += (_, _) => Data.Changed -= OnDataChanged;
     }
 
+    /// <summary>In the first setup: who owes whom is left out, as it needs the currency and the pages that come with the first statements.</summary>
+    public bool IsSetup { get; set; }
+
     private static Workspace Data => AppServices.Workspace;
 
     private void OnDataChanged(object? sender, EventArgs e) => Show();
@@ -49,7 +52,7 @@ public sealed partial class SharingSettings : UserControl
     internal async Task AskAsync()
     {
         if (Data.SharesCosts && !Data.Sharing.HasRatio)
-            Say(await SharingDialogs.StartAsync());
+            Say(await SharingDialogs.StartAsync(!IsSetup));
     }
 
     private void Say(EventDone? done)
@@ -95,7 +98,8 @@ public sealed partial class SharingSettings : UserControl
         _cards.Children.Add(sharing.HasKinds ? Kinds() : OneKind(sharing.Usual!.Id));
         if (AccountsOf().Count > 0)
             _cards.Children.Add(Accounts());
-        _cards.Children.Add(Between());
+        if (!IsSetup)
+            _cards.Children.Add(Between());
     }
 
     private Border Card(string glyph, string title, string text, FrameworkElement? below, FrameworkElement? action)

@@ -226,7 +226,7 @@ public sealed partial class MainWindow : Window
     /// <summary>Takes back the last change, on whichever page it was made.</summary>
     public void Undo()
     {
-        if (AppServices.Workspace.LastChange is { } step)
+        if (Nav.Visibility == Visibility.Visible && AppServices.Workspace.LastChange is { } step)
             TakeBack(step);
     }
 
@@ -234,7 +234,8 @@ public sealed partial class MainWindow : Window
     internal void TakeBack(UndoStep step)
     {
         var data = AppServices.Workspace;
-        if (Nav.Visibility != Visibility.Visible || Ui.IsDialogOpen)
+        var isSetup = FirstRunFrame.Visibility == Visibility.Visible;
+        if ((Nav.Visibility != Visibility.Visible && !isSetup) || Ui.IsDialogOpen)
             return;
         var before = data.Rows.ToDictionary(r => r.Id);
         _isUndoing = true;
@@ -247,6 +248,9 @@ public sealed partial class MainWindow : Window
         {
             _isUndoing = false;
         }
+        // The message is on the pages, which aren't there yet. What the setup shows says it.
+        if (isSetup)
+            return;
         // Also the rows that go another way because of a rule, a category or an event.
         _undoneRows = data.Rows.Where(r => before.TryGetValue(r.Id, out var was) && !was.LooksLike(r)).Select(r => r.Id).ToList();
         // In quotes, as the words are those of when it was done: "Eating out is now Private" would read as if it still were.
