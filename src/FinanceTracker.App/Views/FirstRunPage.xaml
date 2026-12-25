@@ -195,6 +195,35 @@
                     </StackPanel>
 
                     <StackPanel x:Name="Step3" Padding="32,22,32,26" MinHeight="400" Spacing="14">
+                        <TextBlock Text="Your budget" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <TextBlock Text="Everything here is optional. You can also set it later in Settings." Style="{StaticResource MutedTextStyle}" />
+                        <StackPanel x:Name="RatioPanel" Spacing="8">
+                            <TextBlock Text="How do you divide shared costs?" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Text="Set your share, and add another kind of shared for costs you divide differently, such as holidays." Style="{StaticResource BodyTextBlockStyle}" />
+                            <!-- The same as in Settings, where it stands further in. -->
+                            <controls:SharingSettings x:Name="Ratios" Margin="-24,0,0,0" />
+                        </StackPanel>
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="Do you invest money that your statements won't show?" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <Border Style="{StaticResource SettingCardStyle}">
+                                <Grid ColumnSpacing="16">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE710;" FontSize="18" />
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock Text="Invested outside your bank accounts" />
+                                        <TextBlock x:Name="OutsideText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+                                    </StackPanel>
+                                    <Button x:Name="OutsideButton" Grid.Column="2" Click="OnInvestedOutside" VerticalAlignment="Center" AutomationProperties.Name="Invested outside your bank accounts" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <StackPanel x:Name="Step4" Padding="32,22,32,26" MinHeight="400" Spacing="14">
                         <TextBlock Text="Download the AI model?" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock Text="It suggests categories for payments your rules don't cover yet." Style="{StaticResource BodyTextBlockStyle}" />
                         <Grid ColumnSpacing="12" RowSpacing="8">
@@ -244,7 +273,7 @@
                 <Grid>
                     <Button x:Name="BackButton" Content="Back" Click="OnBack" />
                     <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Right">
-                        <TextBlock x:Name="ShortText" Text="3 short steps" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ShortText" Text="4 short steps" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                         <Button x:Name="NextButton" Style="{StaticResource AccentButtonStyle}" Click="OnNext" />
                     </StackPanel>
                 </Grid>

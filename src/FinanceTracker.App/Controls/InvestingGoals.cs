@@ -22,6 +22,18 @@ internal static class InvestingGoals
     /// <summary>"15% of income", or "€600.00 a month".</summary>
     public static string Text(InvestingGoal goal) => goal.Percent is { } percent ? $"{percent}% of income" : $"{Money.Format(goal.Amount!.Value, goal.Currency!)} a month";
 
+    /// <summary>What is set as invested outside the accounts, or what that is for while nothing is.</summary>
+    public static string OutsideText()
+    {
+        var outside = Data.InvestedOutside;
+        var now = outside[^1];
+        return outside.All(o => o.Amount == 0) ? "A fixed amount each month that your statements don't show, such as pension taken from your salary. It counts toward your goal."
+            : $"{Money.Format(now.Amount, now.Currency)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. {(now.Amount == 0 || now.Currency == Data.BaseCurrency ? "It counts toward your goal." : NotCounted)}";
+    }
+
+    /// <summary>What the button that asks for it says.</summary>
+    public static string OutsideAction() => Data.InvestedOutside.All(o => o.Amount == 0) ? "Add…" : "Change…";
+
     /// <summary>Said of an amount that was typed when the totals were in another currency.</summary>
     public static string NotCounted => $"It isn't counted, as your totals are in {Data.BaseCurrency}.";
 
