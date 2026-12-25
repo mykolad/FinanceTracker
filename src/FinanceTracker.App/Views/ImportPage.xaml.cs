@@ -100,7 +100,7 @@ public sealed partial class ImportCard : ObservableObject
             if (_file.Status == ImportStatus.Unrecognised)
                 return IsXml ? "Not a bank statement the app can read. XML has to be a whole CAMT.053 statement." : $"Bank not recognised · {_file.LineCount:N0} lines";
             if (_file.Rows.Count == 0)
-                return _file.Bank;
+                return _file.Result.Empty is { } empty ? $"{empty.Account} · no payments in this statement" : _file.Bank;
             var (from, to) = (_file.Rows.Min(r => r.Date), _file.Rows.Max(r => r.Date));
             var range = from.Year != to.Year ? $"{Ui.ShortDate(from)} {from.Year}–{Ui.ShortDate(to)} {to.Year}"
                 : from.Month != to.Month ? $"{Ui.ShortDate(from)}–{Ui.ShortDate(to)} {to.Year}"
@@ -115,7 +115,7 @@ public sealed partial class ImportCard : ObservableObject
 
     /// <summary>"120 new", and ", 22 already imported".</summary>
     public string Fresh => $"{_file.NewRowIds.Count:N0} new";
-    public string Known => _file.DuplicateRows == 0 ? ", none already imported" : $", {_file.DuplicateRows:N0} already imported";
+    public string Known => _file.Rows.Count == 0 ? "" : _file.DuplicateRows == 0 ? ", none already imported" : $", {_file.DuplicateRows:N0} already imported";
 
     public Visibility IsPlain => Ui.Show(_file.Status == ImportStatus.Imported);
     public Visibility HasPill => Ui.Show(_file.Status != ImportStatus.Imported);

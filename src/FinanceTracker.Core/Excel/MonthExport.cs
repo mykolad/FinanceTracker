@@ -57,7 +57,7 @@ public static class MonthExport
             var leaf = tree.Leaf(part.CategoryId);
             var isTransfer = part.SectionId == CategoryTree.Transfers;
             // A pair only cancels out when both sides are in the workbook.
-            var pair = row.OtherSide is { } other && exported.Contains(other.Id) ? row.PairId! : TransferMatcher.Unmatched;
+            var pair = row.OtherSide is { } other && other.Tx.Currency == row.Tx.Currency && exported.Contains(other.Id) ? row.PairId! : TransferMatcher.Unmatched;
             // The app leaves it out of its totals too, and says so.
             var hasNoRate = currency is not null && part.Currency != currency && !isTransfer;
             return new Transaction

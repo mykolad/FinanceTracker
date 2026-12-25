@@ -171,14 +171,14 @@ public sealed class StatementImporter(Workspace workspace)
             var failed = result.FailedChecks.Select(c => (c.Account, c.Currency)).ToHashSet();
             var rows = WithIds(result.Transactions.Select(t => failed.Contains((t.Account, t.Currency)) ? t.AsDoubtful() : t).ToList());
             // Right bank, but not one row in it: more likely a changed layout than an empty month.
-            if (rows.Count == 0 && result.Problems.Count == 0 && !result.FailedChecks.Any())
+            if (rows.Count == 0 && result.Empty is null && result.Problems.Count == 0 && !result.FailedChecks.Any())
                 return Unrecognised(path, ImportStatus.Unrecognised);
             var repeats = result.FailedChecks.Any() ? null : RepeatedStatement.Find(rows, workspace.Transactions);
             return new ImportedFile
             {
                 Path = path,
                 // A standard format is of the bank that the file names.
-                Bank = rows.FirstOrDefault()?.Bank ?? parser.Bank,
+                Bank = rows.FirstOrDefault()?.Bank ?? result.Empty?.Bank ?? parser.Bank,
                 Result = result,
                 Rows = rows,
                 Repeats = repeats,
@@ -232,16 +232,19 @@ public sealed class StatementImporter(Workspace workspace)
         // Nothing to warn about: a statement of the whole year is imported again every month.
         file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count;
         var unread = CardGaps.WithMonths(file.Rows, file.Result.Unread);
-        if (file.Rows.Count == 0 && unread.Count == 0)
-            return;
         file.HasCardGaps = unread.Count > 0;
         // What is missing or couldn't be read may be of any day, so then the statement doesn't have everything up to its end.
         var failed = file.Result.FailedChecks.Select(c => c.Account).ToHashSet();
         var until = file.Result.Problems.Count > 0 ? [] : file.Result.Until.Where(u => !failed.Contains(u.Key)).ToDictionary();
+        // A statement without payments still says that there were none up to its end.
+        if (file.Rows.Count == 0 && unread.Count == 0 && until.Count == 0)
+            return;
+        string Day(Func<IEnumerable<DateOnly>, DateOnly> pick, string month) =>
+            file.Rows.Count > 0 ? pick(file.Rows.Select(r => r.Date)).ToString("yyyy-MM-dd") : unread.Count > 0 ? month : pick(until.Values).ToString("yyyy-MM-dd");
         var record = new ImportRecord(
             Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file.Path)))[..24].ToLowerInvariant(),
             file.Name, file.Bank, DateTimeOffset.Now.ToString("O"),
-            file.Rows.Count == 0 ? unread[0][..7] + "-01" : file.Rows.Min(r => r.Date).ToString("yyyy-MM-dd"), file.Rows.Count == 0 ? unread[^1][..7] + "-01" : file.Rows.Max(r => r.Date).ToString("yyyy-MM-dd"),
+            Day(Enumerable.Min, unread.Count > 0 ? unread[0][..7] + "-01" : ""), Day(Enumerable.Max, unread.Count > 0 ? unread[^1][..7] + "-01" : ""),
             file.Rows.Count, file.NewRowIds.Count, file.Result.Problems.Count,
             file.Result.FailedChecks.Select(c => new AcceptedDifference(c.Account, c.Currency, Math.Abs(c.Difference), c.HasUnreadRows, c.IsUnclear)).ToList())
         {
@@ -255,10 +258,10 @@ public sealed class StatementImporter(Workspace workspace)
         // So are account numbers, for rows from before the app kept them, and what couldn't be read in this file of a card.
         var completedIds = (completed = completed.ToList()).Select(r => r.Id).ToHashSet();
         var numbered = file.Rows.Where(r => !completedIds.Contains(r.Id)).Select(r => (Row: r, Known: workspace.Transaction(r.Id)))
-            .Select(r => (r.Row, r.Known, HasNumbers: r.Known is { AccountIban: "", CounterpartyIban: "" } && (r.Row.AccountIban != "" || r.Row.CounterpartyIban != ""),
+            .Select(r => (r.Row, r.Known, HasNumbers: r.Known is not null && r.Known.WithMissingIbans(r.Row) != r.Known,
                 HasUnread: r.Known is not null && r.Known.WithUnread(r.Row.Unread).Unread != r.Known.Unread))
             .Where(r => r.HasNumbers || r.HasUnread)
-            .Select(r => (r.HasNumbers ? r.Known!.WithIbans(r.Row.AccountIban, r.Row.CounterpartyIban) : r.Known!).WithUnread(r.Row.Unread));
+            .Select(r => r.Known!.WithMissingIbans(r.Row).WithUnread(r.Row.Unread));
         file.ImportNumber = Interlocked.Increment(ref _imports);
         file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
     }

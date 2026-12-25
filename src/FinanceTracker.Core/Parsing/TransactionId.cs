@@ -120,8 +120,8 @@ public static class TransactionId
         // The account's name has only the end of its number, which two accounts can share, and a bank can number the payments
         // of each from one. LHV's long references are the bank's only ones, and then the number stays out: a row from
         // a file the user described doesn't have it, and has to get the same id on every PC. Rows of SEB and Revolut had ids
-        // before the app kept the number.
-        if (row is { AccountIban: not "", Bank: not (SebCsvParser.Name or RevolutAccounts.Bank) } and not { Bank: LhvCsvParser.Name, Reference.Length: >= LongReference })
+        // before the app kept the number. Wise numbers payments across all accounts too, and its CSV has no account number.
+        if (row is { AccountIban: not "", Bank: not (SebCsvParser.Name or RevolutAccounts.Bank) } and not { Bank: LhvCsvParser.Name, Reference.Length: >= LongReference } and not { Bank: WiseStatement.Name, Reference: not "" })
             key += "|" + row.AccountIban;
         // An id of its own, so neither statement's version of a row ever replaces the other.
         // The moment and the balance tell equal payments of one day apart even when they come in separate files.

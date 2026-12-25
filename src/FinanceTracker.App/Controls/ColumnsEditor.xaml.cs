@@ -59,10 +59,12 @@ public sealed partial class ColumnsEditor : UserControl
     private void Move(object sender, int by)
     {
         var column = (ColumnChoice)((FrameworkElement)sender).Tag;
-        var to = _columns.IndexOf(column) + by;
-        if (to < 0 || to >= _columns.Count)
+        var from = _columns.IndexOf(column);
+        var to = from + by;
+        // A row that "Reset to default" just replaced can still be on screen.
+        if (from < 0 || to < 0 || to >= _columns.Count)
             return;
-        _columns.Move(to - by, to);
+        _columns.Move(from, to);
         // The row is made anew in its new place, and the keyboard goes along, to the other button at an end of the list.
         List.UpdateLayout();
         DispatcherQueue.Later(() =>

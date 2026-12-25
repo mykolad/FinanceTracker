@@ -47,7 +47,7 @@ if (files.Length == 0)
     return 1;
 }
 
-IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new SpiirCsvParser(), new Camt053Parser()];
+IStatementParser[] parsers = [new SebCsvParser(), new RevolutCsvParser(), new RevolutAccountCsvParser(), new LhvCsvParser(), new WiseCsvParser(), new SpiirCsvParser(), new Camt053Parser()];
 
 var transactions = new List<Transaction>();
 var unread = new List<string>();
@@ -73,8 +73,8 @@ foreach (var file in files.OrderBy(f => f))
     }
     // Nothing but the running balance says whether Revolut's single-account layout is complete, so it has to
     // add up. And without its balances the other layout's rows can't be matched to it. An XML statement gives
-    // the balance before and after, so it has to add up too.
-    if (parser is RevolutAccountCsvParser or Camt053Parser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
+    // the balance before and after, so it has to add up too, as does Wise's CSV.
+    if (parser is RevolutAccountCsvParser or WiseCsvParser or Camt053Parser ? result.FailedChecks.Any() : result.FailedChecks.Any(c => c.HasGap))
     {
         Console.WriteLine($"  !  {Path.GetFileName(file)} - left out: {string.Join(", ", result.FailedChecks.Select(c => $"{(c.IsUnclear ? "balances are missing" : "rows are missing or unreadable")} for {c.Account}"))}");
         foreach (var problem in result.Problems)
@@ -97,6 +97,12 @@ foreach (var file in files.OrderBy(f => f))
         var first = known[copy.Id];
         transactions[transactions.IndexOf(first)] = known[copy.Id] = first.IsDoubtful ? copy : first.WithBalance(copy.BalanceAfter!.Value);
     }
+    // One format can name accounts that the other doesn't, and those say what is a transfer.
+    foreach (var copy in parsed)
+    {
+        if (known.GetValueOrDefault(copy.Id) is { } first && first.WithMissingIbans(copy) is var fuller && fuller != first)
+            transactions[transactions.IndexOf(first)] = known[copy.Id] = fuller;
+    }
     foreach (var copy in parsed.Where(t => t.Unread != "" && known.ContainsKey(t.Id)))
     {
         var first = known[copy.Id];
@@ -110,7 +116,7 @@ foreach (var file in files.OrderBy(f => f))
     parsed = parsed.Where(t => known.TryAdd(t.Id, t)).ToList();
     transactions.AddRange(parsed);
     var repeated = result.Transactions.Count - parsed.Count;
-    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({result.Transactions.FirstOrDefault()?.Bank ?? parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
+    Console.WriteLine($"  +  {Path.GetFileName(file)} - {parsed.Count} transactions ({result.Transactions.FirstOrDefault()?.Bank ?? result.Empty?.Bank ?? parser.Bank}){(repeated > 0 ? $", {repeated} already in another file" : "")}");
     foreach (var problem in result.Problems)
         Console.WriteLine($"     !  {problem.Message}");
     foreach (var check in result.FailedChecks)

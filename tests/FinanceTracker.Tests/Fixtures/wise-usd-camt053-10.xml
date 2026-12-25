@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.10">
+    <BkToCstmrStmt>
+        <GrpHdr><MsgId>1-1</MsgId><CreDtTm>2026-02-03T09:15:02.123456789Z</CreDtTm></GrpHdr>
+        <Stmt>
+            <Id>1-1-1</Id>
+            <CreDtTm>2026-02-03T09:15:02.123456789Z</CreDtTm>
+            <FrToDt><FrDtTm>2026-01-01T00:00:00+02:00</FrDtTm><ToDtTm>2026-02-01T00:00:00+02:00</ToDtTm></FrToDt>
+            <Acct>
+                <Id><Othr><Id>1</Id></Othr></Id>
+                <Ccy>USD</Ccy>
+                <Ownr><Nm>YOUR NAME</Nm></Ownr>
+                <Svcr><FinInstnId><Nm>Wise Europe SA</Nm></FinInstnId></Svcr>
+            </Acct>
+            <Bal><Tp><CdOrPrtry><Cd>CLBD</Cd></CdOrPrtry></Tp><Amt Ccy="USD">53.90</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><DtTm>2026-02-01T00:00:00+02:00</DtTm></Dt></Bal>
+            <Bal><Tp><CdOrPrtry><Cd>OPBD</Cd></CdOrPrtry></Tp><Amt Ccy="USD">0.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><Dt><DtTm>2026-01-01T00:00:00+02:00</DtTm></Dt></Bal>
+            <Ntry>
+                <Amt Ccy="USD">53.90</Amt>
+                <CdtDbtInd>CRDT</CdtDbtInd>
+                <Sts><Cd>BOOK</Cd></Sts>
+                <BookgDt><DtTm>2026-01-20T10:00:00.000001+02:00</DtTm></BookgDt>
+                <BkTxCd><Prtry><Cd>BALANCE-1000007</Cd></Prtry></BkTxCd>
+                <Chrgs><TtlChrgsAndTaxAmt Ccy="USD">0.00</TtlChrgsAndTaxAmt></Chrgs>
+                <AddtlNtryInf>Converted 50.00 EUR to 53.90 USD</AddtlNtryInf>
+            </Ntry>
+        </Stmt>
+    </BkToCstmrStmt>
+</Document>
