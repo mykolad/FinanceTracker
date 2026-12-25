@@ -571,6 +571,13 @@ name being alike, and only where both statements have the payment before or afte
 back that day (`BalanceTrail`): a double on screen is better than a payment gone unseen. Don't merge them at
 import: two PCs can each import another layout while offline.
 
+**Spiir** — what its users saved before it closed in June 2026 (`SpiirCsvParser`): a simple export, ten columns without a header line, and an
+advanced one with a header, read by column name. Built from the rows of a forum post of 2021, never tried on a real file, so what doesn't fit is reported and
+not guessed. Its ids aren't used, as only one of the two has them and Excel cuts them short, so a payment is the same row in both. Where the
+bank's own statement has the same account and time, `StatementPairs` pairs the rows, as with Revolut's two layouts, and the bank's counts. The account is told by
+its payments alone, as Spiir has no account number. The category it had there is only suggested (`SpiirCategories`), and rules don't see it: a rule for
+"Hotel" would take "Fly & Hotel". Hidden payments, split ones and Spiir's comments and tags get no special treatment.
+
 ## Transfers
 
 Money between the user's own accounts is the `Transfer` category — the whole of

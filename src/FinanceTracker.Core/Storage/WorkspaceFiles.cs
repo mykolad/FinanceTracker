@@ -58,7 +58,7 @@ public sealed partial class Workspace
         if (_files.Count == 0)
             return [];
         var byRow = _filesByRow ??= _files.Values.ToLookup(f => f.RowId);
-        return (Covered.TryGetValue(rowId, out var other) ? byRow[rowId].Concat(byRow[other]) : byRow[rowId])
+        return (Covered.TryGetValue(rowId, out var others) ? others.Prepend(rowId).SelectMany(id => byRow[id]) : byRow[rowId])
             .OrderBy(f => _store.StampOf(new Entry(FileEntry, f.Id, Doc)), StringComparer.Ordinal).ToList();
     }
 
