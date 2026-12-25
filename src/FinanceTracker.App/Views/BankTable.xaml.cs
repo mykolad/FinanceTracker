@@ -24,6 +24,11 @@ public sealed class BankLine(SupportedBank bank, Action edit)
 /// <summary>The banks whose files can be imported, and a way to set up another.</summary>
 public sealed partial class BankTable : UserControl
 {
+    // As many as the page has room for in a window of the usual size, also while the model is downloaded.
+    private const int Few = 5;
+
+    private bool _showsAll;
+
     public BankTable()
     {
         InitializeComponent();
@@ -41,8 +46,19 @@ public sealed partial class BankTable : UserControl
     /// <summary>The user wants to describe another bank's files.</summary>
     public event EventHandler? SetUp;
 
-    internal void Refresh() =>
-        Lines.ItemsSource = SupportedBank.All(AppServices.Workspace.Formats).Select(b => new BankLine(b, () => _ = EditFormatAsync(b))).ToList();
+    internal void Refresh()
+    {
+        var all = SupportedBank.All(AppServices.Workspace.Formats);
+        AllButton.Visibility = Ui.Show(all.Count > Few);
+        AllButton.Content = _showsAll ? "Show fewer" : $"Show all {all.Count} banks";
+        Lines.ItemsSource = (_showsAll ? all : SupportedBank.Few(all, AppServices.Workspace.Rows.Select(r => r.Tx.Bank), Few)).Select(b => new BankLine(b, () => _ = EditFormatAsync(b))).ToList();
+    }
+
+    private void OnAll(object sender, RoutedEventArgs e)
+    {
+        _showsAll = !_showsAll;
+        Refresh();
+    }
 
     private void OnSetUp(object sender, RoutedEventArgs e) => SetUp?.Invoke(this, EventArgs.Empty);
 

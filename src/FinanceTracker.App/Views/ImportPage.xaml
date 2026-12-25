@@ -140,7 +140,7 @@
             <Grid x:Name="DropZone" AllowDrop="True" DragOver="OnDragOver" DragLeave="OnDragLeave" Drop="OnDrop" CornerRadius="8"
                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
                 <Rectangle x:Name="DropOutline" RadiusX="8" RadiusY="8" StrokeThickness="1.5" StrokeDashArray="4,3" Stroke="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
-                <StackPanel x:Name="DropLarge" Spacing="10" Padding="24,32" HorizontalAlignment="Center">
+                <StackPanel x:Name="DropLarge" Spacing="8" Padding="24,16" HorizontalAlignment="Center">
                     <FontIcon Glyph="&#xE898;" FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="Drop bank statements here" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
                     <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
@@ -156,7 +156,7 @@
             </Grid>
 
             <!-- Also without a file: after the first start the model is still on its way. -->
-            <Border x:Name="DownloadCard" Style="{StaticResource CardStyle}" Padding="16,14" Visibility="Collapsed">
+            <Border x:Name="DownloadCard" Style="{StaticResource CardStyle}" Padding="16,10" Visibility="Collapsed">
                 <Grid ColumnSpacing="14">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -164,7 +164,7 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="&#xE896;" FontSize="18" VerticalAlignment="Top" Margin="0,2,0,0" />
-                    <StackPanel Grid.Column="1" Spacing="8">
+                    <StackPanel Grid.Column="1" Spacing="6">
                         <TextBlock x:Name="DownloadTitle" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <ProgressBar x:Name="DownloadBar" AutomationProperties.Name="AI model download" />
                         <TextBlock x:Name="DownloadText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
@@ -219,7 +219,7 @@
                 <InfoBar x:Name="NameBar" Severity="Success" AutomationProperties.LiveSetting="Polite" />
             </StackPanel>
 
-            <views:BankTable x:Name="Banks" Margin="0,8,0,0" />
+            <views:BankTable x:Name="Banks" Margin="0,2,0,0" />
         </StackPanel>
     </ScrollViewer>
 </Page>

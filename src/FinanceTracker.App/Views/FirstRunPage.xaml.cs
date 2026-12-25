@@ -29,7 +29,7 @@ public sealed partial class FirstRunPage : Page
     , IDebugSteps
 #endif
 {
-    private static readonly string[] StepNames = ["Data", "About you", "Budget", "AI model"];
+    private static readonly string[] StepNames = ["Data", "About you", "Sharing", "Investing", "AI model"];
 
     // Ticked to begin with, until the user has said otherwise on this PC or another.
     private static readonly string[] LikelyShared = [.. new[] { "Groceries", "Home loan & rent", "Utilities", "Home", "Kids", "Eating out", "Transport", "Travel", "Subscriptions" }.Select(c => CategoryTree.SeedId("Spending", c))];
@@ -54,8 +54,6 @@ public sealed partial class FirstRunPage : Page
         InitializeComponent();
         // The box tells of its text a moment later. On a page that was left by then, that fails.
         Unloaded += (_, _) => BankSearch.TextChanged -= OnBankSearch;
-        Loaded += (_, _) => AppServices.Workspace.Changed += OnDataChanged;
-        Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
         Banks.ItemsSource = _banks;
         BankSearch.Visibility = Ui.Show(_banks.Count > BanksInView);
         FolderText.Text = _folder ?? "No folder picked";
@@ -71,21 +69,19 @@ public sealed partial class FirstRunPage : Page
 
     private void ShowStep()
     {
-        StackPanel[] panels = [Step0, Step1, Step2, Step3, Step4];
+        StackPanel[] panels = [Step0, Step1, Step2, Step3, Step4, Step5];
         for (var i = 0; i < panels.Length; i++)
             panels[i].Visibility = Ui.Show(i == _step);
         Steps.Visibility = BackButton.Visibility = Ui.Show(_step > 0);
         ShortText.Visibility = Ui.Show(_step == 0);
-        NextButton.Content = _step switch { 0 => "Get started", 4 => "Finish", _ => "Next" };
+        NextButton.Content = _step switch { 0 => "Get started", 5 => "Finish", _ => "Next" };
         // Once it is encrypted, Settings is where that is changed.
         EncryptBox.IsEnabled = !AppServices.DataFile.IsEncrypted;
         NextButton.IsEnabled = _step != 2 || ShareYes.IsChecked == true || ShareNo.IsChecked == true;
-        if (_step == 3)
-            ShowBudget();
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)
         {
-            var number = Ui.Text(i is 2 or 3 && _step == 4 && _skipsSharing ? "–" : i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
+            var number = Ui.Text(i < _step && IsSkipped(i) ? "–" : i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
             (number.HorizontalAlignment, number.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
             var name = Ui.Text(StepNames[i - 1], i == _step ? "BodyStrongTextBlockStyle" : "MutedTextStyle");
             name.VerticalAlignment = VerticalAlignment.Center;
@@ -98,24 +94,8 @@ public sealed partial class FirstRunPage : Page
         }
     }
 
-    private void ShowBudget()
-    {
-        RatioPanel.Visibility = Ui.Show(AppServices.Workspace.SharesCosts);
-        (OutsideText.Text, OutsideButton.Content) = (InvestingGoals.OutsideText(), InvestingGoals.OutsideAction());
-    }
-
-    private async void OnInvestedOutside(object sender, RoutedEventArgs e)
-    {
-        await InvestingGoals.AskOutsideAsync();
-        ShowBudget();
-    }
-
-    // A sync, or Undo at the top of the window, can change it while it is shown.
-    private void OnDataChanged(object? sender, EventArgs e)
-    {
-        if (_step == 3)
-            ShowBudget();
-    }
+    // What another PC may have answered, and how costs are divided where none are shared.
+    private bool IsSkipped(int step) => step switch { 2 or 3 or 4 when _skipsAnswers => true, 3 => !AppServices.Workspace.SharesCosts, _ => false };
 
     private void OnBankSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -198,12 +178,14 @@ public sealed partial class FirstRunPage : Page
     {
         if (_isBusy)
             return;
-        _step -= _step == 4 && _skipsSharing ? 3 : 1;
+        do
+            _step--;
+        while (IsSkipped(_step));
         ShowStep();
     }
 
     // Encrypted in this setup, so there is no other PC whose answer could still come.
-    private bool _isBusy, _skipsSharing, _encryptedHere;
+    private bool _isBusy, _skipsAnswers, _encryptedHere;
 
     private async void OnNext(object sender, RoutedEventArgs e)
     {
@@ -227,21 +209,21 @@ public sealed partial class FirstRunPage : Page
                 // What another PC said about sharing isn't here yet, and an answer given now would replace it. Settings has the question too.
                 // A folder that another PC encrypted has its data for certain, and its files can arrive in any order.
                 var data = AppServices.Workspace;
-                _skipsSharing = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !_encryptedHere && !data.HasSaidSharesCosts));
-                if (_skipsSharing)
-                    _step += 2;
-                else
+                _skipsAnswers = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !_encryptedHere && !data.HasSaidSharesCosts));
+                if (!_skipsAnswers)
                     FillSharing();
                 break;
             case 2:
                 OwnNames.Save();
                 SaveSharing();
                 break;
-            case 4:
+            case 5:
                 Finish();
                 return;
         }
-        _step++;
+        do
+            _step++;
+        while (IsSkipped(_step));
         ShowStep();
     }
 
@@ -326,10 +308,12 @@ public sealed partial class FirstRunPage : Page
             (step == "yes" ? ShareYes : ShareNo).IsChecked = true;
         else if (step == "ratio")
             _ = Ratios.AskAsync();
+        else if (step == "change")
+            await Ratios.DebugStepAsync("change");
         else if (step == "half")
             AppServices.Workspace.StartSharing("Partner", Ratio.Half, null);
         else if (step == "outside")
-            OnInvestedOutside(this, new RoutedEventArgs());
+            Investing.DebugOutside();
         else if (step == "later")
             DownloadLater.IsChecked = true;
         await Task.Delay(300);

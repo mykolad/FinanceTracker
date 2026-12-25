@@ -288,7 +288,7 @@ public sealed partial class SharingSettings : UserControl
     private async Task ChangeAsync(string id)
     {
         if (Data.Sharing.Find(id) is { } kind)
-            Say(await SharingDialogs.ChangeAsync(kind));
+            Say(await SharingDialogs.ChangeAsync(kind, IsSetup));
     }
 
     /// <summary>The ratio as words and a bar, with its history under it.</summary>
@@ -313,11 +313,13 @@ public sealed partial class SharingSettings : UserControl
         });
         _texts[^1]();
 
+        // With one ratio there is no history, and Change… shows all there is.
+        if (Data.Sharing.Find(id)!.Steps.Count == 1)
+            return panel;
         var isOpen = _open.Contains(id);
         if (isOpen)
             panel.Children.Add(History(id));
-        var steps = Data.Sharing.Find(id)!.Steps.Count;
-        var toggle = new HyperlinkButton { Content = isOpen ? "Hide history" : $"Show history ({steps})", Style = Ui.Style("LinkStyle"), Padding = new Thickness(0, 4, 0, 4) };
+        var toggle = new HyperlinkButton { Content = isOpen ? "Hide history" : "Show history", Style = Ui.Style("LinkStyle"), Padding = new Thickness(0, 4, 0, 4) };
         toggle.Click += (_, _) =>
         {
             if (!_open.Remove(id))

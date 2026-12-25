@@ -252,7 +252,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : elsewhere == 1 ? "1 transfer" : $"{elsewhere:N0} transfers")} that need{(elsewhere == 1 ? "s" : "")} your review";
         NothingOther.Visibility = Ui.Show(elsewhere > 0);
         FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? view.Count == 1 ? "1 transfer row" : $"{view.Count:N0} transfer rows" : Count(view.Count))}";
-        // Accepting is for all that the search and what was opened leave in view, transfers too.
         var inScope = InScope(rows);
         var isReviewing = OnlyReview.IsChecked == true;
         var (done, guesses) = isReviewing ? (Finished(inScope).Count, Guesses(inScope).Count) : (0, 0);
@@ -261,7 +260,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {left:N0} for you to decide";
         AcceptButton.Content = $"Accept {done + guesses:N0}";
         AcceptButton.Visibility = Ui.Show(done + guesses > 0);
-        var approvable = Approvable(InReach(rows)).Count;
+        var approvable = Approvable(inScope).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         // One button of the kind is enough.
         ApproveButton.Visibility = Ui.Show(approvable > 0 && done + guesses == 0);
@@ -430,9 +429,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private bool IsNarrowed => TransfersView.IsChecked == true && _request is null && !_showsHidden && !Hidden.IsNone;
 
-    // What Accept and Approve are about. With accounts chosen only the transfers between them, and nothing under Transactions.
-    private IEnumerable<LedgerRow> InReach(List<LedgerRow> rows) => IsNarrowed ? InTab(rows) : rows;
-
     // Two accounts can have one name: at one bank when their numbers end the same, and at two when the user called both the same.
     private string FullNameOf(TransferSide side)
     {
@@ -575,7 +571,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         : key == RowGroups.PaysBack ? ("Paying back", "", "")
         : key == RowGroups.Transfers ? ("Transfers", "have no tag", "")
         : By == GroupBy.Tag ? (RowGroups.KindOf(key) is { } kind ? Data.Sharing.Find(kind)?.Name ?? Tags.Shared : key, "", "")
-        : Data.Tree.Find(key) is { } category ? (category.Name, category.ParentId is { } parent ? Data.Tree.Path(parent) : "", CategoryIcons.Of(Data.Tree, key)) : (key, "", "");
+        : Data.Tree.Find(key) is { } category ? (category.Name, category.ParentId is { } parent ? ReviewRow.Short(Data.Tree, parent) : "", CategoryIcons.Of(Data.Tree, key)) : (key, "", "");
 
     // How a sentence names some of a group's rows.
     private string RowsOf(int count, string key, LedgerRow row, string ticked = "") =>
@@ -1420,7 +1416,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnApprove(object sender, RoutedEventArgs e)
     {
-        var rows = Approvable(InReach(RowsInView()));
+        var rows = Approvable(InScope(RowsInView()));
         TellAbove(rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
 
@@ -1431,11 +1427,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private List<LedgerRow> Guesses(IEnumerable<LedgerRow> rows) =>
         TransfersView.IsChecked == true ? [] : rows.Where(r => r.IsGuessToAccept && (r.NeedsReview || Data.InReview.Contains(r.Id)) && !OwesText.IsAsked(r)).ToList();
 
+    // What Accept and Approve are about: only rows of the list that is open, so none under the other tab, which nobody sees meanwhile.
     private List<LedgerRow> InScope(List<LedgerRow> rows)
     {
         var only = _request?.RowIds.ToHashSet();
         var words = RowSearch.Words(SearchBox.Text);
-        return InReach(rows).Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
+        return InTab(rows).Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
     }
 
     private void OnAccept(object sender, RoutedEventArgs e)

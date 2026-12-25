@@ -294,36 +294,7 @@
             <controls:SharingSettings x:Name="SharingPart" />
 
             <TextBlock Text="Budget" Style="{StaticResource SettingGroupStyle}" />
-            <Border Style="{StaticResource SettingCardStyle}">
-                <Grid ColumnSpacing="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <FontIcon Glyph="&#xE9D2;" FontSize="18" />
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Investing goal" />
-                        <TextBlock Text="A share of your income, or an amount of your own, to invest each month. Summary shows how close you are." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <ComboBox x:Name="GoalBox" Grid.Column="2" MinWidth="160" VerticalAlignment="Center" SelectionChanged="OnGoalChosen" AutomationProperties.Name="Investing goal" />
-                </Grid>
-            </Border>
-            <Border Style="{StaticResource SettingCardStyle}">
-                <Grid ColumnSpacing="16">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <FontIcon Glyph="&#xE710;" FontSize="18" />
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock Text="Invested outside your bank accounts" />
-                        <TextBlock x:Name="OutsideText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
-                    </StackPanel>
-                    <Button x:Name="OutsideButton" Grid.Column="2" Click="OnInvestedOutside" VerticalAlignment="Center" AutomationProperties.Name="Invested outside your bank accounts" />
-                </Grid>
-            </Border>
+            <controls:InvestingSettings x:Name="Investing" />
             <Border Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>

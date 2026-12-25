@@ -509,6 +509,14 @@ public sealed partial class ImportPage : Page
         }
         else if (step == "download")
             OnDownload(this, new RoutedEventArgs());
+        else if (step == "bank")
+        {
+            AppServices.Workspace.SaveFormat("debug", new Parsing.CsvFormat { Bank = "Quibble Bank", Account = "Everyday", Header = "a;b;c", DateColumn = 0, AmountColumn = 1, DescriptionColumn = 2 });
+            Banks.Refresh();
+        }
+        else if (step == "downloading")
+            (DownloadCard.Visibility, DownloadTitle.Text, DownloadBar.Value, DownloadText.Text, DownloadButton.Content) = (Visibility.Visible, "Downloading the AI model: 51% of 2.2 GB", 51,
+                "You can import and keep working. Your rules sort payments already, and the AI looks at the rest once it is here.", "Cancel");
         else if (step == "rows")
             foreach (var card in (IEnumerable<ImportCard>)Files.ItemsSource)
                 card.ToggleRows();
