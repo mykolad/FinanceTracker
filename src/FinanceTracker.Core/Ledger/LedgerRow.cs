@@ -78,6 +78,9 @@ public sealed record Assignment
     /// <summary>When the user last said something about the row, in the store's clock.</summary>
     public string DecidedAt { get; init; } = "";
 
+    /// <summary>When the user last said the category. Another tag or a yes to the row moves <see cref="DecidedAt"/> alone.</summary>
+    public string CategoryAt { get; init; } = "";
+
     /// <summary>The <see cref="DecidedAt"/> of a decision that was about this row alone. A later decision has another one, and so isn't.</summary>
     public string OnlyThis { get; init; } = "";
 

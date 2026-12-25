@@ -188,4 +188,27 @@ public class InvestingAccountTests
         }
         Assert.Equal(Filed(), Filed(Shop(1, 20, -31, "Invest", Invest), Shop(2, 20, -31, "Invest", Invest)));
     }
+
+    [Fact]
+    public void Another_tag_or_a_yes_to_the_row_is_no_word_against_the_mark()
+    {
+        using var w = TestWorkspace.With(Row(-1, "Main", Main, Child, "a", 1), Row(-102, "Main", Main, "", "To savings", 1, ""), InvestRows[0]);
+        w.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
+        w.SetInvestingAccounts(All);
+        w.SetTag(["r0", "r1"], Tags.Private);
+        w.MarkReviewed(["r0", "r1"]);
+        Assert.Equal([Savings, CategoryTree.Securities], new[] { w.Row(0).CategoryId, w.Row(1).CategoryId });
+        // Saying the same category again is one.
+        w.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
+        Assert.All([w.Row(0), w.Row(1)], r => Assert.Equal(CategoryTree.OwnAccounts, r.CategoryId));
+    }
+
+    [Fact]
+    public void No_statement_is_missing_where_the_other_one_names_the_account()
+    {
+        using var w = TestWorkspace.With(MainRows[0], Row(102, "Invest", Invest, "", "Payment from Your Name", 1));
+        w.OwnNames = ["Your Name"];
+        w.SetInvestingAccounts(All);
+        Assert.Equal((-102m, false), (Sum(w, CategoryTree.Investments), w.Rows.Any(r => r.NeedsReview)));
+    }
 }

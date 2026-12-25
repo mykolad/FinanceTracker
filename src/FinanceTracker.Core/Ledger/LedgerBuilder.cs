@@ -79,13 +79,16 @@ public static class LedgerBuilder
             return [];
         var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
         var matcher = new TransferMatcher(own: own);
-        var others = input.Transactions.Concat(input.LeftOut).ToLookup(t => (own.NumberOf(t), t.Amount, t.Currency));
+        var all = input.Transactions.Concat(input.LeftOut).ToList();
+        var others = all.ToLookup(t => (own.NumberOf(t), t.Amount, t.Currency));
+        // A statement that names nobody can still be named by the other one.
+        var naming = all.Where(t => t.CounterpartyIban != "").ToLookup(t => (t.CounterpartyIban, t.Amount, t.Currency));
         var used = new HashSet<Transaction>();
         var missing = new HashSet<LedgerRow>();
         foreach (var row in inside.OrderBy(r => r.Tx.Date))
         {
             var isKnown = own.OtherSide(row.Tx) is not null;
-            var other = !isKnown ? null : others[(row.Tx.CounterpartyIban, -row.Tx.Amount, row.Tx.Currency)].Where(t => !used.Contains(t) && matcher.IsOtherSide(row.Tx, t)).MinBy(t => t.Date);
+            var other = (isKnown ? others[(row.Tx.CounterpartyIban, -row.Tx.Amount, row.Tx.Currency)] : naming[(own.NumberOf(row.Tx), -row.Tx.Amount, row.Tx.Currency)]).Where(t => !used.Contains(t) && matcher.IsOtherSide(row.Tx, t)).MinBy(t => t.Date);
             if (other is not null)
                 used.Add(other);
             else if (isKnown || names.Any(n => n.IsOtherSide(row.Tx)))
@@ -320,7 +323,7 @@ public static class LedgerBuilder
 
         // Accepted as a transfer before the user said what the account is for.
         bool IsTransferFrom(InvestingAccount account) => input.Tree.Leaf(assignment.Category) is { } leaf && input.Tree.SectionOf(leaf.Id) == CategoryTree.Transfers
-            && string.CompareOrdinal(assignment.DecidedAt, account.MarkedAt) < 0;
+            && string.CompareOrdinal(assignment.CategoryAt, account.MarkedAt) < 0;
     }
 
     // Its category can have been deleted on another PC. The money is still invested.
@@ -453,7 +456,7 @@ public static class LedgerBuilder
             // An account for investing beats the rules here as well, and a transfer accepted before it was marked.
             var marked = MarkOf(leg);
             if (row.IsLeftOpen || row.IsSplit || (row is not { Source: RowSource.None or RowSource.Suggested, RuleId: "" }
-                && (marked is null || row.IsByInvestingAccount || (row.IsUserCategory && string.CompareOrdinal(row.DecidedAt, marked.MarkedAt) >= 0))))
+                && (marked is null || row.IsByInvestingAccount || (row.IsUserCategory && string.CompareOrdinal(input.Assignments.GetValueOrDefault(row.Id, Assignment.None).CategoryAt, marked.MarkedAt) >= 0))))
                 continue;
             if (input.Investing.Count > 0)
             {

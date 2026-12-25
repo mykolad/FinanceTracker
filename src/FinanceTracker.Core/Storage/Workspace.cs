@@ -69,7 +69,7 @@ public sealed partial class Workspace : IDisposable
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
     // store's stamps, so undoing an edit also puts back when the earlier one was made.
-    private const string DecidedAt = "decidedAt", OnlyThis = "onlyThis", KeptToRow = "keptToRow", ChangedAt = "changedAt";
+    private const string DecidedAt = "decidedAt", CategoryAt = "categoryAt", OnlyThis = "onlyThis", KeptToRow = "keptToRow", ChangedAt = "changedAt";
 
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
@@ -713,7 +713,13 @@ public sealed partial class Workspace : IDisposable
     internal static (Entry, string?) Set<T>(string kind, string id, string field, T? value) =>
         (new Entry(kind, id, field), value is null ? null : JsonSerializer.Serialize(value, Json));
 
-    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes) => Commit(writes, _ => false);
+    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes)
+    {
+        // A decision that is about the category says so, also when that stays the same.
+        var all = writes.ToList();
+        var categories = all.Where(w => w.Entry is { Kind: Assign, Field: "category" }).Select(w => w.Entry.Id).ToHashSet();
+        return Commit([.. all, .. all.Where(w => w.Entry is { Kind: Assign, Field: DecidedAt } && categories.Contains(w.Entry.Id)).Select(w => (w.Entry with { Field = CategoryAt }, w.Value))], _ => false);
+    }
 
     /// <summary>For what isn't among the <see cref="Changes"/>: what the app does by itself, imports, and settings that are as easily set back.</summary>
     private UndoStep CommitQuietly(IEnumerable<(Entry Entry, string? Value)> writes) => Commit(writes, _ => false, isQuiet: true);
@@ -1105,6 +1111,7 @@ public sealed partial class Workspace : IDisposable
             RepeatEnds = Value<string>("repeatEnds"),
             RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
+            CategoryAt = Value<string>(CategoryAt) ?? "",
             OnlyThis = Value<string>(OnlyThis) ?? "",
             KeptToRow = Value<string>(KeptToRow) ?? "",
         };
