@@ -92,6 +92,14 @@ public class OwedTests
             Sync(here);
             Sync(there);
             Assert.All([here, there], pc => Assert.Equal((50m, "EUR"), (pc.Sharing.Start!.Owed, pc.Sharing.Start.Currency)));
+
+            // Of two starts, the later one counts as a whole.
+            here.SetOweStart(new OweStart(new DateOnly(2026, 2, 1), 100m, "EUR"));
+            there.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "SEK"));
+            Sync(here);
+            Sync(there);
+            Sync(here);
+            Assert.All([here, there], pc => Assert.Equal(new OweStart(new DateOnly(2026, 1, 1), 50m, "SEK"), pc.Sharing.Start));
         }
         finally
         {
