@@ -228,6 +228,9 @@ public sealed class LedgerRow
     /// <summary>The accounts of the cards it pays for, or of all it could be for.</summary>
     public IReadOnlySet<string> RepaidCards { get; internal set; } = new HashSet<string>();
 
+    /// <summary>Whether it is certain that it is for all of <see cref="RepaidCards"/>, and not for one of them.</summary>
+    public bool AreRepaidCardsKnown { get; internal set; }
+
     /// <summary>It pays for a card whose payments are here, but isn't what they add up to, and the user hasn't said what it is.</summary>
     public bool IsDoubtfulRepayment { get; internal set; }
 
