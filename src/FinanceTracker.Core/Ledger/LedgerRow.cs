@@ -175,6 +175,12 @@ public sealed class LedgerRow
 
     public bool IsSplit => Split.Count > 0;
 
+    /// <summary>Filed by what the user said of an account that is for investing.</summary>
+    public bool IsByInvestingAccount { get; init; }
+
+    /// <summary>It is in the statement of such an account. What happens there was counted when the money went in, so it is in no total.</summary>
+    public bool IsInsideInvesting => IsByInvestingAccount && IsTransfer;
+
     /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
     public bool IsFromOwnName { get; init; }
 

@@ -697,7 +697,7 @@ public class UndoTests
         }
     }
 
-    private static Models.Transaction[] Rows() => [.. Enumerable.Range(0, 12).Select(i => Tx(i == 11 ? 40 : -10 - i, new[] { "QUIBBLE", "ZORBLE", "WIMBLE" }[i % 3], counterparty: i == 11 ? "FRIEND EXAMPLE" : "", date: new(2026, 1, 1 + i)))];
+    private static Models.Transaction[] Rows() => [.. Enumerable.Range(0, 12).Select(i => Tx(i == 11 ? 40 : -10 - i, new[] { "QUIBBLE", "ZORBLE", "WIMBLE" }[i % 3], counterparty: i == 11 ? "FRIEND EXAMPLE" : "", date: new(2026, 1, 1 + i)).WithIbans("EE000000000000000001", $"EE00000000000000000{i % 5}"))];
 
     private static TransactionByHand ByHand(int number, decimal paid) => new($"cash{number}", new(2026, 1, 8), "FLEA MARKET", -paid, "EUR");
 
@@ -706,7 +706,7 @@ public class UndoTests
         string Some() => $"r{random.Next(12)}";
         string Leaf() => w.Tree.LeavesUnder(CategoryTree.Spending).ElementAt(random.Next(w.Tree.LeavesUnder(CategoryTree.Spending).Count())).Id;
         string Category() => w.Tree.Children(CategoryTree.Spending).ElementAt(random.Next(w.Tree.Children(CategoryTree.Spending).Count())).Id;
-        switch (random.Next(36))
+        switch (random.Next(37))
         {
             case 0: w.SetCategory([Some(), Some()], Leaf()); break;
             case 32: var one = Some(); w.Remember(one, w.SetCategory([one], Leaf(), onlyThese: true)); break;
@@ -718,6 +718,7 @@ public class UndoTests
             case 4: w.DeleteNode(Leaf(), random.Next(2) == 0 ? null : Leaf(), keepRules: false); break;
             case 5: w.RenameNode(Leaf(), $"Name {i}"); break;
             case 6: w.AddNode(EatingOut, $"New {i}"); break;
+            case 36: w.SetInvestingAccounts(new Dictionary<string, string?> { ["EE00000000000000000" + random.Next(1, 4)] = random.Next(3) == 0 ? null : Leaf() }); break;
             case 35: w.SetIcon(random.Next(2) == 0 ? Leaf() : Category(), random.Next(3) == 0 ? null : CategoryIcons.Library[i % CategoryIcons.Library.Count].Glyph); break;
             case 7: w.MoveNode(Leaf(), EatingOut); break;
             case 8: w.SaveRules([Rule("ZORBLE", Leaf(), i)]); break;

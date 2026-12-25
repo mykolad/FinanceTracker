@@ -142,7 +142,7 @@ public sealed partial class Workspace : IDisposable
     private LedgerInput BuildInput()
     {
         // What the user left out gets no row at all, so nothing that goes over the rows has to know about it.
-        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, LeftOut = LeftOut };
+        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, Investing = InvestingAccounts, LeftOut = LeftOut };
     }
 
     /// <summary>What the user left out of everything, newest first.</summary>
@@ -547,6 +547,23 @@ public sealed partial class Workspace : IDisposable
     private List<(string Id, string Name)> StoredNames() =>
         _store.Ids(Setting).Where(id => id == OldOwnName || id.StartsWith(OwnNameKey, StringComparison.Ordinal)).Order(StringComparer.Ordinal)
             .Where(id => GetSetting(id) is not null).Select(id => (id, GetSetting(id)!)).ToList();
+
+    // Each account is a setting of its own, by number, so two PCs can each mark one.
+    private const string Investing = "investing:";
+
+    /// <summary>The accounts the user marked as being for investing, by number.</summary>
+    public IReadOnlyDictionary<string, InvestingAccount> InvestingAccounts =>
+        _store.Ids(Setting).Where(id => id.StartsWith(Investing, StringComparison.Ordinal)).Select(id => (Number: id[Investing.Length..], Marked: Read<InvestingAccount>(Setting, id, "value")))
+            .Where(s => s.Marked is not null).ToDictionary(s => s.Number, s => s.Marked!);
+
+    /// <param name="accounts">Those that change, by number, with where money put into them counts from now on. Null for one that isn't for investing.</param>
+    public UndoStep SetInvestingAccounts(IReadOnlyDictionary<string, string?> accounts)
+    {
+        var known = InvestingAccounts;
+        // With another category it is still marked since then, or it would go over what the user said of a row meanwhile.
+        return Commit(accounts.Where(a => known.GetValueOrDefault(a.Key)?.CategoryId != a.Value).Select(a => Set(Setting, Investing + a.Key, "value",
+            a.Value is null ? null : known.GetValueOrDefault(a.Key) is { } marked ? marked with { CategoryId = a.Value } : new InvestingAccount(a.Value, _store.NextStamp()))).ToList());
+    }
 
     /// <summary>Whether a transaction is split by itself when the user split the same merchant and amount before.</summary>
     public bool SplitsLikeBefore

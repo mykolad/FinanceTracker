@@ -119,7 +119,7 @@ internal sealed class Habits
 
     /// <summary>The user said what this row is, rather than leaving it to the rules.</summary>
     public static bool IsDecided(LedgerRow row) =>
-        !row.IsPayingBack && (row.IsSplit || row.IsUserCategory || (row.CategoryId is not null && (row.IsReviewed || (row.IsUserTag && row.Source != RowSource.Suggested))));
+        !row.IsPayingBack && !row.IsByInvestingAccount && (row.IsSplit || row.IsUserCategory || (row.CategoryId is not null && (row.IsReviewed || (row.IsUserTag && row.Source != RowSource.Suggested))));
 
     private static (string, bool, string) Key(Transaction tx) => (Merchant.Key(tx), tx.Amount < 0, tx.Currency);
 

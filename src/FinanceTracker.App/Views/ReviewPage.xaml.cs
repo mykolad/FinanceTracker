@@ -1260,6 +1260,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     }
 
     /// <param name="copy">The text that can be copied, when the menu is about a place in the row.</param>
+    private async Task AskInvestingAsync(string number)
+    {
+        if (await InvestingAccountsDialog.AskAsync(number) is { } done)
+            TellAbove(done.Text, done.Undo);
+    }
+
     private MenuFlyout Menu(ReviewRow row, FrameworkElement anchor, string copy = "")
     {
         var menu = new MenuFlyout();
@@ -1311,6 +1317,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 if (await RegularDialogs.MarkAsync(row.Row) is { } done)
                     Tell(row, done.Text, done.Undo);
             });
+        if (InvestingAccountsDialog.NumberOf(row.Row) is { } number)
+            Add("Account for investing…", InvestingAccountsDialog.Glyph, () => _ = AskInvestingAsync(number));
         Add("Note and files…", NoteDialogs.Glyph, () => _ = NoteAsync(row));
         menu.Items.Add(new MenuFlyoutSeparator());
         Add(row.Row.IsSplit ? "Change split…" : "Split transaction…", "", () => _ = SplitAsync(row));
@@ -1464,6 +1472,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 TransactionsView.IsChecked = true;
                 OnlyReview.IsChecked = false;
                 StartOver();
+                break;
+            case "investing":
+                _ = AskInvestingAsync(Data.Rows.Where(r => r.IsTransfer).Select(r => r.Tx.CounterpartyIban).First(n => n.EndsWith(step[10..], StringComparison.Ordinal)));
                 break;
             case "transfers":
                 TransfersView.IsChecked = true;

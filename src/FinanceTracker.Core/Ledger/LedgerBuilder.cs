@@ -20,6 +20,9 @@ public sealed record LedgerInput(
     /// <summary>The user's names as the banks write them.</summary>
     public IReadOnlyList<string> OwnNames { get; init; } = [];
 
+    /// <summary>The accounts the user marked as being for investing, by number.</summary>
+    public IReadOnlyDictionary<string, InvestingAccount> Investing { get; init; } = new Dictionary<string, InvestingAccount>();
+
     /// <summary>What the user left out. It gets no row, but its account is still the user's own.</summary>
     public IReadOnlyList<Transaction> LeftOut { get; init; } = [];
 }
@@ -46,20 +49,25 @@ public static class LedgerBuilder
         // First, as paying back is never a side of a transfer, and what the two pay each other says nothing about how else money from that name is filed.
         MarkPayingBack(rows, input);
         var topUps = FileCards(rows, input, repayments);
-        FileOtherSides(rows, input, own, topUps);
+        LedgerRow File(Transaction tx, Filed filed) => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, filed);
+        FileOtherSides(rows, input, own, topUps, File);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
-        FileInvestmentAccount(rows, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
+        FileInvestmentAccount(rows, input.Tree, File);
         FileOwnName(rows, input);
-        PairTransfers(rows, own, [.. topUps, .. Conversions(rows)]);
+        PairTransfers(rows, input, own, [.. topUps, .. Conversions(rows)]);
         var currency = CurrencyOwed(rows, input.Sharing);
         foreach (var row in rows.Where(r => r.IsOneSided))
-            row.IsOtherSideElsewhere = IsWithinRevolut(row.Tx)
+            row.IsOtherSideElsewhere = IsWithinRevolut(row.Tx) || (row.IsInsideInvesting && !IsFromMissingStatement(row.Tx, input, own))
                 || (input.Sharing.IsLikelyPartner(row.Tx) && (input.Sharing.IsWithPayee(row.Tx) || row.Tx.Currency == currency) && input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack != false);
         FindLikelyTransfers(rows, input, own);
         FindCardsCountedTwice(rows);
         return rows;
     }
+
+    // Money from an account of the user's that isn't here was never counted when it left there.
+    private static bool IsFromMissingStatement(Transaction tx, LedgerInput input, OwnAccounts own) =>
+        own.OtherSide(tx) is null && !input.Investing.ContainsKey(tx.CounterpartyIban) && input.OwnNames.Select(n => new OwnName(n)).Any(n => n.IsUsable && n.IsOtherSide(tx));
 
     // Pockets and cash funds are in no statement of a single account.
     private static bool IsWithinRevolut(Transaction tx) => tx.Bank == "Revolut" && tx.Description.Trim().ToLowerInvariant() is var text
@@ -104,7 +112,7 @@ public static class LedgerBuilder
         {
             var row = rows[i];
             // A rule that leaves rows Uncategorized asks for a decision each time, so there a past choice is only offered.
-            if (Habits.IsDecided(row) || row.IsPayingBack || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
+            if (Habits.IsDecided(row) || row.IsPayingBack || row.IsReviewed || row.IsLeftOpen || row.IsTransfer || row.IsByInvestingAccount)
                 continue;
             if (habits.For(row.Tx, Choice(row), input.SplitLikeBefore) is { } habit)
                 rows[i] = Refile(row, habit, input, tagRule);
@@ -165,16 +173,19 @@ public static class LedgerBuilder
         rules.Where(r => r.Kind == kind).OrderBy(r => r.Order).ThenBy(r => r.Id, StringComparer.Ordinal);
 
     private static LedgerRow Classify(Transaction tx, LedgerInput input, RuleMatcher matcher,
-        List<CompiledRule> categoryRules, List<CompiledRule> tagRules, OwnAccounts own, HashSet<Transaction> repaid, bool isInvesting = false)
+        List<CompiledRule> categoryRules, List<CompiledRule> tagRules, OwnAccounts own, HashSet<Transaction> repaid, Filed? filed = null)
     {
         var tree = input.Tree;
         var assignment = input.Assignments.GetValueOrDefault(tx.Id, Assignment.None);
         var hasLostSplit = tx.IsByHand && assignment.Split is { Count: > 1 } apart && apart.Sum(l => l.Amount) != tx.Amount;
         var categoryId = hasLostSplit ? null : tree.Leaf(assignment.Category)?.Id;
+        filed ??= hasLostSplit || assignment.Split is { Count: > 1 } ? null : InvestingAccount(tx, assignment, input, own);
+        if (filed is not null)
+            categoryId = null;
         var userChose = categoryId is not null;
         // A choice still stands when its category is gone, or when it was to leave the row
         // Uncategorized: a rule filling in would replace the user's decision without a word.
-        var isLeftOpen = hasLostSplit || (assignment.Category is not null && !userChose);
+        var isLeftOpen = hasLostSplit || (assignment.Category is not null && !userChose && filed is null);
         var isLost = isLeftOpen && !hasLostSplit && assignment.Category != Assignment.Uncategorized;
         var source = userChose ? RowSource.You : RowSource.None;
         var reason = userChose ? "You chose this category." : hasLostSplit ? "It was split on one PC while its amount was changed on another. Split it again or choose a category." : isLost ? "The category you chose was deleted." : "";
@@ -183,7 +194,11 @@ public static class LedgerBuilder
         var isRefundByRule = false;
         var confidence = Confidence.High;
 
-        if (!userChose && !isLeftOpen)
+        if (filed is not null)
+        {
+            (categoryId, source, reason) = (filed.CategoryId, RowSource.OwnAccount, filed.Reason);
+        }
+        else if (!userChose && !isLeftOpen)
         {
             var matched = categoryRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, null))?.Rule;
             // Money back from a shop goes where the shop's payments go, when nothing is said about it.
@@ -205,10 +220,6 @@ public static class LedgerBuilder
             else if (!assignment.NotTransfer && !repaid.Contains(tx) && own.OtherSide(tx) is { } account && HasOwnAccounts(tree))
             {
                 (categoryId, source, reason) = (CategoryTree.OwnAccounts, RowSource.OwnAccount, $"The statement names {account} on the other side, which is your account too.");
-            }
-            else if (isInvesting && tree.Leaf(CategoryTree.Securities) is { } securities)
-            {
-                (categoryId, source, reason) = (securities.Id, RowSource.OwnAccount, $"{tx.Bank} says it is your investment account.");
             }
             else if (Suggested(tx, assignment, tree) is { } suggestion && !suggestion.IsOnlyAHint(tree))
             {
@@ -253,10 +264,44 @@ public static class LedgerBuilder
             LostCategory = split.Count > 0 ? split.Any(l => l.CategoryId is not null && tree.Leaf(l.CategoryId) is null) : isLost,
             IsLeftOpen = isLeftOpen,
             HasLostSplit = hasLostSplit,
+            IsByInvestingAccount = filed is { IsByMark: true },
         };
         Fill(row, input);
         return row;
     }
+
+    /// <summary>Where a row belongs for a reason that beats the rules.</summary>
+    private sealed record Filed(string CategoryId, string Reason, bool IsByMark);
+
+    /// <summary>
+    /// An account the user marked as being for investing. What goes there from another account counts as invested, and what comes back
+    /// takes from that. Everything in the account's own statement is left out of the totals, so they are the same with that statement and
+    /// without it. Above the rules, as the user said it of this very account, but not above what they said of the row itself.
+    /// </summary>
+    private static Filed? InvestingAccount(Transaction tx, Assignment assignment, LedgerInput input, OwnAccounts own)
+    {
+        if (input.Investing.Count == 0)
+            return null;
+        var number = own.NumberOf(tx);
+        var here = number == "" ? null : input.Investing.GetValueOrDefault(number);
+        var there = tx.CounterpartyIban == number ? null : input.Investing.GetValueOrDefault(tx.CounterpartyIban);
+        if ((here ?? there) is not { } marked || assignment.Category is not null && !IsTransferFrom(marked))
+            return null;
+        if (here is null)
+            return Invested(marked, input.Tree) is { } category ? new(category, tx.Amount < 0 ? "It went to an account you marked as being for investing." : "It came back from an account you marked as being for investing.", true) : null;
+        return assignment.NotTransfer || Inside(input.Tree) is not { } neutral ? null
+            : new(neutral, "It is in the statement of an account you marked as being for investing. The money was counted when it went in.", true);
+
+        // Accepted as a transfer before the user said what the account is for.
+        bool IsTransferFrom(InvestingAccount account) => input.Tree.Leaf(assignment.Category) is { } leaf && input.Tree.SectionOf(leaf.Id) == CategoryTree.Transfers
+            && string.CompareOrdinal(assignment.DecidedAt, account.MarkedAt) < 0;
+    }
+
+    // Its category can have been deleted on another PC. The money is still invested.
+    private static string? Invested(InvestingAccount account, CategoryTree tree) =>
+        (tree.Leaf(account.CategoryId) ?? tree.Leaf(CategoryTree.Securities) ?? tree.LeavesUnder(CategoryTree.Investments).FirstOrDefault())?.Id;
+
+    private static string? Inside(CategoryTree tree) => HasOwnAccounts(tree) ? CategoryTree.OwnAccounts : tree.LeavesUnder(CategoryTree.Transfers).FirstOrDefault()?.Id;
 
     // The model's guess gives way to where the payment was in Spiir, and to a plain word in the name. What the user's own rows say doesn't, nor what was approved.
     private static Suggestion? Suggested(Transaction tx, Assignment assignment, CategoryTree tree) =>
@@ -365,7 +410,7 @@ public static class LedgerBuilder
         }
     }
 
-    private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own, List<(Transaction Out, Transaction In)> topUps)
+    private static void FileOtherSides(List<LedgerRow> rows, LedgerInput input, OwnAccounts own, List<(Transaction Out, Transaction In)> topUps, Func<Transaction, Filed, LedgerRow> file)
     {
         if (!HasOwnAccounts(input.Tree))
             return;
@@ -376,14 +421,19 @@ public static class LedgerBuilder
         foreach (var (leg, other) in OtherSides.Find(rows.Where(r => r.IsTransfer && r.RepaysCard is null && !settled.Contains(r.Tx)).Select(r => r.Tx).ToList(), rows.Where(r => !IsRuledOut(r) && r.RepaysCard is null && !settled.Contains(r.Tx)).Select(r => r.Tx).ToList(), own))
         {
             if (rows[index[other]] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false } row)
-                rows[index[other]] = AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);
+                // The statement of an account for investing can be the one that names the other.
+                rows[index[other]] = input.Investing.GetValueOrDefault(own.NumberOf(leg)) is { } marked && Invested(marked, input.Tree) is { } category
+                    ? file(other, new(category, string.Create(CultureInfo.InvariantCulture, $"{leg.Account}, which you marked as being for investing, sent or got the same amount on {leg.Date:d MMM}."), true))
+                    : AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);
         }
     }
 
     // Revolut's own words for the account it has for shares, whose statement isn't imported, so the money counts once. Only the
     // whole text, as a payment can mention one. What the user did with such rows before is offered instead when it was something else.
-    private static void FileInvestmentAccount(List<LedgerRow> rows, Func<Transaction, LedgerRow> asInvesting)
+    private static void FileInvestmentAccount(List<LedgerRow> rows, CategoryTree tree, Func<Transaction, Filed, LedgerRow> file)
     {
+        if (tree.Leaf(CategoryTree.Securities) is not { } securities)
+            return;
         for (var i = 0; i < rows.Count; i++)
         {
             if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
@@ -391,7 +441,7 @@ public static class LedgerBuilder
                 && row.Tx.Description.Trim().ToLowerInvariant() is "to investment account" or "from investment account"
                 // To somebody who is named, it is a payment whatever the text says.
                 && (row.Tx.Counterparty.Trim() == "" || row.Tx.Counterparty.Trim().Equals(row.Tx.Description.Trim(), StringComparison.OrdinalIgnoreCase)))
-                rows[i] = asInvesting(row.Tx);
+                rows[i] = file(row.Tx, new(securities.Id, $"{row.Tx.Bank} says it is your investment account.", false));
         }
     }
 
@@ -438,9 +488,10 @@ public static class LedgerBuilder
 
     // Only rows filed as transfers may pair: two unrelated payments of the same round amount are
     // common in a month, and they would match each other.
-    private static void PairTransfers(List<LedgerRow> rows, OwnAccounts own, List<(Transaction Out, Transaction In)> known)
+    private static void PairTransfers(List<LedgerRow> rows, LedgerInput input, OwnAccounts own, List<(Transaction Out, Transaction In)> known)
     {
-        var transfers = rows.Where(r => r.IsTransfer && r.RepaysCard is null).ToDictionary(r => r.Tx);
+        // The other side of what went into an account for investing is no transfer, so another of the same amount must not take its place.
+        var transfers = rows.Where(r => r.IsTransfer && r.RepaysCard is null && (!r.IsInsideInvesting || input.Investing.ContainsKey(r.Tx.CounterpartyIban))).ToDictionary(r => r.Tx);
         var number = 0;
         foreach (var (left, right) in new TransferMatcher(own: own).Pair(transfers.Keys.ToList(), known).OrderBy(p => p.Out.Date))
         {
@@ -460,7 +511,7 @@ public static class LedgerBuilder
             return;
         var matcher = new TransferMatcher(own: own);
         // What was paid for a card has the card's payments as its other side, also when they don't add up.
-        var candidates = rows.Where(r => r.IsOneSided || (CreditCards.IsArrived(r.Tx) && r is { IsTransfer: false, CategoryId: not null, IsUserCategory: false })).Concat(open).Where(r => r.RepaysCard is null).ToLookup(r => Math.Abs(r.Tx.Amount));
+        var candidates = rows.Where(r => (r.IsOneSided && !r.IsInsideInvesting) || (CreditCards.IsArrived(r.Tx) && r is { IsTransfer: false, CategoryId: not null, IsUserCategory: false })).Concat(open).Where(r => r.RepaysCard is null).ToLookup(r => Math.Abs(r.Tx.Amount));
         foreach (var row in open)
         {
             var other = row.RepaysCard is not null ? null : candidates[Math.Abs(row.Tx.Amount)].Where(r => matcher.IsOtherSide(row.Tx, r.Tx) && (r.CategoryId is null || r.IsOneSided || CreditCards.CanBeTopUp(row.Tx, r.Tx)))
