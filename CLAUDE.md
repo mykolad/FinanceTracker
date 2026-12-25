@@ -128,6 +128,11 @@ ticked rows in a group all count as "only these". The question comes only while 
 investments. A rule made from that one row follows when the user changes their mind,
 unless they say "Only this row" (`Workspace.KeepToRow`), which puts back what was remembered before.
 
+**The question lists the rows a yes would change, and says "later ones too" only where a rule will be made** (`ReviewPage.Ask`, `Workspace.WouldTeach`). Where a name has
+payments with more than one description, the user can choose the name alone or the name with the description (`byText`). The name alone is preselected, except for the user's
+own name and for what is put aside (`Workspace.GoesByText`): that name is on savings, pocket money and plain transfers alike. What is said by description teaches nothing about the name.
+Filing one payment to the user's own name leaves the others transfers (`LedgerBuilder.FileOwnName`), except those with the same description, which then wait for review.
+
 **Review can be grouped by merchant, category or tag** (`RowGroups`). A row is in one group, as it is filed now, so it moves when it is filed differently. What is done to a group of a category or a tag is about
 just those rows, as for ticked ones: it makes no rule, and only the very same amount in a later month can follow it (`Habits.SameEveryMonth`). Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
 

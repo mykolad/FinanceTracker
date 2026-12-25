@@ -153,6 +153,7 @@ public static class LedgerBuilder
             IsDoubtfulRepayment = row.IsDoubtfulRepayment,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
+            IsOfferedFromSingleRows = habit.IsFromSingleRows,
         };
         Fill(filed, input);
         return filed;
@@ -402,11 +403,13 @@ public static class LedgerBuilder
         var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
         if (names.Count == 0 || !HasOwnAccounts(input.Tree))
             return;
+        // What the user said of one payment to their name changes no other, but one with the same description may be the same thing, so that waits.
+        var said = rows.Where(r => Habits.IsDecided(r) && r.CategoryId != CategoryTree.OwnAccounts && names.Any(n => n.IsOtherSide(r.Tx))).ToList();
         for (var i = 0; i < rows.Count; i++)
         {
             if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsReviewed: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
-                && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
-                && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && names.Any(n => n.IsOtherSide(row.Tx)))
+                && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && names.Any(n => n.IsOtherSide(row.Tx))
+                && (row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts) || (row.IsOfferedFromSingleRows && !said.Any(r => Teaching.IsSame(r.Tx, row.Tx, byText: true)))))
                 rows[i] = AsTransfer(row, "The statement has your own name on the other side.", input, isFromOwnName: true);
         }
     }

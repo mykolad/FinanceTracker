@@ -968,7 +968,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             TellLater(row, done, undo, null, related ?? []);
             return;
         }
-        var name = NameOf(row.Row);
+        var name = TaughtName(row.Row, Data.GoesByText(row.Row));
         TellLater(row, $"{done} Later {name} payments will be too.", undo, ruleId, related ?? [], ("Only this row", () =>
         {
             // The message can be a moment older than what is said on another page or by a sync.
@@ -1101,31 +1101,55 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             Tell(row, $"Tagged {filed.Tag}.", change);
             return;
         }
-        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id });
-        // Only what still waits is asked about. The rest is filed already.
-        var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly).Where(r => r.NeedsReview).ToList();
+        var (categoryId, tag) = (isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null);
         var done = isTagOnly ? $"Tagged {filed.Tag}." : $"Filed as {Data.Tree.Path(filed.CategoryId!)}{TagText(filed)}.";
-        if (similar.Count == 0)
+        var goesByText = Data.GoesByText(filed);
+        var byName = ChoiceFor(false);
+        var byText = goesByText || Teaching.HasOtherTexts(Data.Rows, filed.Tx) ? ChoiceFor(true) : null;
+        // Only what still waits is asked about. The rest is filed already.
+        if ((goesByText ? byText! : byName).Similar.Count == 0)
         {
             var (undo, ruleId) = Data.Remember(filed.Id, change, isTagOnly);
             TellRemembered(row, done, undo, ruleId, ruleId is null || isTagOnly ? [] : Teaching.Related(Data.Rows, filed));
             return;
         }
-        var name = NameOf(filed);
-        var here = similar.Count(r => r.Month == filed.Month);
-        var elsewhere = similar.Count - here;
-        var others = here == 0 ? $"{elsewhere:N0} in other months"
-            : $"the other {(here == 1 ? "row" : $"{here:N0} rows")} here" + (elsewhere == 0 ? "" : $" and {elsewhere:N0} in other months");
-        if (isMixed)
+        // Without a row or a rule it would come to nothing.
+        if (byText is { Similar.Count: 0, Later: "" })
+            byText = null;
+        row.Ask(byText is null ? [byName] : [byName, byText], goesByText ? 1 : 0, isTagOnly, change, done);
+        // Near the bottom of the list the buttons would be out of sight.
+        DispatcherQueue.Later(() =>
         {
-            row.Ask($"Do the same with {(similar.Count == 1 ? "1 row" : $"{similar.Count:N0} rows")} of {name} with a similar amount?",
-                $"{done} {name} goes different ways, so only similar amounts are offered: {others}.", $"Apply to {(similar.Count == 1 ? "that row" : $"those {similar.Count:N0} rows")}", similar, false, isTagOnly, change, done);
-            return;
+            if (_shown.Contains(row))
+                List.ScrollIntoView(row);
+        }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+
+        AskChoice ChoiceFor(bool byText)
+        {
+            var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, categoryId, tag, new HashSet<string> { filed.Id }, byText);
+            var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly, byText).Where(r => r.NeedsReview).OrderByDescending(r => r.Tx.Date).ToList();
+            var name = TaughtName(filed, byText);
+            var (count, payments) = ($"{similar.Count:N0} other", similar.Count == 1 ? "payment" : "payments");
+            var title = similar.Count == 0 ? (isTagOnly ? $"Tag later {name} payments as {filed.Tag} too?" : $"File later {name} payments the same way?")
+                : isTagOnly ? $"Tag {count} {name} {payments} as {filed.Tag} too?" : $"File {count} {name} {payments} the same way?";
+            var which = similar.Count == 0 ? "No other one waits for review." : isMixed ? $"{name} goes different ways, so only similar amounts are offered:"
+                : similar.Count == 1 ? "This one still waits for review:" : "These still wait for review:";
+            // Said only when it is so: a rule that would change more than what is listed isn't made.
+            var later = !isMixed && Data.WouldTeach([filed, .. similar], categoryId, tag, byText) ? $"Later {name} payments will be {(isTagOnly ? $"tagged {filed.Tag}" : "filed like this")} too." : "";
+            return new AskChoice(byText ? $"Only with the description '{Short(filed.Tx.Description)}'" : $"Everything {(filed.Tx.Amount < 0 ? "to" : "from")} {name}",
+                title, $"{done} {which}", later, similar.Count switch { 0 => "Use for later ones", 1 => "Apply to that row too", var n => $"Apply to those {n:N0} rows too" }, similar, !isMixed, byText);
         }
-        row.Ask(isTagOnly ? $"Mark every {name} payment as {filed.Tag}?" : $"Use this category for every {name} payment?",
-            $"{done} That changes {others}. New {name} payments will get it too.",
-            $"Apply to all {name} payments", similar, true, isTagOnly, change, done);
     }
+
+    private static string TaughtName(LedgerRow row, bool byText) => byText ? $"'{Short(row.Tx.Description)}'" : NameOf(row);
+
+    private static string Short(string description) => Merchant.Stem(description.Trim()) is { Length: > 50 } text ? text[..49].TrimEnd() + "…" : Merchant.Stem(description.Trim());
+
+    private void OnAskByName(object sender, RoutedEventArgs e) => RowOf(sender).ChooseAsked(0);
+
+    private void OnAskByText(object sender, RoutedEventArgs e) => RowOf(sender).ChooseAsked(1);
+
+    private void OnShowAllAsked(object sender, RoutedEventArgs e) => RowOf(sender).ShowAllAsked();
 
     private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
 
@@ -1135,21 +1159,22 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var filed = row.Row;
         // The rows as they are now: since they were offered, the user can have filed some of them by hand.
         var isTagOnly = row.IsTagOnly;
-        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id });
+        var byText = row.IsAskedByText;
+        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id }, byText);
         var offered = row.Similar.Select(r => r.Id).ToHashSet();
-        var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly).Where(r => r.NeedsReview && offered.Contains(r.Id)).ToList();
+        var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly, byText).Where(r => r.NeedsReview && offered.Contains(r.Id)).ToList();
         // They join the row in its group, which would otherwise show only the newest, without this row and its Undo.
         _open.Add(Merchant.GroupKey(filed.Tx));
         // When only the tag was changed, every row keeps its own category.
         var categoryId = isTagOnly ? null : filed.CategoryId;
-        var (undo, ruleId) = Data.FileAlike([filed, .. similar], categoryId, filed.IsUserTag ? filed.Tag : null, row.IsForLater && !isMixed);
-        var name = Merchant.Stem(Merchant.Text(filed.Tx));
+        var (undo, ruleId) = Data.FileAlike([filed, .. similar], categoryId, filed.IsUserTag ? filed.Tag : null, row.IsForLater && !isMixed, onlyThese: byText, byText: byText);
+        var name = TaughtName(filed, byText);
         var done = string.Join(" ", new[]
         {
-            similar.Count == 0 ? "" : $"{Ui.Rows(similar.Count)} of '{name}' {(isTagOnly ? $"tagged {filed.Tag}" : "filed the same way")}.",
-            ruleId is null ? "" : similar.Count == 0 ? $"Later ones of '{name}' will be {(isTagOnly ? $"tagged {filed.Tag}" : "filed like this")}." : "Later ones will be too.",
+            similar.Count == 0 ? "" : $"{Ui.Rows(similar.Count)} of {name} {(isTagOnly ? $"tagged {filed.Tag}" : "filed the same way")}.",
+            ruleId is null ? "" : similar.Count == 0 ? $"Later ones of {name} will be {(isTagOnly ? $"tagged {filed.Tag}" : "filed like this")}." : "Later ones will be too.",
         }.Where(t => t != ""));
-        Tell(row, done != "" ? done : "No rule was made, because it would also change other payments. Later ones go by what you chose here.",
+        Tell(row, done != "" ? done : "No rule was made, because it would also change other payments. " + (byText ? "" : " Later ones go by what you chose here."),
             undo, ruleId, row.IsForLater && !isMixed && !isTagOnly ? Teaching.Related(Data.Rows, filed) : []);
     }
 
@@ -1529,6 +1554,16 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 break;
             case "hint":
                 Data.SetSuggestions([(_shown.First(r => r.Row.CategoryId is null).Id, new Suggestion(CategoryTree.Securities, Confidence.Medium, "An example", []))]);
+                break;
+            case "tag":
+                // "tag QUIBBLE": the first of its rows that isn't Private becomes so.
+                SetTag(_shown.First(r => r.Description.StartsWith(step[4..], StringComparison.Ordinal) && r.Row.Tag != Tags.Private), Tags.Private);
+                break;
+            case "bytext":
+                _shown.First(r => r.IsAsking == Visibility.Visible).ChooseAsked(1);
+                break;
+            case "yes":
+                OnFileAlike(new Button { Tag = _shown.First(r => r.IsAsking == Visibility.Visible) }, new RoutedEventArgs());
                 break;
             case "months":
                 AllMonths.IsChecked = true;

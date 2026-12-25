@@ -33,6 +33,9 @@ internal sealed record Habit(IReadOnlyList<PastChoice> Choices, bool IsCertain, 
 
     /// <summary>Shown to choose from, without filing the row that way.</summary>
     public bool IsOnlyOffered { get; init; }
+
+    /// <summary>All of it was said about single rows, each about that one only.</summary>
+    public bool IsFromSingleRows { get; init; }
 }
 
 /// <summary>
@@ -136,7 +139,7 @@ internal sealed class Habits
         if (single.Count == 0)
             return habit;
         IReadOnlyList<PastChoice> others = habit?.Choices ?? [];
-        return new Habit([.. Ranked(single, Nearest(single, Math.Abs(tx.Amount), 1)[0].Choice).Take(ChoicesOffered - others.Count), .. others], false, "") { IsOnlyOffered = true };
+        return new Habit([.. Ranked(single, Nearest(single, Math.Abs(tx.Amount), 1)[0].Choice).Take(ChoicesOffered - others.Count), .. others], false, "") { IsOnlyOffered = true, IsFromSingleRows = others.Count == 0 };
     }
 
     // One insurer for the car and the home, each at its own price: where a merchant goes different ways, the very same amount goes the way it

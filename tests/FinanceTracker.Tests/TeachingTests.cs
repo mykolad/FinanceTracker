@@ -637,6 +637,88 @@ public class TeachingTests
     }
 
     [Fact]
+    public void What_is_said_of_a_payment_to_the_users_own_name_is_about_its_description()
+    {
+        const string me = "Your Name";
+        using var w = TestWorkspace.With(On(1, 1, -67m, "Pocket money", me), On(1, 5, -40m, "Pocket money", me), On(1, 6, -90m, "Rent of a boat", me), On(1, 7, -12m, "Quibble", "Zorble"));
+        w.OwnNames = [me];
+        var child = w.Tree.LeavesUnder(CategoryTree.Investments).First().Id;
+        w.SetCategory(["r0"], child, onlyThese: true);
+        w.SetTag(["r0"], Tags.Private, onlyThese: true);
+        Assert.True(w.GoesByText(w.Row(0)));
+        Assert.True(w.GoesByText(w.Row(2)));
+        Assert.False(w.GoesByText(w.Row(3)));
+        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false, byText: true).Select(r => r.Id));
+
+        Assert.True(w.WouldTeach(Rows(w, 0, 1), child, Tags.Private, byText: true));
+        var before = (w.Row(2).CategoryId, w.Row(2).Tag);
+        var (undo, ruleId) = w.FileAlike(Rows(w, 0, 1), child, Tags.Private, forLater: true, onlyThese: true, byText: true);
+        Assert.NotNull(ruleId);
+        ImportLater(w, On(3, 1, -70m, "Pocket money", me), On(3, 2, -70m, "Something else", me));
+        Assert.Equal((child, Tags.Private), (w.Row(1).CategoryId, w.Row(1).Tag));
+        Assert.Equal((child, Tags.Private), Filed("later0"));
+        Assert.NotEqual(child, Filed("later1").Item1);
+        Assert.Equal(before, (w.Row(2).CategoryId, w.Row(2).Tag));
+        w.Undo(undo);
+        Assert.NotEqual(child, w.Row(1).CategoryId);
+
+        (string?, string?) Filed(string id) => w.Rows.Where(r => r.Id == id).Select(r => (r.CategoryId, r.Tag)).Single();
+    }
+
+    [Fact]
+    public void Filing_one_payment_to_the_users_name_leaves_the_others_transfers()
+    {
+        const string me = "Your Name";
+        using var w = TestWorkspace.With(On(1, 1, -67m, "Pocket money", me), On(1, 5, -40m, "Pocket money", me), On(1, 6, -90m, "Own things", me));
+        w.OwnNames = [me];
+        Assert.All(w.Rows, r => Assert.Equal(CategoryTree.OwnAccounts, r.CategoryId));
+        w.SetCategory(["r0"], Takeaway, onlyThese: true);
+        // The same description can be the same thing, so that one waits for the user.
+        Assert.Equal([Takeaway, null, CategoryTree.OwnAccounts], Rows(w, 0, 1, 2).Select(r => r.CategoryId));
+        Assert.True(w.Row(1).NeedsReview);
+        Assert.Equal(["r1"], Teaching.Similar(w.Rows, w.Row(0), isMixed: false, byText: true).Select(r => r.Id));
+    }
+
+    [Fact]
+    public void A_shop_can_be_filed_by_its_name_and_the_description()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "Fuel card 1", "Zorble"), On(1, 2, -6m, "Fuel card 2", "Zorble"), On(1, 3, -7m, "Lunch", "Zorble"));
+        Assert.True(Teaching.HasOtherTexts(w.Rows, w.Row(0).Tx));
+        w.SetCategory(["r0"], Fuel, onlyThese: true);
+        Assert.False(w.GoesByText(w.Row(0)));
+        var similar = Teaching.Similar(w.Rows, w.Row(0), isMixed: false, byText: true);
+        Assert.Equal(["r1"], similar.Select(r => r.Id));
+        Assert.NotNull(w.FileAlike([w.Row(0), .. similar], Fuel, null, forLater: true, onlyThese: true, byText: true).RuleId);
+        ImportLater(w, On(3, 1, -8m, "Fuel card 3", "Zorble"), On(3, 2, -9m, "Lunch", "Zorble"), On(3, 3, -9m, "Fuel card 4", "Quibble"));
+        Assert.Equal([Fuel, null, null], new[] { "later0", "later1", "later2" }.Select(id => w.Rows.Single(r => r.Id == id).CategoryId));
+        Assert.Null(w.Row(2).CategoryId);
+    }
+
+    [Fact]
+    public void No_rule_is_made_from_what_a_bank_writes_for_any_payment()
+    {
+        const string me = "Your Name";
+        using var w = TestWorkspace.With(On(1, 1, -67m, "Mobile payment", me), On(1, 5, -40m, "Mobile payment", me));
+        w.OwnNames = [me];
+        w.SetCategory(["r0"], Takeaway, onlyThese: true);
+        Assert.False(w.WouldTeach(Rows(w, 0, 1), Takeaway, null, byText: true));
+        Assert.Null(w.FileAlike(Rows(w, 0, 1), Takeaway, null, forLater: true, onlyThese: true, byText: true).RuleId);
+        Assert.Equal(Takeaway, w.Row(1).CategoryId);
+    }
+
+    [Fact]
+    public void A_transfer_has_no_tag_that_a_rule_for_tags_could_change()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -6m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        w.SetCategory(["r1"], CategoryTree.OwnAccounts);
+        w.SetTag(["r0"], Tags.Private);
+        var chosen = new HashSet<string> { "r0" };
+        Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, null, Tags.Private, chosen, w.Tree));
+        Assert.False(Teaching.IsMixed(w.Rows, w.Row(0).Tx, null, Tags.Private, chosen));
+    }
+
+    [Fact]
     public void Tagging_a_merchant_outside_spending_takes_its_refund_in_spending_along()
     {
         using var w = TestWorkspace.With(On(1, 1, -50m, "QUIBBLE"), On(1, 2, 20m, "QUIBBLE"));

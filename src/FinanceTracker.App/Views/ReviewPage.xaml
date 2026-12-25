@@ -202,9 +202,35 @@
                          Title="{x:Bind InfoTitle, Mode=OneWay}" Message="{x:Bind InfoText, Mode=OneWay}" Visibility="{x:Bind HasInfo, Mode=OneWay}">
                     <InfoBar.Content>
                         <Grid>
-                            <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsAsking, Mode=OneWay}">
-                                <Button Content="{x:Bind AskLabel, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="OnFileAlike" Tag="{x:Bind}" />
-                                <Button Content="Only this row" Click="OnJustOnce" Tag="{x:Bind}" />
+                            <StackPanel Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsAsking, Mode=OneWay}">
+                                <StackPanel Visibility="{x:Bind HasAskChoices, Mode=OneWay}">
+                                    <RadioButton Content="{x:Bind ByNameLabel, Mode=OneWay}" IsChecked="{x:Bind IsByName, Mode=OneWay}" Click="OnAskByName" Tag="{x:Bind}" />
+                                    <RadioButton Content="{x:Bind ByTextLabel, Mode=OneWay}" IsChecked="{x:Bind IsByText, Mode=OneWay}" Click="OnAskByText" Tag="{x:Bind}" />
+                                </StackPanel>
+                                <ItemsControl ItemsSource="{x:Bind Asked, Mode=OneWay}" IsTabStop="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="views:AskedRow">
+                                            <Grid ColumnSpacing="16" Padding="0,2" MaxWidth="900" HorizontalAlignment="Left">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="90" />
+                                                    <ColumnDefinition Width="100" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Bind Date}" Style="{StaticResource MutedTextStyle}" />
+                                                <TextBlock Grid.Column="1" Text="{x:Bind Amount}" HorizontalAlignment="Right" />
+                                                <TextBlock Grid.Column="2" Text="{x:Bind Text}" MaxWidth="440" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Text}" />
+                                                <TextBlock Grid.Column="3" Text="{x:Bind Account}" Style="{StaticResource MutedTextStyle}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <HyperlinkButton Content="{x:Bind MoreAsked, Mode=OneWay}" Click="OnShowAllAsked" Tag="{x:Bind}" Padding="0,2" Style="{StaticResource LinkStyle}" Visibility="{x:Bind HasMoreAsked, Mode=OneWay}" />
+                                <TextBlock Text="{x:Bind AskedLater, Mode=OneWay}" TextWrapping="Wrap" Visibility="{x:Bind HasAskedLater, Mode=OneWay}" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="{x:Bind AskLabel, Mode=OneWay}" Style="{StaticResource AccentButtonStyle}" Click="OnFileAlike" Tag="{x:Bind}" />
+                                    <Button Content="Only this row" Click="OnJustOnce" Tag="{x:Bind}" />
+                                </StackPanel>
                             </StackPanel>
                             <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,12" Visibility="{x:Bind IsDoneInfo, Mode=OneWay}">
                                 <Button Content="Undo" Click="OnUndo" Tag="{x:Bind}" />

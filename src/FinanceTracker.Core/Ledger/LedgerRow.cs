@@ -175,6 +175,9 @@ public sealed class LedgerRow
 
     public bool IsSplit => Split.Count > 0;
 
+    /// <summary>What is offered of past choices was each said about one other row only.</summary>
+    internal bool IsOfferedFromSingleRows { get; init; }
+
     /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
     public bool IsFromOwnName { get; init; }
 
