@@ -27,7 +27,7 @@ internal static class OwesText
     public static string Page => $"You and {Partner}";
 
     /// <summary>"Anna owes you €124.50".</summary>
-    public static string Says(decimal total) => total > 0 ? $"{Partner} owes you {OwesText.Sum(total)}" : total < 0 ? $"You owe {Partner} {OwesText.Sum(-total)}" : $"You and {Partner} are even";
+    public static string Says(decimal total, string? currency = null) => total > 0 ? $"{Partner} owes you {Money.Format(total, currency ?? Currency)}" : total < 0 ? $"You owe {Partner} {Money.Format(-total, currency ?? Currency)}" : $"You and {Partner} are even";
 
     /// <summary>The same for the whole count, which can be at zero because the two settled up.</summary>
     public static string Says(Owed owed) => owed.Total == 0 && owed.Moves[0].Kind == OwedMoveKind.Settled ? $"You and {Partner} are settled" : Says(owed.Total);
@@ -39,7 +39,7 @@ internal static class OwesText
     public static string Then(Owed? then) => then is null || Owed.For(Data) is not { } now ? "" : now.Total == then.Total ? $"Who owes whom stays the same: {Says(now.Total)}." : $"Then {Inside(Says(then.Total))} (now {Inside(Says(now.Total))}).";
 
     // In the middle of a sentence, where only a name keeps its capital.
-    private static string Inside(string text) => text.StartsWith("You ", StringComparison.Ordinal) ? "you" + text[3..] : text;
+    internal static string Inside(string text) => text.StartsWith("You ", StringComparison.Ordinal) ? "you" + text[3..] : text;
 
     /// <summary>"Anna paid €100.00 in cash, €50.00 let go".</summary>
     public static string HowSettled(SettleMark mark) => string.Join(", ", new[]
@@ -222,14 +222,20 @@ internal static class OwesDialogs
         var who = new ComboBox { ItemsSource = new[] { $"{Partner} owes you", $"You owe {Partner}" }, SelectedIndex = now is { Owed: < 0 } ? 1 : 0 };
         AutomationProperties.SetName(who, "Who owes whom");
         var amount = new TextBox { Text = owed != 0 ? Money.ForBox(owed) : now is { Owed: not 0 } ? Money.ForBox(Math.Abs(now.Owed)) : "", PlaceholderText = Money.ForBox(0), Width = 120, TextAlignment = TextAlignment.Right };
-        AutomationProperties.SetName(amount, $"Amount in {OwesText.Currency}");
-        var amounts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(28, 0, 0, 0), Children = { who, amount } };
+        // Before the first statement nothing says which currency the totals will be in, and one chosen then can have been the wrong one.
+        var currencies = !Data.HasBaseCurrency ? Money.Currencies.Union([Data.BaseCurrency]).ToList() : now is not null && now.Currency != Data.BaseCurrency ? [Data.BaseCurrency, now.Currency] : new List<string>();
+        var pick = new ComboBox { ItemsSource = currencies, SelectedItem = now is { Owed: not 0 } ? now.Currency : Money.Expected, Visibility = Ui.Show(currencies.Count > 0) };
+        AutomationProperties.SetName(pick, "Currency");
+        string Currency() => currencies.Count > 0 ? (string)pick.SelectedItem : OwesText.Currency;
+        void NameAmount() => AutomationProperties.SetName(amount, $"Amount in {Currency()}");
+        NameAmount();
+        var amounts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(28, 0, 0, 0), Children = { who, amount, pick } };
         var date = SharingDialogs.Dates(now?.From ?? new DateOnly(latest.Year, latest.Month, 1));
         var on = Ui.Labelled("From", date);
         var preview = SharingDialogs.Preview();
         var dialog = Ui.Dialog("Where should the count start?", null!, "Save starting point");
-        OweStart? Typed() => SharingDialogs.Day(date) is not { } day ? null : even.IsChecked == true ? new OweStart(day, 0, OwesText.Currency)
-            : Money.TryParse(amount.Text, out var sum) && sum > 0 && sum == Math.Round(sum, 2) ? new OweStart(day, who.SelectedIndex == 0 ? sum : -sum, OwesText.Currency) : null;
+        OweStart? Typed() => SharingDialogs.Day(date) is not { } day ? null : even.IsChecked == true ? new OweStart(day, 0, Data.HasBaseCurrency ? Data.BaseCurrency : "")
+            : Money.TryParse(amount.Text, out var sum) && sum > 0 && sum == Math.Round(sum, 2) ? new OweStart(day, who.SelectedIndex == 0 ? sum : -sum, Currency()) : null;
         void Check()
         {
             var isNone = none.IsChecked == true;
@@ -242,11 +248,12 @@ internal static class OwesDialogs
                 SharingDialogs.Say(preview, "Shared and Private was turned off on another PC, so nothing can be counted now.");
                 return;
             }
-            dialog.IsPrimaryButtonEnabled = isNone || (Typed() is { } start && start != now);
+            dialog.IsPrimaryButtonEnabled = isNone || (Typed() is { } start && (start.Currency == "" ? start with { Currency = OwesText.Currency } : start) != now);
             SharingDialogs.Say(preview, isNone ? "What you added and marked is kept for when you count again."
                 : Typed() is not { } typed ? "Fill in the date and the amount."
-                : $"Payments before {EventText.LongDate(typed.From)} don't count. {(now is null ? Owed.For(Data, start: typed) is { } then ? $"Then {OwesText.Says(then.Total)}." : "" : OwesText.Then(Owed.For(Data, start: typed)))}");
+                : $"Payments before {EventText.LongDate(typed.From)} don't count. {(now is null ? Owed.For(Data, start: typed) is { } then ? $"Then {OwesText.Inside(OwesText.Says(then.Total, typed.Currency == "" ? null : typed.Currency))}." : "" : OwesText.Then(Owed.For(Data, start: typed)))}");
         }
+        pick.SelectionChanged += (_, _) => { NameAmount(); Check(); };
         foreach (var choice in new[] { even, owing, none })
             choice.Checked += (_, _) => Check();
         who.SelectionChanged += (_, _) => Check();

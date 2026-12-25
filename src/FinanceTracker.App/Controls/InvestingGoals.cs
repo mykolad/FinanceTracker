@@ -74,7 +74,7 @@ internal static class InvestingGoals
         var known = Data.InvestedOutside;
         // Before the first statement nothing says which currency the totals will be in.
         var currencies = Data.HasBaseCurrency ? [] : Money.Currencies.Union([known[^1].Currency]).ToList();
-        var currency = currencies.Count > 0 && known[^1].Amount > 0 ? known[^1].Currency : Data.BaseCurrency;
+        var currency = currencies.Count > 0 && known[^1].Amount > 0 ? known[^1].Currency : Money.Expected;
         var pick = new ComboBox { ItemsSource = currencies, SelectedItem = currency, HorizontalAlignment = HorizontalAlignment.Stretch };
         var now = known[^1].Currency == currency ? known[^1].Amount : 0;
         var hasOne = known.Any(s => s.Amount > 0);

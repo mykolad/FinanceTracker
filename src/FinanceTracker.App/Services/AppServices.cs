@@ -78,6 +78,9 @@ internal static class Money
     public static IReadOnlyList<string> Currencies => [.. Symbols.Keys.Union(CultureInfo.GetCultures(CultureTypes.SpecificCultures).Select(c => new RegionInfo(c.Name).ISOCurrencySymbol)
         .Where(c => c.Length == 3 && c.All(char.IsAsciiLetterUpper)).Order(StringComparer.Ordinal))];
 
+    /// <summary>The currency of the totals, or before the first statement the one Windows is set to.</summary>
+    public static string Expected => AppServices.Workspace.HasBaseCurrency || RegionInfo.CurrentRegion.ISOCurrencySymbol is not { Length: 3 } own || !Currencies.Contains(own) ? AppServices.Workspace.BaseCurrency : own;
+
     public static string Format(decimal amount, string currency, int decimals = 2)
     {
         var format = (NumberFormatInfo)CultureInfo.CurrentCulture.NumberFormat.Clone();

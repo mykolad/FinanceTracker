@@ -413,11 +413,11 @@ public sealed partial class Workspace
 
     private static string? Money(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture);
 
-    /// <param name="start">Null to count nothing.</param>
+    /// <param name="start">Null to count nothing. Without a currency, as before the first statement, it goes by the one the statements bring.</param>
     public UndoStep SetOweStart(OweStart? start) => Commit(StartWrites(start));
 
     private static (Entry, string?)[] StartWrites(OweStart? start) =>
-        [Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null), Set(Setting, "oweCurrency", "value", start?.Currency)];
+        [Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null), Set(Setting, "oweCurrency", "value", start is { Currency.Length: > 0 } ? start.Currency : null)];
 
     /// <summary>
     /// Takes payments out of everything, such as one the bank has twice in its export, or brings them back. They stay stored, so

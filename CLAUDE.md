@@ -379,6 +379,8 @@ the count starts is often for the month before. That isn't a special kind of rep
 **A transfer without its other side is only a warning where a statement can be missing** (`LedgerRow.IsSideMissing`): not for a pocket or
 fund within Revolut, not for the partner, and not once the user filed or accepted it. `IsOneSided` still says that there is no other side, which is what pairing goes by.
 
+**The count can start in the setup, before any statement says the currency.** A start with nothing owed stores no currency and goes by the one the statements bring; an amount owed keeps the one the user picked with it.
+
 **What the partner paid is in no statement**, so it is not in `Workspace.Rows` but only in
 `RowsAs`, which the totals use (`LedgerRow.Added`). It is left out of accounts, Review and the
 count of transactions.

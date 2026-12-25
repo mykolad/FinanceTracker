@@ -34,6 +34,20 @@ public class OwedTests
     private static PartnerPayment Paid(int month, int day, decimal amount, string id = "p1", string? kind = null) => new(id, new(2026, month, day), "Shoes", amount, kind, Groceries);
 
     [Fact]
+    public void A_count_that_starts_even_before_the_first_statement_goes_by_the_currency_the_statements_bring()
+    {
+        using var w = TestWorkspace.With();
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 0, ""));
+        TestWorkspace.Add(w, Tx(-10m, "QUIBBLE", currency: "SEK"));
+        Assert.Equal("SEK", w.Sharing.Start!.Currency);
+
+        // What was typed in as owed keeps its own.
+        w.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "EUR"));
+        Assert.Equal((50m, "EUR"), (w.Sharing.Start!.Owed, w.Sharing.Start.Currency));
+    }
+
+    [Fact]
     public void The_partners_share_counts_from_the_start_and_not_for_the_joint_account()
     {
         using var w = With();
