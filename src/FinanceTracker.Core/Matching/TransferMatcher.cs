@@ -95,7 +95,7 @@ public sealed class TransferMatcher
 
     /// <summary>Whether two rows could be the two sides of one transfer.</summary>
     public bool IsOtherSide(Transaction a, Transaction b) =>
-        a.Amount == -b.Amount && !IsCashFund(a) && !IsCashFund(b) && a.Currency == b.Currency && AreTwoAccounts(a, b)
+        a.Amount == -b.Amount && !IsCashFund(a) && !IsCashFund(b) && !WiseStatement.IsConversion(a) && !WiseStatement.IsConversion(b) && a.Currency == b.Currency && AreTwoAccounts(a, b)
         && Math.Abs(a.Date.DayNumber - b.Date.DayNumber) <= _windowDays && !_own.Contradict(a, b)
         // What was sent to an account by its number doesn't arrive by card.
         && !IsOfAnotherCard(a, b) && !IsOfAnotherCard(b, a);

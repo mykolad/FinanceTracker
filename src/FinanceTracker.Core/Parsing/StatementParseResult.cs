@@ -14,12 +14,18 @@ public sealed record StatementParseResult(
     /// <summary>Up to which day the statement says it has everything, by account. Not in every format.</summary>
     public IReadOnlyDictionary<string, DateOnly> Until { get; init; } = new Dictionary<string, DateOnly>();
 
+    /// <summary>Set when the statement is whole and says that nothing was paid.</summary>
+    public EmptyStatement? Empty { get; init; }
+
     /// <summary>The end of its period. The day it was made on isn't over yet, and the period can go on after that.</summary>
     internal static DateOnly LastFullDay(DateOnly end, DateOnly? made) =>
         (made ?? DateOnly.FromDateTime(DateTime.Today)).AddDays(-1) is var full && full < end ? full : end;
 
     public IEnumerable<BalanceCheck> FailedChecks => BalanceChecks.Where(c => !c.Passed);
 }
+
+/// <summary>Whose statement it is that has no payments. Without any row nothing else says so.</summary>
+public sealed record EmptyStatement(string Bank, string Account);
 
 /// <summary>A row that couldn't be read and was skipped.</summary>
 /// <param name="Line">1-based line in the file.</param>

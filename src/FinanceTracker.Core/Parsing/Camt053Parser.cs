@@ -13,7 +13,7 @@ namespace FinanceTracker.Parsing;
 public sealed partial class Camt053Parser : IStatementParser
 {
     // By the bank part of the BIC. Any other bank goes by the name in the file.
-    private static readonly Dictionary<string, string> Banks = new() { ["LHVB"] = "LHV", ["EEUH"] = "SEB", ["HABA"] = "Swedbank", ["REVO"] = RevolutAccounts.Bank };
+    private static readonly Dictionary<string, string> Banks = new() { ["LHVB"] = "LHV", ["EEUH"] = "SEB", ["HABA"] = "Swedbank", ["REVO"] = RevolutAccounts.Bank, ["TRWI"] = WiseStatement.Name };
 
     private static readonly XmlReaderSettings Settings = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
 
@@ -44,6 +44,7 @@ public sealed partial class Camt053Parser : IStatementParser
         var checks = new List<BalanceCheck>();
         var number = 0;
         var until = new Dictionary<string, DateOnly>();
+        EmptyStatement? empty = null;
         var root = XDocument.Load(reader).Root!;
         // Some banks say it once for the whole file.
         var made = Day(root.All("BkToCstmrStmt", "GrpHdr").FirstOrDefault()?.Text("CreDtTm") ?? "");
@@ -53,33 +54,60 @@ public sealed partial class Camt053Parser : IStatementParser
             var iban = AccountNumber.Iban(account.Text("Id", "IBAN"));
             var bank = BankName(account.One("Svcr", "FinInstnId"));
             var local = iban != "" ? "" : account.Text("Id", "Othr", "Id");
-            var label = AccountNumber.Label(bank, iban != "" ? iban : local);
+            var isWise = bank == WiseStatement.Name;
+            // Wise gives a balance no number in its CSV, and only some of them in its XML.
+            var label = isWise ? WiseStatement.Account(account.Text("Ccy")) : AccountNumber.Label(bank, iban != "" ? iban : local);
             // A number of the bank's own is only unique together with the bank.
             var accountNumber = iban != "" || local == "" ? iban : $"{bank} {local}";
+            empty ??= new EmptyStatement(bank, label);
             var (first, firstProblem) = (transactions.Count, problems.Count);
+            var wise = new List<WiseEntry>();
             foreach (var entry in statement.All("Ntry"))
             {
                 number++;
                 // Not booked yet, so not in the balance either. It comes with a later statement once it is.
                 if (entry.Text("Sts") is "PDNG" or "INFO" or "FUTR" || entry.Text("Sts", "Cd") is "PDNG" or "INFO" or "FUTR")
                     continue;
+                if (isWise)
+                {
+                    // The balances add up without it, and the fee would stay in the payment unseen.
+                    if (entry.One("Chrgs", "TtlChrgsAndTaxAmt") is { Value: not "" } fee && Money(fee) is null)
+                    {
+                        problems.Add(new RowProblem(number, "fee", fee.Value, Raw(entry), "Expected a number like 0.40.") { Unit = "Entry" });
+                        continue;
+                    }
+                    if (entry.Text("BkTxCd", "Prtry", "Cd") == "")
+                    {
+                        problems.Add(new RowProblem(number, "transaction code", "", Raw(entry), "Expected one like TRANSFER-123.") { Unit = "Entry" });
+                        continue;
+                    }
+                    // One row as in the CSV, or each payment in it would get the whole fee.
+                    wise.AddRange(Rows(entry, number, problems, isWhole: true).Select(t => new WiseEntry(t.Date, t.Amount, t.Currency, FeeIn(entry, t.Currency), entry.Text("BkTxCd", "Prtry", "Cd"),
+                        entry.Text("AddtlNtryInf"), entry.Text("NtryRef"), t.Name, t.Iban, number, t.Raw)));
+                    continue;
+                }
                 transactions.AddRange(Rows(entry, number, problems).Select(t => new Transaction
                 {
                     Date = t.Date, Amount = t.Amount, Currency = t.Currency, Description = t.Description, Counterparty = t.Name, CounterpartyIban = t.Iban, Reference = t.Reference,
                     Bank = bank, Account = label, AccountIban = accountNumber, SourceFile = Path.GetFileName(path), SourceLine = number, RawLine = t.Raw,
                 }));
             }
+            transactions.AddRange(WiseStatement.Rows(wise, accountNumber, Path.GetFileName(path)));
             // Not every bank gives the period. The closing balance is of its last day.
             if ((Day(statement.Text("FrToDt", "ToDtTm")) ?? ClosingDay(statement)) is { } end)
             {
+                // Wise's ends where the next day begins.
+                if (isWise && statement.Text("FrToDt", "ToDtTm").Contains("T00:00:00", StringComparison.Ordinal))
+                    end = end.AddDays(-1);
                 var full = StatementParseResult.LastFullDay(end, Day(statement.Text("CreDtTm")) ?? made);
                 until[label] = until.TryGetValue(label, out var other) && other > full ? other : full;
             }
             var (before, after) = (Balance(statement, "OPBD") ?? Balance(statement, "PRCD"), Balance(statement, "CLBD"));
-            if ((before ?? after) is not null && (before?.Amount is null || after?.Amount is null || before.Currency != after.Currency))
+            // Wise always gives both.
+            if ((isWise || (before ?? after) is not null) && (before?.Amount is null || after?.Amount is null || before.Currency != after.Currency))
             {
                 // One is missing or they can't be used, so nothing says whether the rows are all of them.
-                checks.Add(new BalanceCheck(label, after?.Currency ?? before!.Currency, 0m, 0m, 0m) { HasGap = true, IsUnclear = true, HasUnreadRows = problems.Count > firstProblem });
+                checks.Add(new BalanceCheck(label, after?.Currency ?? before?.Currency ?? account.Text("Ccy"), 0m, 0m, 0m) { HasGap = true, IsUnclear = true, HasUnreadRows = problems.Count > firstProblem });
             }
             else if (before is { Amount: { } opening } && after is { Amount: { } closing })
             {
@@ -89,8 +117,11 @@ public sealed partial class Camt053Parser : IStatementParser
                 });
             }
         }
-        return new StatementParseResult(transactions, problems, checks) { Until = until };
+        return new StatementParseResult(transactions, problems, checks) { Until = until, Empty = transactions.Count == 0 && problems.Count == 0 && checks.Count > 0 && checks.All(c => c.Passed) ? empty : null };
     }
+
+    private static decimal FeeIn(XElement entry, string currency) =>
+        entry.One("Chrgs", "TtlChrgsAndTaxAmt") is { } fee && fee.Attribute("Ccy")?.Value == currency ? Money(fee) ?? 0m : 0m;
 
     private static DateOnly? ClosingDay(XElement statement) =>
         statement.All("Bal").FirstOrDefault(b => b.Text("Tp", "CdOrPrtry", "Cd") == "CLBD") is { } closing ? Day(FirstOf(closing.Text("Dt", "Dt"), closing.Text("Dt", "DtTm"))) : null;
@@ -101,7 +132,7 @@ public sealed partial class Camt053Parser : IStatementParser
     private sealed record Row(DateOnly Date, decimal Amount, string Currency, string Description, string Name, string Iban, string Reference, string Raw);
 
     // Usually one payment. A batch, such as salaries sent together, can list each one, and then those are the rows as long as they add up.
-    private static List<Row> Rows(XElement entry, int number, List<RowProblem> problems)
+    private static List<Row> Rows(XElement entry, int number, List<RowProblem> problems, bool isWhole = false)
     {
         List<Row> Bad(string field, string value, string hint)
         {
@@ -127,7 +158,7 @@ public sealed partial class Camt053Parser : IStatementParser
             var parties = payment.One("RltdPties");
             var name = FirstOf(parties.Text(other, "Pty", "Nm"), parties.Text(other, "Nm"), parties.Text("Ultmt" + other, "Pty", "Nm"), parties.Text("Ultmt" + other, "Nm"));
             var text = FirstOf(string.Join(" ", payment.All("RmtInf", "Ustrd").Select(e => e.Value)), payment.Text("AddtlTxInf"), entry.Text("AddtlNtryInf"), payment.Text("RmtInf", "Strd", "CdtrRefInf", "Ref"), name);
-            return new Row(date, value, currency, Spaces().Replace(text, " ").Trim(), Spaces().Replace(name, " ").Trim(), AccountNumber.Iban(parties.Text(other + "Acct", "Id", "IBAN")), id, raw ?? Raw(entry));
+            return new Row(date, value, currency, Spaces().Replace(text, " ").Trim(), Spaces().Replace(name, " ").Trim(), AccountNumber.Iban(FirstOf(parties.Text(other + "Acct", "Id", "IBAN"), parties.Text(other + "Acct", "Id", "Othr", "Id"))), id, raw ?? Raw(entry));
         }
 
         if (details.Count > 1)
@@ -135,7 +166,7 @@ public sealed partial class Camt053Parser : IStatementParser
             // Only in the currency of the account. What was sent in another one says nothing about what was booked.
             decimal? Booked(XElement? value) => (value?.Attribute("Ccy")?.Value ?? currency) == currency ? Money(value) : null;
             var parts = details.Select(d => (Payment: d, Amount: (Booked(d.One("Amt")) ?? Booked(d.One("AmtDtls", "TxAmt", "Amt"))) * (Sign(d) ?? sign))).ToList();
-            if (parts.All(p => p.Amount is not null) && parts.Sum(p => p.Amount) == amount * sign)
+            if (!isWhole && parts.All(p => p.Amount is not null) && parts.Sum(p => p.Amount) == amount * sign)
             {
                 // Each keeps the entry with its own payment only. With all of them, a thousand salaries would be stored a thousand times.
                 var shell = new XElement(entry);
@@ -173,6 +204,9 @@ public sealed partial class Camt053Parser : IStatementParser
     private static string BankName(XElement? institution)
     {
         var bic = FirstOf(institution.Text("BICFI"), institution.Text("BIC"));
+        // Wise gave no BIC so far, and its name depends on the country: "Wise Europe SA", "Wise Payments Ltd.".
+        if (bic == "" && institution.Text("Nm").StartsWith("Wise ", StringComparison.Ordinal))
+            return WiseStatement.Name;
         return bic.Length >= 4 && Banks.TryGetValue(bic[..4].ToUpperInvariant(), out var known) ? known : FirstOf(institution.Text("Nm"), bic, "Bank");
     }
 

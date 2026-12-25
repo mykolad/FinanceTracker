@@ -1,6 +1,6 @@
 # Test fixtures
 
-Made-up statements in the shape of the real SEB and Revolut exports. Every
+Made-up statements in the shape of the banks' real exports. Every
 name, IBAN, reference and amount here is invented: IBANs are all-zero
 placeholders, people are `YOUR NAME` / `FRIEND EXAMPLE`, merchants are common
 chains. **Never replace these with, or paste rows from, a real export.**
@@ -15,5 +15,9 @@ chains. **Never replace these with, or paste rows from, a real export.**
 - `revolut-account-sample.csv` - the single-account layout with the same euro
   transactions as `revolut-sample.csv`, pocket included, so importing both must
   add nothing. One has its fee listed apart, and a cancelled hold is extra.
+
+- `wise-*-sample.csv` and `wise-*-camt053-10.xml` - the same payments of two
+  Wise balances in both formats, with fees inside the amounts, a top-up, a
+  payment to another own account and a conversion between the two balances.
 
 `.gitattributes` marks `*.csv` as `-text`, so the bytes stay as written.
