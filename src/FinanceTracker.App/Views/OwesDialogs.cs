@@ -223,7 +223,7 @@ internal static class OwesDialogs
         AutomationProperties.SetName(who, "Who owes whom");
         var amount = new TextBox { Text = owed != 0 ? Money.ForBox(owed) : now is { Owed: not 0 } ? Money.ForBox(Math.Abs(now.Owed)) : "", PlaceholderText = Money.ForBox(0), Width = 120, TextAlignment = TextAlignment.Right };
         // Before the first statement nothing says which currency the totals will be in, and one chosen then can have been the wrong one.
-        var currencies = !Data.HasBaseCurrency ? Money.Currencies.Union([Data.BaseCurrency]).ToList() : now is not null && now.Currency != Data.BaseCurrency ? [Data.BaseCurrency, now.Currency] : new List<string>();
+        var currencies = !Data.HasBaseCurrency ? Money.Currencies.Union([Data.BaseCurrency, now?.Currency ?? Data.BaseCurrency]).ToList() : now is not null && now.Currency != Data.BaseCurrency ? [Data.BaseCurrency, now.Currency] : new List<string>();
         var pick = new ComboBox { ItemsSource = currencies, SelectedItem = now is { Owed: not 0 } ? now.Currency : Money.Expected, Visibility = Ui.Show(currencies.Count > 0) };
         AutomationProperties.SetName(pick, "Currency");
         string Currency() => currencies.Count > 0 ? (string)pick.SelectedItem : OwesText.Currency;

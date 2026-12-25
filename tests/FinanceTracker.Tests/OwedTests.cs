@@ -42,6 +42,26 @@ public class OwedTests
         TestWorkspace.Add(w, Tx(-10m, "QUIBBLE", currency: "SEK"));
         Assert.Equal("SEK", w.Sharing.Start!.Currency);
 
+        // From the next start on it stays that, whatever comes later.
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".db");
+        try
+        {
+            using (var first = new Workspace(new StateStore(path)))
+            {
+                first.StartSharing("Anna", Ratio.Half);
+                first.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 0, ""));
+                TestWorkspace.Add(first, Tx(-10m, "QUIBBLE", currency: "SEK"));
+            }
+            using var second = new Workspace(new StateStore(path));
+            TestWorkspace.Add(second, [.. Enumerable.Range(0, 3).Select(i => Tx(-10m - i, "ZORBLE", currency: "EUR"))]);
+            Assert.Equal(("EUR", "SEK", null), (second.BaseCurrency, second.Sharing.Start!.Currency, second.LastChange));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
+
         // What was typed in as owed keeps its own.
         w.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "EUR"));
         Assert.Equal((50m, "EUR"), (w.Sharing.Start!.Owed, w.Sharing.Start.Currency));

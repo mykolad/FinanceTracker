@@ -417,7 +417,7 @@ public sealed partial class Workspace
     public UndoStep SetOweStart(OweStart? start) => Commit(StartWrites(start));
 
     private static (Entry, string?)[] StartWrites(OweStart? start) =>
-        [Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null), Set(Setting, "oweCurrency", "value", start is { Currency.Length: > 0 } ? start.Currency : null)];
+        [Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null), Set(Setting, "oweCurrency", "value", start?.Currency)];
 
     /// <summary>
     /// Takes payments out of everything, such as one the bank has twice in its export, or brings them back. They stay stored, so
