@@ -48,7 +48,8 @@ public static class LedgerBuilder
         var topUps = FileCards(rows, input, repayments);
         FileOtherSides(rows, input, own, topUps);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
-            (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
+            (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule,
+            (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Tag);
         FileInvestmentAccount(rows, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
         FileOwnName(rows, input);
         PairTransfers(rows, own, [.. topUps, .. Conversions(rows)]);
@@ -93,13 +94,13 @@ public static class LedgerBuilder
     /// guess, for the user to confirm.
     /// </summary>
     private static void ApplyPastChoices(List<LedgerRow> rows, LedgerInput input,
-        Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule)
+        Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule, Func<Transaction, string?, string?> tag)
     {
         var learned = input.Rules.Where(r => r.Learned).Select(r => r.Id).ToHashSet();
         RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
-            ? new RuleChoice(new PastChoice(row.CategoryId, row.Tag, [], 0), row.RuleId, row.RuleChangedAt) { IsLearned = learned.Contains(row.RuleId) } : null;
+            ? new RuleChoice(new PastChoice(row.CategoryId, null, [], 0), row.RuleId, row.RuleChangedAt) { IsLearned = learned.Contains(row.RuleId) } : null;
 
-        var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tagRule);
+        var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tag, input.OwnNames);
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
@@ -153,7 +154,6 @@ public static class LedgerBuilder
             IsDoubtfulRepayment = row.IsDoubtfulRepayment,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
-            IsOfferedFromSingleRows = habit.IsFromSingleRows,
         };
         Fill(filed, input);
         return filed;
@@ -239,8 +239,6 @@ public static class LedgerBuilder
             RuleChangedAt = ruleChangedAt,
             IsRefundByRule = isRefundByRule,
             DecidedAt = assignment.DecidedAt,
-            IsOnlyThis = assignment.OnlyThis != "" && assignment.OnlyThis == assignment.DecidedAt,
-            IsKeptToRow = assignment.KeptToRow != "" && assignment.KeptToRow == assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
             IsReviewed = assignment.Reviewed && !hasLostSplit,
@@ -403,13 +401,11 @@ public static class LedgerBuilder
         var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
         if (names.Count == 0 || !HasOwnAccounts(input.Tree))
             return;
-        // What the user said of one payment to their name changes no other, but one with the same description may be the same thing, so that waits.
-        var said = rows.Where(r => Habits.IsDecided(r) && r.CategoryId != CategoryTree.OwnAccounts && names.Any(n => n.IsOtherSide(r.Tx))).ToList();
         for (var i = 0; i < rows.Count; i++)
         {
             if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsReviewed: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
                 && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && names.Any(n => n.IsOtherSide(row.Tx))
-                && (row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts) || (row.IsOfferedFromSingleRows && !said.Any(r => Teaching.IsSame(r.Tx, row.Tx, byText: true)))))
+                && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts))
                 rows[i] = AsTransfer(row, "The statement has your own name on the other side.", input, isFromOwnName: true);
         }
     }

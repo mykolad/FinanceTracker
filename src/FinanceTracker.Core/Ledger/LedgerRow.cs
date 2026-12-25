@@ -77,12 +77,6 @@ public sealed record Assignment
 
     /// <summary>When the user last said something about the row, in the store's clock.</summary>
     public string DecidedAt { get; init; } = "";
-
-    /// <summary>The <see cref="DecidedAt"/> of a decision that was about this row alone. A later decision has another one, and so isn't.</summary>
-    public string OnlyThis { get; init; } = "";
-
-    /// <summary>As <see cref="OnlyThis"/>, where not even the same amount in a later month goes the same way.</summary>
-    public string KeptToRow { get; init; } = "";
 }
 
 /// <summary>An amount under one category and tag: a whole transaction, or one line of a split one.</summary>
@@ -136,11 +130,6 @@ public sealed class LedgerRow
     public bool IsRefundByRule { get; init; }
     public string DecidedAt { get; init; } = "";
 
-    /// <summary>The user filed this row and didn't say that the merchant's others go the same way, so none of them may be filed after it.</summary>
-    public bool IsOnlyThis { get; init; }
-
-    /// <summary>The user said that it is only about this row. So not even the same amount in a later month is filed after it.</summary>
-    public bool IsKeptToRow { get; init; }
     public bool IsUserCategory { get; init; }
     public bool IsUserTag { get; init; }
     public bool IsReviewed { get; init; }
@@ -174,9 +163,6 @@ public sealed class LedgerRow
         && (IsPayingBack, IsReviewed, NeedsReview, Repeats, RepeatEnds, RepeatKind) == (other.IsPayingBack, other.IsReviewed, other.NeedsReview, other.Repeats, other.RepeatEnds, other.RepeatKind);
 
     public bool IsSplit => Split.Count > 0;
-
-    /// <summary>What is offered of past choices was each said about one other row only.</summary>
-    internal bool IsOfferedFromSingleRows { get; init; }
 
     /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
     public bool IsFromOwnName { get; init; }

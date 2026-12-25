@@ -58,6 +58,21 @@ public static class Merchant
     public static bool IsNamed(Transaction tx) =>
         Key(tx) is var key && key != "" && !BankWording.IsGeneric(key) && !BankWording.IsGeneric(Text(tx));
 
+    /// <summary>
+    /// Whether it went to or came from a person, by bank transfer: two to four words, none of them a company's. The same person can be paid for very
+    /// different things, so what is learned of them goes by the description too. A company taken for one is only learned a little slower.
+    /// </summary>
+    public static bool IsPerson(Transaction tx) => !tx.IsCard && tx.CounterpartyIban != "" && IsCounterparty(tx)
+        && tx.Counterparty.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries) is { Length: >= 2 and <= 4 } words
+        && words.All(w => w.All(c => char.IsLetter(c) || c is '-' or '\'' or '’' or '.')) && !words.Any(w => CompanyWords.Contains(w.Replace(".", "")));
+
+    // How companies, associations and offices end or begin their names where the banks that are read are.
+    private static readonly HashSet<string> CompanyWords = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "OÜ", "OU", "AS", "MTÜ", "MTU", "SA", "TÜ", "KÜ", "KU", "FIE", "Ühistu", "Korteriühistu", "SIA", "UAB", "VšĮ", "Oy", "Oyj", "AB", "ApS", "A/S", "GmbH", "AG", "KG", "SE", "eV", "BV", "NV", "SARL", "SAS", "Srl", "SpA", "SL",
+        "Ltd", "Limited", "LLC", "LLP", "PLC", "Inc", "Corp", "Co", "Company", "Group", "Bank", "Pank", "Amet", "Vallavalitsus", "Linnavalitsus", "Kool", "Lasteaed", "Kindlustus", "Insurance", "Energia", "Selts", "Filiaal",
+    };
+
     /// <summary>The same for rows that belong together. A row that names nobody is on its own.</summary>
     public static string GroupKey(Transaction tx) => IsNamed(tx) ? Key(tx) : "row " + tx.Id;
 }

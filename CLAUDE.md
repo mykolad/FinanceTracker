@@ -115,26 +115,25 @@ editor preview a change by building the ledger with the edited rules. Don't
 start storing a rule's result.
 
 **The same goes for what the app learns.** `Habits` works out from the user's past
-choices how a merchant is usually filed, with the amount telling fuel from coffee
-where it can. Only choices made about *earlier* rows may file a row without
+choices how a merchant is usually filed, without a question or a message: one choice files the payments after it (`RowSource.Learned`). Where the
+merchant goes different ways, the amount tells fuel from coffee where it can, and otherwise the most frequent way is suggested and waits for Accept.
+Only choices made about *earlier* rows may file a row without
 asking, or a correction today would quietly refile last spring. A rule saved after
-the choices outranks them. Accepting a guess writes it down
-(`Workspace.MarkReviewed`, `Choose`), because the guess itself can change.
+the choices outranks them. Transfers and investments are only offered. Money back from a shop goes where its payments go.
 
-**Filing one row in Review changes no other row until the user says yes** (`Assignment.OnlyThis`, `onlyThese`). Such a decision
-is only offered for the merchant's other rows, never filed after, not even as a guess. Closing the question, leaving the page and
-ticked rows in a group all count as "only these". That goes for later payments too (`Assignment.KeptToRow`): a rule (`Workspace.Remember`) or following the very same amount
-(`FollowAmount`) takes a yes. What more a change could be for is offered in one place, under the row, for a category and a tag alike, and only for the row changed last.
-Nothing is offered against a rule or for later transfers and investments. A change that leaves nothing to offer gets no message, as the row shows it and the window has Undo.
-A rule made from a row stays when only that row is changed later, until another yes replaces it.
+**The tag always comes from the category or a tag rule, and is never learned.** Another tag on a row, or on a group, is about those rows only.
+A lasting exception is a category of its own with that tag. So a row that is accepted keeps its category, and a tag only when the user gave it one.
 
-**The question lists the rows a yes would change, and says "later ones too" only where a rule will be made** (`ReviewPage.Ask`, `Workspace.WouldTeach`). Where a name has
-payments with more than one description, the user can choose the name alone or the name with the description (`byText`). The name alone is preselected, except for the user's
-own name and for what is put aside (`Workspace.GoesByText`): that name is on savings, pocket money and plain transfers alike. What is said by description teaches nothing about the name.
-Filing one payment to the user's own name leaves the others transfers (`LedgerBuilder.FileOwnName`), except those with the same description, which then wait for review.
+**What was accepted never changes by itself** (`Workspace.CommitDecision`). `AcceptReview` writes down what was learned. A row filed without
+ever waiting for review is written down just before a decision about its merchant could change it, in the same step of Undo. Rows that do
+change with a decision are in review until Accept, and follow when the user changes their mind.
+
+**What is learned of a person goes by the name and the description** (`Habits.GoesByText`, `Merchant.IsPerson`), and so for the user's own name: that is on
+savings, pocket money and plain transfers alike. A person is told by a bank transfer to two to four words without a company's, such as OÜ. No rule is made for
+them, and a description that a bank writes for any payment only gives a suggestion. Filing one payment to the user's own name leaves those with another description transfers.
 
 **Review can be grouped by merchant, category or tag** (`RowGroups`). A row is in one group, as it is filed now, so it moves when it is filed differently. What is done to a group of a category or a tag is about
-just those rows, as for ticked ones: it makes no rule, and only the very same amount in a later month can follow it (`Habits.SameEveryMonth`). Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
+just those rows, as for ticked ones: it makes no rule, though each choice teaches like any other. Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
 
 **Finished rows stay in "Needs review" until the user presses Accept** (`Workspace.InReview`, kept on this PC), so they can still
 change them. Accept also confirms what is only suggested, as it is shown (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Rows
@@ -292,8 +291,8 @@ investing have no tag: `MonthSummary.Spending` stays that of everything, and
 **A rule that files payments goes by the words, not by the bank**, so the templates and built-in rules name none. Something more
 specific goes above it instead, as a car loan does above the home loan. Only the parsers, and what depends on a bank's format, know banks.
 
-**Where a merchant goes different ways, the very same amount goes the way it went in an earlier month** (`Habits.SameEveryMonth`), once the
-user said so for one: one insurer can have the car and the home. Only for an amount that comes once a month at most, and never against a rule
+**Where a merchant goes different ways, the very same amount goes the way it went in an earlier month** (`Habits.SameEveryMonth`), and that
+beats what is most frequent: one insurer can have the car and the home. Only for an amount that comes once a month at most, and never against a rule
 the user wrote. A new amount between two known ones that are close waits for review. The template's insurance rules need a word that says what
 is insured, as an insurer's name doesn't.
 

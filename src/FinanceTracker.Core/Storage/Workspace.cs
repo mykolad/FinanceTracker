@@ -69,7 +69,7 @@ public sealed partial class Workspace : IDisposable
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
     // store's stamps, so undoing an edit also puts back when the earlier one was made.
-    private const string DecidedAt = "decidedAt", OnlyThis = "onlyThis", KeptToRow = "keptToRow", ChangedAt = "changedAt";
+    private const string DecidedAt = "decidedAt", ChangedAt = "changedAt";
 
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
@@ -671,13 +671,13 @@ public sealed partial class Workspace : IDisposable
     }
 
     /// <summary>
-    /// The user is done with these rows, and what is guessed about them is right (<see cref="Ledger.LedgerRow.IsGuessToAccept"/>). One that still
+    /// The user is done with these rows, and what is guessed about them is right (<see cref="Ledger.LedgerRow.IsGuessToAccept"/>). What was learned is written down, so later choices don't change it. One that still
     /// waits is shown all the same. Undo puts the rows back in the list.
     /// </summary>
     public UndoStep AcceptReview(IEnumerable<string> rowIds)
     {
         var ids = rowIds.ToHashSet();
-        var guesses = Rows.Where(r => ids.Contains(r.Id) && r.IsGuessToAccept).Select(r => r.Id).ToList();
+        var guesses = Rows.Where(r => ids.Contains(r.Id) && (r.IsGuessToAccept || r is { IsFromPastChoices: true, NeedsReview: false })).Select(r => r.Id).ToList();
         var step = guesses.Count == 0 ? new UndoStep() : MarkReviewed(guesses);
         step.Accepted = InReview.Intersect(ids).ToList();
         SetInReview(InReview.Except(ids).ToHashSet());
@@ -1088,8 +1088,6 @@ public sealed partial class Workspace : IDisposable
             RepeatEnds = Value<string>("repeatEnds"),
             RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
-            OnlyThis = Value<string>(OnlyThis) ?? "",
-            KeptToRow = Value<string>(KeptToRow) ?? "",
         };
     }
 

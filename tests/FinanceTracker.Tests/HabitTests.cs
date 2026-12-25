@@ -19,14 +19,11 @@ public class HabitTests
         Tx(amount, merchant, date: new DateOnly(2026, month, day));
 
     [Fact]
-    public void A_merchant_is_remembered_and_asked_about_until_it_is_consistent()
+    public void One_choice_is_remembered_with_the_tag_of_its_category()
     {
         using var w = TestWorkspace.With(On(1, 1, -10m), On(1, 2, -11m), On(1, 3, -12m), On(2, 1, -13m));
         w.SetCategoryAndTag(["r0"], Coffee, Tags.Private);
-        Assert.Equal((Coffee, Tags.Private, RowSource.Suggested, true), (w.Row(3).CategoryId, w.Row(3).Tag, w.Row(3).Source, w.Row(3).NeedsReview));
-
-        w.SetCategoryAndTag(["r1", "r2"], Coffee, Tags.Private);
-        Assert.Equal((Coffee, RowSource.Learned, false), (w.Row(3).CategoryId, w.Row(3).Source, w.Row(3).NeedsReview));
+        Assert.Equal((Coffee, Tags.Shared, RowSource.Learned, false), (w.Row(3).CategoryId, w.Row(3).Tag, w.Row(3).Source, w.Row(3).NeedsReview));
     }
 
     [Fact]
@@ -39,7 +36,7 @@ public class HabitTests
         w.SetCategoryAndTag(["r3", "r4", "r5"], Coffee, Tags.Private);
 
         Assert.Equal((Fuel, Tags.Shared, false), (w.Row(6).CategoryId, w.Row(6).Tag, w.Row(6).NeedsReview));
-        Assert.Equal((Coffee, Tags.Private, false), (w.Row(7).CategoryId, w.Row(7).Tag, w.Row(7).NeedsReview));
+        Assert.Equal((Coffee, Tags.Shared, false), (w.Row(7).CategoryId, w.Row(7).Tag, w.Row(7).NeedsReview));
         // Nothing like it was seen before, so it's a guess with both to choose from.
         Assert.True(w.Row(8).NeedsReview);
         Assert.Equal(2, w.Row(8).PastChoices.Count);
@@ -95,7 +92,7 @@ public class HabitTests
         w.SetCategoryAndTag(["r0"], Coffee, Tags.Private);
         w.MarkReviewed(["r1"]);
         w.SetCategoryAndTag(["r0"], Fuel, Tags.Shared);
-        Assert.Equal((Coffee, Tags.Private, false), (w.Row(1).CategoryId, w.Row(1).Tag, w.Row(1).NeedsReview));
+        Assert.Equal((Coffee, Tags.Shared, false), (w.Row(1).CategoryId, w.Row(1).Tag, w.Row(1).NeedsReview));
     }
 
     [Fact]
@@ -225,15 +222,12 @@ public class HabitTests
     }
 
     [Fact]
-    public void One_exception_does_not_unsettle_a_tag_rule()
+    public void A_tag_the_user_gave_rows_says_nothing_against_a_tag_rule()
     {
         using var w = TestWorkspace.With(On(1, 1, -4m), On(1, 2, -5m), On(2, 1, -4m));
         w.SaveRules([TagRule("RIVERSTOP", Tags.Shared)]);
-        w.SetCategoryAndTag(["r0"], Coffee, Tags.Private);
-        Assert.Equal((Coffee, Tags.Shared, true), (w.Row(2).CategoryId, w.Row(2).Tag, w.Row(2).NeedsReview));
-        Assert.Contains(w.Row(2).PastChoices, c => (c.CategoryId, c.Tag) == (Coffee, Tags.Private));
-        w.SetCategoryAndTag(["r1"], Coffee, Tags.Private);
-        Assert.Equal(Tags.Private, w.Row(2).Tag);
+        w.SetCategoryAndTag(["r0", "r1"], Coffee, Tags.Private);
+        Assert.Equal((Coffee, Tags.Shared, false), (w.Row(2).CategoryId, w.Row(2).Tag, w.Row(2).NeedsReview));
     }
 
     [Fact]
@@ -282,8 +276,7 @@ public class HabitTests
         w.SetCategoryAndTag(["r0"], Coffee, Tags.Private);
         w.SetTag(["r1", "r2", "r3"], Tags.Private);
         Assert.Equal(Fuel, w.Row(4).CategoryId);
-        // The tag itself is learned all the same.
-        Assert.Equal((Fuel, Tags.Private), (w.Row(5).CategoryId, w.Row(5).Tag));
+        Assert.Equal((Fuel, Tags.Shared), (w.Row(5).CategoryId, w.Row(5).Tag));
     }
 
     [Fact]
