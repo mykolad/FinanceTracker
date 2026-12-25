@@ -37,7 +37,10 @@
     </UserControl.Resources>
 
     <StackPanel Spacing="8">
-        <TextBlock Text="Supported banks" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" />
+        <Grid>
+            <TextBlock Text="Supported banks" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" />
+            <HyperlinkButton x:Name="AllButton" HorizontalAlignment="Right" Click="OnAll" Style="{StaticResource LinkStyle}" />
+        </Grid>
         <Border Style="{StaticResource CardStyle}">
             <StackPanel>
                 <Border Style="{StaticResource RowStyle}" Padding="16,8">
@@ -53,10 +56,7 @@
                         <TextBlock Grid.Column="2" Text="Accounts it covers" Style="{StaticResource ColumnHeadStyle}" />
                     </Grid>
                 </Border>
-                <!-- Five or so, then it scrolls inside. -->
-                <ScrollViewer MaxHeight="270">
-                    <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource BankTemplate}" IsTabStop="False" />
-                </ScrollViewer>
+                <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource BankTemplate}" IsTabStop="False" />
             </StackPanel>
         </Border>
         <Grid ColumnSpacing="12" Padding="16,4">

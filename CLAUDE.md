@@ -145,6 +145,9 @@ payment names. The choice counts only in Transfers, where its buttons are, and A
 change them. Accept also confirms what is only suggested, as it is shown (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Rows
 without a category, and what may be a transfer or an investment, wait for an answer of their own. A group's buttons are about the rows that are left there, and do nothing before Apply.
 
+**Accept and Approve are only about the list that is open** (`ReviewPage.InScope`): what is done, suggested and to decide adds up to the rows it shows. Finished rows
+under Transfers wait there for an Accept of their own.
+
 **Review opens as it was left** while the app runs (`MainWindow._review`), and what another page opens it with (`ReviewRequest`) doesn't change that. Only
 "Open Review" after an import starts afresh. The month is the app's, so one picked on Summary holds here too. When the app starts, "Needs review" is on only for something to
 review. A row that the app asks something about counts as one (`OwesText.IsOpen`), and the page says when what is left is under Transfers.
@@ -331,6 +334,12 @@ share, with `LedgerPart.Whole` for all of it, so every total counts one way or t
 knowing about ratios. Only spending is divided. Net is shown only where every amount is the
 user's own. The report says which it is in `Counted as` and adds the columns `Ratio` and
 `Whole amount` only when a ratio is set.
+
+**"Change…" opens the latest ratio as it is set, with its date** (`SharingDialogs.ChangeAsync`), so what was saved can be seen, and the date alone can be corrected. A new share
+from a date on is a choice of its own there. The first setup asks for no date.
+
+**The setup and Import fit a window of the usual size (1280×800) without scrolling**, Import also while the model is downloaded and with any number of banks (`BankTable`
+shows five and "Show all"). Look at both in that size after a change. A setup step is about one thing: a new question gets a step of its own.
 
 **A payment's kind of shared is what the user picked, else its event's, else its category's,
 else the usual one** (`LedgerBuilder.Shared`). Rules don't know kinds. A deleted kind says what

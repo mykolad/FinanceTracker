@@ -27,8 +27,8 @@ internal static class InvestingGoals
     {
         var outside = Data.InvestedOutside;
         var now = outside[^1];
-        return outside.All(o => o.Amount == 0) ? "A fixed amount each month that your statements don't show, such as pension taken from your salary. It counts toward your goal."
-            : $"{Money.Format(now.Amount, now.Currency)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. {(now.Amount == 0 || !Data.HasBaseCurrency || now.Currency == Data.BaseCurrency ? "It counts toward your goal." : NotCounted)}";
+        return outside.All(o => o.Amount == 0) ? "A fixed amount each month that your statements don't show, such as pension taken from your salary. It is added to the total you invested each month, and counts toward your goal."
+            : $"{Money.Format(now.Amount, now.Currency)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. {(now.Amount == 0 || !Data.HasBaseCurrency || now.Currency == Data.BaseCurrency ? "It is added to the total you invested each month." : NotCounted)}";
     }
 
     /// <summary>What the button that asks for it says.</summary>

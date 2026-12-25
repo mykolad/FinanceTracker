@@ -314,48 +314,18 @@ public sealed partial class SettingsPage : Page
             Data.SplitsLikeBefore = SplitSwitch.IsOn;
     }
 
-    private List<InvestingGoal?> _goals = [];
-
     private void ShowInvesting()
     {
-        var wasFilling = _isFilling;
-        _isFilling = true;
-        var goal = Data.InvestingGoal;
-        // The user's own goal is in the list too, or nothing would be chosen.
-        _goals = InvestingGoals.Choices.Contains(goal) ? [.. InvestingGoals.Choices] : [.. InvestingGoals.Choices, goal];
-        GoalBox.ItemsSource = _goals.Select(g => g is null ? "No goal" : InvestingGoals.Text(g)).Append("Another goal…").ToList();
-        GoalBox.SelectedIndex = _goals.IndexOf(goal);
-        (OutsideText.Text, OutsideButton.Content) = (InvestingGoals.OutsideText(), InvestingGoals.OutsideAction());
         var tree = Data.Tree;
         var investing = Data.InvestingAccounts.Count == 0 ? [] : AccountSeen.All(Data.Rows, Data.InvestingAccounts).Where(a => a.CategoryId is not null).ToList();
         SharingDialogs.Say(InvestingAccountsText, investing.Count == 0 ? "Money you put into them counts as invested, not as a transfer. It works without their statements too."
             : string.Join(", ", investing.Select(a => $"{InvestingAccountsDialog.NameOf(a)}{(tree.Leaf(a.CategoryId) is { } leaf ? $" ({leaf.Name})" : "")}")));
-        _isFilling = wasFilling;
-    }
-
-    private async void OnGoalChosen(object sender, SelectionChangedEventArgs e)
-    {
-        if (_isFilling || GoalBox.SelectedIndex < 0)
-            return;
-        if (GoalBox.SelectedIndex < _goals.Count)
-            Data.InvestingGoal = _goals[GoalBox.SelectedIndex];
-        else
-        {
-            await InvestingGoals.AskAsync();
-            ShowInvesting();
-        }
     }
 
     private async void OnInvestingAccounts(object sender, RoutedEventArgs e)
     {
         if (await InvestingAccountsDialog.AskAsync() is { } done)
             Data.Describe(done.Undo, "Changed which accounts are for investing");
-        ShowInvesting();
-    }
-
-    private async void OnInvestedOutside(object sender, RoutedEventArgs e)
-    {
-        await InvestingGoals.AskOutsideAsync();
         ShowInvesting();
     }
 
@@ -629,7 +599,7 @@ public sealed partial class SettingsPage : Page
             _ = EncryptionDialogs.TurnOffAsync();
         else if (step == "budget")
         {
-            OutsideButton.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5, AnimationDesired = false });
+            Investing.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0.5, AnimationDesired = false });
             return;
         }
         else if (step.StartsWith("name ", StringComparison.Ordinal))

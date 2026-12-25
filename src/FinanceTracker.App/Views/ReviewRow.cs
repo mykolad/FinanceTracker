@@ -308,8 +308,12 @@ public sealed partial class ReviewRow : ObservableObject
         ? string.Join(Environment.NewLine, Row.Split.Select(l => $"{Money.Format(l.Amount, Row.Tx.Currency)}  {(Tree.Leaf(l.CategoryId) is { } leaf ? Tree.Path(leaf.Id) : Categorizer.UncategorizedCategory)}"))
         : Row.CategoryId is { } id ? Tree.Path(id) : Row.LikelyTransfer is null ? Categorizer.UncategorizedCategory : "Own transfer?";
 
-    public string CategoryStart => Row.IsPayingBack || Row.IsSplit || Row.CategoryId is null ? "" : CategoryPath[..(CategoryPath.LastIndexOf('›') + 2)];
-    public string CategoryEnd => Row.IsPayingBack ? PaysBack : Row.IsSplit ? $"Split into {Row.Split.Count}" : Row.CategoryId is null ? CategoryPath : CategoryPath[(CategoryPath.LastIndexOf('›') + 2)..];
+    /// <summary>The path without "Spending" or "Transfers", which nearly every row of the list would say. The tooltip has it in full.</summary>
+    internal static string Short(CategoryTree tree, string id) => tree.SectionOf(id) is CategoryTree.Spending or CategoryTree.Transfers ? tree.ShortPath(id) : tree.Path(id);
+
+    private string ShortPath => Row.CategoryId is { } id ? Short(Tree, id) : CategoryPath;
+    public string CategoryStart => Row.IsPayingBack || Row.IsSplit || Row.CategoryId is null ? "" : ShortPath[..Math.Max(0, ShortPath.LastIndexOf('›') + 2)];
+    public string CategoryEnd => Row.IsPayingBack ? PaysBack : Row.IsSplit ? $"Split into {Row.Split.Count}" : Row.CategoryId is null ? CategoryPath : ShortPath[CategoryStart.Length..];
     public string CategoryName => $"Category: {CategoryPath}. Change";
     public string CategoryIcon => Row.IsPayingBack || Row.IsSplit ? "" : CategoryIcons.Of(Tree, Row.CategoryId);
     public Visibility HasCategoryIcon => Ui.Show(CategoryIcon != "");

@@ -347,6 +347,16 @@ public sealed partial class Workspace
     /// <summary>Corrects a ratio without a new step, such as the first one.</summary>
     public UndoStep CorrectRatio(RatioStep step, Ratio mine) => Commit([Set(Step, step.Id, "mine", mine.ToString())]);
 
+    /// <summary>Corrects the latest ratio of a kind and the day it started. Without a day it holds for all payments, and the earlier ones go.</summary>
+    public UndoStep CorrectRatio(SharedKind kind, DateOnly? from, Ratio mine)
+    {
+        var step = kind.Now;
+        if (from is { } day && step.From is not null)
+            return Commit([.. StepsOn(kind.Id, step.From, step.Id), Set(Step, step.Id, "from", Day(day)), Set(Step, step.Id, "mine", mine.ToString())]);
+        // The first one stays, whatever another PC does meanwhile: a kind without any ratio would be gone.
+        return Commit([Set(Step, kind.Steps[0].Id, "mine", mine.ToString()), .. kind.Steps.Skip(1).SelectMany(s => StepsOn(kind.Id, s.From))]);
+    }
+
     public UndoStep MoveRatio(RatioStep step, DateOnly from) => Commit([.. StepsOn(Read<string>(Step, step.Id, "kind")!, step.From, step.Id), Set(Step, step.Id, "from", Day(from))]);
 
     /// <summary>Takes a ratio out of the history. The one before it holds again.</summary>

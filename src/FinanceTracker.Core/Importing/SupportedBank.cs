@@ -35,6 +35,15 @@ public sealed record SupportedBank(string Name, string Statements, string FilesT
                 HelpPages.GetValueOrDefault(g.First().Parser.Bank), g.Select(p => p.Id).OfType<string>().ToList()))
             .OrderBy(b => b.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
+    /// <summary>The banks a short list has room for: those the user has statements from, then those they set up, then the others. In the order they were in.</summary>
+    /// <param name="used">The names of the banks that have statements.</param>
+    public static IReadOnlyList<SupportedBank> Few(IReadOnlyList<SupportedBank> all, IEnumerable<string> used, int count)
+    {
+        var names = used.ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var few = all.OrderBy(b => names.Contains(b.Name) ? 0 : b.IsAdded ? 1 : 2).Take(count).ToHashSet();
+        return all.Where(few.Contains).ToList();
+    }
+
     // "All accounts in one file, or one account". A name the user gave an account keeps its capital.
     private static string Join(IEnumerable<string> parts) =>
         string.Join(", or ", parts.Distinct().Select((s, i) => i == 0 || s.Length < 2 || char.IsUpper(s[1]) ? s : char.ToLowerInvariant(s[0]) + s[1..]));

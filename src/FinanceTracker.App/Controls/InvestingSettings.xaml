@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="FinanceTracker.App.Controls.InvestingSettings"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+    <StackPanel>
+        <Border Style="{StaticResource SettingCardStyle}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE9D2;" FontSize="18" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Investing goal" />
+                    <TextBlock Text="A share of your income, or an amount of your own, to invest each month. Summary shows how close you are." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <ComboBox x:Name="GoalBox" Grid.Column="2" MinWidth="160" VerticalAlignment="Center" SelectionChanged="OnGoalChosen" AutomationProperties.Name="Investing goal" />
+            </Grid>
+        </Border>
+        <Border Style="{StaticResource SettingCardStyle}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <FontIcon Glyph="&#xE710;" FontSize="18" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="Invested outside your bank accounts" />
+                    <TextBlock x:Name="OutsideText" AutomationProperties.LiveSetting="Polite" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Button x:Name="OutsideButton" Grid.Column="2" Click="OnInvestedOutside" VerticalAlignment="Center" AutomationProperties.Name="Invested outside your bank accounts" />
+            </Grid>
+        </Border>
+    </StackPanel>
+</UserControl>
