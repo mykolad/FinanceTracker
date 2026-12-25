@@ -118,7 +118,7 @@ public sealed partial class Workspace
             // Nor is what a plain word in the name says stored anywhere.
             || (r.Source == RowSource.Suggested && r.Suggestion?.CategoryId != r.CategoryId))).ToDictionary(r => r.Id);
         return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? AsItIs(r) : [])
-            .Append(Set<bool?>(Assign, id, "reviewed", true)), byRule.Select(r => Set(Assign, r.Id, "filed", new FiledAs(r.CategoryId, null, now) { IsByRule = true })).ToList());
+            .Append(Set<bool?>(Assign, id, "reviewed", true)), byRule.Select(r => Set(Assign, r.Id, "filed", new FiledAs(null, null, now) { IsByRule = true })).ToList());
     }
 
     /// <summary>Does with rows what the user did with the merchant before.</summary>
@@ -697,8 +697,7 @@ public sealed partial class Workspace
             if (a.Split is { } split && split.Any(l => Goes(l.CategoryId)))
                 yield return Set(Assign, id, "split", split.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList());
             if (a.Filed is { } filed && (Goes(filed.CategoryId) || filed.Split?.Any(l => Goes(l.CategoryId)) == true))
-                yield return Set(Assign, id, "filed", filed.IsByRule && New(filed.CategoryId) is null ? null
-                    : filed with { CategoryId = New(filed.CategoryId) ?? (filed.Split is null ? Assignment.Uncategorized : null), Split = filed.Split?.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList() });
+                yield return Set(Assign, id, "filed", filed with { CategoryId = New(filed.CategoryId) ?? (filed.Split is null ? Assignment.Uncategorized : null), Split = filed.Split?.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList() });
         }
 
         // What the partner paid, also while sharing is off or where it was deleted and can come back.

@@ -357,6 +357,19 @@ public class TeachingTests
     }
 
     [Fact]
+    public void Deleting_the_category_a_rule_had_once_changes_nothing_about_what_was_accepted()
+    {
+        using var w = TestWorkspace.With([.. Enumerable.Range(1, 4).Select(d => On(1, d, -5m, "QUIBBLE")), On(2, 1, -5m, "QUIBBLE")]);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10)]);
+        w.KeepInReview(["r4"]);
+        w.AcceptReview(["r4"]);
+        w.SaveRules([w.Rules.Single(r => r.Id == w.Row(4).RuleId) with { CategoryId = Takeaway }]);
+        w.DeleteNode(Fuel, null, keepRules: false);
+        w.SetCategory(["r0", "r1", "r2", "r3"], CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+        Assert.Equal((Takeaway, false), (w.Row(4).CategoryId, w.Row(4).NeedsReview));
+    }
+
+    [Fact]
     public void An_import_leaves_what_was_filed_as_it_was_and_undo_takes_back_both()
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -60m, "QUIBBLE"));

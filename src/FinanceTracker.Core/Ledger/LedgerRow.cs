@@ -41,7 +41,7 @@ public sealed class EventNames(IReadOnlyList<string?> names)
 /// <param name="At">When, in the store's clock. A rule saved later outranks it.</param>
 public sealed record FiledAs(string? CategoryId, List<SplitLine>? Split, string At)
 {
-    /// <summary>A rule filed it and the user accepted that. While a rule covers the row, that one says what it is, and no past choice.</summary>
+    /// <summary>A rule filed it and the user accepted that. While a rule covers the row, that one says what it is, and no past choice. So it names no category itself.</summary>
     public bool IsByRule { get; init; }
 }
 
