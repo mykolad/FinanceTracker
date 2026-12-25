@@ -313,7 +313,7 @@ public sealed partial class FirstRunPage : Page
         else if (step.StartsWith("ratios ", StringComparison.Ordinal))
             await Ratios.DebugStepAsync(step[7..]);
         else if (step == "half")
-            AppServices.Workspace.StartSharing("Partner", Ratio.Half, null);
+            AppServices.Workspace.StartSharing("Anna", Ratio.Half, null);
         else if (step == "goal")
             _ = InvestingGoals.AskAsync();
         else if (step == "outside")

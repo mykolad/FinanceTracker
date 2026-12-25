@@ -261,6 +261,16 @@ public sealed partial class Workspace : IDisposable
     /// <summary>Whether the user said that a row is paying back, or that it isn't.</summary>
     public bool HasSaidPayingBack(string rowId) => Parse<bool?>(Current(new Entry(Assign, rowId, "paysBack"))) is not null;
 
+    /// <summary>Whether a row can be the two paying each other back: not in another currency or on a joint account, as those aren't in the balance.</summary>
+    public bool CanPayBack(LedgerRow row) => Sharing.HasRatio && !row.IsSplit && row.Added is null && row.Tx.Currency == (Sharing.Start?.Currency ?? BaseCurrency) && !Sharing.IsJoint(row.Tx);
+
+    /// <summary>
+    /// A payment from or to the partner that nobody has said anything about. Filed as a transfer it is asked about too: the partner's account
+    /// isn't the user's own. Also while who owes whom isn't counted, as it is no income either way.
+    /// </summary>
+    public bool AsksPayingBack(LedgerRow row) => (Sharing.Start is not { } start || row.Tx.Date >= start.From) && !row.IsPayingBack && row.OtherSide is null
+        && (!row.IsUserCategory || row.IsTransfer) && Sharing.IsLikelyPartner(row.Tx) && CanPayBack(row) && !HasSaidPayingBack(row.Id);
+
     // The second is said of a card, as it can be joint by the name it had before, also when another PC tells that only later. It isn't a
     // value of the first: to an older version of the app any value there means joint.
     private const string Joint = "joint:", Mine = "mine:";
