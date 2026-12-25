@@ -263,7 +263,7 @@ public class TeachingTests
         w.SetCategory(["r0"], Fuel);
         ImportLater(w, On(2, 1, -7m, "QUIBBLE"));
         w.SetCategory(["r0"], Takeaway);
-        Assert.Equal((Fuel, true), (Later(w).CategoryId, Later(w).IsKept));
+        Assert.Equal((Fuel, RowSource.Learned, false), (Later(w).CategoryId, Later(w).Source, Later(w).NeedsReview));
         TestWorkspace.Add(w, On(3, 1, -7m, "QUIBBLE").WithId("march"));
         var march = w.Rows.Single(r => r.Tx.Date.Month == 3);
         Assert.Equal((Takeaway, false), (march.CategoryId, march.NeedsReview));
@@ -281,6 +281,73 @@ public class TeachingTests
         Assert.Equal(RowSource.Learned, Later(w).Source);
         w.SetLeftOut(["r0"], true);
         Assert.Equal((Fuel, false), (Later(w).CategoryId, Later(w).NeedsReview));
+    }
+
+    [Fact]
+    public void Paying_back_or_the_same_amount_in_cash_changes_no_month_that_is_done()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -60m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        w.SetCategory(["r1"], Fuel);
+        ImportLater(w, On(2, 1, -5m, "QUIBBLE"));
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        // Twice in a month is no amount that comes once a month.
+        w.AddByHand(new("cash", new(2026, 2, 9), "QUIBBLE", -5m, "EUR"));
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        var undo = w.SetPayingBack(["r0"], true);
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        Assert.Equal(UndoResult.All, w.Undo(undo));
+        Assert.False(w.Row(0).IsPayingBack);
+    }
+
+    [Fact]
+    public void The_users_own_choice_a_newer_rule_and_a_merged_category_all_count_for_a_row_kept_as_it_was()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Fuel);
+        ImportLater(w, On(2, 1, -7m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        Assert.Equal(Fuel, Later(w).CategoryId);
+        var undo = w.SetCategory([Later(w).Id], Takeaway);
+        Assert.Equal(Takeaway, Later(w).CategoryId);
+        w.Undo(undo);
+        Assert.Equal(Fuel, Later(w).CategoryId);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Takeaway, -10)]);
+        Assert.Equal(Takeaway, Later(w).CategoryId);
+    }
+
+    [Fact]
+    public void Another_tag_is_no_newer_word_on_the_category_than_a_rule()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.SetCategory(["r0"], Fuel);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Takeaway, -10)]);
+        var decided = w.Row(0).DecidedAt;
+        w.SetTag(["r0"], Tags.Private);
+        Assert.Equal((Fuel, Tags.Private, decided, false), (w.Row(0).CategoryId, w.Row(0).Tag, w.Row(0).DecidedAt, w.Row(0).IsKept));
+        ImportLater(w, On(2, 1, -5m, "QUIBBLE"));
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+    }
+
+    [Fact]
+    public void What_a_rule_filed_is_accepted_too_and_still_follows_the_rule()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", Fuel, -10)]);
+        w.KeepInReview(["r0"]);
+        w.AcceptReview(["r0"]);
+        Assert.Equal((Fuel, true, false), (w.Row(0).CategoryId, w.Row(0).IsReviewed, w.Row(0).IsUserCategory));
+        w.SaveRules([w.Rules.Single(r => r.CategoryId == Fuel && r.Conditions.Any(c => c.Values.Contains("QUIBBLE"))) with { CategoryId = Takeaway }]);
+        Assert.Equal(Takeaway, w.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void Words_after_a_number_say_what_it_was_for()
+    {
+        using var w = TestWorkspace.With(ToFriend(1, 1, -5m, "Invoice 1 for food"), ToFriend(2, 1, -7m, "Invoice 2 for fuel"), ToFriend(1, 2, -5m, "Lunch 1"), ToFriend(2, 2, -7m, "Lunch 2"));
+        w.SetCategory(["r0"], Takeaway);
+        w.SetCategory(["r2"], Takeaway);
+        Assert.Equal([null, Takeaway], Rows(w, 1, 3).Select(r => r.CategoryId));
     }
 
     [Fact]
@@ -322,6 +389,7 @@ public class TeachingTests
     [InlineData(Friend, Friend, FriendIban)]
     [InlineData("To " + Friend, "", "")]
     [InlineData("Sent money to " + Friend, Friend, FriendIban)]
+    [InlineData("Paid to " + Friend, Friend, FriendIban)]
     [InlineData("Transfer", Friend, FriendIban)]
     public void Without_a_word_on_what_it_was_for_a_payment_to_a_person_is_only_suggested(string text, string name, string iban)
     {

@@ -107,7 +107,12 @@ public static class LedgerBuilder
             // A rule that leaves rows Uncategorized asks for a decision each time, so there a past choice is only offered.
             if (Habits.IsDecided(row) || row.IsPayingBack || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
                 continue;
-            if (habits.For(row.Tx, Choice(row), input.SplitLikeBefore) is { } habit)
+            var rule = Choice(row);
+            var habit = habits.For(row.Tx, rule, input.SplitLikeBefore);
+            if (input.Assignments.GetValueOrDefault(row.Id)?.Filed is { } filed && (filed.Split ?? []).Select(l => l.CategoryId).Append(filed.CategoryId).All(c => c is null || input.Tree.Leaf(c) is not null)
+                && (filed.Split is null || filed.Split.Sum(l => l.Amount) == row.Tx.Amount) && !(rule is not null && string.CompareOrdinal(rule.ChangedAt, filed.At) > 0))
+                habit = habits.AsFiled(row.Tx, filed, habit);
+            if (habit is not null)
                 rows[i] = Refile(row, habit, input, tagRule);
         }
     }

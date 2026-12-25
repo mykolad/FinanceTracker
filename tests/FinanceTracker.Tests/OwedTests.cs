@@ -381,7 +381,8 @@ public class OwedTests
         w.SetTag(["r1"], Tags.Shared);
         Assert.Equal((Sharing.FirstKind, decided), (w.Row(1).Parts[0].KindId, w.Row(1).DecidedAt));
         w.SetTag(["r1"], Tags.Private);
-        Assert.NotEqual(decided, w.Row(1).DecidedAt);
+        // Nor is another tag.
+        Assert.Equal((Tags.Private, decided), (w.Row(1).Tag, w.Row(1).DecidedAt));
     }
 
     [Fact]

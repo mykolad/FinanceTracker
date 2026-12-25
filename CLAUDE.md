@@ -125,9 +125,11 @@ the choices outranks them. Transfers and investments are only offered. Money bac
 A lasting exception is a category of its own with that tag. So a row that is accepted keeps its category, and a tag only when the user gave it one.
 
 **What was accepted never changes by itself** (`Workspace.CommitDecision`). `AcceptReview` writes down what was learned. A row filed without
-ever waiting for review is written down just before a decision about its merchant could change it, in the same step of Undo. Rows that do
-change with a decision are in review until Accept, and follow when the user changes their mind. What was only written down like that, or
-got a tag and nothing else, teaches nothing (`LedgerRow.IsKept`): the app would learn from its own answers.
+ever waiting for review is noted as it was (`Assignment.Filed`) when a change of any kind, such as a decision, paying back or cash, would file it
+differently, in the same step of Undo. That note is no choice: it teaches nothing, and whatever the user says of the row, here or on another PC, and any newer
+rule beats it. Rows that do change with a decision are in review until Accept, and follow when the user changes their mind. A row that got a tag and
+nothing else teaches nothing either (`LedgerRow.IsKept`). What arrives from another PC is worked out the same on both, with no note, as one PC could
+otherwise take back what is just being reviewed on the other.
 
 **What is learned of a person goes by the name and the description** (`Habits.GoesByText`, `Merchant.IsPerson`), and so for the user's own name: that is on
 savings, pocket money and plain transfers alike. A person is told by a bank transfer to two to four words without a company's, such as OÜ. No rule is made for

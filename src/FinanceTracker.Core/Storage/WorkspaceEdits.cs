@@ -27,13 +27,13 @@ public sealed partial class Workspace
         // kept too. It would otherwise fall back to what the rules say.
         var learned = Rows.Where(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, IsSplit: false }).ToDictionary(r => r.Id, r => r.CategoryId);
         var now = _store.NextStamp();
-        return CommitDecision(ids, now, [.. isKindOnly.SelectMany(id => Tagged(id, tag, kind).Skip(1)), .. ids.SelectMany(id => Tagged(id, tag, kind).Concat(Decided(id, now))),
+        return CommitDecision(ids, [.. isKindOnly.SelectMany(id => Tagged(id, tag, kind).Skip(1)), .. ids.SelectMany(id => Tagged(id, tag, kind)),
             .. learned.Select(l => Set(Assign, l.Key, "category", l.Value)), .. Rows.Where(r => ids.Contains(r.Id)).SelectMany(r => TagOnly(r, now))]);
     }
 
-    // Unless the user has said what the category is, a decision about the tag alone doesn't.
+    // Unless the user has said what the category is, a decision about the tag alone doesn't. Where they have, it was decided then and not now.
     private static IEnumerable<(Entry, string?)> TagOnly(LedgerRow row, string now) =>
-        row.IsKept || !(row.IsUserCategory || row.IsReviewed || (row.IsSplit && !row.IsFromPastChoices)) ? [Set(Assign, row.Id, KeptAt, now)] : [];
+        row.IsKept || !(row.IsUserCategory || row.IsReviewed || (row.IsSplit && !row.IsFromPastChoices)) ? [.. Decided(row.Id, now), Set(Assign, row.Id, KeptAt, now)] : [];
 
     // What an event or a category names can be a kind that was deleted and made private. Shared is what the user says now.
     private IEnumerable<(Entry, string?)> Tagged(string rowId, string? tag, string? kind)
@@ -47,46 +47,55 @@ public sealed partial class Workspace
     public UndoStep SetCategoryAndTag(IEnumerable<string> rowIds, string? categoryId, string? tag) =>
         Decide(rowIds, id => [Set(Assign, id, "category", categoryId), Set(Assign, id, "tag", tag)]);
 
-    private static IEnumerable<(Entry, string?)> Decided(string rowId, string now) => [Set(Assign, rowId, DecidedAt, now)];
+    private static IEnumerable<(Entry, string?)> Decided(string rowId, string now) => [Set(Assign, rowId, DecidedAt, now), Set<FiledAs>(Assign, rowId, "filed", null)];
 
     private UndoStep Decide(IEnumerable<string> rowIds, Func<string, IEnumerable<(Entry, string?)>> writes)
     {
         var now = _store.NextStamp();
         var lost = Rows.Where(r => r.HasLostSplit).ToDictionary(r => r.Id);
         var ids = rowIds.ToHashSet();
-        return CommitDecision(ids, now, ids.SelectMany(id => (lost.TryGetValue(id, out var row) ? WithoutLostSplit(row, writes(id)) : writes(id)).Concat(Decided(id, now))).ToList());
+        return CommitDecision(ids, ids.SelectMany(id => (lost.TryGetValue(id, out var row) ? WithoutLostSplit(row, writes(id)) : writes(id)).Concat(Decided(id, now))).ToList());
     }
 
     /// <summary>
-    /// Every decision teaches, so the merchant's other rows can change with it. Those that were filed after earlier choices and aren't being
-    /// reviewed any more are written down first, so a month that is done stays as it was. Those that do change are among the ones in review until
-    /// the user accepts them, and follow until then when the user changes their mind.
+    /// Every decision teaches, so other rows can change with it. Those that were filed after earlier choices and aren't being reviewed any more are
+    /// written down as they were, so a month that is done stays as it was. Of the same merchant's others, those that do change are among the ones in
+    /// review until the user accepts them, and follow until then when the user changes their mind.
     /// </summary>
+    /// <param name="ids">The rows it is about.</param>
     /// <param name="alsoAbout">Payments it is about that have no row now, or will have another name.</param>
-    private UndoStep CommitDecision(IReadOnlySet<string> ids, string now, List<(Entry, string?)> writes, params IEnumerable<Transaction> alsoAbout)
+    private UndoStep CommitDecision(IReadOnlySet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, params IEnumerable<Transaction> alsoAbout)
     {
         var merchants = Rows.Where(r => ids.Contains(r.Id)).Select(r => r.Tx).Concat(alsoAbout).Where(Merchant.IsNamed).Select(Merchant.Key).ToHashSet();
-        var others = Rows.Where(r => !ids.Contains(r.Id) && Merchant.IsNamed(r.Tx) && merchants.Contains(Merchant.Key(r.Tx))).ToList();
-        foreach (var row in others.Where(r => r is { IsFromPastChoices: true, NeedsReview: false } && !InReview.Contains(r.Id)))
-            writes.AddRange([.. AsItIs(row), .. Decided(row.Id, now), Set(Assign, row.Id, KeptAt, now)]);
-        var before = others.ToDictionary(r => r.Id, r => (r.CategoryId, r.IsSplit, r.NeedsReview));
-        IReadOnlyList<string> added = [];
-        // Before the pages hear of the change, or they would leave these rows out.
-        _beforeChanged = () =>
-        {
-            added = Rows.Where(r => before.TryGetValue(r.Id, out var was) && was != (r.CategoryId, r.IsSplit, r.NeedsReview) && !InReview.Contains(r.Id)).Select(r => r.Id).ToList();
-            KeepInReview(added);
-        };
+        var before = Rows.Where(r => !ids.Contains(r.Id)).ToDictionary(r => r.Id);
+        // Nobody hears of it before all is done, or a page would show rows for a moment that aren't so, or leave some out.
+        _isChangedMeanwhile = false;
+        bool isChanged;
+        UndoStep step;
         try
         {
-            var step = Commit(writes);
-            step.PutInReview = added;
-            return step;
+            step = Commit(writes);
+            var rules = writes.Where(w => w.Entry.Kind == RuleEntry).Select(w => w.Entry.Id).ToHashSet();
+            var now = _store.NextStamp();
+            var asBefore = Rows.Where(r => before.TryGetValue(r.Id, out var was) && was is { IsFromPastChoices: true, NeedsReview: false } && !InReview.Contains(r.Id)
+                    && !r.IsPayingBack && !r.IsTransfer && !rules.Contains(r.RuleId) && !(r.Source == was.Source && IsFiledAlike(r, was)))
+                .Select(r => Set(Assign, r.Id, "filed", new FiledAs(before[r.Id].CategoryId, before[r.Id].IsSplit ? before[r.Id].Split.ToList() : null, now))).ToList();
+            if (asBefore.Count > 0)
+                step = After(step, () => Commit(asBefore));
+            step.PutInReview = Rows.Where(r => before.TryGetValue(r.Id, out var was) && !InReview.Contains(r.Id) && !r.IsPayingBack && !(IsFiledAlike(r, was) && r.NeedsReview == was.NeedsReview)
+                && (r.IsFromPastChoices || was.IsFromPastChoices || (Merchant.IsNamed(r.Tx) && merchants.Contains(Merchant.Key(r.Tx))))).Select(r => r.Id).ToList();
+            KeepInReview(step.PutInReview);
         }
         finally
         {
-            _beforeChanged = null;
+            isChanged = _isChangedMeanwhile == true;
+            _isChangedMeanwhile = null;
         }
+        if (isChanged)
+            Changed?.Invoke(this, EventArgs.Empty);
+        return step;
+
+        static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
     }
 
     // Without a tag of the user's own it goes on having the one of its category.
@@ -157,12 +166,10 @@ public sealed partial class Workspace
                     writes.Add(Set(Assign, row.Id, "category", row.CategoryId));
                 if (tag is not null)
                     writes.AddRange(Tagged(row.Id, tag, null));
-                writes.AddRange(Decided(row.Id, now));
-                if (categoryId is null)
-                    writes.AddRange(TagOnly(row, now));
+                writes.AddRange(categoryId is null ? TagOnly(row, now) : Decided(row.Id, now));
             }
         }
-        return (CommitDecision(ids, now, writes), ruleId);
+        return (CommitDecision(ids, writes), ruleId);
     }
 
     private static IEnumerable<(Entry, string?)> Writes(LedgerRow row, PastChoice choice)
@@ -174,7 +181,7 @@ public sealed partial class Workspace
         return [Set(Assign, row.Id, "split", choice.Split.ToList()), .. KeptEvent(row)];
     }
 
-    public UndoStep SetNotTransfer(params IEnumerable<string> rowIds) => Commit(rowIds.Select(id => Set<bool?>(Assign, id, "notTransfer", true)).ToList());
+    public UndoStep SetNotTransfer(params IEnumerable<string> rowIds) => rowIds.ToHashSet() is var ids ? CommitDecision(ids, ids.Select(id => Set<bool?>(Assign, id, "notTransfer", true)).ToList()) : new();
 
     /// <summary>
     /// Whether what the user says of one payment is about those with the same description only, and not about everything that goes to that name.
@@ -233,8 +240,7 @@ public sealed partial class Workspace
     /// <summary>Adds a transaction that is in no statement, such as cash.</summary>
     /// <param name="categoryId">Null to leave it to the rules and to Review. <see cref="Assignment.Uncategorized"/> keeps the rules out.</param>
     public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null) =>
-        categoryId is null ? Commit(Writes(typed)) : _store.NextStamp() is var now
-            ? CommitDecision(new HashSet<string> { typed.Id }, now, [.. Writes(typed), Set(Assign, typed.Id, "category", categoryId), .. Decided(typed.Id, now)], typed.ToTransaction()) : new();
+        CommitDecision(new HashSet<string> { typed.Id }, [.. Writes(typed), .. categoryId is null ? [] : Decided(typed.Id, _store.NextStamp()).Append(Set(Assign, typed.Id, "category", categoryId))], typed.ToTransaction());
 
     /// <summary>
     /// Changes one that was typed in. What was said about it stays, except a split: its lines don't add up to another
@@ -244,7 +250,7 @@ public sealed partial class Workspace
     {
         var isSplitGone = Stored(typed.Id).Split is not null && Rows.FirstOrDefault(r => r.Id == typed.Id) is { IsSplit: true } row && row.Tx.Amount != typed.Amount ? row : null;
         var now = _store.NextStamp();
-        return CommitDecision(new HashSet<string> { typed.Id }, now, [.. Writes(typed), .. isSplitGone is null ? [] : Joined(isSplitGone).Concat(Decided(typed.Id, now))], typed.ToTransaction());
+        return CommitDecision(new HashSet<string> { typed.Id }, [.. Writes(typed), .. isSplitGone is null ? [] : Joined(isSplitGone).Concat(Decided(typed.Id, now))], typed.ToTransaction());
     }
 
     private IEnumerable<(Entry, string?)> Writes(TransactionByHand typed)
@@ -260,7 +266,7 @@ public sealed partial class Workspace
     /// Deletes one that was typed in. What was said about it stays stored, so undoing this brings that back too. Its files are
     /// taken out with it, or they would stay for good with nothing that shows them.
     /// </summary>
-    public UndoStep DeleteByHand(string id) => CommitDecision(new HashSet<string> { id }, _store.NextStamp(), [Delete(ByHand, id), .. FilesOf(id).Select(f => Set<bool?>(FileEntry, f.Id, Deleted, true))]);
+    public UndoStep DeleteByHand(string id) => CommitDecision(new HashSet<string> { id }, [Delete(ByHand, id), .. FilesOf(id).Select(f => Set<bool?>(FileEntry, f.Id, Deleted, true))]);
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
     private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => !row.Events.IsPerLine ? []
@@ -403,7 +409,7 @@ public sealed partial class Workspace
     {
         if (isLeftOut)
             // The other version can still name another payment, of before the two were paired. That one stays out as well.
-            return CommitDecision(rowIds.ToHashSet(), _store.NextStamp(), rowIds.SelectMany(id => (Covered.GetValueOrDefault(id) ?? []).Where(brief => SaidLeftOut(brief) is null).Prepend(id).Select(row => (Id: row, Said: id)))
+            return CommitDecision(rowIds.ToHashSet(), rowIds.SelectMany(id => (Covered.GetValueOrDefault(id) ?? []).Where(brief => SaidLeftOut(brief) is null).Prepend(id).Select(row => (Id: row, Said: id)))
                 .Select(c => Set(Assign, c.Id, "leftOut", c.Said)).ToList());
         // Everywhere it is stored, also with a row that isn't here now: its statement can be imported again. Nothing says "not left
         // out", as that would hold against whatever the row stands for later.
@@ -413,18 +419,18 @@ public sealed partial class Workspace
         if (passOn.Count > 0)
             CommitQuietly(passOn);
         var back = _assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => a.Key).ToHashSet();
-        return CommitDecision(back, _store.NextStamp(), back.Select(id => Set<string>(Assign, id, "leftOut", null)).ToList(), LeftOut.Where(t => back.Contains(t.Id)));
+        return CommitDecision(back, back.Select(id => Set<string>(Assign, id, "leftOut", null)).ToList(), LeftOut.Where(t => back.Contains(t.Id)));
     }
 
     /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
     /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>
     /// <param name="isSure">From now on, money from and to that name is paying back without asking.</param>
     public UndoStep SetPayingBack(IEnumerable<string> rowIds, bool isPayingBack, string? payee = null, bool isSure = false) =>
-        Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", payee?.Trim() ?? Sharing.Payee) } : []]);
+        rowIds.ToHashSet() is var ids ? CommitDecision(ids, [.. ids.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", payee?.Trim() ?? Sharing.Payee) } : []]) : new();
 
-    public UndoStep SetPayee(string? name) => Commit([Set(Setting, "payee", "value", name?.Any(char.IsLetterOrDigit) == true ? name.Trim() : null)]);
+    public UndoStep SetPayee(string? name) => CommitDecision(new HashSet<string>(), [Set(Setting, "payee", "value", name?.Any(char.IsLetterOrDigit) == true ? name.Trim() : null)]);
 
-    public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? Sharing.Payee : null)]);
+    public UndoStep SetPayeeSure(bool isSure) => CommitDecision(new HashSet<string>(), [Set(Setting, "payeeIsSure", "value", isSure ? Sharing.Payee : null)]);
 
     /// <remarks>What was said under the name a card had before stays, as it is about other cards too, and another PC can be changing one of those.</remarks>
     public UndoStep SetJoint(string bank, string account, bool isJoint)
@@ -684,6 +690,9 @@ public sealed partial class Workspace
                 yield return Set(Assign, id, "suggestion", New(s.CategoryId) is { } target ? s with { CategoryId = target } : null);
             if (a.Split is { } split && split.Any(l => Goes(l.CategoryId)))
                 yield return Set(Assign, id, "split", split.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList());
+            if (a.Filed is { } filed && (Goes(filed.CategoryId) || filed.Split?.Any(l => Goes(l.CategoryId)) == true))
+                yield return Set(Assign, id, "filed", filed.Split is null && New(filed.CategoryId) is null ? null
+                    : filed with { CategoryId = New(filed.CategoryId), Split = filed.Split?.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList() });
         }
 
         // What the partner paid, also while sharing is off or where it was deleted and can come back.

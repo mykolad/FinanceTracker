@@ -74,10 +74,13 @@ public static class Merchant
         // "To FRIEND EXAMPLE", "Sent money to FRIEND EXAMPLE".
         if (text.EndsWith(name, StringComparison.OrdinalIgnoreCase) && text[..^name.Length].Split(' ', StringSplitOptions.RemoveEmptyEntries).All(LabelWords.Contains))
             return "";
-        return Stem(text) is var memo && !BankWording.IsGeneric(memo) && !BankWording.IsGeneric(text) ? memo : "";
+        // "Lunch 1" and "Lunch 2" are for the same, "Invoice 1 for rent" and "Invoice 2 for food" aren't.
+        var digit = text.AsSpan().IndexOfAnyInRange('0', '9');
+        var memo = digit >= 0 && text.Skip(digit).Any(char.IsLetter) ? text : Stem(text);
+        return !BankWording.IsGeneric(memo) && !BankWording.IsGeneric(text) ? memo : "";
     }
 
-    private static readonly HashSet<string> LabelWords = new(StringComparer.OrdinalIgnoreCase) { "sent", "received", "money", "payment", "transfer", "to", "from" };
+    private static readonly HashSet<string> LabelWords = new(StringComparer.OrdinalIgnoreCase) { "sent", "paid", "received", "money", "payment", "transfer", "to", "from" };
 
     // How companies, associations and offices end or begin their names where the banks that are read are.
     private static readonly HashSet<string> CompanyWords = new(StringComparer.OrdinalIgnoreCase)

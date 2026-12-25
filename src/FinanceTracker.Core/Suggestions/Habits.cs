@@ -78,11 +78,13 @@ internal sealed class Habits
         _tag = tag;
         // A month in which the user decided nothing may never have been looked at, so what the rules
         // did there isn't evidence that it was right.
-        var reviewed = all.Where(IsDecided).Select(r => r.Month).ToHashSet();
+        var reviewed = all.Where(r => IsDecided(r) && !r.IsKept).Select(r => r.Month).ToHashSet();
         foreach (var row in all)
         {
-            // What was only written down as it was is the app's own answer, and no evidence that it was right.
-            var isDecided = IsDecided(row) && !row.IsKept;
+            // The user only gave it a tag, so its category is no evidence that it was right.
+            if (row.IsKept)
+                continue;
+            var isDecided = IsDecided(row);
             if (!isDecided && !(row.Source is RowSource.Rule or RowSource.Learned && reviewed.Contains(row.Month)))
                 continue;
             // A split is remembered as it was made, and offered next to what a later tag rule makes of it.
@@ -151,6 +153,13 @@ internal sealed class Habits
         return habit is null ? null : Finished(habit, tx);
 
         Habit? From((string, bool, string) of, List<Observation> its) => SameEveryMonth(tx, rule, its, of) ?? Learned(tx, rule, splitByItself, its);
+    }
+
+    /// <summary>What a row was filed as before the choices behind it changed.</summary>
+    public Habit AsFiled(Transaction tx, FiledAs filed, Habit? now)
+    {
+        var choice = filed.Split is { } lines ? new PastChoice(null, null, lines, 1) { DecidedAt = filed.At } : new PastChoice(filed.CategoryId, _tag(tx, filed.CategoryId), [], 1) { DecidedAt = filed.At };
+        return new Habit([choice, .. (now?.Choices ?? []).Where(c => c.Key != choice.Key).Take(ChoicesOffered - 1)], true, "It was filed like this before you chose something else for the merchant.");
     }
 
     // One insurer for the car and the home, each at its own price: where a merchant goes different ways, the very same amount goes the way it

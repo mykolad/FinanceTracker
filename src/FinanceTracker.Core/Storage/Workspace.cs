@@ -100,8 +100,8 @@ public sealed partial class Workspace : IDisposable
     private Dictionary<string, List<string>>? _covered;
     private ILookup<string, string>? _leftOutBy;
 
-    /// <summary>What a change still has to do before anybody hears of it.</summary>
-    private Action? _beforeChanged;
+    // While a change still has something to do before anybody hears of it: whether there is something to hear by now.
+    private bool? _isChangedMeanwhile;
 
     /// <summary>Raised after any change, from this PC or another.</summary>
     public event EventHandler? Changed;
@@ -685,7 +685,9 @@ public sealed partial class Workspace : IDisposable
         var ids = rowIds.ToHashSet();
         var guesses = Rows.Where(r => ids.Contains(r.Id) && (r.IsGuessToAccept || r is { IsFromPastChoices: true, NeedsReview: false }
             // Tagged while its category was only a suggestion, so now the user says yes to that too.
-            || (r is { IsKept: true, IsUserCategory: true } && InReview.Contains(r.Id)))).Select(r => r.Id).ToList();
+            || (r is { IsKept: true, IsUserCategory: true } && InReview.Contains(r.Id))
+            // What a rule filed is right as well. The rule still says what it is, but other choices for the merchant no longer do.
+            || (r is { Source: RowSource.Rule or RowSource.Learned, IsReviewed: false, NeedsReview: false, IsTransfer: false, IsPayingBack: false } && InReview.Contains(r.Id)))).Select(r => r.Id).ToList();
         var step = guesses.Count == 0 ? new UndoStep() : MarkReviewed(guesses);
         step.Accepted = InReview.Intersect(ids).ToList();
         SetInReview(InReview.Except(ids).ToHashSet());
@@ -984,7 +986,7 @@ public sealed partial class Workspace : IDisposable
         rules.ExceptWith(staying);
         IEnumerable<string?> referred =
         [
-            .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.CategoryId).Append(a.Category).Concat(a.Events.All)),
+            .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.CategoryId).Append(a.Category).Append(a.Filed?.CategoryId).Concat(a.Filed?.Split?.Select(l => l.CategoryId) ?? []).Concat(a.Events.All)),
             // What the partner paid, also while sharing is off, or where a deleted one can come back.
             .. _store.Ids(Paid).Select(id => Read<string>(Paid, id, "category")),
             .. _events.Values.Where(e => !events.Contains(e.Id) || staying.Contains(e.Id)).Select(e => e.Into),
@@ -1020,8 +1022,10 @@ public sealed partial class Workspace : IDisposable
             return;
         foreach (var (kind, id) in changes.Select(c => (c.Kind, c.Id)).Distinct())
             Reload(kind, id);
-        _beforeChanged?.Invoke();
-        Changed?.Invoke(this, EventArgs.Empty);
+        if (_isChangedMeanwhile is not null)
+            _isChangedMeanwhile = true;
+        else
+            Changed?.Invoke(this, EventArgs.Empty);
     }
 
     private void Reload(string kind, string id)
@@ -1100,6 +1104,7 @@ public sealed partial class Workspace : IDisposable
             RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
             KeptAt = Value<string>(KeptAt) ?? "",
+            Filed = Value<FiledAs>("filed"),
         };
     }
 
