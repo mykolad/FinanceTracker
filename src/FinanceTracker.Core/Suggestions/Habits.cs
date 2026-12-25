@@ -163,7 +163,10 @@ internal sealed class Habits
         // Where the merchant has only gone one way so far, that is for the rest of what is learned to say.
         if (seen.Where(o => o.IsDecision && o.Date <= tx.Date).All(o => o.Choice.CategoryId == best.CategoryId) && (rule is null || rule.Choice.CategoryId == best.CategoryId))
             return null;
-        return WithRuleTag(new Habit(Ranked(decided, best), true, $"You chose this {Times(same.Count)} for exactly {amount:0.00} {tx.Currency}."), decided, tx);
+        // The same amount kept to its row since then went another way, so it isn't clear any more.
+        var since = same.Select(o => o.Choice.DecidedAt).Max(StringComparer.Ordinal);
+        var isClear = !seen.Any(o => o.IsKeptToRow && o.Amount == amount && o.Date <= tx.Date && o.Choice.CategoryId != best.CategoryId && string.CompareOrdinal(o.Choice.DecidedAt, since) > 0);
+        return WithRuleTag(new Habit(Ranked(decided, best), isClear, $"You chose this {Times(same.Count)} for exactly {amount:0.00} {tx.Currency}."), decided, tx);
     }
 
     private Habit? Learned(Transaction tx, RuleChoice? rule, bool splitByItself, List<Observation> all)

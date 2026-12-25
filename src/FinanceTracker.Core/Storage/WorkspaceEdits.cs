@@ -52,7 +52,7 @@ public sealed partial class Workspace
     private (string? CategoryId, string? Tag, List<AppRule> Obsolete)? ToRemember(string rowId, bool isTagOnly, bool byText)
     {
         if (Rows.FirstOrDefault(r => r.Id == rowId) is not { CategoryId: not null, IsSplit: false } row || row.SectionId is CategoryTree.Transfers or CategoryTree.Investments
-            || !Merchant.IsNamed(row.Tx) || Rows.Any(r => r.Id != rowId && r.NeedsReview && Teaching.IsSame(r.Tx, row.Tx, byText)))
+            || !Merchant.IsNamed(row.Tx) || Rows.Any(r => r.Id != rowId && r.NeedsReview && !(isTagOnly && r.IsTransfer) && Teaching.IsSame(r.Tx, row.Tx, byText)))
             return null;
         var (category, old) = Open(RuleKind.Category, isTagOnly ? null : row.CategoryId);
         var (tag, oldTag) = Open(RuleKind.Tag, row.IsUserTag ? row.Tag : null);

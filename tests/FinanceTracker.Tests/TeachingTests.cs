@@ -228,6 +228,30 @@ public class TeachingTests
     }
 
     [Fact]
+    public void An_amount_kept_to_its_row_since_stops_the_earlier_yes()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -31m, "QUIBBLE"), On(1, 5, -7m, "QUIBBLE"), On(2, 1, -31m, "QUIBBLE"));
+        File(w, "r1", Takeaway);
+        File(w, "r0", Fuel);
+        w.FollowAmount("r0");
+        Assert.Equal((Fuel, false), (w.Row(2).CategoryId, w.Row(2).NeedsReview));
+        File(w, "r2", Takeaway);
+        ImportLater(w, On(3, 1, -31m, "QUIBBLE"));
+        Assert.True(Later(w).NeedsReview);
+    }
+
+    [Fact]
+    public void A_transfer_that_waits_does_not_stop_a_tag_from_being_used_for_later()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -31m, "QUIBBLE"), On(1, 5, -7m, "QUIBBLE"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", CategoryTree.OwnAccounts, 1)]);
+        w.SetCategory(["r0"], Fuel, onlyThese: true, keptToRow: true);
+        TagOne(w, "r0", Tags.Private);
+        Assert.Equal((true, true), (w.Row(1).IsTransfer, w.Row(1).NeedsReview));
+        Assert.True(w.WouldRemember("r0", isTagOnly: true));
+    }
+
+    [Fact]
     public void An_amount_that_comes_all_the_time_is_not_offered_for_later()
     {
         using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(1, 2, -60m, "QUIBBLE"), On(1, 3, -4m, "QUIBBLE"));
