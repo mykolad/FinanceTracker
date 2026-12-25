@@ -218,7 +218,7 @@ public sealed class StateStore : IDisposable
 
     public string? StampOf(Entry entry) => _tried?.ContainsKey(entry) == true ? Newest : _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
 
-    public IEnumerable<string> Ids(string kind) => _fields.Keys.Where(k => k.Kind == kind).Select(k => k.Id).ToList();
+    public IEnumerable<string> Ids(string kind) => _fields.Keys.Where(k => k.Kind == kind).Select(k => k.Id).Union(_tried?.Keys.Where(e => e.Kind == kind).Select(e => e.Id) ?? []).ToList();
 
     /// <summary>The fields that were ever written of something.</summary>
     public IReadOnlyCollection<string> Fields(string kind, string id) => _fields.TryGetValue((kind, id), out var fields) ? fields : [];

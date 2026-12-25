@@ -547,7 +547,9 @@ public sealed partial class Workspace : IDisposable
             var key = Matching.OwnName.Key(name);
             changes.AddRange(stored[key].DefaultIfEmpty(OwnNameKey + key).Select(id => (id, (string?)name)));
         }
-        CommitQuietly(changes.Where(c => c.Name != GetSetting(c.Id)).Select(c => Set(Setting, c.Id, "value", c.Name)).ToList());
+        var writes = changes.Where(c => c.Name != GetSetting(c.Id)).Select(c => Set(Setting, c.Id, "value", c.Name)).ToList();
+        // What is said of payments with the user's own name goes by their text as well, so a new name can take a choice away from finished ones.
+        CommitQuietly([.. writes, .. KeptAsFiled(writes, _ => true)]);
     }
 
     private List<(string Id, string Name)> StoredNames() =>

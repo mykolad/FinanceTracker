@@ -383,6 +383,32 @@ public class TeachingTests
     }
 
     [Fact]
+    public void A_tag_does_not_forget_that_a_rule_was_accepted_and_the_own_name_files_nothing_in_its_place()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(2, 1, -5m, "QUIBBLE"), On(2, 2, -7m, "Transfer", "Your Name"));
+        w.SetCategory(["r0"], Takeaway);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE, Your Name", Fuel, -10)]);
+        w.KeepInReview(["r1", "r2"]);
+        w.AcceptReview(["r1", "r2"]);
+        w.SetTag(["r1"], Tags.Private);
+        w.OwnNames = ["Your Name"];
+        Assert.Equal([Fuel, Fuel], new[] { w.Row(1).CategoryId, w.Row(2).CategoryId });
+        w.TrimRules([], [w.Row(1).RuleId]);
+        Assert.Equal((true, true, false), (w.Row(1).NeedsReview, w.Row(2).NeedsReview, w.Row(2).IsTransfer));
+    }
+
+    [Fact]
+    public void A_new_own_name_leaves_finished_rows_as_they_were()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "Lunch", "Zorble Quibble"));
+        w.SetCategory(["r0"], Takeaway);
+        ImportLater(w, On(2, 1, -5m, "Dinner", "Zorble Quibble"));
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        w.OwnNames = ["Zorble Quibble"];
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+    }
+
+    [Fact]
     public void A_rule_that_takes_over_the_choice_leaves_what_was_filed_by_it()
     {
         using var w = TestWorkspace.With(On(1, 1, -60m, "QUIBBLE"));

@@ -33,7 +33,7 @@ public sealed partial class Workspace
 
     // Unless the user has said what the category is, a decision about the tag alone doesn't. Where they have, it was decided then and not now.
     private static IEnumerable<(Entry, string?)> TagOnly(LedgerRow row, string now) =>
-        row.IsKept || !(row.IsUserCategory || row.IsReviewed || (row.IsSplit && !row.IsFromPastChoices)) ? [.. Decided(row.Id, now), Set(Assign, row.Id, KeptAt, now)] : [];
+        row.IsKept || !(row.IsUserCategory || row.IsReviewed || (row.IsSplit && !row.IsFromPastChoices)) ? [Set(Assign, row.Id, DecidedAt, now), Set(Assign, row.Id, KeptAt, now)] : [];
 
     // What an event or a category names can be a kind that was deleted and made private. Shared is what the user says now.
     private IEnumerable<(Entry, string?)> Tagged(string rowId, string? tag, string? kind)
@@ -541,10 +541,10 @@ public sealed partial class Workspace
     public UndoStep SaveRules(IEnumerable<AppRule> rules) => CommitRules(rules.SelectMany(Writes).ToList());
 
     // What was filed by earlier choices stays when a rule takes those over and says nothing of the row itself.
-    private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes)
+    private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null, Func<Entry, bool>? alsoUnchanged = null)
     {
         var rules = writes.Select(w => w.Entry.Id).ToHashSet();
-        return Commit([.. writes, .. KeptAsFiled(writes, r => !rules.Contains(r.RuleId))]);
+        return Commit([.. writes, .. KeptAsFiled(writes, r => !rules.Contains(r.RuleId))], keepsPlace ?? (_ => false), alsoUnchanged: alsoUnchanged);
     }
 
     /// <summary>
@@ -553,7 +553,7 @@ public sealed partial class Workspace
     /// </summary>
     public UndoStep TrimRules(IEnumerable<AppRule> trimmed, IEnumerable<string> deleted) =>
         // As in Writes: what a newer version of the app has added since must not be lost.
-        Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).SelectMany(r => new[] { Set(RuleEntry, r.Id, Doc, r) }.Concat(SameTime(r.Id)))
+        CommitRules(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).SelectMany(r => new[] { Set(RuleEntry, r.Id, Doc, r) }.Concat(SameTime(r.Id)))
             .Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList(),
             // Just after the version it replaces, as the time of an older rule is worked out from that (DateOlderData).
             e => e is { Kind: RuleEntry, Field: Doc or ChangedAt }, alsoUnchanged: IsDecisionTime);
