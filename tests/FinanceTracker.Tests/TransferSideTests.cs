@@ -1,0 +1,43 @@
+using FinanceTracker.Categorization;
+using FinanceTracker.Ledger;
+using FinanceTracker.Models;
+using FinanceTracker.Storage;
+using static FinanceTracker.Tests.TestData;
+
+namespace FinanceTracker.Tests;
+
+public class TransferSideTests
+{
+    private const string Main = "EE000000000000000001", Savings = "EE000000000000000002", Other = "EE000000000000000003", Unknown = "EE000000000000000009";
+
+    private static Transaction Move(decimal amount, string bank, string account, string iban, string to, int day) => new()
+    {
+        Date = new(2026, 1, day), Bank = bank, Account = account, AccountIban = iban, CounterpartyIban = to, Description = "Transfer", Counterparty = "YOUR NAME", Amount = amount,
+    };
+
+    [Fact]
+    public void Transfers_are_found_between_two_banks_or_accounts_whichever_way_the_money_went()
+    {
+        using var w = TestWorkspace.With(
+            Move(-10, "SEB", "SEB Main", Main, Other, 1), Move(10, "LHV", "LHV", Other, Main, 1),
+            Move(-20, "LHV", "LHV", Other, Main, 3), Move(20, "SEB", "SEB Main", Main, Other, 3),
+            Move(-30, "SEB", "SEB Main", Main, Savings, 5), Move(30, "SEB", "SEB Savings", Savings, Main, 5),
+            // The other side's statement isn't there: for one the account is known, for the other only its number.
+            Move(-40, "LHV", "LHV", Other, Savings, 7), Move(-50, "LHV", "LHV", Other, Unknown, 9));
+        w.SetCategory(["r7"], CategoryTree.OwnAccounts);
+        Assert.All(w.Rows, r => Assert.True(r.IsTransfer));
+        var sides = new TransferSides(w.Rows);
+        TransferSide seb = new("SEB", ""), lhv = new("LHV", ""), main = new("SEB", "SEB Main"), savings = new("SEB", "SEB Savings"), unknown = new("", Unknown);
+        string Found(TransferSide? one, TransferSide? two) => string.Join(" ", w.Rows.Where(r => sides.IsBetween(r, one, two)).Select(r => r.Id).Order());
+
+        Assert.Equal([new("LHV", "LHV"), main, savings, unknown], sides.In(w.Rows));
+        Assert.Equal("r0 r1 r2 r3 r6", Found(seb, lhv));
+        Assert.Equal(Found(seb, lhv), Found(lhv, seb));
+        Assert.Equal("r0 r1 r2 r3", Found(main, lhv));
+        Assert.Equal("r6", Found(lhv, savings));
+        Assert.Equal("r4 r5", Found(seb, seb));
+        Assert.Equal("r7", Found(unknown, null));
+        Assert.Equal("r4 r5 r6", Found(null, savings));
+        Assert.Equal(8, w.Rows.Count(r => sides.IsBetween(r, null, null)));
+    }
+}

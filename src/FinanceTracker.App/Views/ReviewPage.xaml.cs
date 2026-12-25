@@ -105,13 +105,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked);
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked, TransferSide? OneSide = null, TransferSide? OtherSide = null);
 
     // Also for a group that the search hides just now.
     public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(Listed(RowsInView()).Where(CanFile).Select(r => RowGroups.KeyOf(r, By, Data.Sharing.HasKinds))).Any();
 
     public string SaveViewState() => ViewStates.Write(
-        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)]));
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)], _between.One, _between.Two));
 
     public void RestoreViewState(string state)
     {
@@ -120,6 +120,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         _request = view.Request;
         (TransfersView.IsChecked, TransactionsView.IsChecked) = (view.IsTransfers, !view.IsTransfers);
         (OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked) = (view.OnlyReview, view.GroupBy, view.AllMonths);
+        _between = (view.OneSide, view.OtherSide);
         _open.UnionWith(view.Open);
         // Setting the text runs the search, which shows the list.
         if (SearchBox.Text != view.Search)
@@ -192,7 +193,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var rows = RowsInView();
         var isEmpty = rows.Count == 0;
         Empty.Visibility = Ui.Show(isEmpty);
-        ListCard.Visibility = ColumnsButton.Visibility = Foot.Visibility = Filters.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
+        ListCard.Visibility = ColumnsButton.Visibility = Foot.Visibility = Filters.Visibility = Between.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
         var isRequest = _request is { IsAnyMonth: true };
         EmptyTitle.Text = isRequest ? "Nothing left here" : isAnyMonth ? "Nothing to review" : $"Nothing to review for {month.Label}";
         var isAllLeftOut = isAnyMonth ? Data.Months.Count > 0 : Data.Months.Contains(month);
@@ -220,6 +221,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
         var isTransfers = TransfersView.IsChecked == true;
         var view = InTab(rows).ToList();
+        var isBetween = IsBetween;
+        ShowSides(isTransfers && _request is null);
         OnlyReview.Content = $"Needs review ({view.Count(OwesText.IsOpen):N0})";
         var words = RowSearch.Words(SearchBox.Text);
         Data.KeepInReview(rows.Where(OwesText.IsOpen).Select(r => r.Id));
@@ -230,6 +233,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             wanted = PairsTogether(wanted);
         var isGrouped = IsGrouped;
         Layout.IsGrouped = Ui.Show(isGrouped);
+        GroupButton.Visibility = Ui.Show(!isTransfers);
         GroupButton.Content = $"Group by: {NameOf(By).ToLowerInvariant()}";
         var groups = isGrouped ? RowGroups.Of(wanted, By, Data.Tree, Data.Sharing) : [];
         _groups = groups.ToDictionary(g => g.Key, g => g.Rows);
@@ -239,11 +243,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TitleGroups(isGrouped);
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
-        NothingText.Text = words.Length > 0 ? "No row matches your search." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
+        NothingText.Text = words.Length > 0 ? "No row matches your search." : isBetween ? $"No transfers{(OnlyReview.IsChecked == true ? " that need your review" : "")} between these accounts{(isAnyMonth ? "" : $" in {month.Label}")}." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
         // The other view can still have some, and then it isn't all done.
-        var elsewhere = words.Length > 0 || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
-        NothingMark.Visibility = Ui.Show(elsewhere == 0);
-        NothingTitle.Text = elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? "Transfers" : "Transactions")}";
+        var elsewhere = words.Length > 0 || isBetween || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
+        NothingMark.Visibility = Ui.Show(elsewhere == 0 && !isBetween);
+        NothingTitle.Text = isBetween ? "No transfers" : elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? "Transfers" : "Transactions")}";
         NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : elsewhere == 1 ? "1 transfer" : $"{elsewhere:N0} transfers")} that need{(elsewhere == 1 ? "s" : "")} your review";
         NothingOther.Visibility = Ui.Show(elsewhere > 0);
         FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? view.Count == 1 ? "1 transfer row" : $"{view.Count:N0} transfer rows" : Count(view.Count))}";
@@ -388,7 +392,63 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private IEnumerable<LedgerRow> InTab(List<LedgerRow> rows)
     {
         var (isTransfers, with) = (TransfersView.IsChecked == true, _request is { WithTransfers: true } request ? request.RowIds.ToHashSet() : []);
+        if (IsBetween)
+        {
+            var sides = new TransferSides(Data.Rows);
+            return rows.Where(r => r.IsTransfer && sides.IsBetween(r, _between.One, _between.Two));
+        }
         return rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && with.Contains(r.Id)));
+    }
+
+    // ------------------------------------------------------- between which accounts
+
+    private (TransferSide? One, TransferSide? Two) _between;
+
+    // Only where the two buttons are seen.
+    private bool IsBetween => TransfersView.IsChecked == true && _request is null && _between is not (null, null);
+
+    private void ShowSides(bool isShown)
+    {
+        Between.Visibility = Ui.Show(isShown);
+        foreach (var (button, side) in new[] { (OneSide, _between.One), (OtherSide, _between.Two) })
+        {
+            var name = side is null ? "Any account" : NameOf(side);
+            button.Content = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTipService.SetToolTip(button, side is null ? "Show only transfers with this account or bank on one side" : name);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"Transfers between: {name}");
+        }
+    }
+
+    // An account that is only known by its number says so: nobody imported its statement.
+    private static string NameOf(TransferSide side) =>
+        side.Bank == "" ? $"Account …{side.Account[Math.Max(0, side.Account.Length - 4)..]}, no statement" : side.Account == "" ? $"{side.Bank}, any account" : side.Account;
+
+    private void OnOneSideOpening(object sender, object e) => ListSides((MenuFlyout)sender, "one", _between.One, s => _between.One = s);
+
+    private void OnOtherSideOpening(object sender, object e) => ListSides((MenuFlyout)sender, "other", _between.Two, s => _between.Two = s);
+
+    private void ListSides(MenuFlyout menu, string group, TransferSide? now, Action<TransferSide?> choose)
+    {
+        menu.Items.Clear();
+        void Add(string text, TransferSide? side)
+        {
+            var item = new RadioMenuFlyoutItem { Text = text, GroupName = group, IsChecked = side == now };
+            item.Click += (_, _) =>
+            {
+                choose(side);
+                StartOver();
+            };
+            menu.Items.Add(item);
+        }
+        Add("Any account", null);
+        foreach (var bank in new TransferSides(Data.Rows).In(Data.Rows).GroupBy(s => s.Bank))
+        {
+            menu.Items.Add(new MenuFlyoutSeparator());
+            if (bank.Key != "" && bank.Count() > 1)
+                Add(NameOf(new TransferSide(bank.Key, "")), new TransferSide(bank.Key, ""));
+            foreach (var side in bank)
+                Add(NameOf(side), side);
+        }
     }
 
     // What the list shows when nothing is searched for.
@@ -1434,7 +1494,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var only = _request?.RowIds.ToHashSet();
         var words = RowSearch.Words(SearchBox.Text);
-        return rows.Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
+        // Two accounts leave only the transfers between them, and nobody sees the rest.
+        return (IsBetween ? InTab(rows) : rows).Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
     }
 
     private void OnAccept(object sender, RoutedEventArgs e)
@@ -1463,6 +1524,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "all":
                 TransactionsView.IsChecked = true;
                 OnlyReview.IsChecked = false;
+                StartOver();
+                break;
+            case "between":
+                // "between 1 3": the choices with those numbers, counted from 0, or -1 for all of SEB.
+                var sides = new TransferSides(Data.Rows).In(Data.Rows);
+                var picked = step.Split(' ').Skip(1).Select(int.Parse).ToList();
+                _between = (picked[0] < 0 ? new TransferSide("SEB", "") : sides[picked[0]], picked.Count > 1 ? sides[picked[1]] : null);
                 StartOver();
                 break;
             case "transfers":

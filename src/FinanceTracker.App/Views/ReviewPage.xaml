@@ -267,6 +267,21 @@
                 </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, category, event" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
             </Grid>
+            <!-- For transfers: which two accounts or banks they are between. -->
+            <StackPanel x:Name="Between" Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="Between" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                <DropDownButton x:Name="OneSide" MaxWidth="320">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnOneSideOpening" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <TextBlock Text="and" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                <DropDownButton x:Name="OtherSide" MaxWidth="320">
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnOtherSideOpening" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+            </StackPanel>
             <!-- Not with the list, which is hidden when its last row was left out. -->
             <controls:DoneBar x:Name="BulkBar" />
             <InfoBar x:Name="PayBackBar" IsClosable="False" Severity="Informational">
