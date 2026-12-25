@@ -325,11 +325,7 @@ public sealed partial class SettingsPage : Page
         _goals = InvestingGoals.Choices.Contains(goal) ? [.. InvestingGoals.Choices] : [.. InvestingGoals.Choices, goal];
         GoalBox.ItemsSource = _goals.Select(g => g is null ? "No goal" : InvestingGoals.Text(g)).Append("Another goal…").ToList();
         GoalBox.SelectedIndex = _goals.IndexOf(goal);
-        var outside = Data.InvestedOutside;
-        var now = outside[^1];
-        OutsideText.Text = outside.All(o => o.Amount == 0) ? "A fixed amount each month that your statements don't show, such as pension taken from your salary. It counts toward your goal."
-            : $"{Money.Format(now.Amount, now.Currency)} a month{(now.From is { } from ? $" from {from.Label}" : "")}. {(now.Amount == 0 || now.Currency == Data.BaseCurrency ? "It counts toward your goal." : InvestingGoals.NotCounted)}";
-        OutsideButton.Content = outside.All(o => o.Amount == 0) ? "Add…" : "Change…";
+        (OutsideText.Text, OutsideButton.Content) = (InvestingGoals.OutsideText(), InvestingGoals.OutsideAction());
         _isFilling = wasFilling;
     }
 
