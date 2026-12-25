@@ -345,6 +345,34 @@ public class TeachingTests
     }
 
     [Fact]
+    public void What_was_accepted_goes_by_the_rule_that_covers_it_now()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE SHOP"));
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE SHOP", Fuel, -10), TestWorkspace.Rule("QUIBBLE", Takeaway, -9)]);
+        w.KeepInReview(["r0"]);
+        w.AcceptReview(["r0"]);
+        Assert.Equal(Fuel, w.Row(0).CategoryId);
+        w.DeleteRule(w.Row(0).RuleId);
+        Assert.Equal((Takeaway, RowSource.Rule), (w.Row(0).CategoryId, w.Row(0).Source));
+    }
+
+    [Fact]
+    public void An_import_leaves_what_was_filed_as_it_was_and_undo_takes_back_both()
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, "QUIBBLE"), On(1, 2, -60m, "QUIBBLE"));
+        w.SetCategory(["r0"], Takeaway);
+        w.SetCategory(["r1"], Fuel);
+        ImportLater(w, On(2, 1, -5m, "QUIBBLE"));
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        var undo = w.AddImport(new("more", "more.csv", "SEB", "", "2026-03-01", "2026-03-31", 2, 2, 0, []), [On(3, 1, -5m, "QUIBBLE").WithId("m0"), On(3, 2, -5m, "QUIBBLE").WithId("m1")]);
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        Assert.Equal(UndoResult.All, w.Undo(undo));
+        Assert.Equal((Takeaway, false), (Later(w).CategoryId, Later(w).NeedsReview));
+        w.SetCategory(["r0"], Fuel);
+        Assert.Equal(3, w.Rows.Count);
+    }
+
+    [Fact]
     public void What_a_rule_filed_and_was_accepted_stands_against_later_choices()
     {
         using var w = TestWorkspace.With([.. Enumerable.Range(1, 4).Select(d => On(1, d, -5m, "QUIBBLE")), On(2, 1, -5m, "QUIBBLE"), On(2, 2, -5m, "QUIBBLE")]);

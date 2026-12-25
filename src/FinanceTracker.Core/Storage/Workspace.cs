@@ -831,7 +831,10 @@ public sealed partial class Workspace : IDisposable
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         KeepWhatWouldNotFit(step, writes);
-        var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
+        // How a row was filed is no change of the user's own, and is gone once they said what it is.
+        static bool Counts(Entry entry) => entry is not { Kind: Assign, Field: "filed" };
+        var (back, all) = (writes.Count(w => Counts(w.Item1)), step.Previous.Count(p => Counts(p.Entry)));
+        var result = back == all ? UndoResult.All : back == 0 ? UndoResult.Nothing : UndoResult.Part;
         // All in one go, so that nobody sees it count in between.
         writes.AddRange(LeftOutToKeep(writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet()));
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when

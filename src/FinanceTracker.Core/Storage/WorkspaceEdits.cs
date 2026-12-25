@@ -74,19 +74,24 @@ public sealed partial class Workspace
         // Tried out first, so that all of it is stored and taken back as one.
         var others = RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !InReview.Contains(r.Id) && !r.IsPayingBack
             && !(IsFiledAlike(r, was) && r.Source == was.Source && r.NeedsReview == was.NeedsReview)).ToList();
-        // A transfer has the bank's word or a rule's, except for one by the user's name: that gives way to a past choice.
-        var asBefore = others.Where(r => before[r.Id] is { IsFromPastChoices: true, NeedsReview: false } && (!r.IsTransfer || r.IsFromOwnName) && !rules.Contains(r.RuleId)).Select(r => before[r.Id]).ToList();
+        var asBefore = others.Where(r => IsToKeep(before[r.Id], r) && !rules.Contains(r.RuleId)).Select(r => before[r.Id]).ToList();
         var isAsBefore = asBefore.Select(r => r.Id).ToHashSet();
         var follow = others.Where(r => !isAsBefore.Contains(r.Id) && !(IsFiledAlike(r, before[r.Id]) && r.NeedsReview == before[r.Id].NeedsReview)
             && (r.IsFromPastChoices || before[r.Id].IsFromPastChoices || (Merchant.IsNamed(r.Tx) && merchants.Contains(Merchant.Key(r.Tx))))).Select(r => r.Id).ToList();
         // Before the pages hear of the change, or they would leave these rows out.
         KeepInReview(follow);
-        var step = Commit([.. writes, .. asBefore.Select(r => Set(Assign, r.Id, "filed", new FiledAs(r.CategoryId, r.IsSplit ? r.Split.ToList() : null, now)))]);
+        var step = Commit([.. writes, .. asBefore.Select(r => AsFiled(r, now))]);
         step.PutInReview = follow;
         return step;
-
-        static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
     }
+
+    private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
+
+    // A transfer has the bank's word or a rule's, except for one by the user's name: that gives way to a past choice.
+    private static bool IsToKeep(LedgerRow was, LedgerRow now) => was is { IsFromPastChoices: true, NeedsReview: false } && !now.IsPayingBack && (!now.IsTransfer || now.IsFromOwnName)
+        && !(IsFiledAlike(was, now) && was.Source == now.Source);
+
+    private static (Entry, string?) AsFiled(LedgerRow row, string now) => Set(Assign, row.Id, "filed", new FiledAs(row.CategoryId, row.IsSplit ? row.Split.ToList() : null, now));
 
     // Without a tag of the user's own it goes on having the one of its category.
     private static IEnumerable<(Entry, string?)> AsItIs(LedgerRow row) => Writes(row, new PastChoice(row.CategoryId, row.IsUserTag ? row.Tag : null, row.Split, 1));
@@ -740,9 +745,16 @@ public sealed partial class Workspace
 
     // --------------------------------------------------------------- imports
 
-    public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions) =>
-        CommitQuietly(transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
-            .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList());
+    public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions)
+    {
+        var writes = transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
+            .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList();
+        // More payments can make an amount one that repeats within a month. What was filed by it stays, as with a decision.
+        var filed = Rows.Where(r => r is { IsFromPastChoices: true, NeedsReview: false } && !InReview.Contains(r.Id)).ToDictionary(r => r.Id);
+        var now = _store.NextStamp();
+        var asBefore = filed.Count == 0 ? [] : RowsWith(writes).Where(r => filed.TryGetValue(r.Id, out var was) && IsToKeep(was, r)).Select(r => AsFiled(filed[r.Id], now)).ToList();
+        return CommitQuietly([.. writes, .. asBefore]);
+    }
 
     private static string KindOf(Transaction t) => t.IsBrief ? BriefTx : Tx;
 

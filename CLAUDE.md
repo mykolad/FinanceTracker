@@ -125,9 +125,9 @@ the choices outranks them. Transfers and investments are only offered. Money bac
 A lasting exception is a category of its own with that tag. So a row that is accepted keeps its category, and a tag only when the user gave it one.
 
 **What was accepted never changes by itself** (`Workspace.CommitDecision`). `AcceptReview` writes down what was learned. A row filed without
-ever waiting for review is noted as it was (`Assignment.Filed`) when a change of any kind, such as a decision, paying back or cash, would file it
+ever waiting for review is noted as it was (`Assignment.Filed`) when a change of any kind, such as a decision, paying back, cash or an import, would file it
 differently. The change is tried out first (`StateStore.Try`), so that all of it is stored, and taken back, at once. That note is no choice: it teaches nothing, and whatever the user says of the row, here or on another PC, and any newer
-rule beats it. For what a rule filed and the user accepted it counts only while a rule covers the row. Rows that do change with a decision are in review until Accept, and follow when the user changes their mind. A row that got a tag and
+rule beats it. What a rule filed and the user accepted goes by the rules alone from then on, whatever is chosen for the merchant. Rows that do change with a decision are in review until Accept, and follow when the user changes their mind. A row that got a tag and
 nothing else teaches nothing either (`LedgerRow.IsKept`). What arrives from another PC is worked out the same on both, with no note, as one PC could
 otherwise take back what is just being reviewed on the other.
 

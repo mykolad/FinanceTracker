@@ -109,8 +109,12 @@ public static class LedgerBuilder
                 continue;
             var rule = Choice(row);
             var habit = habits.For(row.Tx, rule, input.SplitLikeBefore);
-            if (input.Assignments.GetValueOrDefault(row.Id)?.Filed is { } filed && (filed.Split ?? []).Select(l => l.CategoryId).Append(filed.CategoryId).All(c => c is null || input.Tree.Leaf(c) is not null)
-                && (filed.Split is null || filed.Split.Sum(l => l.Amount) == row.Tx.Amount) && (rule is null ? !filed.IsByRule : string.CompareOrdinal(rule.ChangedAt, filed.At) <= 0))
+            var filed = input.Assignments.GetValueOrDefault(row.Id)?.Filed;
+            // The user accepted it as the rules have it, so what covers it now says what it is, and not the choices for the merchant.
+            if (filed is { IsByRule: true } && rule is not null)
+                continue;
+            if (filed is { IsByRule: false } && (filed.Split ?? []).Select(l => l.CategoryId).Append(filed.CategoryId).All(c => c is null || input.Tree.Leaf(c) is not null)
+                && (filed.Split is null || filed.Split.Sum(l => l.Amount) == row.Tx.Amount) && (rule is null || string.CompareOrdinal(rule.ChangedAt, filed.At) <= 0))
                 habit = habits.AsFiled(row.Tx, filed, habit);
             if (habit is not null)
                 rows[i] = Refile(row, habit, input, tagRule);
