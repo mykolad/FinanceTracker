@@ -257,21 +257,15 @@
                 </StackPanel>
                 <AutoSuggestBox x:Name="SearchBox" Grid.Column="2" Width="280" HorizontalAlignment="Right" PlaceholderText="Search merchant, category, event" QueryIcon="Find" TextChanged="OnSearchChanged" AutomationProperties.Name="Search transactions" />
             </Grid>
-            <!-- For transfers: which two accounts or banks they are between. -->
-            <StackPanel x:Name="Between" Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="Between" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
-                <DropDownButton x:Name="OneSide" MaxWidth="320">
-                    <DropDownButton.Flyout>
-                        <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnOneSideOpening" />
-                    </DropDownButton.Flyout>
-                </DropDownButton>
-                <TextBlock Text="and" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
-                <DropDownButton x:Name="OtherSide" MaxWidth="320">
-                    <DropDownButton.Flyout>
-                        <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnOtherSideOpening" />
-                    </DropDownButton.Flyout>
-                </DropDownButton>
-            </StackPanel>
+            <!-- For transfers: the accounts whose money went, and those it went to. -->
+            <controls:WrapPanel x:Name="Between">
+                <DropDownButton x:Name="FromButton" MaxWidth="320" />
+                <DropDownButton x:Name="ToButton" MaxWidth="320" />
+                <StackPanel x:Name="HiddenLine" Orientation="Horizontal" Spacing="8" Height="32" Margin="4,0,0,0">
+                    <TextBlock x:Name="HiddenText" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                    <HyperlinkButton x:Name="HiddenLink" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnHiddenLink" />
+                </StackPanel>
+            </controls:WrapPanel>
             <!-- Not with the list, which is hidden when its last row was left out. -->
             <controls:DoneBar x:Name="BulkBar" />
             <InfoBar x:Name="PayBackBar" IsClosable="False" Severity="Informational">

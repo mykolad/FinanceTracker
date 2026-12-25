@@ -105,13 +105,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked, TransferSide? OneSide = null, TransferSide? OtherSide = null);
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked, bool ShowsHidden = false);
 
     // Also for a group that the search hides just now.
     public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(Listed(RowsInView()).Where(CanFile).Select(r => RowGroups.KeyOf(r, By, Data.Sharing.HasKinds))).Any();
 
     public string SaveViewState() => ViewStates.Write(
-        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)], _between.One, _between.Two));
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)], _showsHidden));
 
     public void RestoreViewState(string state)
     {
@@ -120,7 +120,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         _request = view.Request;
         (TransfersView.IsChecked, TransactionsView.IsChecked) = (view.IsTransfers, !view.IsTransfers);
         (OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked) = (view.OnlyReview, view.GroupBy, view.AllMonths);
-        _between = (view.OneSide, view.OtherSide);
+        _showsHidden = view.ShowsHidden;
         _open.UnionWith(view.Open);
         // Setting the text runs the search, which shows the list.
         if (SearchBox.Text != view.Search)
@@ -221,8 +221,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
         var isTransfers = TransfersView.IsChecked == true;
         var view = InTab(rows).ToList();
-        var isBetween = IsBetween;
-        ShowSides(isTransfers && _request is null);
+        var hidden = isTransfers && _request is null ? Sides.HiddenOf(rows, Hidden) : [];
+        var isBetween = hidden.Count > 0 && !_showsHidden;
+        ShowSides(isTransfers && _request is null, hidden);
         OnlyReview.Content = $"Needs review ({view.Count(OwesText.IsOpen):N0})";
         var words = RowSearch.Words(SearchBox.Text);
         Data.KeepInReview(rows.Where(OwesText.IsOpen).Select(r => r.Id));
@@ -243,9 +244,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TitleGroups(isGrouped);
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
-        NothingText.Text = words.Length > 0 ? "No row matches your search." : isBetween ? $"No transfers{(OnlyReview.IsChecked == true ? " that need your review" : "")} between these accounts{(isAnyMonth ? "" : $" in {month.Label}")}." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
+        NothingText.Text = words.Length > 0 ? "No row matches your search." : isBetween ? $"No transfers{(OnlyReview.IsChecked == true ? " that need your review" : "")} between the accounts that are ticked{(isAnyMonth ? "" : $" in {month.Label}")}." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
         // The other view can still have some, and then it isn't all done.
-        var elsewhere = words.Length > 0 || isBetween || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
+        var elsewhere = words.Length > 0 || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
         NothingMark.Visibility = Ui.Show(elsewhere == 0 && !isBetween);
         NothingTitle.Text = isBetween ? "No transfers" : elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? "Transfers" : "Transactions")}";
         NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : elsewhere == 1 ? "1 transfer" : $"{elsewhere:N0} transfers")} that need{(elsewhere == 1 ? "s" : "")} your review";
@@ -260,11 +261,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {left:N0} for you to decide";
         AcceptButton.Content = $"Accept {done + guesses:N0}";
         AcceptButton.Visibility = Ui.Show(done + guesses > 0);
-        var approvable = Approvable(IsBetween ? InTab(rows) : rows).Count;
+        var approvable = Approvable(InReach(rows)).Count;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
         // One button of the kind is enough.
         ApproveButton.Visibility = Ui.Show(approvable > 0 && done + guesses == 0);
-        AskPayBack(isBetween ? view : rows);
+        AskPayBack(Seen(rows).ToList());
     }
 
     // ------------------------------------------------------------------- paying back
@@ -392,86 +393,100 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private IEnumerable<LedgerRow> InTab(List<LedgerRow> rows)
     {
         var (isTransfers, with) = (TransfersView.IsChecked == true, _request is { WithTransfers: true } request ? request.RowIds.ToHashSet() : []);
-        if (IsBetween)
-        {
-            var sides = Sides;
-            return rows.Where(r => r.IsTransfer && sides.IsBetween(r, _between.One, _between.Two));
-        }
-        return rows.Where(r => r.IsTransfer == isTransfers || (!isTransfers && with.Contains(r.Id)));
+        return Seen(rows).Where(r => r.IsTransfer == isTransfers || (!isTransfers && with.Contains(r.Id)));
     }
 
     // ------------------------------------------------------- between which accounts
 
-    private (TransferSide? One, TransferSide? Two) _between;
+    private const string HiddenSetting = "hiddenTransfers";
+
+    // Kept on this PC, and in the database, as an account's number is in it.
+    private HiddenSides? _hidden;
+
+    private HiddenSides Hidden => _hidden ??= HiddenSides.Read(Data.GetLocal(HiddenSetting));
+
+    // For now all of them are shown, without a change to what is ticked.
+    private bool _showsHidden;
 
     // Goes over everything that was imported, so once for each state of the data and not with every letter typed into the search.
-    private (LedgerInput Of, TransferSides Sides, IReadOnlyList<TransferSide> All)? _sides;
+    private (LedgerInput Of, TransferSides Sides, IReadOnlyList<TransferSide> From, IReadOnlyList<TransferSide> To)? _sides;
 
     private TransferSides Sides => KnownSides().Sides;
 
-    private (LedgerInput Of, TransferSides Sides, IReadOnlyList<TransferSide> All) KnownSides()
+    private (LedgerInput Of, TransferSides Sides, IReadOnlyList<TransferSide> From, IReadOnlyList<TransferSide> To) KnownSides()
     {
         if (_sides is { } known && ReferenceEquals(known.Of, Data.Input))
             return known;
         var sides = new TransferSides(Data.Input);
-        _sides = (Data.Input, sides, sides.In(Data.Rows));
+        _sides = (Data.Input, sides, sides.AllFrom(Data.Rows), sides.AllTo(Data.Rows));
         return _sides.Value;
     }
+
+    // Without the transfers that the user has hidden, as nothing may happen to those unseen. Only where the two lists are.
+    private IEnumerable<LedgerRow> Seen(IEnumerable<LedgerRow> rows)
+    {
+        return IsNarrowed ? rows.Except(Sides.HiddenOf(rows, Hidden)) : rows;
+    }
+
+    private bool IsNarrowed => TransfersView.IsChecked == true && _request is null && !_showsHidden && !Hidden.IsNone;
+
+    // What Accept and Approve are about. With accounts chosen only the transfers between them, and nothing under Transactions.
+    private IEnumerable<LedgerRow> InReach(List<LedgerRow> rows) => IsNarrowed ? InTab(rows) : rows;
 
     // Two accounts can have one name: at one bank when their numbers end the same, and at two when the user called both the same.
     private string FullNameOf(TransferSide side)
     {
         var name = NameOf(side);
-        var others = KnownSides().All.Where(s => s != side && NameOf(s) == name).ToList();
+        var others = KnownSides().From.Concat(KnownSides().To).Where(s => s != side && NameOf(s) == name).ToList();
         var full = side.Number != "" && others.Any(s => s.Bank == side.Bank) ? $"{name} ({side.Number})" : name;
         return side.Bank != "" && others.Any(s => s.Bank != side.Bank) ? $"{side.Bank}: {full}" : full;
     }
 
-    // Only where the two buttons are seen.
-    private bool IsBetween => TransfersView.IsChecked == true && _request is null && _between is not (null, null);
+    private static string NameOf(TransferSide side) =>
+        side == TransferSide.NotKnown ? "Not known" : side.IsOnlyNumber ? $"Account …{side.Number[Math.Max(0, side.Number.Length - 4)..]}" : side.Account == "" ? $"{side.Bank}, account not known" : side.Account;
 
-    private void ShowSides(bool isShown)
+    private void ShowSides(bool isShown, List<LedgerRow> hidden)
     {
         Between.Visibility = Ui.Show(isShown);
-        foreach (var (button, side, which) in new[] { (OneSide, _between.One, "First account"), (OtherSide, _between.Two, "Second account") })
+        if (!isShown)
+            return;
+        var known = KnownSides();
+        FromButton.Flyout ??= TickList.Flyout(() => Ticks(KnownSides().From, Hidden.From), off => Hide(Hidden with { From = off }));
+        ToButton.Flyout ??= TickList.Flyout(() => Ticks(KnownSides().To, Hidden.To), off => Hide(Hidden with { To = off }));
+        foreach (var (button, all, off, which) in new[] { (FromButton, known.From, Hidden.From, "From"), (ToButton, known.To, Hidden.To, "To") })
         {
-            var name = side is null ? "Any account" : FullNameOf(Sides.Now(side)!);
-            button.Content = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis };
-            ToolTipService.SetToolTip(button, side is null ? "Show only transfers with this account or bank on one side" : name);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, $"{which}: {name}");
+            var gone = known.Sides.Known(off);
+            var on = all.Where(s => !gone.Contains(s)).ToList();
+            var text = $"{which}: {(on.Count == all.Count ? "all accounts" : on.Count == 0 ? "none" : on.Count == 1 ? FullNameOf(on[0]) : $"{on.Count:N0} of {all.Count:N0} accounts")}";
+            button.Content = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis };
+            ToolTipService.SetToolTip(button, which == "From" ? "Choose the accounts the money left" : "Choose the accounts the money went to");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
         }
+        HiddenLine.Visibility = Ui.Show(hidden.Count > 0);
+        var toReview = hidden.Count(OwesText.IsOpen);
+        HiddenText.Text = _showsHidden ? $"Also shows {hidden.Count:N0} that you have hidden" : $"{hidden.Count:N0} hidden{(toReview == 0 ? "" : $", {toReview:N0} of them need{(toReview == 1 ? "s" : "")} your review")}";
+        HiddenLink.Content = _showsHidden ? "Hide again" : "Show";
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(HiddenLink, _showsHidden ? "Hide these transfers again" : "Show the hidden transfers too");
     }
 
-    // An account that is only known by its number says so: nobody imported its statement.
-    private static string NameOf(TransferSide side) =>
-        side.Bank == "" ? $"Account …{side.Number[Math.Max(0, side.Number.Length - 4)..]}, no statement" : side.Account == "" ? $"{side.Bank}, any account" : side.Account;
-
-    private void OnOneSideOpening(object sender, object e) => ListSides((MenuFlyout)sender, "one", _between.One, s => _between.One = s);
-
-    private void OnOtherSideOpening(object sender, object e) => ListSides((MenuFlyout)sender, "other", _between.Two, s => _between.Two = s);
-
-    private void ListSides(MenuFlyout menu, string group, TransferSide? now, Action<TransferSide?> choose)
+    private void OnHiddenLink(object sender, RoutedEventArgs e)
     {
-        menu.Items.Clear();
-        void Add(string text, TransferSide? side)
-        {
-            var item = new RadioMenuFlyoutItem { Text = text, GroupName = group, IsChecked = side == now };
-            item.Click += (_, _) =>
-            {
-                choose(side);
-                StartOver();
-            };
-            menu.Items.Add(item);
-        }
-        Add("Any account", null);
-        now = Sides.Now(now);
-        foreach (var bank in KnownSides().All.GroupBy(s => s.Bank))
-        {
-            menu.Items.Add(new MenuFlyoutSeparator());
-            foreach (var side in bank)
-                Add(FullNameOf(side), side);
-        }
+        _showsHidden = !_showsHidden;
+        StartOver();
     }
+
+    private void Hide(HiddenSides hidden)
+    {
+        (_hidden, _showsHidden) = (hidden, false);
+        Data.SetLocal(HiddenSetting, hidden.Write());
+        StartOver();
+    }
+
+    // Each bank with its accounts, then those that only have a number, and what isn't known on a line of its own.
+    private TickList.Lines<TransferSide> Ticks(IReadOnlyList<TransferSide> all, IReadOnlyList<TransferSide> hidden) => new(
+        all.GroupBy(s => s.IsOnlyNumber ? "Without a statement" : s.Bank)
+            .SelectMany(g => g.Key == "" ? g.Select(s => ("", (IReadOnlyList<(string, TransferSide)>)[(FullNameOf(s), s)])) : [(g.Key, g.Select(s => (s is { Account: "", IsOnlyNumber: false } ? "Account not known" : FullNameOf(s), s)).ToList())]).ToList(),
+        Sides.Known(hidden));
 
     // What the list shows when nothing is searched for.
     private IEnumerable<LedgerRow> Listed(List<LedgerRow> rows)
@@ -717,6 +732,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // Rows from any month stay the ones looked at until a month is picked: without them this would be another month.
         if (_request is { IsAnyMonth: false })
             _request = null;
+        if (sender == TransfersView || sender == TransactionsView)
+            _showsHidden = false;
         StartOver();
     }
 
@@ -725,7 +742,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var toTransfers = TransfersView.IsChecked != true;
         (TransfersView.IsChecked, TransactionsView.IsChecked, OnlyReview.IsChecked) = (toTransfers, !toTransfers, true);
         // Those it counted can be between any accounts.
-        _between = (null, null);
+        _showsHidden = toTransfers;
         StartOver();
     }
 
@@ -1395,7 +1412,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnApprove(object sender, RoutedEventArgs e)
     {
-        var rows = Approvable(IsBetween ? InTab(RowsInView()) : RowsInView());
+        var rows = Approvable(InReach(RowsInView()));
         TellAbove(rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
 
@@ -1410,8 +1427,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var only = _request?.RowIds.ToHashSet();
         var words = RowSearch.Words(SearchBox.Text);
-        // Two accounts leave only the transfers between them, and nobody sees the rest.
-        return (IsBetween ? InTab(rows) : rows).Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
+        return InReach(rows).Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
     }
 
     private void OnAccept(object sender, RoutedEventArgs e)
@@ -1443,11 +1459,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 StartOver();
                 break;
             case "between":
-                // "between 1 3": the choices with those numbers, counted from 0, or -1 for all of SEB.
-                var sides = new TransferSides(Data.Input).In(Data.Rows);
-                var picked = step.Split(' ').Skip(1).Select(int.Parse).ToList();
-                _between = (picked[0] < 0 ? new TransferSide("SEB", "") : sides[picked[0]], picked.Count > 1 ? sides[picked[1]] : null);
-                StartOver();
+                // "between 1,3 0": what is hidden on each side, by number from 0, or - for nothing.
+                var picked = step.Split(' ').Skip(1).Select(p => p == "-" ? [] : p.Split(',').Select(int.Parse).ToList()).ToList();
+                Hide(new([.. picked[0].Select(i => KnownSides().From[i])], [.. picked[1].Select(i => KnownSides().To[i])]));
+                break;
+            case "ticks":
+                FromButton.Flyout.Closing += (_, e) => e.Cancel = true;
+                FromButton.Flyout.ShowAt(FromButton);
                 break;
             case "transfers":
                 TransfersView.IsChecked = true;
