@@ -29,7 +29,7 @@ public sealed partial class FirstRunPage : Page
     , IDebugSteps
 #endif
 {
-    private static readonly string[] StepNames = ["Data", "About you", "AI model"];
+    private static readonly string[] StepNames = ["Data", "About you", "Budget", "AI model"];
 
     // Ticked to begin with, until the user has said otherwise on this PC or another.
     private static readonly string[] LikelyShared = [.. new[] { "Groceries", "Home loan & rent", "Utilities", "Home", "Kids", "Eating out", "Transport", "Travel", "Subscriptions" }.Select(c => CategoryTree.SeedId("Spending", c))];
@@ -54,6 +54,8 @@ public sealed partial class FirstRunPage : Page
         InitializeComponent();
         // The box tells of its text a moment later. On a page that was left by then, that fails.
         Unloaded += (_, _) => BankSearch.TextChanged -= OnBankSearch;
+        Loaded += (_, _) => AppServices.Workspace.Changed += OnDataChanged;
+        Unloaded += (_, _) => AppServices.Workspace.Changed -= OnDataChanged;
         Banks.ItemsSource = _banks;
         BankSearch.Visibility = Ui.Show(_banks.Count > BanksInView);
         FolderText.Text = _folder ?? "No folder picked";
@@ -69,19 +71,21 @@ public sealed partial class FirstRunPage : Page
 
     private void ShowStep()
     {
-        StackPanel[] panels = [Step0, Step1, Step2, Step3];
+        StackPanel[] panels = [Step0, Step1, Step2, Step3, Step4];
         for (var i = 0; i < panels.Length; i++)
             panels[i].Visibility = Ui.Show(i == _step);
         Steps.Visibility = BackButton.Visibility = Ui.Show(_step > 0);
         ShortText.Visibility = Ui.Show(_step == 0);
-        NextButton.Content = _step switch { 0 => "Get started", 3 => "Finish", _ => "Next" };
+        NextButton.Content = _step switch { 0 => "Get started", 4 => "Finish", _ => "Next" };
         // Once it is encrypted, Settings is where that is changed.
         EncryptBox.IsEnabled = !AppServices.DataFile.IsEncrypted;
         NextButton.IsEnabled = _step != 2 || ShareYes.IsChecked == true || ShareNo.IsChecked == true;
+        if (_step == 3)
+            ShowBudget();
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)
         {
-            var number = Ui.Text(i == 2 && _step == 3 && _skipsSharing ? "–" : i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
+            var number = Ui.Text(i is 2 or 3 && _step == 4 && _skipsSharing ? "–" : i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
             (number.HorizontalAlignment, number.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
             var name = Ui.Text(StepNames[i - 1], i == _step ? "BodyStrongTextBlockStyle" : "MutedTextStyle");
             name.VerticalAlignment = VerticalAlignment.Center;
@@ -92,6 +96,25 @@ public sealed partial class FirstRunPage : Page
                 Children = { new Border { Style = Ui.Style(i <= _step ? "StepOnStyle" : "StepStyle"), Child = number }, name },
             });
         }
+    }
+
+    private void ShowBudget()
+    {
+        RatioPanel.Visibility = Ui.Show(AppServices.Workspace.SharesCosts);
+        (OutsideText.Text, OutsideButton.Content) = (InvestingGoals.OutsideText(), InvestingGoals.OutsideAction());
+    }
+
+    private async void OnInvestedOutside(object sender, RoutedEventArgs e)
+    {
+        await InvestingGoals.AskOutsideAsync();
+        ShowBudget();
+    }
+
+    // A sync, or Undo at the top of the window, can change it while it is shown.
+    private void OnDataChanged(object? sender, EventArgs e)
+    {
+        if (_step == 3)
+            ShowBudget();
     }
 
     private void OnBankSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -175,7 +198,7 @@ public sealed partial class FirstRunPage : Page
     {
         if (_isBusy)
             return;
-        _step -= _step == 3 && _skipsSharing ? 2 : 1;
+        _step -= _step == 4 && _skipsSharing ? 3 : 1;
         ShowStep();
     }
 
@@ -206,7 +229,7 @@ public sealed partial class FirstRunPage : Page
                 var data = AppServices.Workspace;
                 _skipsSharing = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !_encryptedHere && !data.HasSaidSharesCosts));
                 if (_skipsSharing)
-                    _step++;
+                    _step += 2;
                 else
                     FillSharing();
                 break;
@@ -214,7 +237,7 @@ public sealed partial class FirstRunPage : Page
                 OwnNames.Save();
                 SaveSharing();
                 break;
-            case 3:
+            case 4:
                 Finish();
                 return;
         }
@@ -301,6 +324,12 @@ public sealed partial class FirstRunPage : Page
             _usual.First(c => c.Name == step[5..]).IsShared ^= true;
         else if (step is "yes" or "no")
             (step == "yes" ? ShareYes : ShareNo).IsChecked = true;
+        else if (step == "ratio")
+            _ = Ratios.AskAsync();
+        else if (step == "half")
+            AppServices.Workspace.StartSharing("Partner", Ratio.Half, null);
+        else if (step == "outside")
+            OnInvestedOutside(this, new RoutedEventArgs());
         else if (step == "later")
             DownloadLater.IsChecked = true;
         await Task.Delay(300);

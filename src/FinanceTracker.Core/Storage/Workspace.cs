@@ -507,6 +507,9 @@ public sealed partial class Workspace : IDisposable
     /// <summary>The currency totals are in: the one most rows have.</summary>
     public string BaseCurrency => _baseCurrency ??= MostUsed(ByLeftOut.Contains(false) ? ByLeftOut[false] : Imported);
 
+    /// <summary>Whether a statement says so. Until then it is only assumed.</summary>
+    public bool HasBaseCurrency => Imported.Any();
+
     // For an amount typed in before its currency was stored with it. Leaving payments out must not make other money of it.
     private string ImportedCurrency => MostUsed(Imported);
 
