@@ -1,4 +1,5 @@
 using FinanceTracker.App.Services;
+using FinanceTracker.App.Views;
 using FinanceTracker.Ledger;
 using FinanceTracker.Storage;
 using Microsoft.UI.Xaml;
@@ -39,7 +40,8 @@ public sealed partial class InvestingSettings : UserControl
         if (GoalBox.ItemsSource is not List<string> shown || !shown.SequenceEqual(names))
             GoalBox.ItemsSource = names;
         GoalBox.SelectedIndex = _goals.IndexOf(goal);
-        (OutsideText.Text, OutsideButton.Content) = (InvestingGoals.OutsideText(), InvestingGoals.OutsideAction());
+        SharingDialogs.Say(OutsideText, InvestingGoals.OutsideText());
+        OutsideButton.Content = InvestingGoals.OutsideAction();
         _isFilling = false;
     }
 

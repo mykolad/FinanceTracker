@@ -243,7 +243,7 @@ internal static class SharingDialogs
             {
                 dialog.IsPrimaryButtonEnabled = true;
                 var at = Since();
-                Say(preview, at is { } day ? $"Payments before {EventText.LongDate(day)} are at {SharingText.Pair(earlier!.Mine)}." : $"All payments are at {SharingText.Pair(mine)}.",
+                Say(preview, at is { } day ? $"Payments before {EventText.LongDate(day)} {(kind.Steps.Count > 2 ? "keep the ratios they have" : $"are at {SharingText.Pair(earlier!.Mine)}")}." : $"All payments are at {SharingText.Pair(mine)}.",
                     isSetup && Data.Rows.Count == 0 ? "" : Changes(kind, at is null ? [kind.Steps[0] with { Mine = mine }] : [.. kind.Steps.SkipLast(1), now with { From = at, Mine = mine }]));
             }
         }
@@ -294,7 +294,8 @@ internal static class SharingDialogs
             return null;
         if (isNew)
             return Day(from) is { } day && Data.Sharing.Find(kind.Id) is not null ? Changed(kind, day, chosen) : null;
-        if (!Has(kind, now))
+        // Not when another PC changed any of it meanwhile, as "for all payments" would leave a ratio that was never shown here.
+        if (Data.Sharing.Find(kind.Id)?.Steps.SequenceEqual(kind.Steps) != true)
             return null;
         var date = Since();
         return new EventDone($"{SharingText.Name(kind)} is {SharingText.Pair(chosen)} {(date is { } d ? $"from {EventText.LongDate(d)}" : "for all payments")} now.", Data.CorrectRatio(kind, date, chosen));
