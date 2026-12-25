@@ -85,8 +85,8 @@ public static class Teaching
         var own = rows.Where(r => IsSame(r.Tx, of, byText)).ToList();
         var ids = own.Select(r => r.Id).ToHashSet();
         var matcher = new RuleMatcher();
-        // The same merchant can come with or without a counterparty, so each way it is written is tried.
-        foreach (var row in own.DistinctBy(r => (Merchant.Text(r.Tx), Merchant.IsCounterparty(r.Tx))).Take(10))
+        // The same merchant can come with or without a counterparty, so each way it is written is tried. So can a description have a number or none.
+        foreach (var row in own.DistinctBy(r => (Merchant.Text(r.Tx), Merchant.IsCounterparty(r.Tx), byText && Merchant.Stem(r.Tx.Description.Trim()) == r.Tx.Description.Trim())).Take(10))
         {
             if (RuleAnalysis.FromRow(row, 0, learned: true) is not { } rule)
                 return null;

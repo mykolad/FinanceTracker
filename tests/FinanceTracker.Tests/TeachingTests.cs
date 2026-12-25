@@ -214,6 +214,20 @@ public class TeachingTests
     }
 
     [Fact]
+    public void What_is_said_by_description_is_not_followed_by_the_same_amount_under_another()
+    {
+        Transaction Pay(int month, int day, decimal amount, string text) => On(month, day, amount, text, "QUIBBLE");
+        using var w = TestWorkspace.With(Pay(1, 1, -5m, "Fuel card"), Pay(1, 2, -5.5m, "Fuel card 2"), Pay(1, 3, -7m, "Lunch"));
+        File(w, "r2", Takeaway);
+        File(w, "r0", Fuel);
+        // One description has a number and the other hasn't, and a rule fits both.
+        var (_, ruleId) = w.FileAlike(Rows(w, 0, 1).ToList(), Fuel, null, forLater: true, onlyThese: true, byText: true, keptToRow: true);
+        Assert.NotNull(ruleId);
+        ImportLater(w, Pay(2, 1, -5m, "Dinner"), Pay(2, 2, -6m, "Fuel card 3"));
+        Assert.Equal((true, Fuel, false), (Later(w).NeedsReview, Later(w, 1).CategoryId, Later(w, 1).NeedsReview));
+    }
+
+    [Fact]
     public void An_amount_that_comes_all_the_time_is_not_offered_for_later()
     {
         using var w = TestWorkspace.With(On(1, 1, -4m, "QUIBBLE"), On(1, 2, -60m, "QUIBBLE"), On(1, 3, -4m, "QUIBBLE"));

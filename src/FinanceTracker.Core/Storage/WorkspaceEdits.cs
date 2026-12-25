@@ -37,7 +37,7 @@ public sealed partial class Workspace
         string? ruleId = null;
         undo = After(undo, () =>
         {
-            (var made, ruleId) = FileAlike([Rows.First(r => r.Id == rowId)], what.CategoryId, what.Tag, forLater: true, onlyThese: byText, byText: byText);
+            (var made, ruleId) = FileAlike([Rows.First(r => r.Id == rowId)], what.CategoryId, what.Tag, forLater: true, onlyThese: byText, byText: byText, keptToRow: byText);
             return made;
         });
         // Filing alike goes back to the usual kind of shared, and this row may have been given another.
@@ -179,8 +179,9 @@ public sealed partial class Workspace
     /// <param name="forLater">The rows are all of their merchants, rather than some.</param>
     /// <param name="onlyThese">As for <see cref="SetCategory"/>.</param>
     /// <param name="byText">The rows are those of a merchant with one description, and a rule is for that description only.</param>
+    /// <param name="keptToRow">As for <see cref="SetCategory"/>. What is said by description belongs here, as the amount alone could be another description's.</param>
     /// <returns>The category or tag rule that was made, if any.</returns>
-    public (UndoStep Undo, string? RuleId) FileAlike(IReadOnlyList<LedgerRow> rows, string? categoryId, string? tag, bool forLater, bool onlyThese = false, bool byText = false)
+    public (UndoStep Undo, string? RuleId) FileAlike(IReadOnlyList<LedgerRow> rows, string? categoryId, string? tag, bool forLater, bool onlyThese = false, bool byText = false, bool keptToRow = false)
     {
         var writes = new List<(Entry, string?)>();
         var now = _store.NextStamp();
@@ -216,7 +217,7 @@ public sealed partial class Workspace
                     writes.Add(Set(Assign, row.Id, "category", row.CategoryId));
                 if (tag is not null)
                     writes.AddRange(Tagged(row.Id, tag, null));
-                writes.AddRange(Decided(row.Id, now, onlyThese));
+                writes.AddRange(Decided(row.Id, now, onlyThese, keptToRow));
             }
         }
         return (Commit(writes), ruleId);
