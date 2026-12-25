@@ -48,8 +48,9 @@ public static class LedgerBuilder
         var topUps = FileCards(rows, input, repayments);
         FileOtherSides(rows, input, own, topUps);
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
-            (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule);
-        FileInvestmentAccount(rows, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
+            (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule,
+            (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Tag);
+        FileInvestmentAccount(rows, input, tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, isInvesting: true));
         FileOwnName(rows, input);
         PairTransfers(rows, own, [.. topUps, .. Conversions(rows)]);
         var currency = CurrencyOwed(rows, input.Sharing);
@@ -93,25 +94,38 @@ public static class LedgerBuilder
     /// guess, for the user to confirm.
     /// </summary>
     private static void ApplyPastChoices(List<LedgerRow> rows, LedgerInput input,
-        Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule)
+        Func<Transaction, LedgerRow> byRules, Func<Transaction, string?, AppRule?> tagRule, Func<Transaction, string?, string?> tag)
     {
         var learned = input.Rules.Where(r => r.Learned).Select(r => r.Id).ToHashSet();
         RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
-            ? new RuleChoice(new PastChoice(row.CategoryId, row.Tag, [], 0), row.RuleId, row.RuleChangedAt) { IsLearned = learned.Contains(row.RuleId) } : null;
+            ? new RuleChoice(new PastChoice(row.CategoryId, null, [], 0), row.RuleId, row.RuleChangedAt) { IsLearned = learned.Contains(row.RuleId) } : null;
 
-        var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tagRule);
+        var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tag, input.OwnNames);
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
             // A rule that leaves rows Uncategorized asks for a decision each time, so there a past choice is only offered.
             if (Habits.IsDecided(row) || row.IsPayingBack || row.IsReviewed || row.IsLeftOpen || row.IsTransfer)
                 continue;
-            if (habits.For(row.Tx, Choice(row), input.SplitLikeBefore) is { } habit)
-                rows[i] = Refile(row, habit, input, tagRule);
+            var rule = Choice(row);
+            var habit = habits.For(row.Tx, rule, input.SplitLikeBefore);
+            var filed = input.Assignments.GetValueOrDefault(row.Id)?.Filed;
+            // The user accepted it as the rules have it, so what covers it now says what it is, and not the choices for the merchant.
+            if (filed is { IsByRule: true } && rule is not null)
+                continue;
+            // Without a rule, what was chosen for the merchant is another answer than the one that was accepted, so the user is asked.
+            if (filed is { IsByRule: true } && habit is not null)
+                habit = habit with { IsCertain = false };
+            var isKept = filed is { IsByRule: false } && (filed.Split ?? []).Select(l => l.CategoryId).Append(filed.CategoryId).All(c => c is null || input.Tree.Leaf(c) is not null)
+                && (filed.Split is null || filed.Split.Sum(l => l.Amount) == row.Tx.Amount) && (rule is null || string.CompareOrdinal(rule.ChangedAt, filed.At) <= 0);
+            if (isKept)
+                habit = habits.AsFiled(row.Tx, filed!, habit);
+            if (habit is not null)
+                rows[i] = Refile(row, habit, input, tagRule, isKept);
         }
     }
 
-    private static LedgerRow Refile(LedgerRow row, Habit habit, LedgerInput input, Func<Transaction, string?, AppRule?> tagRule)
+    private static LedgerRow Refile(LedgerRow row, Habit habit, LedgerInput input, Func<Transaction, string?, AppRule?> tagRule, bool isKept)
     {
         var tree = input.Tree;
         var best = Habits.Retagged(habit.Best, row.Tx, tagRule);
@@ -119,9 +133,9 @@ public static class LedgerBuilder
         if (best.IsSplit && best.Key != habit.Best.Key)
             habit = habit with { IsCertain = false, Choices = [best, .. habit.Choices.Take(Habits.ChoicesOffered - 1)] };
         var section = best.CategoryId is null ? null : tree.SectionOf(best.CategoryId);
-        // Never out of spending without a rule or the user's word for this very row.
-        var isOnlyOffered = habit.IsOnlyOffered || section is CategoryTree.Transfers or CategoryTree.Investments
-            || best.Split.Any(l => tree.Leaf(l.CategoryId) is { } leaf && tree.SectionOf(leaf.Id) is CategoryTree.Transfers or CategoryTree.Investments)
+        // Never out of spending without a rule or the user's word for this very row. One that is kept as it was is there only when the user moved its category.
+        var isOnlyOffered = habit.IsOnlyOffered || (!isKept && (section is CategoryTree.Transfers or CategoryTree.Investments
+            || best.Split.Any(l => tree.Leaf(l.CategoryId) is { } leaf && tree.SectionOf(leaf.Id) is CategoryTree.Transfers or CategoryTree.Investments)))
             || (row.CategoryId is null && row.RuleName != "")
             // A split has tags of its own, which would set aside the one the user gave this row.
             || (row.IsUserTag && best.Split.Any(l => l.Tag != row.Tag));
@@ -154,7 +168,6 @@ public static class LedgerBuilder
             IsDoubtfulRepayment = row.IsDoubtfulRepayment,
             PastChoices = [best, .. habit.Choices.Skip(1).Where(c => c.Key != best.Key)],
             IsFromPastChoices = !keepsRow,
-            IsOfferedFromSingleRows = habit.IsFromSingleRows,
         };
         Fill(filed, input);
         return filed;
@@ -215,7 +228,15 @@ public static class LedgerBuilder
             else if (Suggested(tx, assignment, tree) is { } suggestion && !suggestion.IsOnlyAHint(tree))
             {
                 (categoryId, source, confidence, reason) =
-                    (suggestion.CategoryId, RowSource.Suggested, suggestion.Confidence, suggestion.Reason);
+                    // Its rule is gone, and the user accepted what that said and not this.
+                    (suggestion.CategoryId, RowSource.Suggested, assignment.Filed is { IsByRule: true } ? Confidence.Medium : suggestion.Confidence, suggestion.Reason);
+            }
+            // The category it was kept in is gone. As with one the user chose, nothing else fills in.
+            if (assignment is { Split: null, Filed: { Split: null, IsByRule: false } filed } && tree.Leaf(filed.CategoryId) is null && (ruleId == "" || string.CompareOrdinal(ruleChangedAt, filed.At) <= 0))
+            {
+                (isLeftOpen, isLost) = (true, filed.CategoryId != Assignment.Uncategorized);
+                (categoryId, source, confidence, ruleName, ruleId, ruleChangedAt, isRefundByRule) = (null, RowSource.None, Confidence.High, "", "", "", false);
+                reason = isLost ? "The category it had was deleted." : "";
             }
         }
 
@@ -240,8 +261,7 @@ public static class LedgerBuilder
             RuleChangedAt = ruleChangedAt,
             IsRefundByRule = isRefundByRule,
             DecidedAt = assignment.DecidedAt,
-            IsOnlyThis = assignment.OnlyThis != "" && assignment.OnlyThis == assignment.DecidedAt,
-            IsKeptToRow = assignment.KeptToRow != "" && assignment.KeptToRow == assignment.DecidedAt,
+            IsKept = assignment.KeptAt != "" && assignment.KeptAt == assignment.DecidedAt,
             IsUserCategory = userChose,
             IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
             IsReviewed = assignment.Reviewed && !hasLostSplit,
@@ -384,18 +404,21 @@ public static class LedgerBuilder
 
     // Revolut's own words for the account it has for shares, whose statement isn't imported, so the money counts once. Only the
     // whole text, as a payment can mention one. What the user did with such rows before is offered instead when it was something else.
-    private static void FileInvestmentAccount(List<LedgerRow> rows, Func<Transaction, LedgerRow> asInvesting)
+    private static void FileInvestmentAccount(List<LedgerRow> rows, LedgerInput input, Func<Transaction, LedgerRow> asInvesting)
     {
         for (var i = 0; i < rows.Count; i++)
         {
             if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
-                && !(row.IsReviewed && row.CategoryId is not null) && row.PastChoices.All(c => c.CategoryId == CategoryTree.Securities)
+                && !(row.IsReviewed && row.CategoryId is not null) && !HasLostRule(row, input) && row.PastChoices.All(c => c.CategoryId == CategoryTree.Securities)
                 && row.Tx.Description.Trim().ToLowerInvariant() is "to investment account" or "from investment account"
                 // To somebody who is named, it is a payment whatever the text says.
                 && (row.Tx.Counterparty.Trim() == "" || row.Tx.Counterparty.Trim().Equals(row.Tx.Description.Trim(), StringComparison.OrdinalIgnoreCase)))
                 rows[i] = asInvesting(row.Tx);
         }
     }
+
+    // Accepted as a rule had it that is gone. It may not leave spending before the user has seen it.
+    private static bool HasLostRule(LedgerRow row, LedgerInput input) => row.RuleId == "" && input.Assignments.GetValueOrDefault(row.Id)?.Filed is { IsByRule: true };
 
     // Only what nothing else files. A rule or an earlier choice can say that money to the user's own name is an investment.
     // What the user has approved stays as it was: MarkReviewed writes down what the name said.
@@ -404,13 +427,11 @@ public static class LedgerBuilder
         var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
         if (names.Count == 0 || !HasOwnAccounts(input.Tree))
             return;
-        // What the user said of one payment to their name changes no other, but one with the same description may be the same thing, so that waits.
-        var said = rows.Where(r => Habits.IsDecided(r) && r.CategoryId != CategoryTree.OwnAccounts && names.Any(n => n.IsOtherSide(r.Tx))).ToList();
         for (var i = 0; i < rows.Count; i++)
         {
             if (rows[i] is { Source: RowSource.None or RowSource.Suggested, RuleId: "", IsReviewed: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, RepaysCard: null } row
-                && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && names.Any(n => n.IsOtherSide(row.Tx))
-                && (row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts) || (row.IsOfferedFromSingleRows && !said.Any(r => Teaching.IsSame(r.Tx, row.Tx, byText: true)))))
+                && !input.Assignments.GetValueOrDefault(row.Id, Assignment.None).NotTransfer && !HasLostRule(row, input) && names.Any(n => n.IsOtherSide(row.Tx))
+                && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts))
                 rows[i] = AsTransfer(row, "The statement has your own name on the other side.", input, isFromOwnName: true);
         }
     }

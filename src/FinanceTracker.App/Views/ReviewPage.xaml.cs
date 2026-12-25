@@ -804,7 +804,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (categoryId is null)
             return;
         // Also when it's the category already shown: choosing it makes it the user's own.
-        Ask(row, Data.After(added, () => Data.SetCategory([row.Id], categoryId, onlyThese: true, keptToRow: true)));
+        Done(row, Data.After(added, () => Data.SetCategory([row.Id], categoryId)));
     }
 
     // With kinds, the word means the usual one for the row's event or category, whatever was picked before.
@@ -847,7 +847,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // A kind is about this payment. For a whole category or event it is chosen there.
     private void SetKind(ReviewRow row, string? kind)
     {
-        var undo = Data.SetTag([row.Id], Tags.Shared, kind, onlyThese: true, keptToRow: true);
+        var undo = Data.SetTag([row.Id], Tags.Shared, kind);
         var name = Data.Sharing.Find(Data.Rows.FirstOrDefault(r => r.Id == row.Id)?.Parts[0].KindId)?.Name ?? Tags.Shared;
         // The row shows it.
         Forget(row, $"Shared as {name}.", undo);
@@ -855,14 +855,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void SetGroupKind(ReviewRow first, string kind)
     {
-        var (rows, isTicked) = GroupRows(first);
+        var rows = GroupRows(first).Rows;
         var ids = rows.Select(r => r.Id).ToHashSet();
         if (ids.Count == 0)
             return;
-        var onlyThese = isTicked || By != GroupBy.Merchant || OthersOf(rows, ids, null, Tags.Shared).Any();
         _picks.Remove(KeyOf(first));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
-        TellAbove($"{Ui.Rows(ids.Count)} shared as {Data.Sharing.Find(kind)!.Name}.", Data.SetTag(ids, Tags.Shared, kind, onlyThese));
+        TellAbove($"{Ui.Rows(ids.Count)} shared as {Data.Sharing.Find(kind)!.Name}.", Data.SetTag(ids, Tags.Shared, kind));
     }
 
     private void OnPrivateClick(object sender, RoutedEventArgs e) => SetTag(RowOf(sender), Tags.Private);
@@ -871,9 +870,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         if (row.Row.Tag == tag)
             return;
-        // A category the user chose before, perhaps a moment ago, is part of how they file the merchant.
-        var isTagOnly = !row.Row.IsUserCategory;
-        Ask(row, Data.SetTag([row.Id], tag, onlyThese: true, keptToRow: true), isTagOnly);
+        Done(row, Data.SetTag([row.Id], tag), isTagOnly: true);
     }
 
     private void OnGroupCategory(object sender, RoutedEventArgs e)
@@ -955,8 +952,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     }
 
     // Payments and refunds are in one group, and each gets a rule of its own.
-    private static IEnumerable<LedgerRow> OthersOf(List<LedgerRow> rows, IReadOnlySet<string> ids, string? categoryId, string? tag) =>
-        rows.GroupBy(r => r.Tx.Amount < 0).SelectMany(g => Teaching.Others(Data.Rows, g.First().Tx, categoryId, tag, ids, Data.Tree)).Distinct();
+    private static IEnumerable<LedgerRow> OthersOf(List<LedgerRow> rows, IReadOnlySet<string> ids, string categoryId) =>
+        rows.GroupBy(r => r.Tx.Amount < 0).SelectMany(g => Teaching.Others(Data.Rows, g.First().Tx, categoryId, ids, Data.Tree)).Distinct();
 
     private async Task FileGroupAsync(ReviewRow first, string? categoryId, string? tag, string? kind = null, bool isAsked = true)
     {
@@ -964,11 +961,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (rows.Count == 0)
             return;
         var ids = rows.Select(r => r.Id).ToHashSet();
-        // All of a merchant that goes one way teaches the app; ticked rows are about themselves. The search and the
+        // All of a merchant that goes one way makes a rule; ticked rows get a choice each. The search and the
         // month can keep some of it out of sight, and a rule would change those unseen.
         var isOnlyThese = isTicked || By != GroupBy.Merchant;
-        var others = isOnlyThese ? 0 : OthersOf(rows, ids, categoryId, tag).Count();
-        var isTaught = !isOnlyThese && Data.WouldTeach(rows, categoryId, tag);
+        var others = isOnlyThese || categoryId is null ? 0 : OthersOf(rows, ids, categoryId).Count();
+        var isTaught = !isOnlyThese && Data.WouldTeach(rows, categoryId);
         var tagged = tag is null ? "" : Data.Sharing.Find(kind)?.Name ?? tag;
         var andTag = categoryId is null || tag is null ? "" : $", {tagged}";
         if (isAsked && rows.Count > 1)
@@ -978,10 +975,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var them = $"The {RowsOf(rows.Count, KeyOf(first), first.Row, isTicked ? "ticked " : "")}{(isTicked || IsAnyMonth ? "" : $" in {AppServices.Month.Label}")}";
             var what = isTransfer ? $"{them} are filed under {Data.Tree.Path(categoryId!)} and left out of spending."
                 : categoryId is null ? $"{them} become {tag}." : $"{them} go to {place}.";
-            var rest = isTaught ? " Future ones are filed the same way." : isTicked || others > 0 ? " Its other rows stay as they are." : "";
+            var rest = isTaught ? " Future ones are filed the same way." : "";
             var isGoing = await Question.BulkChange.AskAsync(
                 isTransfer ? $"Confirm {rows.Count:N0} rows as transfers?" : categoryId is null ? $"Mark {rows.Count:N0} rows as {tag}?" : $"File {rows.Count:N0} rows as {place}?",
-                what + (categoryId is null && isTaught ? rest.Replace("filed the same way", $"{tag} too") : rest),
+                what + rest,
                 isTransfer ? $"Confirm {rows.Count:N0} transfers" : categoryId is null ? $"Mark {rows.Count:N0} as {tag}" : $"File {rows.Count:N0} rows");
             if (!isGoing)
                 return;
@@ -990,11 +987,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         _picks.Remove(KeyOf(first));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
-        // What isn't among them stays as it is, so it may not be filed after them either.
-        var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught, onlyThese: isOnlyThese || others > 0);
+        var (undo, ruleId) = Data.FileAlike(rows, categoryId, tag, isTaught);
         if (kind is not null)
-            undo = Data.After(undo, () => Data.SetTag(rows.Select(r => r.Id), Tags.Shared, kind, isOnlyThese || others > 0));
-        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}{andTag}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list and stay{(others == 1 ? "s" : "")} as {(others == 1 ? "it is" : "they are")}." : "")}", undo);
+            undo = Data.After(undo, () => Data.SetTag(rows.Select(r => r.Id), Tags.Shared, kind));
+        TellAbove($"{Ui.Rows(rows.Count)} {(categoryId is null ? $"tagged {tag}" : $"filed as {Data.Tree.Path(categoryId)}{andTag}")}.{(ruleId is not null ? " Later ones will be too." : others > 0 ? $" {Ui.Rows(others)} of it {(others == 1 ? "isn't" : "aren't")} in this list." : "")}", undo);
     }
 
     private async void OnGroupNotTransfer(object sender, RoutedEventArgs e)
@@ -1045,26 +1041,25 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         (RowsInView().Count == 0 ? EmptyBar : BulkBar).Say(text, undo, next, also: also, more: more);
 
     /// <summary>What was done to a row: under it, or above the list when the row isn't in it.</summary>
-    private void Tell(ReviewRow row, string text, UndoStep undo, string? ruleId = null, IReadOnlyList<RelatedMerchant>? related = null)
+    private void Tell(ReviewRow row, string text, UndoStep undo)
     {
         if (_shown.Contains(row))
         {
-            row.Say(text, undo, ruleId, related);
+            CloseOthers(row);
+            row.Say(text, undo);
             return;
         }
-        (string, Action)? rule = ruleId is null ? null : ("Open in Rules", () => App.MainWindow.Go("rules", new RulesRequest(RuleId: ruleId)));
-        (string, Action)? others = related is not { Count: > 0 } ? null : (ReviewRow.LabelFor(related), () => _ = RelatedAsync(row, related));
-        TellAbove(row.Named(text), undo, rule ?? others, rule is null ? null : others);
+        TellAbove(row.Named(text), undo);
     }
 
-    /// <summary>For a change that the row itself shows and that leaves nothing to ask. It can be undone at the top of the window.</summary>
+    /// <summary>For a change that the row itself shows. It can be undone at the top of the window.</summary>
     private void Forget(ReviewRow row, string done, UndoStep undo)
     {
         CloseOthers(null);
         Data.Describe(undo, row.Named(done));
     }
 
-    // One question at a time: going on to another row leaves the last one as it is, for that row only.
+    // One message at a time: it is about the change made last.
     private void CloseOthers(ReviewRow? row)
     {
         foreach (var other in _shown.Where(r => r != row && r.HasInfo == Visibility.Visible))
@@ -1168,151 +1163,22 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             TellAbove(done.Text, done.Undo);
     }
 
-    // The change is about this row only. Under it stands what more it could be for: the merchant's rows that wait, and later payments.
-    private void Ask(ReviewRow row, UndoStep change, bool isTagOnly = false)
+    // The row shows it, and the merchant's later payments go the same way without a word.
+    private void Done(ReviewRow row, UndoStep change, bool isTagOnly = false)
     {
         var filed = Data.Rows.FirstOrDefault(r => r.Id == row.Id) ?? row.Row;
+        var place = filed.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory;
         // It is in the other view now, as a transfer is, or no longer what was searched for. So this goes above the list.
         if (!_shown.Contains(row))
         {
             CloseOthers(null);
-            TellAbove(row.Named($"'{row.Description}' is filed as {(filed.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}."), change);
-            return;
+            TellAbove(row.Named($"'{row.Description}' is filed as {place}."), change);
         }
-        // Nothing to offer until the row has a category. The tag goes along then.
-        if (filed.CategoryId is null)
-        {
-            Forget(row, $"Tagged {filed.Tag}.", change);
-            return;
-        }
-        var (categoryId, tag) = (isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null);
-        var done = isTagOnly ? $"Tagged {filed.Tag}." : $"Filed as {Data.Tree.Path(filed.CategoryId!)}{TagText(filed)}.";
-        var goesByText = Data.GoesByText(filed);
-        var choices = new List<AskChoice>();
-        foreach (var byText in goesByText || Teaching.HasOtherTexts(Data.Rows, filed.Tx) ? [false, true] : new[] { false })
-        {
-            // Without a row or a rule it would come to nothing.
-            if (ChoiceFor(byText) is { } choice)
-                choices.Add(choice);
-        }
-        if (choices.Count == 0 && !isTagOnly && Data.CanFollowAmount(filed.Id))
-        {
-            var amount = Money.Format(Math.Abs(filed.Tx.Amount), filed.Tx.Currency);
-            choices.Add(new AskChoice("", $"File later {NameOf(filed)} payments of exactly {amount} the same way?", $"{done} Only this row has changed.", "", "Use for later ones", [], false, false) { IsAmountOnly = true });
-        }
-        if (choices.Count == 0)
-        {
-            Forget(row, done, change);
-            return;
-        }
-        CloseOthers(row);
-        row.Ask(choices, goesByText ? choices.Count - 1 : 0, isTagOnly, change, done);
-        // Near the bottom of the list the buttons would be out of sight.
-        DispatcherQueue.Later(() =>
-        {
-            if (_shown.Contains(row))
-                List.ScrollIntoView(row);
-        }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
-
-        AskChoice? ChoiceFor(bool byText)
-        {
-            var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, categoryId, tag, new HashSet<string> { filed.Id }, byText);
-            // Only what still waits is asked about. The rest is filed already.
-            var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly, byText).Where(r => r.NeedsReview).OrderByDescending(r => r.Tx.Date).ToList();
-            var name = TaughtName(filed, byText);
-            var option = byText ? $"Only with the description '{Short(filed.Tx.Description)}'" : $"Everything {(filed.Tx.Amount < 0 ? "to" : "from")} {name}";
-            if (similar.Count == 0)
-            {
-                return !Data.WouldRemember(filed.Id, isTagOnly, byText) ? null
-                    : new AskChoice(option, isTagOnly ? $"Tag later {name} payments as {filed.Tag} too?" : $"File later {name} payments the same way?", $"{done} Only this row has changed.", "", "Use for later ones", [], true, byText);
-            }
-            var (count, payments) = ($"{similar.Count:N0} other", similar.Count == 1 ? "payment" : "payments");
-            var title = isTagOnly ? $"Tag {count} {name} {payments} as {filed.Tag} too?" : $"File {count} {name} {payments} the same way?";
-            var which = isMixed ? $"{name} goes different ways, so only similar amounts are offered:" : similar.Count == 1 ? "This one still waits for review:" : "These still wait for review:";
-            // Said only when it is so: a rule that would change more than what is listed isn't made.
-            var teaches = !isMixed && Data.WouldTeach([filed, .. similar], categoryId, tag, byText);
-            var later = isMixed && !byText ? "Later ones go by what you chose for similar amounts." : teaches ? $"Later {name} payments will be {(isTagOnly ? $"tagged {filed.Tag}" : "filed like this")} too." : "";
-            return new AskChoice(option, title, $"{done} {which}", later, similar.Count == 1 ? "Apply to that row too" : $"Apply to those {similar.Count:N0} rows too", similar, teaches, byText);
-        }
+        else
+            Forget(row, isTagOnly || filed.CategoryId is null ? $"Tagged {filed.Tag}." : $"Filed as {place}{TagText(filed)}.", change);
     }
-
-    private static string TaughtName(LedgerRow row, bool byText) => byText ? $"'{Short(row.Tx.Description)}'" : NameOf(row);
-
-    private static string Short(string description) => Merchant.Stem(description.Trim()) is { Length: > 50 } text ? text[..49].TrimEnd() + "…" : Merchant.Stem(description.Trim());
-
-    private void OnAskByName(object sender, RoutedEventArgs e) => RowOf(sender).ChooseAsked(0);
-
-    private void OnAskByText(object sender, RoutedEventArgs e) => RowOf(sender).ChooseAsked(1);
-
-    private void OnShowAllAsked(object sender, RoutedEventArgs e) => RowOf(sender).ShowAllAsked();
 
     private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
-
-    private void OnFileAlike(object sender, RoutedEventArgs e)
-    {
-        var row = RowOf(sender);
-        var filed = row.Row;
-        // The rows as they are now: since they were offered, the user can have filed some of them by hand.
-        var isTagOnly = row.IsTagOnly;
-        var byText = row.IsAskedByText;
-        if (row.IsAskedByAmount)
-        {
-            Tell(row, $"Later {NameOf(filed)} payments of exactly {Money.Format(Math.Abs(filed.Tx.Amount), filed.Tx.Currency)} will be filed like this.", Data.FollowAmount(filed.Id));
-            return;
-        }
-        var isMixed = Teaching.IsMixed(Data.Rows, filed.Tx, isTagOnly ? null : filed.CategoryId, filed.IsUserTag ? filed.Tag : null, new HashSet<string> { filed.Id }, byText);
-        var offered = row.Similar.Select(r => r.Id).ToHashSet();
-        var similar = Teaching.Similar(Data.Rows, filed, isMixed, isTagOnly, byText).Where(r => r.NeedsReview && offered.Contains(r.Id)).ToList();
-        // They join the row in its group, which would otherwise show only the newest, without this row and its Undo.
-        _open.Add(Merchant.GroupKey(filed.Tx));
-        // When only the tag was changed, every row keeps its own category.
-        var categoryId = isTagOnly ? null : filed.CategoryId;
-        var tag = filed.IsUserTag ? filed.Tag : null;
-        // What was offered can only get less by now. Where nothing was said of later ones, these rows say nothing about them.
-        var teaches = row.IsForLater && !isMixed && Data.WouldTeach([filed, .. similar], categoryId, tag, byText);
-        var isOnlyThese = byText || !(teaches || isMixed);
-        var (undo, ruleId) = offered.Count == 0 ? Data.Remember(filed.Id, isTagOnly, byText)
-            : Data.FileAlike([filed, .. similar], categoryId, tag, teaches, onlyThese: isOnlyThese, byText: byText, keptToRow: isOnlyThese);
-        var name = TaughtName(filed, byText);
-        var done = string.Join(" ", new[]
-        {
-            similar.Count == 0 ? "" : $"{Ui.Rows(similar.Count)} of {name} {(isTagOnly ? $"tagged {filed.Tag}" : "filed the same way")}.",
-            ruleId is null ? "" : similar.Count == 0 ? $"Later ones of {name} will be {(isTagOnly ? $"tagged {filed.Tag}" : "filed like this")}." : "Later ones will be too.",
-        }.Where(t => t != ""));
-        Tell(row, done != "" ? done : "No rule was made, because it would also change other payments.",
-            undo, ruleId, row.IsForLater && !isMixed && !isTagOnly ? Teaching.Related(Data.Rows, filed) : []);
-    }
-
-    private void OnRelated(object sender, RoutedEventArgs e) => _ = RelatedAsync(RowOf(sender), RowOf(sender).Related);
-
-    private async Task RelatedAsync(ReviewRow row, IReadOnlyList<RelatedMerchant> related)
-    {
-        // As it is now: a row that has left the list isn't kept up to date.
-        var filed = Data.Rows.FirstOrDefault(r => r.Id == row.Id);
-        if (filed?.CategoryId is null)
-            return;
-        var boxes = related.Select(m => new CheckBox { Content = $"{m.Name} · {Ui.Rows(m.Rows.Count)}", IsChecked = m.IsLikely, Tag = m }).ToList();
-        var list = new StackPanel();
-        foreach (var box in boxes)
-            list.Children.Add(box);
-        var how = $"{Data.Tree.Path(filed.CategoryId!)}{TagText(filed)}";
-        var dialog = Ui.Dialog("Similar names", new StackPanel
-        {
-            Spacing = 12,
-            Children = { Ui.Text($"File these as {how} too? Untick the ones that don't belong."), new ScrollViewer { Content = list, MaxHeight = 360 } },
-        }, "File them");
-        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
-            return;
-        // Only those that still wait for review: the offer can have been there for a while.
-        var chosen = boxes.Where(b => b.IsChecked == true).SelectMany(b => ((RelatedMerchant)b.Tag).Rows).Select(r => r.Id).ToHashSet();
-        var rows = Teaching.Related(Data.Rows, filed).SelectMany(m => m.Rows).Where(r => chosen.Contains(r.Id)).ToList();
-        if (rows.Count == 0)
-            return;
-        var (undo, _) = Data.FileAlike(rows, filed.CategoryId, filed.IsUserTag ? filed.Tag : null, forLater: true);
-        Tell(row, $"{Ui.Rows(rows.Count)} with a similar name filed as {how}.", undo);
-    }
-
-    private void OnJustOnce(object sender, RoutedEventArgs e) => RowOf(sender).ClearInfo();
 
     private void OnInfoClosed(InfoBar sender, object args)
     {
@@ -1333,9 +1199,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         foreach (var row in _shown.Where(r => r.LastChange == step))
             row.ClearInfo();
     }
-
-    private void OnOpenInRules(object sender, RoutedEventArgs e) =>
-        App.MainWindow.Go("rules", new RulesRequest(RuleId: RowOf(sender).NewRuleId));
 
     private void OnConfirmTransfer(object sender, RoutedEventArgs e) => ConfirmTransfer(RowOf(sender));
 
@@ -1673,12 +1536,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 // "tag QUIBBLE": the first of its rows that isn't Private becomes so.
                 SetTag(_shown.First(r => r.Description.StartsWith(step[4..], StringComparison.Ordinal) && r.Row.Tag != Tags.Private), Tags.Private);
                 break;
-            case "bytext":
-                _shown.First(r => r.IsAsking == Visibility.Visible).ChooseAsked(1);
-                break;
-            case "yes":
-                OnFileAlike(new Button { Tag = _shown.First(r => r.IsAsking == Visibility.Visible) }, new RoutedEventArgs());
-                break;
             case "months":
                 AllMonths.IsChecked = true;
                 StartOver();
@@ -1713,9 +1570,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "private":
                 // "private QUIBBLE": that merchant's first row alone.
                 SetTag(_shown.First(r => r.Description.StartsWith(step[8..], StringComparison.Ordinal)), Tags.Private);
-                break;
-            case "alike":
-                OnFileAlike(new FrameworkElementTag(_shown.First(r => r.InfoText != "")).Element, new RoutedEventArgs());
                 break;
             case "pick":
                 // In a dialog: a flyout closes itself when the window isn't in front.

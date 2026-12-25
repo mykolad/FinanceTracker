@@ -46,6 +46,9 @@ public sealed class UndoStep
     /// <summary>The rows that left the review with it, and are in it again when it is taken back.</summary>
     internal IReadOnlyList<string> Accepted { get; set; } = [];
 
+    /// <summary>The rows that it put in review, as they changed with it.</summary>
+    internal IReadOnlyList<string> PutInReview { get; set; } = [];
+
     public bool IsEmpty => Previous.Count == 0 && Accepted.Count == 0;
 }
 
@@ -69,7 +72,7 @@ public sealed partial class Workspace : IDisposable
 
     // When the user last decided about a row or saved a rule. Values of their own rather than the
     // store's stamps, so undoing an edit also puts back when the earlier one was made.
-    private const string DecidedAt = "decidedAt", OnlyThis = "onlyThis", KeptToRow = "keptToRow", ChangedAt = "changedAt";
+    private const string DecidedAt = "decidedAt", KeptAt = "keptAt", ChangedAt = "changedAt";
 
     private readonly StateStore _store;
     private readonly Dictionary<string, Transaction> _transactions = [];
@@ -544,7 +547,9 @@ public sealed partial class Workspace : IDisposable
             var key = Matching.OwnName.Key(name);
             changes.AddRange(stored[key].DefaultIfEmpty(OwnNameKey + key).Select(id => (id, (string?)name)));
         }
-        CommitQuietly(changes.Where(c => c.Name != GetSetting(c.Id)).Select(c => Set(Setting, c.Id, "value", c.Name)).ToList());
+        var writes = changes.Where(c => c.Name != GetSetting(c.Id)).Select(c => Set(Setting, c.Id, "value", c.Name)).ToList();
+        // What is said of payments with the user's own name goes by their text as well, so a new name can take a choice away from finished ones.
+        CommitQuietly([.. writes, .. KeptAsFiled(writes, _ => true)]);
     }
 
     private List<(string Id, string Name)> StoredNames() =>
@@ -674,18 +679,23 @@ public sealed partial class Workspace : IDisposable
     }
 
     /// <summary>
-    /// The user is done with these rows, and what is guessed about them is right (<see cref="Ledger.LedgerRow.IsGuessToAccept"/>). One that still
+    /// The user is done with these rows, and what is guessed about them is right (<see cref="Ledger.LedgerRow.IsGuessToAccept"/>). What was learned is written down, so later choices don't change it. One that still
     /// waits is shown all the same. Undo puts the rows back in the list.
     /// </summary>
     public UndoStep AcceptReview(IEnumerable<string> rowIds)
     {
         var ids = rowIds.ToHashSet();
-        var guesses = Rows.Where(r => ids.Contains(r.Id) && r.IsGuessToAccept).Select(r => r.Id).ToList();
-        var step = guesses.Count == 0 ? new UndoStep() : MarkReviewed(guesses);
+        var guesses = Rows.Where(r => ids.Contains(r.Id) && (r.IsGuessToAccept || r is { IsFromPastChoices: true, NeedsReview: false }
+            // Tagged while its category was only a suggestion, so now the user says yes to that too.
+            || (r is { IsKept: true, IsUserCategory: true } && InReview.Contains(r.Id)))).Select(r => r.Id).ToHashSet();
+        // What a rule filed is right as well. The rule still says what it is, but other choices for the merchant no longer do.
+        var byRule = Rows.Where(r => ids.Contains(r.Id) && !guesses.Contains(r.Id) && InReview.Contains(r.Id)
+            && r is { Source: RowSource.Rule or RowSource.Learned, CategoryId: not null, IsReviewed: false, NeedsReview: false, IsTransfer: false, IsPayingBack: false }).ToList();
+        var step = guesses.Count + byRule.Count == 0 ? new UndoStep() : MarkReviewed(guesses, byRule);
         step.Accepted = InReview.Intersect(ids).ToList();
         SetInReview(InReview.Except(ids).ToHashSet());
         // With only finished rows nothing was written, but it is a change to take back all the same.
-        if (guesses.Count == 0)
+        if (step.Previous.Count == 0)
             Remember(step);
         return step;
     }
@@ -826,7 +836,13 @@ public sealed partial class Workspace : IDisposable
         var writes = step.Previous.Where(p => IsOurs(p.Entry) && IsStillThere(p.Entry) && IsWhole(p.Entry) && !(p.Entry.Kind is Tx or BriefTx && keepRows?.Contains(p.Entry.Id) == true))
             .Select(p => step.Written.TryGetValue(p.Entry, out var at) && !IsMarked(p.Value) && IsOutranked(p.Entry, at) ? (p.Entry, Marked(p.Value)) : p).ToList();
         KeepWhatWouldNotFit(step, writes);
-        var result = writes.Count == step.Previous.Count ? UndoResult.All : writes.Count == 0 ? UndoResult.Nothing : UndoResult.Part;
+        // How a row was filed is no change of the user's own, and is gone once they said what it is.
+        static bool Counts(Entry entry) => entry is not { Kind: Assign, Field: "filed" };
+        var (back, all) = (writes.Count(w => Counts(w.Item1)), step.Previous.Count(p => Counts(p.Entry)));
+        var result = back == all ? UndoResult.All : back == 0 ? UndoResult.Nothing : UndoResult.Part;
+        // With a part of it still there, what it kept as it was has to be kept on.
+        if (result != UndoResult.All)
+            writes.RemoveAll(w => !Counts(w.Item1) && w.Item2 is null);
         // All in one go, so that nobody sees it count in between.
         writes.AddRange(LeftOutToKeep(writes.Where(w => w.Item1.Kind is Tx or BriefTx && w.Item2 is null).Select(w => w.Item1.Id).ToHashSet()));
         // What is put back takes the place in time of the change, not of now: something another PC said after that change still wins when
@@ -853,6 +869,8 @@ public sealed partial class Workspace : IDisposable
         }
         if (step.Accepted.Count > 0)
             KeepInReview(step.Accepted);
+        if (step.PutInReview.Count > 0)
+            SetInReview(InReview.Except(step.PutInReview).ToHashSet());
         Refresh(written);
         // The list has rows again, though nothing about them was written.
         if (written.Count == 0 && step.Accepted.Count > 0)
@@ -977,7 +995,7 @@ public sealed partial class Workspace : IDisposable
         rules.ExceptWith(staying);
         IEnumerable<string?> referred =
         [
-            .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.CategoryId).Append(a.Category).Concat(a.Events.All)),
+            .. _assignments.Values.SelectMany(a => (a.Split ?? []).Select(l => l.CategoryId).Append(a.Category).Append(a.Filed?.CategoryId).Concat(a.Filed?.Split?.Select(l => l.CategoryId) ?? []).Concat(a.Events.All)),
             // What the partner paid, also while sharing is off, or where a deleted one can come back.
             .. _store.Ids(Paid).Select(id => Read<string>(Paid, id, "category")),
             .. _events.Values.Where(e => !events.Contains(e.Id) || staying.Contains(e.Id)).Select(e => e.Into),
@@ -1014,6 +1032,24 @@ public sealed partial class Workspace : IDisposable
         foreach (var (kind, id) in changes.Select(c => (c.Kind, c.Id)).Distinct())
             Reload(kind, id);
         Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    // The rows as they would be with these changes.
+    private IReadOnlyList<LedgerRow> RowsWith(IReadOnlyList<(Entry Entry, string? Value)> writes)
+    {
+        var changed = writes.Select(w => (w.Entry.Kind, w.Entry.Id)).Distinct().ToList();
+        try
+        {
+            return _store.Try(writes, () =>
+            {
+                changed.ForEach(c => Reload(c.Kind, c.Id));
+                return Rows;
+            });
+        }
+        finally
+        {
+            changed.ForEach(c => Reload(c.Kind, c.Id));
+        }
     }
 
     private void Reload(string kind, string id)
@@ -1091,8 +1127,8 @@ public sealed partial class Workspace : IDisposable
             RepeatEnds = Value<string>("repeatEnds"),
             RepeatKind = Value<string>("repeatKind"),
             DecidedAt = Value<string>(DecidedAt) ?? "",
-            OnlyThis = Value<string>(OnlyThis) ?? "",
-            KeptToRow = Value<string>(KeptToRow) ?? "",
+            KeptAt = Value<string>(KeptAt) ?? "",
+            Filed = Value<FiledAs>("filed"),
         };
     }
 

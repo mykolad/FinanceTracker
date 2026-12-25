@@ -14,98 +14,10 @@ public sealed partial class Workspace
 {
     // ------------------------------------------------------------------ rows
 
-    /// <param name="onlyThese">The user hasn't said that the merchant's other rows go the same way, so nothing may be filed after these.</param>
-    /// <param name="keptToRow">Not even the same amount in a later month goes the same way, until the user says so: see <see cref="Remember"/> and <see cref="FollowAmount"/>.</param>
-    public UndoStep SetCategory(IEnumerable<string> rowIds, string? categoryId, bool onlyThese = false, bool keptToRow = false) =>
-        Decide(rowIds, id => [Set(Assign, id, "category", categoryId)], onlyThese, keptToRow);
-
-    /// <summary>
-    /// Makes the rule for a payment that was filed by itself, so that later ones go the same way. Only when the user asked for it, and where it
-    /// changes no other row and no other rule has a say: one that was made from this very row gives way.
-    /// </summary>
-    /// <param name="isTagOnly">The user chose the tag, and the category was there already.</param>
-    /// <param name="byText">Only for payments with the same description.</param>
-    /// <returns>No rule when there can be none by now.</returns>
-    public (UndoStep Undo, string? RuleId) Remember(string rowId, bool isTagOnly = false, bool byText = false)
-    {
-        if (ToRemember(rowId, isTagOnly, byText) is not { } what)
-            return (new UndoStep(), null);
-        var kind = Parse<string>(Current(new Entry(Assign, rowId, "kind")));
-        UndoStep? undo = null;
-        foreach (var rule in what.Obsolete)
-            undo = After(undo, () => DeleteRule(rule.Id));
-        string? ruleId = null;
-        undo = After(undo, () =>
-        {
-            (var made, ruleId) = FileAlike([Rows.First(r => r.Id == rowId)], what.CategoryId, what.Tag, forLater: true, onlyThese: byText, byText: byText, keptToRow: byText);
-            return made;
-        });
-        // Filing alike goes back to the usual kind of shared, and this row may have been given another.
-        if (what.Tag == Tags.Shared && kind is not null)
-            undo = After(undo, () => SetTag([rowId], what.Tag, kind));
-        return (undo, ruleId);
-    }
-
-    /// <summary>Whether <see cref="Remember"/> would make a rule. Never for transfers and investments, which would take later payments out of spending unseen.</summary>
-    public bool WouldRemember(string rowId, bool isTagOnly = false, bool byText = false) => ToRemember(rowId, isTagOnly, byText) is not null;
-
-    private (string? CategoryId, string? Tag, List<AppRule> Obsolete)? ToRemember(string rowId, bool isTagOnly, bool byText)
-    {
-        if (Rows.FirstOrDefault(r => r.Id == rowId) is not { CategoryId: not null, IsSplit: false } row || row.SectionId is CategoryTree.Transfers or CategoryTree.Investments
-            || !Merchant.IsNamed(row.Tx) || Rows.Any(r => r.Id != rowId && r.NeedsReview && !(isTagOnly && r.IsTransfer) && Teaching.IsSame(r.Tx, row.Tx, byText)))
-            return null;
-        var (category, old) = Open(RuleKind.Category, isTagOnly ? null : row.CategoryId);
-        var (tag, oldTag) = Open(RuleKind.Tag, row.IsUserTag ? row.Tag : null);
-        if ((category is null && tag is null) || !WouldTeach([row], category, tag, byText))
-            return null;
-        return (category, tag, new[] { old, oldTag }.OfType<AppRule>().ToList());
-
-        // What the rule can say: nothing when another rule has a say in it already. One made from this row alone gives way.
-        (string? Value, AppRule? Old) Open(RuleKind of, string? value)
-        {
-            if (value is null)
-                return (null, null);
-            if (RuleFor(row, of) is not { } now)
-                return (value, null);
-            var matcher = new RuleMatcher();
-            return now.Rule.Learned && !Rows.Any(r => r.Id != rowId && Covers(now, matcher, r)) ? (value, now.Rule) : (null, null);
-        }
-    }
-
-    private bool Covers(CompiledRule rule, RuleMatcher matcher, LedgerRow row) =>
-        rule.Matches(matcher, row.Tx, Tree, row.CategoryId) || rule.MatchesRefund(matcher, row.Tx, Tree, row.CategoryId);
-
-    private CompiledRule? RuleFor(LedgerRow row, RuleKind kind)
-    {
-        var matcher = new RuleMatcher();
-        return LedgerBuilder.Compile(Rules, kind).FirstOrDefault(r => Covers(r, matcher, row));
-    }
-
-    /// <summary>
-    /// Whether the very same amount can go the way of this row in later months, as with one insurer for the car and the home: the merchant goes
-    /// different ways, and the amount comes once a month at most. See <see cref="Habits"/>.
-    /// </summary>
-    public bool CanFollowAmount(string rowId)
-    {
-        if (Rows.FirstOrDefault(r => r.Id == rowId) is not { CategoryId: not null, IsSplit: false, IsPayingBack: false } row || row.SectionId is CategoryTree.Transfers or CategoryTree.Investments
-            || !Merchant.IsNamed(row.Tx))
-            return false;
-        var rule = RuleFor(row, RuleKind.Category)?.Rule;
-        if (rule is { Learned: false })
-            return false;
-        var others = Rows.Where(r => r.Id != rowId && r.Tx.Currency == row.Tx.Currency && Teaching.IsSameMerchant(r.Tx, row.Tx)).ToList();
-        var same = others.Where(r => r.Tx.Amount == row.Tx.Amount).Append(row).ToList();
-        return same.GroupBy(r => r.Month).All(m => m.Count() == 1)
-            && same.All(r => r.Id == rowId || !Habits.IsDecided(r) || r.IsKeptToRow || (!r.IsSplit && r.CategoryId == row.CategoryId && r.Tag == row.Tag))
-            && ((rule is not null && rule.CategoryId != row.CategoryId) || others.Any(r => Habits.IsDecided(r) && r.CategoryId != row.CategoryId));
-    }
-
-    /// <summary>The same amount goes the way of this row in later months. Nothing else does.</summary>
-    public UndoStep FollowAmount(string rowId) => Commit(Decided(rowId, _store.NextStamp(), onlyThis: true).ToList());
+    public UndoStep SetCategory(IEnumerable<string> rowIds, string? categoryId) => Decide(rowIds, id => [Set(Assign, id, "category", categoryId)]);
 
     /// <param name="kind">With Shared: the kind of it, or null for the usual one of its event or category.</param>
-    /// <param name="onlyThese">As for <see cref="SetCategory"/>.</param>
-    public UndoStep SetTag(IEnumerable<string> rowIds, string? tag, string? kind = null, bool onlyThese = false, bool keptToRow = false)
+    public UndoStep SetTag(IEnumerable<string> rowIds, string? tag, string? kind = null)
     {
         var ids = rowIds.ToHashSet();
         // Another kind for what is shared already says nothing new about the merchant, and must not outrank a rule made since.
@@ -115,9 +27,13 @@ public sealed partial class Workspace
         // kept too. It would otherwise fall back to what the rules say.
         var learned = Rows.Where(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, IsSplit: false }).ToDictionary(r => r.Id, r => r.CategoryId);
         var now = _store.NextStamp();
-        return Commit([.. isKindOnly.SelectMany(id => Tagged(id, tag, kind).Skip(1)), .. ids.SelectMany(id => Tagged(id, tag, kind).Concat(Decided(id, now, onlyThese, keptToRow))),
-            .. learned.Select(l => Set(Assign, l.Key, "category", l.Value))]);
+        return CommitDecision(ids, [.. isKindOnly.SelectMany(id => Tagged(id, tag, kind).Skip(1)), .. ids.SelectMany(id => Tagged(id, tag, kind)),
+            .. learned.Select(l => Set(Assign, l.Key, "category", l.Value)), .. Rows.Where(r => ids.Contains(r.Id)).SelectMany(r => TagOnly(r, now))]);
     }
+
+    // Unless the user has said what the category is, a decision about the tag alone doesn't. Where they have, it was decided then and not now.
+    private static IEnumerable<(Entry, string?)> TagOnly(LedgerRow row, string now) =>
+        row.IsKept || !(row.IsUserCategory || row.IsReviewed || (row.IsSplit && !row.IsFromPastChoices)) ? [Set(Assign, row.Id, DecidedAt, now), Set(Assign, row.Id, KeptAt, now)] : [];
 
     // What an event or a category names can be a kind that was deleted and made private. Shared is what the user says now.
     private IEnumerable<(Entry, string?)> Tagged(string rowId, string? tag, string? kind)
@@ -131,15 +47,56 @@ public sealed partial class Workspace
     public UndoStep SetCategoryAndTag(IEnumerable<string> rowIds, string? categoryId, string? tag) =>
         Decide(rowIds, id => [Set(Assign, id, "category", categoryId), Set(Assign, id, "tag", tag)]);
 
-    private static IEnumerable<(Entry, string?)> Decided(string rowId, string now, bool onlyThis, bool keptToRow = false) =>
-        [Set(Assign, rowId, DecidedAt, now), .. onlyThis ? [Set(Assign, rowId, OnlyThis, now)] : Array.Empty<(Entry, string?)>(), .. keptToRow ? [Set(Assign, rowId, KeptToRow, now)] : Array.Empty<(Entry, string?)>()];
+    private static IEnumerable<(Entry, string?)> Decided(string rowId, string now) => [Set(Assign, rowId, DecidedAt, now), Set<FiledAs>(Assign, rowId, "filed", null)];
 
-    private UndoStep Decide(IEnumerable<string> rowIds, Func<string, IEnumerable<(Entry, string?)>> writes, bool onlyThese = false, bool keptToRow = false)
+    /// <param name="also">What is written along with it, about rows that nothing is decided about.</param>
+    private UndoStep Decide(IEnumerable<string> rowIds, Func<string, IEnumerable<(Entry, string?)>> writes, params IReadOnlyList<(Entry Entry, string? Value)> also)
     {
         var now = _store.NextStamp();
         var lost = Rows.Where(r => r.HasLostSplit).ToDictionary(r => r.Id);
-        return Commit(rowIds.SelectMany(id => (lost.TryGetValue(id, out var row) ? WithoutLostSplit(row, writes(id)) : writes(id)).Concat(Decided(id, now, onlyThese, keptToRow))).ToList());
+        var ids = rowIds.ToHashSet();
+        return CommitDecision([.. ids, .. also.Select(w => w.Entry.Id)], [.. ids.SelectMany(id => (lost.TryGetValue(id, out var row) ? WithoutLostSplit(row, writes(id)) : writes(id)).Concat(Decided(id, now))), .. also]);
     }
+
+    /// <summary>
+    /// Every decision teaches, so other rows can change with it. Those that were filed after earlier choices and aren't being reviewed any more are
+    /// written down as they were, so a month that is done stays as it was. Of the same merchant's others, those that do change are among the ones in
+    /// review until the user accepts them, and follow until then when the user changes their mind.
+    /// </summary>
+    /// <param name="ids">The rows it is about.</param>
+    /// <param name="alsoAbout">Payments it is about that have no row now, or will have another name.</param>
+    private UndoStep CommitDecision(HashSet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, params IEnumerable<Transaction> alsoAbout)
+    {
+        var merchants = Rows.Where(r => ids.Contains(r.Id)).Select(r => r.Tx).Concat(alsoAbout).Where(Merchant.IsNamed).Select(Merchant.Key).ToHashSet();
+        var before = Rows.Where(r => !ids.Contains(r.Id)).ToDictionary(r => r.Id);
+        var rules = writes.Where(w => w.Entry.Kind == RuleEntry).Select(w => w.Entry.Id).ToHashSet();
+        var now = _store.NextStamp();
+        // Tried out first, so that all of it is stored and taken back as one.
+        var others = RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !InReview.Contains(r.Id) && !r.IsPayingBack
+            && !(IsFiledAlike(r, was) && r.Source == was.Source && r.NeedsReview == was.NeedsReview)).ToList();
+        var asBefore = others.Where(r => IsToKeep(before[r.Id], r) && !rules.Contains(r.RuleId)).Select(r => before[r.Id]).ToList();
+        var isAsBefore = asBefore.Select(r => r.Id).ToHashSet();
+        var follow = others.Where(r => !isAsBefore.Contains(r.Id) && !(IsFiledAlike(r, before[r.Id]) && r.NeedsReview == before[r.Id].NeedsReview)
+            && (r.IsFromPastChoices || before[r.Id].IsFromPastChoices || (Merchant.IsNamed(r.Tx) && merchants.Contains(Merchant.Key(r.Tx))))).Select(r => r.Id).ToList();
+        // Before the pages hear of the change, or they would leave these rows out.
+        KeepInReview(follow);
+        var step = Commit([.. writes, .. asBefore.Select(r => AsFiled(r, now))]);
+        step.PutInReview = follow;
+        return step;
+    }
+
+    private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
+
+    // A transfer has the bank's word or a rule's, except for one by the user's name: that gives way to a past choice.
+    private static bool IsToKeep(LedgerRow was, LedgerRow now) => was is { IsFromPastChoices: true, NeedsReview: false } && !now.IsPayingBack && (!now.IsTransfer || now.IsFromOwnName)
+        && !(IsFiledAlike(was, now) && was.Source == now.Source);
+
+    private static (Entry, string?) AsFiled(LedgerRow row, string now) => Set(Assign, row.Id, "filed", new FiledAs(row.CategoryId, row.IsSplit ? row.Split.ToList() : null, now));
+
+    // Without a tag of the user's own it goes on having the one of its category.
+    private static IEnumerable<(Entry, string?)> AsItIs(LedgerRow row) => Writes(row, new PastChoice(row.CategoryId, null, row.Split, 1))
+        // One the user gave it is stored already, as they said it. What it comes to now, such as with a kind of shared that is gone, can be another one.
+        .Where(w => !(row.IsUserTag && w.Item1.Field == "tag"));
 
     // Whatever the user decides about it settles that its lines don't add up. Marked as reviewed it stays without a category, as it was shown.
     private static IEnumerable<(Entry, string?)> WithoutLostSplit(LedgerRow row, IEnumerable<(Entry Entry, string? Value)> writes)
@@ -150,24 +107,27 @@ public sealed partial class Workspace
             .. Has("category") ? [] : new[] { Set(Assign, row.Id, "category", Assignment.Uncategorized) }];
     }
 
-    public UndoStep MarkReviewed(IEnumerable<string> rowIds)
+    public UndoStep MarkReviewed(IEnumerable<string> rowIds) => MarkReviewed(rowIds, []);
+
+    /// <param name="byRule">Rows that go on as their rule has them, for as long as it covers them.</param>
+    private UndoStep MarkReviewed(IEnumerable<string> rowIds, IReadOnlyList<LedgerRow> byRule)
     {
+        var now = _store.NextStamp();
         var ids = rowIds.ToHashSet();
         // What past choices say about a row changes as the user makes new ones, and what their name says goes with the name.
         // A suggestion for one typed in goes once that is changed. Accepting it settles it.
         var guessed = Rows.Where(r => ids.Contains(r.Id) && (r.IsFromPastChoices || r.IsFromOwnName || r is { Tx.IsByHand: true, Source: RowSource.Suggested }
             // Nor is what a plain word in the name says stored anywhere.
             || (r.Source == RowSource.Suggested && r.Suggestion?.CategoryId != r.CategoryId))).ToDictionary(r => r.Id);
-        return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? Writes(r, new PastChoice(r.CategoryId, r.Tag, r.Split, 1)) : [])
-            .Append(Set<bool?>(Assign, id, "reviewed", true)));
+        return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? AsItIs(r) : [])
+            .Append(Set<bool?>(Assign, id, "reviewed", true)), byRule.Select(r => Set(Assign, r.Id, "filed", new FiledAs(null, null, now) { IsByRule = true })).ToList());
     }
 
     /// <summary>Does with rows what the user did with the merchant before.</summary>
-    /// <param name="onlyThese">As for <see cref="SetCategory"/>.</param>
-    public UndoStep Choose(IEnumerable<LedgerRow> rows, PastChoice choice, bool onlyThese = false)
+    public UndoStep Choose(IEnumerable<LedgerRow> rows, PastChoice choice)
     {
         var chosen = rows.ToDictionary(r => r.Id);
-        return Decide(chosen.Keys, id => Writes(chosen[id], choice), onlyThese);
+        return Decide(chosen.Keys, id => Writes(chosen[id], choice with { Tag = null }));
     }
 
     /// <summary>
@@ -175,41 +135,38 @@ public sealed partial class Workspace
     /// go the same way. Where no rule fits the merchant alone, each row gets a decision, which is learned from too.
     /// </summary>
     /// <param name="categoryId">Null to leave the categories as they are.</param>
-    /// <param name="tag">Null to leave the tag to the rules and the category.</param>
+    /// <param name="tag">For these rows only, never for later ones: those have the tag of their category. Null to leave it to that.</param>
     /// <param name="forLater">The rows are all of their merchants, rather than some.</param>
-    /// <param name="onlyThese">As for <see cref="SetCategory"/>.</param>
-    /// <param name="byText">The rows are those of a merchant with one description, and a rule is for that description only.</param>
-    /// <param name="keptToRow">As for <see cref="SetCategory"/>. What is said by description belongs here, as the amount alone could be another description's.</param>
-    /// <returns>The category or tag rule that was made, if any.</returns>
-    public (UndoStep Undo, string? RuleId) FileAlike(IReadOnlyList<LedgerRow> rows, string? categoryId, string? tag, bool forLater, bool onlyThese = false, bool byText = false, bool keptToRow = false)
+    /// <returns>The rule that was made, if any.</returns>
+    public (UndoStep Undo, string? RuleId) FileAlike(IReadOnlyList<LedgerRow> rows, string? categoryId, string? tag, bool forLater)
     {
         var writes = new List<(Entry, string?)>();
         var now = _store.NextStamp();
-        var (order, tagOrder) = (TopOrder(RuleKind.Category), TopOrder(RuleKind.Tag));
+        var order = TopOrder(RuleKind.Category);
         string? ruleId = null;
         var ids = rows.Select(r => r.Id).ToHashSet();
         foreach (var merchant in rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)))
         {
             var of = merchant.First().Tx;
             // A rule covers every amount and every month, so there is none for a merchant the user files in more than
-            // one way, or when it would change rows that weren't chosen.
-            var rule = forLater && !Teaching.IsMixed(Rows, of, categoryId, tag, ids, byText) && Teaching.Others(Rows, of, categoryId, tag, ids, Tree, byText).Count == 0
-                ? Teaching.ExactRule(Rows, of, Tree, byText) : null;
-            if (rule is not null && categoryId is not null)
+            // one way, for a person, or when it would change rows that weren't chosen.
+            var rule = forLater ? RuleFor(of, categoryId, ids) : null;
+            if (rule is not null)
             {
                 writes.AddRange(Writes(rule with { CategoryId = categoryId, Order = order-- }));
                 ruleId = rule.Id;
             }
-            if (rule is not null && tag is not null)
-            {
-                var tagRule = rule with { Id = AppRule.NewId(), Kind = RuleKind.Tag, CategoryId = null, Tag = tag, Order = tagOrder-- };
-                writes.AddRange(Writes(tagRule));
-                ruleId ??= tagRule.Id;
-            }
             // A rule doesn't change what was said about a row itself. And where only the tag is chosen, a category from
-            // past choices is written down, as those are told apart by their tag too.
-            foreach (var row in merchant.Where(r => rule is null || r.IsUserCategory || r.IsUserTag || r.IsLeftOpen || r.IsSplit || (categoryId is null && r.IsFromPastChoices)))
+            // past choices is written down.
+            foreach (var row in merchant.Where(r => rule is null || tag is not null || r.IsUserCategory || r.IsUserTag || r.IsLeftOpen || r.IsSplit))
             {
+                // The rule says what these are, so they follow when it is changed.
+                if (rule is not null && row is { IsUserCategory: false, IsLeftOpen: false, IsSplit: false })
+                {
+                    if (tag is not null)
+                        writes.AddRange(Tagged(row.Id, tag, null));
+                    continue;
+                }
                 if (categoryId is not null)
                     writes.AddRange([Set(Assign, row.Id, "category", categoryId), Set<List<SplitLine>>(Assign, row.Id, "split", null), .. KeptEvent(row)]);
                 // As in SetTag: a category from past choices would otherwise fall back to what the rules say.
@@ -217,10 +174,10 @@ public sealed partial class Workspace
                     writes.Add(Set(Assign, row.Id, "category", row.CategoryId));
                 if (tag is not null)
                     writes.AddRange(Tagged(row.Id, tag, null));
-                writes.AddRange(Decided(row.Id, now, onlyThese, keptToRow));
+                writes.AddRange(categoryId is null ? TagOnly(row, now) : Decided(row.Id, now));
             }
         }
-        return (Commit(writes), ruleId);
+        return (CommitDecision(ids, writes), ruleId);
     }
 
     private static IEnumerable<(Entry, string?)> Writes(LedgerRow row, PastChoice choice)
@@ -232,21 +189,26 @@ public sealed partial class Workspace
         return [Set(Assign, row.Id, "split", choice.Split.ToList()), .. KeptEvent(row)];
     }
 
-    public UndoStep SetNotTransfer(params IEnumerable<string> rowIds) => Commit(rowIds.Select(id => Set<bool?>(Assign, id, "notTransfer", true)).ToList());
+    public UndoStep SetNotTransfer(params IEnumerable<string> rowIds) => rowIds.ToHashSet() is var ids ? CommitDecision(ids, ids.Select(id => Set<bool?>(Assign, id, "notTransfer", true)).ToList()) : new();
 
     /// <summary>
     /// Whether what the user says of one payment is about those with the same description only, and not about everything that goes to that name.
-    /// So it is for the user's own name, which is on savings, pocket money and plain transfers alike, and for what is put aside, as that can be to it too.
+    /// So it is for a person, for the user's own name, which is on savings, pocket money and plain transfers alike, and for what is put aside, as that can be to it too.
     /// </summary>
     public bool GoesByText(LedgerRow row) => Merchant.IsCounterparty(row.Tx)
-        && (row.SectionId is CategoryTree.Transfers or CategoryTree.Investments || OwnNames.Any(n => new Matching.OwnName(n).IsOtherSide(row.Tx)));
+        && (row.SectionId is CategoryTree.Transfers or CategoryTree.Investments || Habits.GoesByText(row.Tx, OwnNames.Select(n => new Matching.OwnName(n))));
+
+    // The merchant's rule, where one can be made that covers these rows and changes no others. One statement can say that it is a person where another doesn't.
+    private AppRule? RuleFor(Transaction of, string? categoryId, IReadOnlySet<string> ids) =>
+        categoryId is null || (OwnNames.Select(n => new Matching.OwnName(n)).ToList() is var names && Rows.Any(r => Merchant.Key(r.Tx) == Merchant.Key(of) && Habits.GoesByText(r.Tx, names))) || Teaching.IsMixed(Rows, of, categoryId, ids)
+            || Teaching.Others(Rows, of, categoryId, ids, Tree).Count > 0 ? null : Teaching.ExactRule(Rows, of, Tree);
 
     /// <summary>Whether <see cref="FileAlike"/> would make a rule for every merchant among these rows, so that later ones go the same way.</summary>
-    public bool WouldTeach(IReadOnlyList<LedgerRow> rows, string? categoryId, string? tag, bool byText = false)
+    public bool WouldTeach(IReadOnlyList<LedgerRow> rows, string? categoryId)
     {
         var ids = rows.Select(r => r.Id).ToHashSet();
         return rows.Count > 0 && rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)).Select(g => g.First().Tx)
-            .All(of => !Teaching.IsMixed(Rows, of, categoryId, tag, ids, byText) && Teaching.Others(Rows, of, categoryId, tag, ids, Tree, byText).Count == 0 && Teaching.ExactRule(Rows, of, Tree, byText) is not null);
+            .All(of => RuleFor(of, categoryId, ids) is not null);
     }
 
     /// <param name="events">The event of each line. Null leaves the row in the one it is in.</param>
@@ -286,7 +248,7 @@ public sealed partial class Workspace
     /// <summary>Adds a transaction that is in no statement, such as cash.</summary>
     /// <param name="categoryId">Null to leave it to the rules and to Review. <see cref="Assignment.Uncategorized"/> keeps the rules out.</param>
     public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null) =>
-        Commit([.. Writes(typed), .. categoryId is null ? [] : new[] { Set(Assign, typed.Id, "category", categoryId), Set(Assign, typed.Id, DecidedAt, _store.NextStamp()) }]);
+        CommitDecision([typed.Id], [.. Writes(typed), .. categoryId is null ? [] : Decided(typed.Id, _store.NextStamp()).Append(Set(Assign, typed.Id, "category", categoryId))], typed.ToTransaction());
 
     /// <summary>
     /// Changes one that was typed in. What was said about it stays, except a split: its lines don't add up to another
@@ -295,7 +257,8 @@ public sealed partial class Workspace
     public UndoStep ChangeByHand(TransactionByHand typed)
     {
         var isSplitGone = Stored(typed.Id).Split is not null && Rows.FirstOrDefault(r => r.Id == typed.Id) is { IsSplit: true } row && row.Tx.Amount != typed.Amount ? row : null;
-        return Commit([.. Writes(typed), .. isSplitGone is null ? [] : Joined(isSplitGone).Append(Set(Assign, typed.Id, DecidedAt, _store.NextStamp()))]);
+        var now = _store.NextStamp();
+        return CommitDecision([typed.Id], [.. Writes(typed), .. isSplitGone is null ? [] : Joined(isSplitGone).Concat(Decided(typed.Id, now))], typed.ToTransaction());
     }
 
     private IEnumerable<(Entry, string?)> Writes(TransactionByHand typed)
@@ -311,7 +274,7 @@ public sealed partial class Workspace
     /// Deletes one that was typed in. What was said about it stays stored, so undoing this brings that back too. Its files are
     /// taken out with it, or they would stay for good with nothing that shows them.
     /// </summary>
-    public UndoStep DeleteByHand(string id) => Commit([Delete(ByHand, id), .. FilesOf(id).Select(f => Set<bool?>(FileEntry, f.Id, Deleted, true))]);
+    public UndoStep DeleteByHand(string id) => CommitDecision([id], [Delete(ByHand, id), .. FilesOf(id).Select(f => Set<bool?>(FileEntry, f.Id, Deleted, true))]);
 
     // When the lines of a split go, or make way for others, the row stays in the event the largest of them was in.
     private static IEnumerable<(Entry, string?)> KeptEvent(LedgerRow row) => !row.Events.IsPerLine ? []
@@ -454,8 +417,8 @@ public sealed partial class Workspace
     {
         if (isLeftOut)
             // The other version can still name another payment, of before the two were paired. That one stays out as well.
-            return Commit(rowIds.SelectMany(id => (Covered.GetValueOrDefault(id) ?? []).Where(brief => SaidLeftOut(brief) is null).Prepend(id).Select(row => (Id: row, Said: id)))
-                .Select(c => Set(Assign, c.Id, "leftOut", c.Said)));
+            return CommitDecision(rowIds.ToHashSet(), rowIds.SelectMany(id => (Covered.GetValueOrDefault(id) ?? []).Where(brief => SaidLeftOut(brief) is null).Prepend(id).Select(row => (Id: row, Said: id)))
+                .Select(c => Set(Assign, c.Id, "leftOut", c.Said)).ToList());
         // Everywhere it is stored, also with a row that isn't here now: its statement can be imported again. Nothing says "not left
         // out", as that would hold against whatever the row stands for later.
         var said = rowIds.SelectMany(id => LeftOutBy[id]).ToHashSet();
@@ -463,18 +426,19 @@ public sealed partial class Workspace
         var passOn = LeftOutToPassOn().Where(c => said.Contains(c.Said)).Select(c => Set(Assign, c.To, "leftOut", c.Said)).ToList();
         if (passOn.Count > 0)
             CommitQuietly(passOn);
-        return Commit(_assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => Set<string>(Assign, a.Key, "leftOut", null)).ToList());
+        var back = _assignments.Where(a => a.Value.LeftOut is { } of && said.Contains(of)).Select(a => a.Key).ToHashSet();
+        return CommitDecision(back, back.Select(id => Set<string>(Assign, id, "leftOut", null)).ToList(), LeftOut.Where(t => back.Contains(t.Id)));
     }
 
     /// <summary>Whether rows are the two paying each other back. What the user says of a row beats the name.</summary>
     /// <param name="payee">The partner's name at the bank, when this is how the app gets to know it.</param>
     /// <param name="isSure">From now on, money from and to that name is paying back without asking.</param>
     public UndoStep SetPayingBack(IEnumerable<string> rowIds, bool isPayingBack, string? payee = null, bool isSure = false) =>
-        Commit([.. rowIds.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", payee?.Trim() ?? Sharing.Payee) } : []]);
+        rowIds.ToHashSet() is var ids ? CommitDecision(ids, [.. ids.Select(id => Set<bool?>(Assign, id, "paysBack", isPayingBack)), .. payee is null ? [] : new[] { Set(Setting, "payee", "value", payee.Trim()) }, .. isSure ? new[] { Set(Setting, "payeeIsSure", "value", payee?.Trim() ?? Sharing.Payee) } : []]) : new();
 
-    public UndoStep SetPayee(string? name) => Commit([Set(Setting, "payee", "value", name?.Any(char.IsLetterOrDigit) == true ? name.Trim() : null)]);
+    public UndoStep SetPayee(string? name) => CommitDecision([], [Set(Setting, "payee", "value", name?.Any(char.IsLetterOrDigit) == true ? name.Trim() : null)]);
 
-    public UndoStep SetPayeeSure(bool isSure) => Commit([Set(Setting, "payeeIsSure", "value", isSure ? Sharing.Payee : null)]);
+    public UndoStep SetPayeeSure(bool isSure) => CommitDecision([], [Set(Setting, "payeeIsSure", "value", isSure ? Sharing.Payee : null)]);
 
     /// <remarks>What was said under the name a card had before stays, as it is about other cards too, and another PC can be changing one of those.</remarks>
     public UndoStep SetJoint(string bank, string account, bool isJoint)
@@ -574,7 +538,14 @@ public sealed partial class Workspace
 
     // ----------------------------------------------------------------- rules
 
-    public UndoStep SaveRules(IEnumerable<AppRule> rules) => Commit(rules.SelectMany(Writes).ToList());
+    public UndoStep SaveRules(IEnumerable<AppRule> rules) => CommitRules(rules.SelectMany(Writes).ToList());
+
+    // What was filed by earlier choices stays when a rule takes those over and says nothing of the row itself.
+    private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null, Func<Entry, bool>? alsoUnchanged = null)
+    {
+        var rules = writes.Select(w => w.Entry.Id).ToHashSet();
+        return Commit([.. writes, .. KeptAsFiled(writes, r => !rules.Contains(r.RuleId))], keepsPlace ?? (_ => false), alsoUnchanged: alsoUnchanged);
+    }
 
     /// <summary>
     /// Takes something out of rules: words they look for, or whole rules. What is left of one isn't a new decision of the
@@ -582,7 +553,7 @@ public sealed partial class Workspace
     /// </summary>
     public UndoStep TrimRules(IEnumerable<AppRule> trimmed, IEnumerable<string> deleted) =>
         // As in Writes: what a newer version of the app has added since must not be lost.
-        Commit(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).SelectMany(r => new[] { Set(RuleEntry, r.Id, Doc, r) }.Concat(SameTime(r.Id)))
+        CommitRules(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).SelectMany(r => new[] { Set(RuleEntry, r.Id, Doc, r) }.Concat(SameTime(r.Id)))
             .Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList(),
             // Just after the version it replaces, as the time of an older rule is worked out from that (DateOlderData).
             e => e is { Kind: RuleEntry, Field: Doc or ChangedAt }, alsoUnchanged: IsDecisionTime);
@@ -593,10 +564,10 @@ public sealed partial class Workspace
     private IEnumerable<(Entry, string?)> SameTime(string ruleId) => new Entry(RuleEntry, ruleId, ChangedAt) is var entry && _store.Get(entry) is { } at
         && at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
 
-    public UndoStep DeleteRule(string id) => Commit([Delete(RuleEntry, id)]);
+    public UndoStep DeleteRule(string id) => CommitRules([Delete(RuleEntry, id)]);
 
     public UndoStep ReplaceRules(RuleKind kind, IEnumerable<AppRule> rules) =>
-        Commit(_rules.Values.Where(r => r.Kind == kind).Select(r => Delete(RuleEntry, r.Id)).Concat(rules.SelectMany(Writes)).ToList());
+        CommitRules(_rules.Values.Where(r => r.Kind == kind).Select(r => Delete(RuleEntry, r.Id)).Concat(rules.SelectMany(Writes)).ToList());
 
     /// <summary>An order that puts a rule above every other of its kind.</summary>
     public double TopOrder(RuleKind kind) => _rules.Values.Where(r => r.Kind == kind).Select(r => r.Order).DefaultIfEmpty(1).Min() - 1;
@@ -734,6 +705,8 @@ public sealed partial class Workspace
                 yield return Set(Assign, id, "suggestion", New(s.CategoryId) is { } target ? s with { CategoryId = target } : null);
             if (a.Split is { } split && split.Any(l => Goes(l.CategoryId)))
                 yield return Set(Assign, id, "split", split.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList());
+            if (a.Filed is { } filed && (Goes(filed.CategoryId) || filed.Split?.Any(l => Goes(l.CategoryId)) == true))
+                yield return Set(Assign, id, "filed", filed with { CategoryId = New(filed.CategoryId) ?? (filed.Split is null ? Assignment.Uncategorized : null), Split = filed.Split?.Select(l => l with { CategoryId = New(l.CategoryId) }).ToList() });
         }
 
         // What the partner paid, also while sharing is off or where it was deleted and can come back.
@@ -780,9 +753,24 @@ public sealed partial class Workspace
 
     // --------------------------------------------------------------- imports
 
-    public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions) =>
-        CommitQuietly(transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
-            .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList());
+    public UndoStep AddImport(ImportRecord record, IEnumerable<Transaction> transactions)
+    {
+        var writes = transactions.SelectMany(t => new[] { Set(KindOf(t), t.Id, Doc, StoredTransaction.From(t) with { Unknown = Read<StoredTransaction>(KindOf(t), t.Id, Doc)?.Unknown }), Set<bool?>(KindOf(t), t.Id, Deleted, null) })
+            .Append(Set(Import, record.Id, Doc, record)).Append(Set<bool?>(Import, record.Id, Deleted, null)).ToList();
+        // More payments can make an amount one that repeats within a month. What was filed by it stays, as with a decision.
+        return CommitQuietly([.. writes, .. KeptAsFiled(writes, _ => true)]);
+    }
+
+    /// <summary>What has to be written along with a change so that rows filed by earlier choices, and not in review any more, stay as they are.</summary>
+    /// <param name="counts">Whether what the change makes of a row is only a side effect of it.</param>
+    private List<(Entry, string?)> KeptAsFiled(IReadOnlyList<(Entry, string?)> writes, Func<LedgerRow, bool> counts)
+    {
+        var filed = Rows.Where(r => r is { IsFromPastChoices: true, NeedsReview: false } && !InReview.Contains(r.Id)).ToDictionary(r => r.Id);
+        if (filed.Count == 0)
+            return [];
+        var now = _store.NextStamp();
+        return RowsWith(writes).Where(r => filed.TryGetValue(r.Id, out var was) && IsToKeep(was, r) && counts(r)).Select(r => AsFiled(filed[r.Id], now)).ToList();
+    }
 
     private static string KindOf(Transaction t) => t.IsBrief ? BriefTx : Tx;
 
