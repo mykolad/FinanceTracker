@@ -81,7 +81,7 @@ public sealed record Assignment
     /// <summary>The <see cref="DecidedAt"/> of a decision that was about this row alone. A later decision has another one, and so isn't.</summary>
     public string OnlyThis { get; init; } = "";
 
-    /// <summary>As <see cref="OnlyThis"/>, where the user said so, rather than leaving open what the merchant's others are.</summary>
+    /// <summary>As <see cref="OnlyThis"/>, where not even the same amount in a later month goes the same way.</summary>
     public string KeptToRow { get; init; } = "";
 }
 
@@ -174,6 +174,9 @@ public sealed class LedgerRow
         && (IsPayingBack, IsReviewed, NeedsReview, Repeats, RepeatEnds, RepeatKind) == (other.IsPayingBack, other.IsReviewed, other.NeedsReview, other.Repeats, other.RepeatEnds, other.RepeatKind);
 
     public bool IsSplit => Split.Count > 0;
+
+    /// <summary>What is offered of past choices was each said about one other row only.</summary>
+    internal bool IsOfferedFromSingleRows { get; init; }
 
     /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
     public bool IsFromOwnName { get; init; }

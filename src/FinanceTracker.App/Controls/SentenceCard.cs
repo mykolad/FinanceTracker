@@ -154,5 +154,5 @@ public sealed partial class SentenceCard : UserControl
 #endif
 
     // An amount and its currency stay on one line.
-    private static string KeepTogether(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"(?<=\d) (?=\p{Sc}|[A-Z]{3}\b)", "\u00A0");
+    private static string KeepTogether(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"(?<=\d) (?=\p{Sc}|[A-Z]{3}\b|(zł|kr|Kč)(?!\w))|(?<=\p{Sc}|\b[A-Z]{3}|\bzł|\bkr|\bKč) (?=-?\d)", "\u00A0");
 }
