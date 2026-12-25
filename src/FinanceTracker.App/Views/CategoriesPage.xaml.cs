@@ -443,8 +443,9 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         UpdateLayout();
         foreach (var node in Data.Tree.SelfAndAncestors(_selectedId).Reverse())
         {
+            // One that only repeats its section has no row.
             if (Find(_items, node.Id) is not { } item)
-                return;
+                continue;
             // The list holds the category itself or the tree's node of it.
             if (list.Items.FirstOrDefault(i => ReferenceEquals(i, item) || (i as TreeViewNode)?.Content == item) is { } row)
                 list.ScrollIntoView(row);
@@ -553,6 +554,11 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         {
             var (undo, id) = Data.AddNode(_selectedId, step[4..]);
             Added(id, undo);
+            return;
+        }
+        if (step.StartsWith("under ", StringComparison.Ordinal))
+        {
+            _selectedId = CategoryTree.SeedId(step[6..].Split('/'));
             return;
         }
         if (step.StartsWith("select ", StringComparison.Ordinal))

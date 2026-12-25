@@ -79,7 +79,9 @@ public static class StarterData
             if (rule.Regex is not null)
                 continue;
             rule.Any = rule.Any?.Where(v => !v.Contains(NamePlaceholder, StringComparison.Ordinal)).ToList();
-            yield return RuleJson.ToAppRule(rule, $"starter-{CategoryTree.SeedId(rule.Name)}", number++, Target(rule.Category, rule.Subcategory));
+            // One that came later goes halfway between two others, so that those keep their numbers and the order is the same for everybody.
+            var order = rule.Name == "Life insurance" ? number - 0.5 : number++;
+            yield return RuleJson.ToAppRule(rule, $"starter-{CategoryTree.SeedId(rule.Name)}", order, Target(rule.Category, rule.Subcategory));
         }
     }
 

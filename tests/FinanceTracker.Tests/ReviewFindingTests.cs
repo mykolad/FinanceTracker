@@ -133,6 +133,62 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal("Transport › Road tax", moved.Tree.ShortPath(road));
     }
 
+    [Theory]
+    [InlineData("transfers/transfer/credit card payment")]
+    [InlineData("transfers/transfer/between own accounts")]
+    public void The_card_payment_stays_where_the_user_moved_one_of_the_two_out_of_transfers(string moved)
+    {
+        const string card = "transfers/transfer/credit card payment";
+        var store = new StateStore(":memory:");
+        store.Write([(new Entry("node", card, "name"), "\"Credit card payment\""), (new Entry("node", card, "parent"), "\"transfers/transfer\""), (new Entry("node", moved, "parent"), "\"spending/financial\""),
+            (new Entry("assign", "r0", "category"), $"\"{card}\"")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-9m, "VOLTA"));
+        Assert.Equal((card, true), (w.Row(0).CategoryId, w.Tree.Leaf(card) is not null));
+    }
+
+    [Fact]
+    public void What_another_PC_still_files_as_a_card_payment_becomes_a_transfer_when_it_arrives()
+    {
+        const string card = "transfers/transfer/credit card payment";
+        var folder = Path.Combine(_folder, "shared");
+        Directory.CreateDirectory(folder);
+        using var here = new Workspace(new StateStore(":memory:"));
+        TestWorkspace.Add(here, Tx(-9m, "VOLTA"));
+        var older = new StateStore(":memory:");
+        using var there = new Workspace(older);
+        older.Write([(new Entry("assign", "r0", "category"), $"\"{card}\"")]);
+        foreach (var pc in new[] { there, here })
+        {
+            pc.Sync.Connect(folder);
+            var job = pc.Sync.Prepare()!;
+            job.Run();
+            pc.FinishSync(job);
+        }
+        Assert.Equal((CategoryTree.OwnAccounts, true, null), (here.Row(0).CategoryId, here.Row(0).IsUserCategory, here.LastChange));
+    }
+
+    [Fact]
+    public void A_default_keeps_its_old_name_where_the_user_moved_it_beside_one_that_has_the_new_name()
+    {
+        const string id = "spending/eating out/canteen", groceries = "spending/groceries";
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", id, "name"), "\"Canteen\"")]);
+        store.Write([(new Entry("node", id, "parent"), $"\"{groceries}\""), (new Entry("node", "mine", "name"), "\"Everyday meal\""), (new Entry("node", "mine", "parent"), $"\"{groceries}\"")]);
+        using var w = new Workspace(store);
+        Assert.Equal((groceries, "Canteen"), (w.Tree.Find(id)!.ParentId, w.Tree.Find(id)!.Name));
+    }
+
+    [Fact]
+    public void A_payment_for_life_insurance_is_filed_as_that_before_other_insurance()
+    {
+        using var w = TestWorkspace.With(Tx(-9m, "Life and Pension Health insurance"));
+        Assert.Equal(CategoryTree.SeedId("Spending", "Financial", "Life insurance"), w.Row(0).CategoryId);
+        // The rules that were there before keep their numbers, so it is the same for who has them from an earlier version.
+        var order = w.Rules.ToDictionary(r => r.Id, r => r.Order);
+        Assert.Equal(order["starter-insurance"] - 0.5, order["starter-life insurance"]);
+    }
+
     [Fact]
     public void A_category_that_repeats_its_section_is_left_out_on_screen()
     {

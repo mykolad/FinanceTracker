@@ -558,7 +558,7 @@ public static class LedgerBuilder
     // The user can delete that category, or move it to another section, where it is no longer about transfers.
     private static bool HasOwnAccounts(CategoryTree tree) => IsTransferLeaf(tree, CategoryTree.OwnAccounts);
 
-    private static bool IsTransferLeaf(CategoryTree tree, string id) => tree.Leaf(id) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Transfers;
+    internal static bool IsTransferLeaf(CategoryTree tree, string id) => tree.Leaf(id) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Transfers;
 
     private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input, string? categoryId = null, bool isFromOwnName = false)
     {
