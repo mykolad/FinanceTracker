@@ -435,8 +435,8 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private void ShowAccounts()
     {
         var currency = Data.BaseCurrency;
-        var investing = _history!.Rows.Where(r => r.IsAccountForInvesting).Select(r => r.Tx.Account).ToHashSet();
-        AccountLines.ItemsSource = _history.Accounts(Picked, currency).Select(a => new HistoryAccount(a, currency, investing.Contains(a.Account), () =>
+        var investing = _history!.Rows.Where(r => r.IsAccountForInvesting).Select(r => (r.Tx.Account, r.Tx.Currency)).ToHashSet();
+        AccountLines.ItemsSource = _history.Accounts(Picked, currency).Select(a => new HistoryAccount(a, currency, investing.Contains((a.Account, a.Currency)), () =>
         {
             // All that moved on it, as in the figures that were clicked.
             (_account, _view, _tag, _selected, _inEvents) = ((a.Account, a.Currency), "transactions", null, null, null);

@@ -495,7 +495,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private TickList.Lines<TransferSide> Ticks(IReadOnlyList<TransferSide> all, IReadOnlyList<TransferSide> hidden) => new(
         all.GroupBy(s => s.IsOnlyNumber ? "Without a statement" : s.Bank)
             .SelectMany(g => g.Key == "" ? g.Select(s => ("", (IReadOnlyList<(string, TransferSide)>)[(FullNameOf(s), s)])) : [(g.Key, g.Select(s => (s is { Account: "", IsOnlyNumber: false } ? "Account not known" : FullNameOf(s), s)).ToList())]).ToList(),
-        Sides.Known(hidden), Data.InvestingAccounts is var investing ? s => investing.ContainsKey(s.Number) : null);
+        Sides.Known(hidden), Sides.IsForInvesting);
 
     // What the list shows when nothing is searched for.
     private IEnumerable<LedgerRow> Listed(List<LedgerRow> rows)
