@@ -392,7 +392,7 @@ public class TeachingTests
         w.AcceptReview(["r1", "r2"]);
         w.SetTag(["r1"], Tags.Private);
         w.OwnNames = ["Your Name"];
-        Assert.Equal([Fuel, Fuel], new[] { w.Row(1).CategoryId, w.Row(2).CategoryId });
+        Assert.Equal((Fuel, Fuel), (w.Row(1).CategoryId, w.Row(2).CategoryId));
         w.TrimRules([], [w.Row(1).RuleId]);
         Assert.Equal((true, true, false), (w.Row(1).NeedsReview, w.Row(2).NeedsReview, w.Row(2).IsTransfer));
     }
@@ -851,7 +851,7 @@ public class TeachingTests
     public void Banks_can_write_the_name_in_more_than_one_way()
     {
         using var w = TestWorkspace.With(On(1, 1, -50m, "", "ANN EXAMPLE"), On(1, 2, -60m, "", "SAMPLE, ANNA MARIA"), On(1, 3, -70m, "", "TOM EXAMPLE"));
-        string?[] Categories() => w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId).ToArray();
+        List<string?> Categories() => [.. w.Rows.OrderBy(r => r.Id).Select(r => r.CategoryId)];
         // A first name alone and the same name the other way round add nothing.
         w.OwnNames = ["Ann Example", " Anna Maria Sample ", "", "example ann", "Ann", "-"];
         Assert.Equal(["Ann", "Ann Example", "Anna Maria Sample"], w.OwnNames);

@@ -213,7 +213,7 @@ public class InvestingAccountTests
         w.SetInvestingAccounts(All);
         w.SetTag(["r0", "r1"], Tags.Private);
         w.MarkReviewed(["r0", "r1"]);
-        Assert.Equal([Savings, CategoryTree.Securities], new[] { w.Row(0).CategoryId, w.Row(1).CategoryId });
+        Assert.Equal((Savings, CategoryTree.Securities), (w.Row(0).CategoryId, w.Row(1).CategoryId));
         // Saying the same category again is one.
         w.SetCategory(["r0", "r1"], CategoryTree.OwnAccounts);
         Assert.All([w.Row(0), w.Row(1)], r => Assert.Equal(CategoryTree.OwnAccounts, r.CategoryId));
