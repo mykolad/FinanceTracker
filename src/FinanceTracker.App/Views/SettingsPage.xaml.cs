@@ -109,7 +109,7 @@ public sealed partial class SettingsPage : Page
 
         var sync = Data.Sync;
         // One switch is for both. Here is only what the folder needs an answer to, or that it is behind.
-        EncryptionCard.Visibility = Ui.Show(folder is not null && (sync.Locked is not null || sync.IsHeld || sync.TellsOfOldFiles || (AppServices.DataFile.IsEncrypted && !sync.IsEncrypted)));
+        EncryptionCard.Visibility = Ui.Show(folder is not null && (sync.Locked is not null || sync.IsHeld || sync.IsSwitching || sync.TellsOfOldFiles || (AppServices.DataFile.IsEncrypted && !sync.IsEncrypted)));
         EncryptionButton.Visibility = Ui.Show(sync.Locked is { NeedsNewerApp: false } || (sync.Locked is null && !sync.IsEncrypted && (sync.IsHeld || AppServices.DataFile.IsEncrypted)));
         EncryptionButton.Content = sync.Locked is { Key: null } || (sync.Locked is null && sync.IsHeld) ? "Answer…" : sync.Locked is not null ? "Enter passphrase…" : "Encrypt too…";
         EncryptionButton.Style = Ui.Style(sync.Locked is not null || sync.IsHeld ? "AccentButtonStyle" : "DefaultButtonStyle");

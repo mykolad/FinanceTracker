@@ -100,9 +100,37 @@ public sealed class SyncEncryptionTests : IDisposable
         b.Sync.Connect(other);
         b.Sync.Sync();
         File.Copy(Directory.GetFiles(other, "*.jsonl", SearchOption.AllDirectories).First(), late);
+        var whole = File.ReadAllText(late);
+        // Also while it isn't there in full, and only half written.
+        File.WriteAllText(late, whole[..^20]);
+        Sync(a);
+        Assert.True(a.Sync.TellsOfOldFiles);
+        File.Move(late, late + ".tmp");
+        Sync(a);
+        Assert.True(a.Sync.TellsOfOldFiles);
+        File.Delete(late + ".tmp");
+        Sync(a);
+        Assert.False(a.Sync.TellsOfOldFiles);
+        File.WriteAllText(late, whole);
         Sync(a);
         Assert.True(a.Sync.TellsOfOldFiles);
         Directory.Delete(other, true);
+    }
+
+    [Fact]
+    public void A_PC_that_joins_an_encrypted_folder_without_old_files_is_not_told_of_any()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        a.Sync.Connect(_folder, asks: true);
+        Encrypt(a);
+        Sync(a);
+        using var b = Pc();
+        Sync(b);
+        Assert.True(Unlock(b));
+        Assert.Null(Sync(b));
+        Assert.True(b.Sync.HasOldFiles);
+        Assert.False(b.Sync.TellsOfOldFiles);
+        Assert.Equal("QUIBBLE", b.Row(0).Tx.Description);
     }
 
     [Fact]
