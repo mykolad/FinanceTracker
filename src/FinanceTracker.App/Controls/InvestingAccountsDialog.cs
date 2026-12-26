@@ -18,10 +18,6 @@ internal static class InvestingAccountsDialog
     /// <summary>The account's name, or the end of its number.</summary>
     public static string NameOf(AccountSeen account) => account.Name != "" ? account.Name : $"Account …{account.Number[Math.Max(0, account.Number.Length - 4)..]}";
 
-    /// <summary>The number that a transaction is about when it is asked whether the account is for investing, or null.</summary>
-    public static string? NumberOf(LedgerRow row) => !row.IsTransfer && row.SectionId != CategoryTree.Investments ? null
-        : row.Tx.CounterpartyIban is not "" and var number ? number : null;
-
     /// <param name="first">The number of the account to show at the top.</param>
     /// <returns>What was changed, or null when nothing was.</returns>
     public static async Task<EventDone?> AskAsync(string? first = null)

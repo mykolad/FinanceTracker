@@ -23,8 +23,6 @@ internal sealed record PickerOptions(IReadOnlyList<(string Id, Confidence Confid
 /// <summary>The searchable list of categories behind every category chip.</summary>
 internal static class CategoryPicker
 {
-    private sealed record Entry(string? Id, string Label, bool IsHeader, string SearchText);
-
     /// <param name="picked">Gets the category, and how to take it out again when it was added just now.</param>
     public static void Show(FrameworkElement anchor, string? currentId, PickerOptions options, Action<string?, UndoStep?> picked)
     {
@@ -70,8 +68,7 @@ internal static class CategoryPicker
         var entries = Entries(tree, options);
         void Fill()
         {
-            var words = search.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            var isSearching = words.Length > 0;
+            var isSearching = !string.IsNullOrWhiteSpace(search.Text);
             list.Items.Clear();
             if (!isSearching && options.Suggested is { Count: > 0 } suggested)
             {
@@ -79,20 +76,11 @@ internal static class CategoryPicker
                 foreach (var (id, confidence) in suggested.Where(s => tree.Find(s.Id) is not null))
                     list.Items.Add(Item(id, tree.Path(id), id == currentId, confidence, 8));
             }
-            // A header is kept only when something under it is.
-            Entry? header = null;
-            foreach (var entry in entries)
+            var section = "";
+            foreach (var entry in CategorySearch.Find(entries, search.Text))
             {
-                if (entry.IsHeader)
-                {
-                    header = entry;
-                    continue;
-                }
-                if (isSearching && !words.All(w => entry.SearchText.Contains(w, StringComparison.CurrentCultureIgnoreCase)))
-                    continue;
-                if (header is not null)
-                    list.Items.Add(Header(header.Label));
-                header = null;
+                if (entry.Section != section)
+                    list.Items.Add(Header(section = entry.Section));
                 list.Items.Add(Item(entry.Id, entry.Label, entry.Id == currentId && currentId is not null, null, 20));
             }
             var isNone = isSearching && list.Items.Count == 0;
@@ -179,22 +167,21 @@ internal static class CategoryPicker
         }, name);
     }
 
-    private static List<Entry> Entries(CategoryTree tree, PickerOptions options)
+    private static List<CategoryChoice> Entries(CategoryTree tree, PickerOptions options)
     {
-        var entries = new List<Entry>();
+        var entries = new List<CategoryChoice>();
         if (options.AllowUncategorized)
-            entries.Add(new Entry(null, Categorizer.UncategorizedCategory, false, Categorizer.UncategorizedCategory));
+            entries.Add(new CategoryChoice(null, Categorizer.UncategorizedCategory, "", Categorizer.UncategorizedCategory, Categorizer.UncategorizedCategory));
         foreach (var section in tree.Sections)
         {
-            entries.Add(new Entry(null, section.Name, true, ""));
             // The section itself, as the user can have categories of their own beside the one that repeats it.
             if (options.Categories && tree.RepeatOf(section.Id) is not null)
-                entries.Add(new Entry(section.Id, $"All {section.Name.ToLowerInvariant()}", false, $"All {section.Name}"));
+                entries.Add(new CategoryChoice(section.Id, $"All {section.Name.ToLowerInvariant()}", section.Name, $"All {section.Name}", $"All {section.Name}"));
             foreach (var category in tree.Children(section.Id))
             {
                 if (options.Categories && !tree.IsRepeat(category))
-                    entries.Add(new Entry(category.Id, category.Name, false, tree.Path(category.Id)));
-                entries.AddRange(tree.Children(category.Id).Select(leaf => new Entry(leaf.Id, tree.PathInSection(leaf.Id), false, tree.Path(leaf.Id))));
+                    entries.Add(new CategoryChoice(category.Id, category.Name, section.Name, category.Name, tree.Path(category.Id)));
+                entries.AddRange(tree.Children(category.Id).Select(leaf => new CategoryChoice(leaf.Id, tree.PathInSection(leaf.Id), section.Name, leaf.Name, tree.Path(leaf.Id))));
             }
         }
         return entries;

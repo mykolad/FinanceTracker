@@ -45,6 +45,7 @@ public static class CategoryIcons
         ("Gift bag", "\uE146"), ("Bow", "\uE147"), ("Hand with coin", "\uE148"), ("From one person to another", "\uE149"), ("Euro note", "\uE14A"),
         ("Coin with arrows", "\uE14B"), ("Banknote", "\uE14C"), ("Euro banknote", "\uE14D"), ("Two banknotes", "\uE14E"), ("Stack of coins", "\uE14F"),
         ("Piggy bank", "\uE150"), ("Safe", "\uE151"), ("Coin into a box", "\uE152"), ("Jar with coins", "\uE153"),
+        ("Bicycle", "\uE154"), ("Motorcycle helmet", "\uE155"), ("Rising line in a chart", "\uE156"),
     ];
 
     private static readonly Dictionary<string, string> Named = Library.ToDictionary(i => i.Name, i => i.Glyph);
@@ -89,7 +90,7 @@ public static class CategoryIcons
         ("Spending/Travel/Activities", "Camera"),
         ("Spending/Leisure", "Music"),
         ("Spending/Leisure/Events & tickets", "Ticket"), ("Spending/Leisure/Concerts & cinema", "Film"), ("Spending/Leisure/Books & games", "Book"),
-        ("Spending/Hobbies", "Palette"),
+        ("Spending/Hobbies", "Bicycle"),
         ("Spending/Gifts", "Gift box"),
         ("Spending/Gifts/Charity", "Heart"),
         ("Spending/Financial", "Bank"),
@@ -100,7 +101,7 @@ public static class CategoryIcons
         ("Spending/Private/Private debt", "From one person to another"),
         ("Spending/Cash", "Two banknotes"),
         ("Investments/Investments", "Rising line"),
-        ("Investments/Investments/Pension", "Clock"), ("Investments/Investments/Securities", "Pie chart"),
+        ("Investments/Investments/Pension", "Clock"), ("Investments/Investments/Securities", "Rising line in a chart"),
         ("Investments/Investments/Child savings", "Piggy bank"), ("Investments/Investments/Savings deposit", "Jar with coins"),
         ("Transfers/Transfer", "Two arrows"),
     }.ToDictionary(d => CategoryTree.SeedId(d.Path), d => Named[d.Icon]);
