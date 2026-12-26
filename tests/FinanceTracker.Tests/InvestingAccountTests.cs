@@ -45,6 +45,18 @@ public class InvestingAccountTests
     }
 
     [Fact]
+    public void Buying_shares_leads_to_the_account_it_is_in_and_shopping_to_none()
+    {
+        using var w = TestWorkspace.With([Row(2000, "Main", Main, "", "Salary", 1, "QUIBBLE"), .. MainRows, .. RobotRows]);
+        w.OwnNames = ["Your Name"];
+        string? Of(string text) => AccountSeen.NumberFor(w.Rows.First(r => r.Tx.Description == text), w.Rows);
+        Assert.Equal((Robot, Robot, Child, null), (Of("ABC/1/60/Buy"), Of("Dividend"), Of("For the child"), Of("ZORBLE")));
+        // Marked, it can be found the same way to change it.
+        w.SetInvestingAccounts(All);
+        Assert.Equal(Robot, Of("ABC/1/60/Buy"));
+    }
+
+    [Fact]
     public void What_comes_back_takes_from_what_was_invested()
     {
         using var w = TestWorkspace.With(Row(-100, "Main", Main, Child, "In", 1), Row(30, "Main", Main, Child, "Back", 9));

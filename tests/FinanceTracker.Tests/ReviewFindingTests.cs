@@ -303,6 +303,21 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(groceries, Icon("Spending", "Groceries", "Supermarket"));
     }
 
+    [Theory]
+    [InlineData("gifts", "Gifts,Charity")]
+    [InlineData("charity", "Charity")]
+    [InlineData("GIFTS char", "Charity")]
+    // The section with a category of that name comes first, and nothing is lost of the others.
+    [InlineData("en", "Pension,Charity,Gifts,Fuel")]
+    [InlineData("", "Charity,Gifts,Fuel,Pension")]
+    [InlineData("zorble", "")]
+    public void A_category_called_what_is_typed_comes_before_the_others_of_its_group(string typed, string found)
+    {
+        CategoryChoice Choice(string section, string group, string name) => new(name, $"{group} › {name}", section, name, $"{section} › {group} › {name}");
+        CategoryChoice[] choices = [Choice("Spending", "Gifts", "Charity"), Choice("Spending", "Gifts", "Gifts"), Choice("Spending", "Transport", "Fuel"), Choice("Investments", "Investments", "Pension")];
+        Assert.Equal(found, string.Join(",", CategorySearch.Find(choices, typed).Select(c => c.Name)));
+    }
+
     [Fact]
     public void The_drawn_icons_are_the_ones_in_the_font()
     {

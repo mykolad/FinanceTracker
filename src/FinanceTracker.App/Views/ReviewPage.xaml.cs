@@ -1319,7 +1319,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 if (await RegularDialogs.MarkAsync(row.Row) is { } done)
                     Tell(row, done.Text, done.Undo);
             });
-        if (InvestingAccountsDialog.NumberOf(row.Row) is { } number)
+        if (AccountSeen.NumberFor(row.Row, Data.Rows) is { } number)
             Add("Account for investing…", InvestingAccountsDialog.Glyph, () => _ = AskInvestingAsync(number));
         Add("Note and files…", NoteDialogs.Glyph, () => _ = NoteAsync(row));
         menu.Items.Add(new MenuFlyoutSeparator());
