@@ -91,7 +91,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     /// <summary>Whether it shows only the rows that something else opened it with, and not what the user chose here.</summary>
     internal bool IsForRequest => _request is not null;
 
-    // Also what is done and waits for Accept.
+    // Also what is done and stays in the list until See summary.
     private bool HasSomethingToReview => InTab(RowsInView().ToList()).Any(r => OwesText.IsOpen(r) || Data.InReview.Contains(r.Id));
 
     /// <summary>When the app starts, the filter is on only for something to review.</summary>
@@ -254,16 +254,16 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? view.Count == 1 ? "1 transfer row" : $"{view.Count:N0} transfer rows" : Count(view.Count))}";
         var inScope = InScope(rows);
         var isReviewing = OnlyReview.IsChecked == true;
-        var (done, guesses) = isReviewing ? (Finished(inScope).Count, Guesses(inScope).Count) : (0, 0);
-        var left = inScope.Count(OwesText.IsOpen) - Guesses(inScope).Count(r => r.NeedsReview);
-        if (done + guesses > 0)
-            FootText.Text += $" · {done:N0} done, {guesses:N0} suggested, {left:N0} for you to decide";
-        AcceptButton.Content = $"Accept {done + guesses:N0}";
-        AcceptButton.Visibility = Ui.Show(done + guesses > 0);
-        var approvable = Approvable(inScope).Count;
+        var (done, guesses) = (Finished(inScope).Count, Guesses(inScope));
+        var left = inScope.Count(OwesText.IsOpen) - guesses.Count(r => r.NeedsReview);
+        if (isReviewing && done + guesses.Count > 0)
+            FootText.Text += $" · {done:N0} done, {guesses.Count:N0} suggested, {left:N0} for you to decide";
+        else if (guesses.Count > 0)
+            FootText.Text += $" · {guesses.Count:N0} suggested";
+        // See summary settles the others.
+        var approvable = isTransfers ? Approvable(inScope).Count : 0;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
-        // One button of the kind is enough.
-        ApproveButton.Visibility = Ui.Show(approvable > 0 && done + guesses == 0);
+        ApproveButton.Visibility = Ui.Show(approvable > 0);
         AskPayBack(Seen(rows).ToList());
     }
 
@@ -1438,14 +1438,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TellAbove(rows.Count == 1 ? "1 suggested category approved." : $"{rows.Count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
 
-    // What was settled since the user last accepted, which stays in the list until then. A guess the app is sure of is still one to confirm.
+    // What was settled since the user last pressed See summary, which stays in the list until then. A guess the app is sure of is still one to confirm.
     private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !OwesText.IsOpen(r) && !r.IsGuessToAccept && Data.InReview.Contains(r.Id)).ToList();
 
-    // What Accept confirms: only what the list shows, so nothing under Transfers. Not while the page asks whether it is the partner paying back.
+    // What See summary confirms: only what the list shows, so nothing under Transfers. Not while the page asks whether it is the partner paying back.
     private List<LedgerRow> Guesses(IEnumerable<LedgerRow> rows) =>
-        TransfersView.IsChecked == true ? [] : rows.Where(r => r.IsGuessToAccept && (r.NeedsReview || Data.InReview.Contains(r.Id)) && !OwesText.IsAsked(r)).ToList();
+        TransfersView.IsChecked == true ? [] : rows.Where(r => r.IsGuessToAccept && (OnlyReview.IsChecked != true || r.NeedsReview || Data.InReview.Contains(r.Id)) && !OwesText.IsAsked(r)).ToList();
 
-    // What Accept and Approve are about: only rows of the list that is open, so none under the other tab, which nobody sees meanwhile.
+    // What See summary and Approve are about: only rows of the list that is open, so none under the other tab, which nobody sees meanwhile.
     private List<LedgerRow> InScope(List<LedgerRow> rows)
     {
         var only = _request?.RowIds.ToHashSet();
@@ -1453,19 +1453,19 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         return InTab(rows).Where(r => (only is null || only.Contains(r.Id)) && (words.Length == 0 || RowSearch.HasWords(Data, r, words))).ToList();
     }
 
-    private void OnAccept(object sender, RoutedEventArgs e)
+    // The user has looked the list over, so what is suggested in it is right. Nothing says so on Summary: it can be undone at the top of the window.
+    private void OnSeeSummary(object sender, RoutedEventArgs e)
     {
         var inScope = InScope(RowsInView());
-        var (done, guesses) = (Finished(inScope), Guesses(inScope));
-        var undo = Data.AcceptReview(done.Concat(guesses).Select(r => r.Id));
-        StartOver();
-        if (undo.IsEmpty)
-            return;
-        var left = inScope.Count(OwesText.IsOpen) - guesses.Count(r => r.NeedsReview);
-        TellAbove($"{Ui.Rows(done.Count + guesses.Count)} accepted.{(left == 0 ? "" : $" Still for you to decide: {Ui.Rows(left)}.")}", undo);
+        var rows = Finished(inScope).Concat(Guesses(inScope)).Select(r => r.Id).ToList();
+        if (rows.Count > 0)
+        {
+            Data.Describe(Data.AcceptReview(rows), $"{Ui.Rows(rows.Count)} reviewed.");
+            CloseOthers(null);
+            BulkBar.Close();
+        }
+        App.MainWindow.Go("summary");
     }
-
-    private void OnSeeSummary(object sender, RoutedEventArgs e) => App.MainWindow.Go("summary");
 
     private void OnImport(object sender, RoutedEventArgs e) => App.MainWindow.Go("import");
 
@@ -1542,8 +1542,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 // "pickgroup QUIBBLE": what waits for Apply above that merchant's rows.
                 Pick(KeyOf(_shown.First(r => r.Description.StartsWith(step[10..], StringComparison.Ordinal))), _ => new GroupPick(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Tags.Shared, Data.Sharing.HasKinds ? Data.Sharing.Kinds[^1].Id : null));
                 break;
-            case "accept":
-                OnAccept(this, new RoutedEventArgs());
+            case "summary":
+                OnSeeSummary(this, new RoutedEventArgs());
                 break;
             case "apply":
                 _ = ApplyAsync(_shown.First(r => !PickOf(KeyOf(r)).IsNothing));
