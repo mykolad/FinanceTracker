@@ -177,7 +177,7 @@ public sealed class LhvTests : IDisposable
         Assert.Equal(ids, TransactionId.ForFile(new LhvCsvParser().Read(Csv).Transactions));
         _workspace.AddImport(new ImportRecord("i", "old", "LHV", "", "2026-01-01", "2026-01-31", 5, 5, 0, []), rows.Select((t, i) => t.WithId(ids[i])));
         Assert.Equal((ImportStatus.Imported, 0), (Import(Csv) is var f ? f.Status : default, f.NewRowIds.Count));
-        Assert.Equal(0, Import(Xml02).NewRowIds.Count);
+        Assert.Empty(Import(Xml02).NewRowIds);
         Assert.All(_workspace.Transactions, t => Assert.Equal(Lhv, t.AccountIban));
         // Two such accounts in one file don't both get the same row.
         var both = new[] { Lhv, "EE117700000099990001" }.Select(n => rows[0].WithIbans(n, "")).ToList();
