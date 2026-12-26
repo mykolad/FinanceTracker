@@ -45,24 +45,6 @@ public class InvestingAccountTests
     }
 
     [Fact]
-    public void Every_row_of_a_marked_account_says_so_however_it_was_filed()
-    {
-        using var w = TestWorkspace.With([.. MainRows, .. InvestRows, .. RobotRows, Row(5, "Invest", "", "", "Without the number", 8, "Your Name"),
-            new Transaction { Date = new(2026, 1, 8), Bank = "ZORBLE BANK", Account = "Invest", Description = "Same name", Amount = -5, Currency = "EUR" }, Row(-7, "Everyday", "EE000000000000000008", "", "Own name", 9, "Your Name")]);
-        w.OwnNames = ["Your Name"];
-        void Check(string marked) => Assert.All(w.Rows, r => Assert.Equal((r.Tx.Bank == "QUIBBLE" && r.Tx.Account is "Invest" or "Robot" && marked != "", r.Tx.Bank == "ZORBLE BANK"), (r.IsAccountForInvesting, r.AccountNumber == "")));
-        Check("");
-        w.SetInvestingAccounts(All);
-        Check("both");
-        // What was learned files later ones anew, and that is another row.
-        w.SetCategory([w.Rows.First(r => r.Tx.Description == "ZORBLE").Id], Fees);
-        w.SetCategory([w.Rows.First(r => r.Tx.Description == "Dividend").Id], Fees);
-        Check("both");
-        var sides = new TransferSides(w.Input);
-        Assert.Equal((true, false), (sides.IsForInvesting(new("QUIBBLE", "Invest", Invest)), sides.IsForInvesting(new("QUIBBLE", "Main", Main))));
-    }
-
-    [Fact]
     public void What_comes_back_takes_from_what_was_invested()
     {
         using var w = TestWorkspace.With(Row(-100, "Main", Main, Child, "In", 1), Row(30, "Main", Main, Child, "Back", 9));
@@ -187,6 +169,24 @@ public class InvestingAccountTests
         using var w = TestWorkspace.With(InvestRows[0], Row(-1, "Invest", Invest, "EE000000000000000008", "Fee", 2, "GRUMBLE"));
         w.SetInvestingAccounts(All);
         Assert.DoesNotContain(AccountSeen.All(w.Rows, w.InvestingAccounts), a => a.Number == "EE000000000000000008");
+    }
+
+    [Fact]
+    public void Every_row_of_a_marked_account_says_so_however_it_was_filed()
+    {
+        using var w = TestWorkspace.With([.. MainRows, .. InvestRows, .. RobotRows, Row(5, "Invest", "", "", "Without the number", 8, "Your Name"),
+            new Transaction { Date = new(2026, 1, 8), Bank = "ZORBLE BANK", Account = "Invest", Description = "Same name", Amount = -5, Currency = "EUR" }, Row(-7, "Everyday", "EE000000000000000008", "", "Own name", 9, "Your Name")]);
+        w.OwnNames = ["Your Name"];
+        void Check(string marked) => Assert.All(w.Rows, r => Assert.Equal((r.Tx.Bank == "QUIBBLE" && r.Tx.Account is "Invest" or "Robot" && marked != "", r.Tx.Bank == "ZORBLE BANK"), (r.IsAccountForInvesting, r.AccountNumber == "")));
+        Check("");
+        w.SetInvestingAccounts(All);
+        Check("both");
+        // What was learned files later ones anew, and that is another row.
+        w.SetCategory([w.Rows.First(r => r.Tx.Description == "ZORBLE").Id], Fees);
+        w.SetCategory([w.Rows.First(r => r.Tx.Description == "Dividend").Id], Fees);
+        Check("both");
+        var sides = new TransferSides(w.Input);
+        Assert.Equal((true, false), (sides.IsForInvesting(new("QUIBBLE", "Invest", Invest)), sides.IsForInvesting(new("QUIBBLE", "Main", Main))));
     }
 
     [Fact]
