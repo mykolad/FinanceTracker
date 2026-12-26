@@ -115,6 +115,16 @@ public sealed partial class Workspace : IDisposable
             foreach (var id in _store.Ids(kind))
                 Reload(kind, id);
         RenameDefaults();
+        SettleOweCurrency();
+    }
+
+    // A count that was started before the first statement gets the currency of the statements, once, or it would become another count when
+    // another currency is the most used one later. Only at the next start, as the first of several files can be the one with the other currency.
+    // It keeps the place in time of the start itself, so that one set on another PC since still wins.
+    private void SettleOweCurrency()
+    {
+        if (GetSetting("oweFrom") is not null && GetSetting("oweCurrency") == "" && HasBaseCurrency)
+            Commit([Set(Setting, "oweCurrency", "value", ImportedCurrency)], _ => true, isQuiet: true);
     }
 
     // Not where the user has a category of that name there: the two would look the same, also in a file of rules. A category's name counts in
@@ -265,7 +275,7 @@ public sealed partial class Workspace : IDisposable
         var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? Sharing.FirstName, Sharing.InOrder(steps[id])));
         return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"))
         {
-            Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") ?? ImportedCurrency) : null,
+            Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") is { Length: > 0 } currency ? currency : ImportedCurrency) : null,
             Payee = GetSetting("payee") ?? "",
             // Said of one name: another one has to be asked about again.
             IsPayeeSure = GetSetting("payeeIsSure") is { } sure && sure == GetSetting("payee"),
