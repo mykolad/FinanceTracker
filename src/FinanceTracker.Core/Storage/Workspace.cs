@@ -735,7 +735,7 @@ public sealed partial class Workspace : IDisposable
     private HashSet<string>? _inReview;
 
     /// <summary>
-    /// The rows that have waited for review since the user last accepted a review. They stay among those that need it once they are filed,
+    /// The rows that have waited for review since the user last finished one with See summary. They stay among those that need it once they are filed,
     /// so the user can look over and change what they chose. Kept on this PC, as every PC shows its own list.
     /// </summary>
     public IReadOnlySet<string> InReview => _inReview ??= Parse<HashSet<string>>(GetLocal("inReview")) ?? [];

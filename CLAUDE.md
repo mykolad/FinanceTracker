@@ -116,7 +116,7 @@ start storing a rule's result.
 
 **The same goes for what the app learns.** `Habits` works out from the user's past
 choices how a merchant is usually filed, without a question or a message: one choice files the payments after it (`RowSource.Learned`). Where the
-merchant goes different ways, the amount tells fuel from coffee where it can, and otherwise the most frequent way is suggested and waits for Accept.
+merchant goes different ways, the amount tells fuel from coffee where it can, and otherwise the most frequent way is suggested and waits for See summary.
 Only choices made about *earlier* rows may file a row without
 asking, or a correction today would quietly refile last spring. A rule saved after
 the choices outranks them. Transfers and investments are only offered. Money back from a shop goes where its payments go.
@@ -127,7 +127,7 @@ A lasting exception is a category of its own with that tag. So a row that is acc
 **What was accepted never changes by itself** (`Workspace.CommitDecision`). `AcceptReview` writes down what was learned. A row filed without
 ever waiting for review is noted as it was (`Assignment.Filed`) when a change of any kind, such as a decision, paying back, cash or an import, would file it
 differently. The change is tried out first (`StateStore.Try`), so that all of it is stored, and taken back, at once. That note is no choice: it teaches nothing, and whatever the user says of the row, here or on another PC, and any newer
-rule beats it. What a rule filed and the user accepted goes by the rules alone from then on, whatever is chosen for the merchant. Once no rule covers it, the user is asked. Rows that do change with a decision are in review until Accept, and follow when the user changes their mind. A row that got a tag and
+rule beats it. What a rule filed and the user accepted goes by the rules alone from then on, whatever is chosen for the merchant. Once no rule covers it, the user is asked. Rows that do change with a decision are in review until See summary, and follow when the user changes their mind. A row that got a tag and
 nothing else teaches nothing either (`LedgerRow.IsKept`). What arrives from another PC is worked out the same on both, with no note, as one PC could
 otherwise take back what is just being reviewed on the other.
 
@@ -139,14 +139,15 @@ them, and a description that a bank writes for any payment only gives a suggesti
 just those rows, as for ticked ones: it makes no rule, though each choice teaches like any other. Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
 
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
-payment names. The choice counts only in Transfers, where its buttons are, and Accept is then about just the rows it leaves.
+payment names. The choice counts only in Transfers, where its buttons are, and See summary is then about just the rows it leaves.
 
-**Finished rows stay in "Needs review" until the user presses Accept** (`Workspace.InReview`, kept on this PC), so they can still
-change them. Accept also confirms what is only suggested, as it is shown (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Rows
+**There is no button to accept a review: See summary does it** (`ReviewPage.OnSeeSummary`), without a message, and Undo takes all of it back. Finished rows stay in
+"Needs review" until then (`Workspace.InReview`, kept on this PC), so the user can still change them. What is only suggested is confirmed as it is shown
+(`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Leaving Review in any other way confirms nothing, as the user may not have looked at the list. Rows
 without a category, and what may be a transfer or an investment, wait for an answer of their own. A group's buttons are about the rows that are left there, and do nothing before Apply.
 
-**Accept and Approve are only about the list that is open** (`ReviewPage.InScope`): what is done, suggested and to decide adds up to the rows it shows. Finished rows
-under Transfers wait there for an Accept of their own.
+**See summary and Approve are only about the list that is open** (`ReviewPage.InScope`): what is done, suggested and to decide adds up to the rows it shows. Finished rows
+under Transfers stay there until See summary is pressed there. Suggestions under Transfers are never confirmed by it, only by Approve, which is shown there alone.
 
 **Review opens as it was left** while the app runs (`MainWindow._review`), and what another page opens it with (`ReviewRequest`) doesn't change that. Only
 "Open Review" after an import starts afresh. The month is the app's, so one picked on Summary holds here too. When the app starts, "Needs review" is on only for something to
@@ -235,7 +236,7 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 **Transfers and Investments are never filed on a suggestion alone**
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
 unnoticed. The row stays without a category, and the category list has the guess at the top. Only a likely transfer has a
-button on its row. Any other guess is confirmed by Accept, together with the rest, or by "Mark as reviewed" in the row's menu.
+button on its row. Any other guess is confirmed by See summary, together with the rest, or by "Mark as reviewed" in the row's menu.
 
 **"To investment account", as Revolut writes it, is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
 account" too: the whole text and nothing else, after rules and what the user did before. The money counts once, as the parser
