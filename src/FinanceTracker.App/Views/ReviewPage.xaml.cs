@@ -739,7 +739,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // Rows from any month stay the ones looked at until a month is picked: without them this would be another month.
         if (_request is { IsAnyMonth: false })
             _request = null;
-        if (sender == TransfersView || sender == TransactionsView)
+        if (sender is RadioButton tab && (tab == TransfersView || tab == TransactionsView))
             _showsHidden = false;
         StartOver();
     }

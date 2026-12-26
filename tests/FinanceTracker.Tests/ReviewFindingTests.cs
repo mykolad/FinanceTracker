@@ -65,7 +65,7 @@ public sealed class ReviewFindingTests : IDisposable
 
         Assert.Equal(id, CategoryTree.SeedId("Spending", "Eating out", "Everyday meal"));
         Assert.Equal(expected, w.Tree.Find(id)!.Name);
-        Assert.Equal([id, id], [w.Row(0).CategoryId, w.Row(1).CategoryId]);
+        Assert.Equal((id, id), (w.Row(0).CategoryId, w.Row(1).CategoryId));
         Assert.Equal(3, w.Tree.Children(TestWorkspace.EatingOut).Count());
         Assert.Equal(Tags.Private, w.Tree.Find(id)!.DefaultTag);
     }
@@ -252,7 +252,7 @@ public sealed class ReviewFindingTests : IDisposable
         w.SetCategory(["r0"], own);
         w.SetCategory(["r1"], CategoryTree.Securities);
         w.SaveRules([new AppRule { Id = "t", Kind = RuleKind.Tag, Tag = Tags.Shared, Conditions = [new RuleCondition { Field = RuleFields.Category, Op = RuleOps.Is, Values = [CategoryTree.Investments] }] }]);
-        Assert.Equal([Tags.Shared, Tags.Shared], [w.Row(0).Tag, w.Row(1).Tag]);
+        Assert.Equal((Tags.Shared, Tags.Shared), (w.Row(0).Tag, w.Row(1).Tag));
         Assert.NotEqual(Tags.Shared, w.Row(2).Tag);
         Assert.Equal(2, new RowSearch { CategoryId = CategoryTree.Investments }.Find(w).Hits.Count);
     }

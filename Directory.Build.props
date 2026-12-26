@@ -1,0 +1,10 @@
+<Project>
+
+  <PropertyGroup>
+    <!-- On GitHub a warning fails the build, as nobody reads the log of one that passed. -->
+    <TreatWarningsAsErrors Condition="'$(CI)' == 'true'">true</TreatWarningsAsErrors>
+    <!-- A weakness that becomes known in a package has nothing to do with the change being checked. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+  </PropertyGroup>
+
+</Project>
