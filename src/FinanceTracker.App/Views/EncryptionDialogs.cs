@@ -146,8 +146,10 @@ internal static class EncryptionDialogs
             await Ui.MessageAsync("Not finished yet", $"From now on this PC encrypts what it writes, but the new files aren't in the folder yet, and the old ones can still be read. The app goes on by itself. {AppServices.Sync.Waiting}");
             return;
         }
-        await Ui.MessageAsync("The sync folder is encrypted",
-            "The old files are removed about ten minutes after the new ones are there, or when the app runs next. Your cloud service, such as OneDrive, can keep removed files in its recycle bin for some time. Empty it on its website if you don't want to wait.");
+        // A new folder, as in the setup, has nothing to say more about.
+        if (Sync.TellsOfOldFiles)
+            await Ui.MessageAsync("The sync folder is encrypted",
+                "The old files are removed about ten minutes after the new ones are there, or when the app runs next. Your cloud service, such as OneDrive, can keep removed files in its recycle bin for some time. Empty it on its website if you don't want to wait.");
     }
 
     /// <summary>Asks for the passphrase another PC chose. True once the folder can be read.</summary>

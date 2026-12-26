@@ -109,7 +109,7 @@ public sealed partial class SettingsPage : Page
 
         var sync = Data.Sync;
         // One switch is for both. Here is only what the folder needs an answer to, or that it is behind.
-        EncryptionCard.Visibility = Ui.Show(folder is not null && (sync.Locked is not null || sync.IsHeld || sync.HasOldFiles || (AppServices.DataFile.IsEncrypted && !sync.IsEncrypted)));
+        EncryptionCard.Visibility = Ui.Show(folder is not null && (sync.Locked is not null || sync.IsHeld || sync.IsSwitching || sync.TellsOfOldFiles || (AppServices.DataFile.IsEncrypted && !sync.IsEncrypted)));
         EncryptionButton.Visibility = Ui.Show(sync.Locked is { NeedsNewerApp: false } || (sync.Locked is null && !sync.IsEncrypted && (sync.IsHeld || AppServices.DataFile.IsEncrypted)));
         EncryptionButton.Content = sync.Locked is { Key: null } || (sync.Locked is null && sync.IsHeld) ? "Answer…" : sync.Locked is not null ? "Enter passphrase…" : "Encrypt too…";
         EncryptionButton.Style = Ui.Style(sync.Locked is not null || sync.IsHeld ? "AccentButtonStyle" : "DefaultButtonStyle");
@@ -118,8 +118,8 @@ public sealed partial class SettingsPage : Page
             : sync.Locked is not null ? "Another PC encrypted the folder. Until you enter its passphrase, nothing goes there or comes from there."
             : sync.IsHeldUnknown ? "The folder isn't encrypted as far as this PC can see. Until you say whether to encrypt it, nothing goes there."
             : sync.IsHeld ? "The folder you used before is encrypted, and this one isn't. Until you answer, nothing goes there."
-            : (sync.IsEncrypted ? sync.HasOldFiles ? "On. New files can only be read with your passphrase." : "On. The files in the folder can only be read with your passphrase." : "Off. Whoever can open the folder can read your transactions.")
-                + (sync.IsSwitching ? " The files haven't been written anew yet." : sync.HasOldFiles ? " The files from before are still there. The app removes them once it has read them all." : "");
+            : (sync.IsEncrypted ? sync.TellsOfOldFiles ? "On. New files can only be read with your passphrase." : "On. The files in the folder can only be read with your passphrase." : "Off. Whoever can open the folder can read your transactions.")
+                + (sync.IsSwitching ? " The files haven't been written anew yet." : sync.TellsOfOldFiles ? " The files from before are still there. The app removes them once it has read them all." : "");
         // Its passphrase is the folder's, while that has one.
         ShowDataEncryption();
     }

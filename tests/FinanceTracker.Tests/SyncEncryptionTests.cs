@@ -65,6 +65,75 @@ public sealed class SyncEncryptionTests : IDisposable
     }
 
     [Fact]
+    public void Old_files_are_only_mentioned_where_there_were_some()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        // As in the setup: nothing goes to the new folder before it is encrypted.
+        a.Sync.Connect(_folder, asks: true);
+        Sync(a);
+        Assert.Empty(Files);
+        Encrypt(a);
+        Assert.Null(Sync(a));
+        Assert.True(a.Sync.IsEncrypted);
+        Assert.NotEmpty(Files);
+        Assert.False(a.Sync.TellsOfOldFiles);
+
+        // A new passphrase leaves the files made with the one before.
+        Encrypt(a, "another long passphrase");
+        Sync(a);
+        Assert.True(a.Sync.TellsOfOldFiles);
+        LetTimePass(a);
+        Assert.False(a.Sync.TellsOfOldFiles);
+    }
+
+    [Fact]
+    public void An_old_file_that_arrives_after_the_switch_is_mentioned()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc(Tx(-20, "ZORBLE"));
+        a.Sync.Connect(_folder, asks: true);
+        Encrypt(a);
+        Sync(a);
+        Assert.False(a.Sync.TellsOfOldFiles);
+        var late = Path.Combine(Directory.CreateDirectory(Path.Combine(_folder, "device-late")).FullName, "000001-aaaaaaaa.jsonl");
+        var other = Directory.CreateTempSubdirectory("ft-late").FullName;
+        b.Sync.Connect(other);
+        b.Sync.Sync();
+        File.Copy(Directory.GetFiles(other, "*.jsonl", SearchOption.AllDirectories).First(), late);
+        var whole = File.ReadAllText(late);
+        // Also while it isn't there in full, and only half written.
+        File.WriteAllText(late, whole[..^20]);
+        Sync(a);
+        Assert.True(a.Sync.TellsOfOldFiles);
+        File.Move(late, late + ".tmp");
+        Sync(a);
+        Assert.True(a.Sync.TellsOfOldFiles);
+        File.Delete(late + ".tmp");
+        Sync(a);
+        Assert.False(a.Sync.TellsOfOldFiles);
+        File.WriteAllText(late, whole);
+        Sync(a);
+        Assert.True(a.Sync.TellsOfOldFiles);
+        Directory.Delete(other, true);
+    }
+
+    [Fact]
+    public void A_PC_that_joins_an_encrypted_folder_without_old_files_is_not_told_of_any()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        a.Sync.Connect(_folder, asks: true);
+        Encrypt(a);
+        Sync(a);
+        using var b = Pc();
+        Sync(b);
+        Assert.True(Unlock(b));
+        Assert.Null(Sync(b));
+        Assert.True(b.Sync.HasOldFiles);
+        Assert.False(b.Sync.TellsOfOldFiles);
+        Assert.Equal("QUIBBLE", b.Row(0).Tx.Description);
+    }
+
+    [Fact]
     public void Once_encrypted_nothing_in_the_folder_can_be_read_and_both_PCs_go_on()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));
