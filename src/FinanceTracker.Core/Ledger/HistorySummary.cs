@@ -71,7 +71,8 @@ public sealed record YearBefore(int Months, decimal Income, decimal Spending, de
 
 /// <summary>What moved on an account, transfers and everything else included, in the account's own currency.</summary>
 /// <param name="Out">Negative.</param>
-public sealed record AccountLine(string Account, string Currency, int Transactions, decimal In, decimal Out)
+/// <param name="IsForInvesting">Whether all of it is. Accounts of two banks can have one name, and are one line then.</param>
+public sealed record AccountLine(string Account, string Currency, int Transactions, decimal In, decimal Out, bool IsForInvesting = false)
 {
     public decimal Change => In + Out;
 }
@@ -130,9 +131,9 @@ public sealed class HistorySummary
     /// <summary>The accounts with transactions in a period, those in the base currency first and then by how much moved.</summary>
     public IReadOnlyList<AccountLine> Accounts(HistoryPeriod? period, string baseCurrency) =>
         // Of a split row only the lines that are in an event are left out.
-        RowsIn(period).Where(r => r.Added is null).Select(r => (r.Tx, Amount: !IsWithoutEvents || r.IsPayingBack ? r.Tx.Amount : r.Parts.Where(p => p.EventId is null).Sum(p => p.Original), IsIn: !IsWithoutEvents || r.IsPayingBack || r.Parts.Any(p => p.EventId is null)))
+        RowsIn(period).Where(r => r.Added is null).Select(r => (r.Tx, r.IsAccountForInvesting, Amount: !IsWithoutEvents || r.IsPayingBack ? r.Tx.Amount : r.Parts.Where(p => p.EventId is null).Sum(p => p.Original), IsIn: !IsWithoutEvents || r.IsPayingBack || r.Parts.Any(p => p.EventId is null)))
             .Where(r => r.IsIn).GroupBy(r => (r.Tx.Account, r.Tx.Currency)).Select(g => new AccountLine(g.Key.Account, g.Key.Currency, g.Count(),
-                g.Where(r => r.Amount > 0).Sum(r => r.Amount), g.Where(r => r.Amount < 0).Sum(r => r.Amount)))
+                g.Where(r => r.Amount > 0).Sum(r => r.Amount), g.Where(r => r.Amount < 0).Sum(r => r.Amount), g.All(r => r.IsAccountForInvesting)))
             .OrderBy(a => a.Currency != baseCurrency).ThenBy(a => a.Currency, StringComparer.Ordinal).ThenByDescending(a => a.In - a.Out).ThenBy(a => a.Account, StringComparer.Ordinal).ToList();
 
     public HistoryLine? Find(string id) => SpendingByCategory.SelectMany(c => c.Children.Prepend(c)).FirstOrDefault(l => l.Id == id);

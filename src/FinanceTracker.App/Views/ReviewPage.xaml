@@ -94,7 +94,7 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="{x:Bind Description, Mode=OneWay}" MaxWidth="{x:Bind NameWidth(Layout.DescriptionWidth), Mode=OneWay}" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Description, Mode=OneWay}" />
+                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind DescriptionTip, Mode=OneWay}" />
                                     <Border Grid.Column="1" Style="{StaticResource PillStyle}" Padding="6,0" Visibility="{x:Bind HasPair, Mode=OneWay}">
                                         <StackPanel Orientation="Horizontal" Spacing="4">
                                             <FontIcon Glyph="&#xE71B;" FontSize="11" />
@@ -126,7 +126,7 @@
 
                             <StackPanel controls:Columns.Key="amount" Grid.Column="2" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind Amount, Mode=OneWay}" Style="{x:Bind AmountStyle, Mode=OneWay}" />
-                                <TextBlock Text="{x:Bind TheirShare, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" FontSize="11" HorizontalAlignment="Right" TextWrapping="NoWrap" Visibility="{x:Bind HasTheirShare, Mode=OneWay}" />
+                                <TextBlock Text="{x:Bind UnderAmount, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" FontSize="11" HorizontalAlignment="Right" TextWrapping="NoWrap" Visibility="{x:Bind HasUnderAmount, Mode=OneWay}" />
                             </StackPanel>
 
                             <Button controls:Columns.Key="category" Grid.Column="3" Click="OnCategoryClick" Tag="{x:Bind}" MaxWidth="{x:Bind Layout.CategoryRoom, Mode=OneWay}" Padding="10,4" CornerRadius="14" HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -162,7 +162,17 @@
                             </Border>
                             <TextBlock controls:Columns.Key="tag" Grid.Column="4" Text="{x:Bind NoTagText, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasNoTag, Mode=OneWay}" />
 
-                            <controls:AccountName controls:Columns.Key="account" Grid.Column="5" Text="{x:Bind Account}" IsForInvesting="{x:Bind IsForInvesting, Mode=OneWay}" TextStyle="{StaticResource MutedCaptionStyle}" Lines="2" VerticalAlignment="Center" />
+                            <StackPanel controls:Columns.Key="account" Grid.Column="5" VerticalAlignment="Center">
+                                <controls:AccountName Text="{x:Bind Account, Mode=OneWay}" IsForInvesting="{x:Bind IsForInvesting, Mode=OneWay}" TextStyle="{StaticResource MutedCaptionStyle}" Lines="2" />
+                                <Grid ColumnSpacing="4" Visibility="{x:Bind HasTo(Layout.IsNarrow), Mode=OneWay}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="→" Style="{StaticResource MutedCaptionStyle}" AutomationProperties.Name="to" />
+                                    <controls:AccountName Grid.Column="1" Text="{x:Bind ToAccount, Mode=OneWay}" IsForInvesting="{x:Bind IsToForInvesting, Mode=OneWay}" TextStyle="{StaticResource MutedCaptionStyle}" Lines="2" />
+                                </Grid>
+                            </StackPanel>
 
                             <!-- Focusable, so the reason is there for the keyboard and Narrator too. -->
                             <Button controls:Columns.Key="source" Grid.Column="6" Style="{StaticResource LineButtonStyle}" Padding="4" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="{x:Bind HasSource, Mode=OneWay}"
@@ -334,7 +344,7 @@
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
                     <Button x:Name="ApproveButton" ToolTipService.ToolTip="Approve the suggestions the app is sure of. You can undo it." Click="OnApprove" />
-                    <Button Content="See summary" Style="{StaticResource AccentButtonStyle}" ToolTipService.ToolTip="The suggestions in this list count as right from now on, and the app learns from them. Rows that need an answer from you stay in Review. You can undo it." Click="OnSeeSummary" />
+                    <Button x:Name="SummaryButton" Content="See summary" Style="{StaticResource AccentButtonStyle}" Click="OnSeeSummary" />
                 </StackPanel>
             </Grid>
         </Border>

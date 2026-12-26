@@ -201,6 +201,9 @@ public class InvestingAccountTests
         w.SetCategory([w.Rows.First(r => r.Tx.Description == "ZORBLE").Id], Fees);
         w.SetCategory([w.Rows.First(r => r.Tx.Description == "Dividend").Id], Fees);
         Check("both");
+        var month = new YearMonth(2026, 1);
+        // The other bank's account of that name is in the same line.
+        Assert.Equal([("Everyday", false), ("Invest", false), ("Main", false), ("Robot", true)], HistorySummary.For(w, month, month).Accounts(null, "EUR").Select(a => (a.Account, a.IsForInvesting)).Order());
         var sides = new TransferSides(w.Input);
         Assert.Equal((true, false), (sides.IsForInvesting(new("QUIBBLE", "Invest", Invest)), sides.IsForInvesting(new("QUIBBLE", "Main", Main))));
     }

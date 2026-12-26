@@ -8,6 +8,23 @@ namespace FinanceTracker.Tests;
 
 public class TransferSideTests
 {
+    [Fact]
+    public void A_transfer_with_both_sides_is_there_once()
+    {
+        using var w = TestWorkspace.With(Move(50, "SEB", "SEB Savings", Savings, Main, 3), Move(-50, "SEB", "SEB Main", Main, Savings, 2), Move(-20, "SEB", "SEB Main", Main, Unknown, 1));
+        w.SetCategory(["r0", "r1", "r2"], CategoryTree.OwnAccounts);
+        var all = new[] { w.Row(0), w.Row(1), w.Row(2) };
+        string Ids(IEnumerable<LedgerRow> rows) => string.Join(" ", rows.Select(r => r.Id));
+        // As the side the money left, also when only the other one is in view. A side that has no other stays as it is.
+        Assert.Equal("r1 r2", Ids(TransferSides.Once(all)));
+        Assert.Equal("r1", Ids(TransferSides.Once([w.Row(0)])));
+        Assert.Equal("r0 r1", Ids(TransferSides.WithOtherSides([w.Row(0)])));
+        Assert.Equal("r0 r1 r2", Ids(TransferSides.WithOtherSides(all)));
+        // Filed as something else, it is no transfer any more.
+        w.SetCategory(["r1"], CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+        Assert.Equal("r0", Ids(TransferSides.Once([w.Row(0)])));
+    }
+
     private const string Main = "EE000000000000000001", Savings = "EE000000000000000002", Other = "EE000000000000000003", Unknown = "EE000000000000000009";
 
     private static Transaction Move(decimal amount, string bank, string account, string iban, string to, int day) => new()

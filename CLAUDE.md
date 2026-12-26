@@ -153,6 +153,10 @@ under Transfers stay there until See summary is pressed there. Suggestions under
 "Open Review" after an import starts afresh. The month is the app's, so one picked on Summary holds here too. When the app starts, "Needs review" is on only for something to
 review. A row that the app asks something about counts as one (`OwesText.IsOpen`), and the page says when what is left is under Transfers.
 
+**A transfer whose two sides were imported is one line in Transfers** (`TransferSides.Once`, `ReviewRow.Other`): the side the money left, with the account it went to, and counted
+once. Both rows stay in the data. A transfer category is given to both sides, any other only to the one it is about, or the two would cancel out and the payment count nowhere. What is about one
+side, such as the bank's line, a split or a wrong pair, is done after "Show both sides". Search and History still list the bank's rows.
+
 **What is kept of the From and To lists in Transfers are the accounts without a tick** (`HiddenSides`, on this PC only), so one that is new is seen. A
 transfer hides when either of its sides is hidden. Each side is an account, only a bank, only a number, or "Not known" (`TransferSides`), and never matches another by being
 vague. The page always says how many are hidden, what another page or a shortcut opens is shown in full, and nothing is done to rows that are hidden (`ReviewPage.Seen`).
