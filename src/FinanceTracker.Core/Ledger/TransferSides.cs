@@ -52,10 +52,14 @@ public sealed class TransferSides
 
     private readonly Dictionary<(string, string), string> _numbers;
 
+    private readonly HashSet<string> _investing;
+
     /// <param name="input">All there is, of every month and also what was left out, as any of it can say whose account a number is.</param>
     public TransferSides(LedgerInput input)
     {
         var imported = input.Transactions.Concat(input.LeftOut).ToList();
+        // A number that several accounts turned out to have marks none of them.
+        _investing = [.. input.Investing.Keys.Except(AccountSeen.SharedNumbers(imported))];
         // Only within a bank, and where it is the only one of that name: another bank's account can be called the same.
         _numbers = imported.Where(t => t.AccountIban != "").GroupBy(t => (t.Bank, t.Account)).Select(g => (g.Key, Numbers: g.Select(t => t.AccountIban).Distinct().ToList()))
             .Where(g => g.Numbers.Count == 1).ToDictionary(g => g.Key, g => g.Numbers[0]);
@@ -65,6 +69,9 @@ public sealed class TransferSides
             .ToDictionary(g => g.Key, g => g.Count() == 1 ? g.First().Side : g.Select(a => a.Side.Bank).Distinct().Count() == 1 ? new TransferSide(g.First().Side.Bank, "") : new TransferSide("", "", g.Key));
         _byName = accounts.Select(a => a.Side).Distinct().ToLookup(s => (s.Bank, s.Account));
     }
+
+    /// <summary>Whether the user marked it as being for investing.</summary>
+    public bool IsForInvesting(TransferSide side) => _investing.Contains(side.Number);
 
     /// <summary>Where the money left. Several only for what is the total of several credit cards.</summary>
     public IReadOnlyList<TransferSide> From(LedgerRow row) => row.Tx.Amount > 0 ? Others(row) : [Of(row.Tx)];

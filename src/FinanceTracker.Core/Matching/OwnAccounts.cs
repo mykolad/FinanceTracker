@@ -9,16 +9,17 @@ namespace FinanceTracker.Matching;
 public sealed class OwnAccounts
 {
     private readonly Dictionary<string, string> _labels = [];
-    private readonly Dictionary<string, string> _numbers = [];
+    private readonly Dictionary<(string Bank, string Account), string> _numbers = [];
 
     public OwnAccounts(IEnumerable<Transaction> transactions)
     {
         foreach (var tx in transactions.Where(t => t.AccountIban != ""))
         {
             _labels.TryAdd(tx.AccountIban, tx.Account);
-            // Two accounts whose numbers end the same have one name, which then says nothing.
-            if (!_numbers.TryAdd(tx.Account, tx.AccountIban) && _numbers[tx.Account] != tx.AccountIban)
-                _numbers[tx.Account] = "";
+            // Two accounts whose numbers end the same have one name, which then says nothing. Another bank's can be called the same too.
+            var name = (tx.Bank, tx.Account);
+            if (!_numbers.TryAdd(name, tx.AccountIban) && _numbers[name] != tx.AccountIban)
+                _numbers[name] = "";
         }
     }
 
@@ -26,7 +27,7 @@ public sealed class OwnAccounts
     public string? OtherSide(Transaction tx) => tx.CounterpartyIban != NumberOf(tx) ? _labels.GetValueOrDefault(tx.CounterpartyIban) : null;
 
     /// <summary>An account's number, also for a row from a statement that leaves it out.</summary>
-    public string NumberOf(Transaction tx) => tx.AccountIban != "" ? tx.AccountIban : _numbers.GetValueOrDefault(tx.Account, "");
+    public string NumberOf(Transaction tx) => tx.AccountIban != "" ? tx.AccountIban : _numbers.GetValueOrDefault((tx.Bank, tx.Account), "");
 
     /// <summary>
     /// Whether one of the rows names another account of the user than the other row's, so they can't be one transfer. A number

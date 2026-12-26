@@ -188,6 +188,12 @@ public sealed class LedgerRow
 
     public bool IsSplit => Split.Count > 0;
 
+    /// <summary>The number of the account it is in, also where its own statement leaves it out. "" when nothing says it.</summary>
+    public string AccountNumber { get; internal set; } = "";
+
+    /// <summary>The user marked that account as being for investing, however this row is filed.</summary>
+    public bool IsAccountForInvesting { get; internal set; }
+
     /// <summary>Filed by what the user said of an account that is for investing.</summary>
     public bool IsByInvestingAccount { get; init; }
 

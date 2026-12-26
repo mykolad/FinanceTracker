@@ -10,7 +10,8 @@ internal static class TickList
 {
     /// <param name="Groups">Each with its name, or "" for a line that belongs to none.</param>
     /// <param name="Off">What has no tick. It can hold more than the lines, and keeps that.</param>
-    public sealed record Lines<T>(IReadOnlyList<(string Name, IReadOnlyList<(string Text, T Value)> Lines)> Groups, IReadOnlySet<T> Off);
+    /// <param name="IsForInvesting">Which lines are accounts for investing, that have an icon.</param>
+    public sealed record Lines<T>(IReadOnlyList<(string Name, IReadOnlyList<(string Text, T Value)> Lines)> Groups, IReadOnlySet<T> Off, Func<T, bool>? IsForInvesting = null);
 
     /// <param name="read">Asked each time it opens.</param>
     /// <param name="changed">Gets all that has no tick, at once with every click.</param>
@@ -37,11 +38,11 @@ internal static class TickList
             }
         }
 
-        void Add(string text, List<T> of, double indent)
+        void Add(string text, List<T> of, double indent, bool isForInvesting = false)
         {
-            var box = new CheckBox { Content = new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis }, Margin = new Thickness(indent, 0, 0, 0), MinWidth = 0 };
-            AutomationProperties.SetName(box, text);
-            ToolTipService.SetToolTip(box, text);
+            // The name has its own tooltip.
+            var box = new CheckBox { Content = new AccountName { Text = text, IsForInvesting = isForInvesting }, Margin = new Thickness(indent, 0, 0, 0), MinWidth = 0 };
+            AutomationProperties.SetName(box, AccountName.Spoken(text, isForInvesting));
             box.Click += (_, _) =>
             {
                 // The click has changed the box already, so it goes by what was ticked before: one that is ticked in part gets the rest.
@@ -74,7 +75,7 @@ internal static class TickList
                 if (name != "")
                     Add(name, lines.Select(l => l.Value).ToList(), 0);
                 foreach (var (text, value) in lines)
-                    Add(text, [value], name == "" ? 0 : 28);
+                    Add(text, [value], name == "" ? 0 : 28, all.IsForInvesting?.Invoke(value) == true);
             }
             Mark();
         }

@@ -3,7 +3,7 @@ using FinanceTracker.Suggestions;
 namespace FinanceTracker.Ledger;
 
 /// <summary>What the rows in Review are put together by.</summary>
-public enum GroupBy { None, Merchant, Category, Tag }
+public enum GroupBy { None, Merchant, Category, Tag, Account }
 
 /// <summary>Puts rows in groups for Review. A row is in one group only, as it is filed at the moment: a guess counts as what it guesses.</summary>
 public static class RowGroups
@@ -15,6 +15,8 @@ public static class RowGroups
 
     public static string KeyOf(LedgerRow row, GroupBy by, bool hasKinds) =>
         by == GroupBy.Merchant ? Merchant.GroupKey(row.Tx)
+        // Two accounts can have one name, at two banks or where their numbers end the same.
+        : by == GroupBy.Account ? $"{row.Tx.Account}\n{row.Tx.Bank}\n{row.AccountNumber}"
         : row.IsPayingBack ? PaysBack
         : row.IsSplit ? Split
         : by == GroupBy.Category ? row.CategoryId ?? Open
@@ -23,18 +25,23 @@ public static class RowGroups
         : row.Tag == Tags.Shared && hasKinds && row.Parts.FirstOrDefault()?.KindId is { } kind ? KindPrefix + kind
         : row.Tag ?? Open;
 
+    /// <summary>The account that an account's group is for.</summary>
+    public static TransferSide AccountOf(string key) => key.Split('\n') is [var name, var bank, var number] ? new(bank, name, number) : TransferSide.NotKnown;
+
     /// <summary>The kind of shared a tag's group is for, or null.</summary>
     public static string? KindOf(string key) => key.StartsWith(KindPrefix, StringComparison.Ordinal) ? key[KindPrefix.Length..] : null;
 
     /// <summary>
     /// The groups in the order they are shown, each with its rows in the order they came. Merchants with the most rows are first. Categories and tags
-    /// have a place of their own, so that a group stays where it is while rows go in and out: what still needs one is first.
+    /// have a place of their own, so that a group stays where it is while rows go in and out: what still needs one is first. Accounts go by their names.
     /// </summary>
     public static List<(string Key, List<LedgerRow> Rows)> Of(IEnumerable<LedgerRow> rows, GroupBy by, CategoryTree tree, Sharing sharing)
     {
         var groups = rows.GroupBy(r => KeyOf(r, by, sharing.HasKinds)).Select(g => (g.Key, Rows: g.ToList()));
         if (by == GroupBy.Merchant)
             return groups.OrderByDescending(g => g.Rows.Count).ToList();
+        if (by == GroupBy.Account)
+            return groups.OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Key, StringComparer.Ordinal).ToList();
         var inOrder = new List<string> { Open };
         if (by == GroupBy.Category)
             inOrder.AddRange(tree.Sections.SelectMany(s => Under(tree, s.Id)));

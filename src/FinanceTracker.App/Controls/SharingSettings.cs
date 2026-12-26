@@ -160,8 +160,10 @@ public sealed partial class SharingSettings : UserControl
             }
             var track = new Border { Style = Ui.Style("SegmentTrackStyle"), Child = choices };
             Grid.SetColumn(track, 1);
-            var label = Ui.Text(name);
-            label.VerticalAlignment = VerticalAlignment.Center;
+            var label = new AccountName { Text = name, Lines = 2, VerticalAlignment = VerticalAlignment.Center };
+            // It can be marked further down on this page.
+            _texts.Add(() => label.IsForInvesting = Data.Rows.Any(r => r.IsAccountForInvesting && (r.Tx.Bank, r.Tx.Account) == account));
+            _texts[^1]();
             below.Children.Add(new Border
             {
                 Style = Ui.Style("RowStyle"), Padding = new Thickness(0, 6, 0, 6),

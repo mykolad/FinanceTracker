@@ -18,7 +18,7 @@ public sealed class GroupHeader
 
     public string Title { get; init; } = "";
 
-    /// <summary>A category's, or "" for any other group.</summary>
+    /// <summary>A category's, or that of an account for investing. "" for any other group.</summary>
     public string Icon { get; init; } = "";
     public Microsoft.UI.Xaml.Media.FontFamily IconFont => Ui.IconFont(Icon);
     public Visibility HasIcon => Ui.Show(Icon != "");
@@ -237,6 +237,7 @@ public sealed partial class ReviewRow : ObservableObject
     public string Date => Ui.ShortDate(Row.Tx.Date) + (Row.Tx.Date.Year == AppServices.Month.Year ? "" : $"\n{Row.Tx.Date.Year}");
     public string Description => Row.Tx.Description;
     public string Account => Row.Tx.Account;
+    public bool IsForInvesting => Row.IsAccountForInvesting;
     public string Amount => Money.Signed(Row.Tx.Amount, Row.Tx.Currency);
 
     /// <summary>"Anna 33.05 €": what of it the partner owes. Nothing for a joint account.</summary>
@@ -274,7 +275,7 @@ public sealed partial class ReviewRow : ObservableObject
     {
         var counterparty = Row.Tx.Counterparty == Row.Tx.Description ? Row.Tx.BankCategory : Row.Tx.Counterparty;
         var joint = AppServices.Workspace.Sharing.IsJoint(Row.Tx) ? "joint account" : "";
-        return string.Join(" · ", new[] { counterparty, isNarrow && Columns.Chosen.IsShown(ListColumns.Account) ? Account : "", joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
+        return string.Join(" · ", new[] { counterparty, isNarrow && Columns.Chosen.IsShown(ListColumns.Account) ? AccountName.Spoken(Account, IsForInvesting) : "", joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
     }
 
     // -------------------------------------------------------------------- events

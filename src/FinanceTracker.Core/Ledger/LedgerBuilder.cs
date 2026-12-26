@@ -68,6 +68,9 @@ public static class LedgerBuilder
                 || (input.Sharing.IsLikelyPartner(row.Tx) && (input.Sharing.IsWithPayee(row.Tx) || row.Tx.Currency == currency) && input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack != false);
         FindLikelyTransfers(rows, input, own);
         FindCardsCountedTwice(rows);
+        // Last, as a row that is filed anew on the way is another object.
+        foreach (var row in rows)
+            (row.AccountNumber, row.IsAccountForInvesting) = (own.NumberOf(row.Tx), input.Investing.ContainsKey(own.NumberOf(row.Tx)));
         return rows;
     }
 

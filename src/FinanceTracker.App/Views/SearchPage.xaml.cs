@@ -24,6 +24,7 @@ public sealed class SearchLine
     public string Description => _row.Description;
     public string Category => _row.Category;
     public string Account => _row.Account;
+    public bool IsForInvesting => _row.IsForInvesting;
     public string Events => EventDialogs.Names(_hit.Row);
     public Visibility HasEvents => Ui.Show(_hit.Row.EventIds.Count > 0);
     public string Amount => Money.Format(_hit.Amount, _hit.Currency);
@@ -34,7 +35,7 @@ public sealed class SearchLine
     private bool HasWhole => _hit.Amount != _hit.Row.Tx.Amount || _hit.Row.Converted is not null;
     public string Whole => (_hit.Row.Converted is null || _hit.Row.IsSplit ? "of " : "") + Money.Format(_hit.Row.Tx.Amount, _hit.Row.Tx.Currency) + (_hit.Row.Converted is null ? "" : ", converted");
 
-    public string Spoken => Columns.Spoken((ListColumns.Date, Date), (ListColumns.Description, Description), (ListColumns.Amount, Amount + (HasWhole ? $" {Whole}" : "")), (ListColumns.Category, Category), (ListColumns.Account, Account)) + (Events == "" ? "" : $", {Events}") + ". Open in Review";
+    public string Spoken => Columns.Spoken((ListColumns.Date, Date), (ListColumns.Description, Description), (ListColumns.Amount, Amount + (HasWhole ? $" {Whole}" : "")), (ListColumns.Category, Category), (ListColumns.Account, AccountName.Spoken(Account, IsForInvesting))) + (Events == "" ? "" : $", {Events}") + ". Open in Review";
     public void Click() => _row.Click();
 }
 
