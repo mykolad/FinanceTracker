@@ -853,7 +853,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         CloseOthers(null);
         static string Name(LedgerRow side) => $"{Money.Signed(side.Tx.Amount, side.Tx.Currency)} in {side.Tx.Account}";
         var undo = Data.After(added, () => Data.SetCategory([filed.Id], categoryId));
-        TellAbove($"{Name(filed)} is filed as {Data.Tree.Path(categoryId)}. {Name(rest)} stays under Transfers.", undo);
+        // It may have been a transfer only because of the side that is none any more. Then it is asked about, as it can be real income.
+        var now = Data.Rows.FirstOrDefault(r => r.Id == rest.Id) ?? rest;
+        var left = now.IsTransfer ? "stays under Transfers" : now.CategoryId is { } other ? $"is now {Data.Tree.Path(other)}" : "has no category now and waits for yours under Transactions";
+        TellAbove($"{Name(filed)} is filed as {Data.Tree.Path(categoryId)}. {Name(rest)} {left}.", undo);
     }
 
     // With kinds, the word means the usual one for the row's event or category, whatever was picked before.
@@ -1591,8 +1594,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 // "pickgroup QUIBBLE": what waits for Apply above that merchant's rows.
                 Pick(KeyOf(_shown.First(r => r.Description.StartsWith(step[10..], StringComparison.Ordinal))), _ => new GroupPick(CategoryTree.SeedId("Spending", "Groceries", "Supermarket"), Tags.Shared, Data.Sharing.HasKinds ? Data.Sharing.Kinds[^1].Id : null));
                 break;
-            case "filepair":
-                SetCategory(_shown.First(r => r.IsPair), CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
+            case var filing when filing.StartsWith("filepair", StringComparison.Ordinal):
+                SetCategory(_shown.First(r => r.IsPair && (step.Length < 9 || r.Description.StartsWith(step[9..], StringComparison.Ordinal))), CategoryTree.SeedId("Spending", "Groceries", "Supermarket"));
                 break;
             case "apart":
                 var pair = _shown.First(r => r.Row.OtherSide is not null);
