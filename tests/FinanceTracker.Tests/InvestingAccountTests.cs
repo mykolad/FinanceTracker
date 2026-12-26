@@ -51,6 +51,10 @@ public class InvestingAccountTests
         w.OwnNames = ["Your Name"];
         string? Of(string text) => AccountSeen.NumberFor(w.Rows.First(r => r.Tx.Description == text), w.Rows);
         Assert.Equal((Robot, Robot, Child, null), (Of("ABC/1/60/Buy"), Of("Dividend"), Of("For the child"), Of("ZORBLE")));
+        // Also when what comes in is filed as an investment.
+        var before = w.SetCategory(w.Rows.Where(r => r.Tx.AccountIban == Robot && r.IsTransfer).Select(r => r.Id), Savings);
+        Assert.Equal(Robot, Of("ABC/1/60/Buy"));
+        w.Undo(before);
         // Marked, it can be found the same way to change it.
         w.SetInvestingAccounts(All);
         Assert.Equal(Robot, Of("ABC/1/60/Buy"));

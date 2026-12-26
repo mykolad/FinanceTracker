@@ -1418,8 +1418,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private async Task SplitAsync(ReviewRow row)
     {
-        if (await RowDialogs.SplitAsync(row.Row) is { } done)
-            Tell(row, done.Text, done.Undo);
+        if (await RowDialogs.SplitAsync(row.Row) is not { } done)
+            return;
+        // The user has just confirmed it, and the row says so.
+        if (_shown.Contains(row))
+            Forget(row, done.Text, done.Undo);
+        else
+            TellAbove(row.Named(done.Text), done.Undo);
     }
 
     // -------------------------------------------------------------------- the foot

@@ -25,7 +25,7 @@ public sealed record AccountSeen(string Number, string Name, string Example, int
 
     /// <summary>
     /// The number of the account that may be for investing, going by one row, or null. For a transfer or an investment it is the other side. Anything
-    /// else, such as buying shares, can stand in the statement of such an account: one that gets most of its money from the user's other accounts.
+    /// else, such as buying shares, can stand in the statement of such an account: one that gets most of its money from the user's other accounts, which a rule can call an investment.
     /// </summary>
     public static string? NumberFor(LedgerRow row, IReadOnlyList<LedgerRow> rows)
     {
@@ -34,7 +34,7 @@ public sealed record AccountSeen(string Number, string Name, string Example, int
         if (row.Tx.AccountIban is not "" and var number && !row.Tx.IsCard && rows.Where(r => r.Tx.AccountIban == number).ToList() is var its && its.All(r => r.Tx.Account == row.Tx.Account))
         {
             var moneyIn = its.Where(r => r.Tx.Amount > 0).ToList();
-            return moneyIn.Where(r => r.IsTransfer).Sum(r => r.Tx.Amount) * 2 > moneyIn.Sum(r => r.Tx.Amount) ? number : null;
+            return moneyIn.Where(r => r.IsTransfer || r.SectionId == CategoryTree.Investments).Sum(r => r.Tx.Amount) * 2 > moneyIn.Sum(r => r.Tx.Amount) ? number : null;
         }
         return null;
     }
