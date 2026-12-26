@@ -111,15 +111,15 @@ public sealed class HistoryAccount
 {
     private readonly Action _click;
 
-    internal HistoryAccount(AccountLine line, string baseCurrency, bool isForInvesting, Action click)
+    internal HistoryAccount(AccountLine line, string baseCurrency, Action click)
     {
         _click = click;
         string M(decimal amount) => Money.Format(amount, line.Currency);
-        (Name, IsForInvesting) = (Label(line.Account, line.Currency, baseCurrency), isForInvesting);
+        (Name, IsForInvesting) = (Label(line.Account, line.Currency, baseCurrency), line.IsForInvesting);
         Count = $"{line.Transactions:N0}";
         (In, Out, Change) = (M(line.In), M(line.Out), M(line.Change));
         ChangeStyle = Ui.Style(line.Change > 0 ? "IncomingAmountStyle" : "AmountStyle");
-        Spoken = $"{AccountName.Spoken(Name, isForInvesting)}, {Count} transactions, {In} in, {Out} out, {Change} change";
+        Spoken = $"{AccountName.Spoken(Name, IsForInvesting)}, {Count} transactions, {In} in, {Out} out, {Change} change";
     }
 
     /// <summary>With the currency when it isn't the usual one: an account can have several, and three of them are written "kr".</summary>
@@ -435,8 +435,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private void ShowAccounts()
     {
         var currency = Data.BaseCurrency;
-        var investing = _history!.Rows.Where(r => r.IsAccountForInvesting).Select(r => (r.Tx.Account, r.Tx.Currency)).ToHashSet();
-        AccountLines.ItemsSource = _history.Accounts(Picked, currency).Select(a => new HistoryAccount(a, currency, investing.Contains((a.Account, a.Currency)), () =>
+        AccountLines.ItemsSource = _history!.Accounts(Picked, currency).Select(a => new HistoryAccount(a, currency, () =>
         {
             // All that moved on it, as in the figures that were clicked.
             (_account, _view, _tag, _selected, _inEvents) = ((a.Account, a.Currency), "transactions", null, null, null);

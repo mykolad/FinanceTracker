@@ -215,19 +215,25 @@ public sealed partial class ReviewRow : ObservableObject
 {
     private static CategoryTree Tree => AppServices.Workspace.Tree;
 
-    internal ReviewRow(LedgerRow row, ReviewLayout layout)
+    internal ReviewRow(LedgerRow row, ReviewLayout layout, LedgerRow? other = null)
     {
-        Row = row;
+        (Row, Other) = (row, other);
         Layout = layout;
     }
 
+    /// <summary>For a transfer on one line, the side the money left.</summary>
     internal LedgerRow Row { get; private set; }
+
+    /// <summary>For a transfer on one line, the side where the money arrived. Null for any other row.</summary>
+    internal LedgerRow? Other { get; private set; }
+    internal bool IsPair => Other is not null;
+    internal IEnumerable<LedgerRow> Both => Other is null ? [Row] : [Row, Other];
     public ReviewLayout Layout { get; }
     public string Id => Row.Id;
 
-    internal void Update(LedgerRow row)
+    internal void Update(LedgerRow row, LedgerRow? other)
     {
-        Row = row;
+        (Row, Other) = (row, other);
         OnPropertyChanged(string.Empty);
     }
 
@@ -235,26 +241,42 @@ public sealed partial class ReviewRow : ObservableObject
 
     /// <summary>With the year when that isn't the one being looked at.</summary>
     public string Date => Ui.ShortDate(Row.Tx.Date) + (Row.Tx.Date.Year == AppServices.Month.Year ? "" : $"\n{Row.Tx.Date.Year}");
+    private static string DateOf(LedgerRow row) => Ui.ShortDate(row.Tx.Date) + (row.Tx.Date.Year == AppServices.Month.Year ? "" : $" {row.Tx.Date.Year}");
     public string Description => Row.Tx.Description;
+
+    /// <summary>Both sides of a transfer, as each statement has it.</summary>
+    public string DescriptionTip => Other is null ? Description : $"{SideOf("Left", Row)}{Environment.NewLine}{SideOf("Arrived in", Other)}";
+    private static string SideOf(string way, LedgerRow side) => $"{way} {side.Tx.Account} on {DateOf(side)}: {string.Join(", ", new[] { side.Tx.Description, side.Tx.Counterparty }.Where(t => t != "").Distinct())}";
     public string Account => Row.Tx.Account;
     public bool IsForInvesting => Row.IsAccountForInvesting;
-    public string Amount => Money.Signed(Row.Tx.Amount, Row.Tx.Currency);
+    /// <summary>In a narrow window the column has no width, and what is in it would only make the row higher.</summary>
+    public Visibility HasTo(bool isNarrow) => Ui.Show(IsPair && !isNarrow);
+    public string ToAccount => Other?.Tx.Account ?? "";
+    public bool IsToForInvesting => Other?.IsAccountForInvesting == true;
 
-    /// <summary>"Anna 33.05 €": what of it the partner owes. Nothing for a joint account.</summary>
-    public string TheirShare
+    /// <summary>"SEB …1111 → LHV …2222" for a transfer on one line.</summary>
+    private string AccountText(Func<string, bool, string> name) => name(Account, IsForInvesting) + (IsPair ? $" → {name(ToAccount, IsToForInvesting)}" : "");
+
+    // Money that only moved is neither more nor less.
+    public string Amount => IsPair ? Money.Format(-Row.Tx.Amount, Row.Tx.Currency) : Money.Signed(Row.Tx.Amount, Row.Tx.Currency);
+
+    /// <summary>"Anna 33.05 €": what of it the partner owes. Nothing for a joint account. For money that was changed into another currency, what arrived.</summary>
+    public string UnderAmount
     {
         get
         {
+            if (Other is { Tx: var arrived })
+                return arrived.Currency == Row.Tx.Currency && arrived.Amount == -Row.Tx.Amount ? "" : $"→ {Money.Format(arrived.Amount, arrived.Currency)}";
             var sharing = AppServices.Workspace.Sharing;
             if (sharing.Start is not { } start || Row.Tx.Date < start.From || Row.Tx.Currency != start.Currency || sharing.IsJoint(Row.Tx) || !Row.Parts.Any(p => p.KindId is not null))
                 return "";
             return $"{SharingText.Partner} {Money.Format(-Row.Parts.Where(p => p.KindId is not null).Sum(p => p.Amount - sharing.Mine(p.Amount, p.KindId, Row.Tx.Date)), start.Currency)}";
         }
     }
-    public Visibility HasTheirShare => Ui.Show(TheirShare != "");
+    public Visibility HasUnderAmount => Ui.Show(UnderAmount != "");
     public Style AmountStyle => Ui.Style(Row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
     /// <summary>Room for the description, less the pair's label next to it.</summary>
-    public double NameWidth(double width) => Row.PairId is null ? width : width - 72;
+    public double NameWidth(double width) => HasPair == Visibility.Collapsed ? width : width - 72;
 
     /// <summary>What a column says, in full.</summary>
     internal string TextOf(string column) => column switch
@@ -263,7 +285,7 @@ public sealed partial class ReviewRow : ObservableObject
         ListColumns.Amount => Amount,
         ListColumns.Category => CategoryPath,
         ListColumns.Tag => HasTag == Visibility.Collapsed ? "" : IsShared ? SharedLabel : IsPrivate ? Tags.Private : "",
-        ListColumns.Account => Account,
+        ListColumns.Account => AccountText((name, _) => name),
         ListColumns.Source => HasSource == Visibility.Visible ? SourceLabel : "",
         _ => Description,
     };
@@ -275,7 +297,10 @@ public sealed partial class ReviewRow : ObservableObject
     {
         var counterparty = Row.Tx.Counterparty == Row.Tx.Description ? Row.Tx.BankCategory : Row.Tx.Counterparty;
         var joint = AppServices.Workspace.Sharing.IsJoint(Row.Tx) ? "joint account" : "";
-        return string.Join(" · ", new[] { counterparty, isNarrow && Columns.Chosen.IsShown(ListColumns.Account) ? AccountName.Spoken(Account, IsForInvesting) : "", joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
+        var account = isNarrow && Columns.Chosen.IsShown(ListColumns.Account) ? AccountText(AccountName.Spoken) : "";
+        var arrived = Other is { } other && other.Tx.Date != Row.Tx.Date ? $"arrived {DateOf(other)}" : "";
+        // Which accounts it is between says more of a transfer than the user's own name.
+        return string.Join(" · ", new[] { arrived, IsPair ? account : counterparty, IsPair ? counterparty : account, joint, Row.Tx.IsByHand ? "added by you" : "" }.Where(t => t != ""));
     }
 
     // -------------------------------------------------------------------- events
@@ -287,21 +312,25 @@ public sealed partial class ReviewRow : ObservableObject
 
     // ------------------------------------------------------------ note and files
 
-    private string Note => AppServices.Workspace.NoteOf(Id) ?? "";
-    private string Files => AppServices.Workspace.FilesOf(Id) is not { Count: > 0 } files ? "" : files.Count == 1 ? files[0].Name : $"{files.Count} files";
+    // Either side of a transfer can have them.
+    private string Note => string.Join(Environment.NewLine, Both.Select(r => AppServices.Workspace.NoteOf(r.Id) ?? "").Where(t => t != ""));
+    private List<RowFile> AllFiles => Both.SelectMany(r => AppServices.Workspace.FilesOf(r.Id)).ToList();
+    /// <summary>The side to open for them: the one that has any.</summary>
+    internal LedgerRow WithNote => Both.FirstOrDefault(r => AppServices.Workspace.NoteOf(r.Id) is { Length: > 0 } || AppServices.Workspace.FilesOf(r.Id).Count > 0) ?? Row;
+    private string Files => AllFiles is not { Count: > 0 } files ? "" : files.Count == 1 ? files[0].Name : $"{files.Count} files";
     public Visibility HasNote => Ui.Show(NoteText != "");
     public string NoteGlyph => Files != "" ? NoteDialogs.FileGlyph : NoteDialogs.Glyph;
     public string NoteText => string.Join(" · ", new[] { Files, Note.ReplaceLineEndings(" ") }.Where(t => t != ""));
     /// <summary>Room for it, less the icon in front.</summary>
     public double NoteWidth(double width) => Math.Max(0, width - 20);
-    public string NoteTip => string.Join(Environment.NewLine, new[] { Note, string.Join(", ", AppServices.Workspace.FilesOf(Id).Select(f => f.Name)) }.Where(t => t != ""));
+    public string NoteTip => string.Join(Environment.NewLine, new[] { Note, string.Join(", ", AllFiles.Select(f => f.Name)) }.Where(t => t != ""));
 
     // ------------------------------------------------------------ classification
 
     public Style RowStyle => Ui.Style(Row.LikelyTransfer is not null && Row.NeedsReview ? "NoticeRowStyle"
         : Row is { CategoryId: null, IsSplit: false, IsPayingBack: false } ? "CautionRowStyle" : "RowStyle");
 
-    public Visibility IsDone => Ui.Show(!OwesText.IsOpen(Row) && (Row.IsReviewed || Row.IsUserCategory || Row.IsUserTag || (Row.IsSplit && !Row.IsFromPastChoices) || AppServices.Workspace.InReview.Contains(Id)));
+    public Visibility IsDone => Ui.Show(!Both.Any(OwesText.IsOpen) && Both.Any(r => r.IsReviewed || r.IsUserCategory || r.IsUserTag || (r.IsSplit && !r.IsFromPastChoices) || AppServices.Workspace.InReview.Contains(r.Id)));
 
     private string PaysBack => $"Paying back · {SharingText.Partner}";
 
@@ -399,7 +428,7 @@ public sealed partial class ReviewRow : ObservableObject
     // ----------------------------------------------------------------- transfers
 
     public string PairId => Row.PairId ?? "";
-    public Visibility HasPair => Ui.Show(Row.PairId is not null);
+    public Visibility HasPair => Ui.Show(!IsPair && Row.PairId is not null);
     public Visibility IsOneSided => Ui.Show(Row.IsSideMissing);
     public Visibility IsLikelyTransfer => Ui.Show(IsLikely && !IsAskedInGroup);
     public Visibility IsLikelyInGroup => Ui.Show(IsLikely && IsAskedInGroup);

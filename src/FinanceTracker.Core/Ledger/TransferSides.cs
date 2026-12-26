@@ -88,6 +88,15 @@ public sealed class TransferSides
         sides.Distinct().OrderBy(s => s == TransferSide.NotKnown).ThenBy(s => s.IsOnlyNumber).ThenBy(s => s.Bank == "").ThenBy(s => s.Bank, StringComparer.CurrentCultureIgnoreCase)
             .ThenBy(s => s.Account == "").ThenBy(s => s.Account, StringComparer.CurrentCultureIgnoreCase).ThenBy(s => s.Number, StringComparer.Ordinal).ToList();
 
+    /// <summary>
+    /// Each transfer once: one whose sides were both imported as the side the money left, where the first of the two stands. Also when only one of
+    /// them is among these, such as where the bank booked the other in the next month.
+    /// </summary>
+    public static List<LedgerRow> Once(IEnumerable<LedgerRow> rows) => rows.Select(r => r is { Tx.Amount: > 0, OtherSide: { } left } ? left : r).Distinct().ToList();
+
+    /// <summary>The same rows, each with the other side of its transfer after it.</summary>
+    public static List<LedgerRow> WithOtherSides(IEnumerable<LedgerRow> rows) => rows.SelectMany(r => r.OtherSide is { } other ? new[] { r, other } : [r]).Distinct().ToList();
+
     /// <summary>The transfers with a side that the user doesn't want to see.</summary>
     public List<LedgerRow> HiddenOf(IEnumerable<LedgerRow> rows, HiddenSides hidden)
     {
