@@ -61,9 +61,10 @@ internal static class Ui
 
     public static Visibility Show(bool isShown) => isShown ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>For a category's icon. An icon looks in its own font only, and those of Windows' icons have no emoji.</summary>
+    /// <summary>For a category's icon. An icon looks in its own font only, and that of Windows' icons has neither emoji nor those drawn for this app.</summary>
     public static FontFamily IconFont(string icon) =>
-        CategoryIcons.EmojiIn(icon) is null ? (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"] : new FontFamily("Segoe UI Emoji");
+        CategoryIcons.IsDrawn(icon) ? new FontFamily("ms-appx:///Assets/CategoryIcons.ttf#Offworld Category Icons")
+        : CategoryIcons.EmojiIn(icon) is null ? (FontFamily)Application.Current.Resources["SymbolThemeFontFamily"] : new FontFamily("Segoe UI Emoji");
 
     /// <summary>The small icon of a category. It says nothing that the name beside it doesn't.</summary>
     public static FontIcon CategoryIcon(string? id, double size = 14)

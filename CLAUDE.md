@@ -451,7 +451,8 @@ never says which tax it was. Paying off a credit card is "Between own accounts" 
 
 **A category's icon is what the user chose, else its own default, else its category's, else a neutral one** (`CategoryIcons`). Only the
 choice is stored. The library has only characters that both Segoe Fluent Icons (Windows 11) and Segoe MDL2 Assets (Windows 10) have, so
-check both before adding one. An emoji needs a font of its own: set the icon with `Ui.IconFont` or `SetIcon`, or it shows as an empty box.
+check both before adding one. The others are drawn for this app: `tools/category-icons` has the drawings and makes the font of them, and the defaults use no emoji, as those are the
+only colourful ones. The drawn ones and emoji need fonts of their own: set the icon with `Ui.IconFont` or `SetIcon`, or it shows as an empty box.
 
 **Rows refer to categories by id**, so renaming or moving one touches no row or
 rule. A default's id is made from its first name: to rename one, change the templates and add it to `CategoryTree.Renamed`, or everybody gets

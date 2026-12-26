@@ -65,6 +65,9 @@ public class OwedTests
 
         // Nor does another PC, which settles the start it knew, change one that was set since.
         var (mine, theirs, folder) = (path + "1", path + "2", path + "sync");
+        // Two changes in the same millisecond have no order, so here time goes on with every look at the clock.
+        var clock = DateTimeOffset.UtcNow;
+        DateTimeOffset Now() => clock = clock.AddMilliseconds(1);
         Directory.CreateDirectory(folder);
         void Sync(Workspace pc)
         {
@@ -75,8 +78,8 @@ public class OwedTests
         }
         try
         {
-            using (var a = new Workspace(new StateStore(mine)))
-            using (var b = new Workspace(new StateStore(theirs)))
+            using (var a = new Workspace(new StateStore(mine, Now)))
+            using (var b = new Workspace(new StateStore(theirs, Now)))
             {
                 a.StartSharing("Anna", Ratio.Half);
                 a.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 0, ""));
@@ -85,9 +88,9 @@ public class OwedTests
                 TestWorkspace.Add(b, Tx(-10m, "QUIBBLE", currency: "SEK"));
                 TestWorkspace.Add(a, Tx(-10m, "QUIBBLE", currency: "EUR"));
             }
-            using var here = new Workspace(new StateStore(mine));
+            using var here = new Workspace(new StateStore(mine, Now));
             here.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "EUR"));
-            using var there = new Workspace(new StateStore(theirs));
+            using var there = new Workspace(new StateStore(theirs, Now));
             Sync(there);
             Sync(here);
             Sync(there);

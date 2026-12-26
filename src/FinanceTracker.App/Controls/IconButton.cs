@@ -48,7 +48,7 @@ internal sealed partial class IconButton : Button
         AutomationProperties.SetName(grid, "Icons");
         foreach (var (name, glyph) in CategoryIcons.Library)
         {
-            var item = new GridViewItem { Content = new FontIcon { Glyph = glyph, FontSize = 18 }, Tag = glyph, Width = 40, Height = 40, MinWidth = 0, MinHeight = 0, IsSelected = glyph == Icon };
+            var item = new GridViewItem { Content = new FontIcon { Glyph = glyph, FontFamily = Ui.IconFont(glyph), FontSize = 18 }, Tag = glyph, Width = 40, Height = 40, MinWidth = 0, MinHeight = 0, IsSelected = glyph == Icon };
             AutomationProperties.SetName(item, name);
             ToolTipService.SetToolTip(item, name);
             grid.Items.Add(item);

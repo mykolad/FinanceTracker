@@ -304,6 +304,19 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void The_drawn_icons_are_the_ones_in_the_font()
+    {
+        // The font is built from this list, so a character that isn't in it would show as an empty box.
+        var drawn = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "icons.tsv")).Select(l => l.Split('\t'))
+            .Select(l => (l[1], ((char)Convert.ToInt32(l[0], 16)).ToString()));
+        Assert.Equal(drawn, CategoryIcons.Library.Where(i => CategoryIcons.IsDrawn(i.Glyph)));
+
+        // Emoji would be the only colourful ones among the defaults.
+        using var w = TestWorkspace.With();
+        Assert.All(w.Tree.Sections.SelectMany(s => w.Tree.LeavesUnder(s.Id)), l => Assert.Contains(CategoryIcons.Of(w.Tree, l.Id), CategoryIcons.Library.Select(i => i.Glyph)));
+    }
+
+    [Fact]
     public void An_icon_the_user_chose_goes_before_the_usual_one()
     {
         using var w = TestWorkspace.With();
