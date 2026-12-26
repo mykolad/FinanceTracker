@@ -101,7 +101,7 @@ public static class CategoryIcons
         ("Spending/Cash", "Two banknotes"),
         ("Investments/Investments", "Rising line"),
         ("Investments/Investments/Pension", "Clock"), ("Investments/Investments/Securities", "Pie chart"),
-        ("Investments/Investments/Child savings", "Parent and child"), ("Investments/Investments/Savings deposit", "Piggy bank"),
+        ("Investments/Investments/Child savings", "Piggy bank"), ("Investments/Investments/Savings deposit", "Jar with coins"),
         ("Transfers/Transfer", "Two arrows"),
     }.ToDictionary(d => CategoryTree.SeedId(d.Path), d => Named[d.Icon]);
 
