@@ -205,14 +205,22 @@
                         <TextBlock Text="How much do you invest?" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock Text="Optional. Summary shows the total you invested each month and how close you are to your goal. You can also set this later in Settings." Style="{StaticResource BodyTextBlockStyle}" />
                         <controls:InvestingSettings x:Name="Investing" />
-                        <Grid ColumnSpacing="12" Margin="0,4,0,0">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <FontIcon Glyph="&#xE946;" FontSize="14" VerticalAlignment="Top" Margin="0,3,0,0" />
-                            <TextBlock Grid.Column="1" TextWrapping="Wrap" Style="{StaticResource MutedTextStyle}" Text="Do you move money to an account for investing, or to savings? After your first import, mark that account under “Accounts for investing” in Settings. All transfers to it are then filed as investments by themselves." />
-                        </Grid>
+                        <!-- A card like the two above, or it is overlooked. There is nothing to choose from before the first import. -->
+                        <Border Style="{StaticResource SettingCardStyle}" Margin="0,-14,0,0">
+                            <Grid ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xEAFC;" FontSize="18" />
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Accounts for investing" />
+                                    <TextBlock Text="After importing statements, mark your accounts for investing or savings in Settings. Money you move to them is then filed as invested automatically." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="After import" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
 
                     <StackPanel x:Name="Step5" Padding="32,22,32,26" MinHeight="400" Spacing="14">
