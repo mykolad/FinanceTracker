@@ -413,8 +413,10 @@ public sealed partial class Workspace
 
     private static string? Money(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture);
 
-    /// <param name="start">Null to count nothing.</param>
-    public UndoStep SetOweStart(OweStart? start) => Commit(StartWrites(start));
+    /// <param name="start">Null to count nothing. Without a currency, as before the first statement, it goes by the one the statements bring.</param>
+    // All three are written also when they stay the same, as they belong together: or what two PCs say would be mixed, and one that only
+    // settles the currency of an earlier start (SettleOweCurrency) would win.
+    public UndoStep SetOweStart(OweStart? start) => Commit(StartWrites(start), _ => false, alsoUnchanged: _ => true);
 
     private static (Entry, string?)[] StartWrites(OweStart? start) =>
         [Set(Setting, "oweFrom", "value", start is null ? null : Day(start.From)), Set(Setting, "oweStart", "value", start is { Owed: not 0 } ? Money(start.Owed) : null), Set(Setting, "oweCurrency", "value", start?.Currency)];

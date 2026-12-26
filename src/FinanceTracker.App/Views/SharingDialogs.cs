@@ -431,6 +431,7 @@ internal static class SharingDialogs
         content.Children.Add(Ui.Labelled("Name", name));
         content.Children.Add(Ui.Labelled("Your share", ratio));
         content.Children.Add(problem);
+        content.Children.Add(Ui.Text("This share counts for all payments of this kind, also the earlier ones. You can set another one from a date on later. The dates of your other kinds don't matter here.", "MutedCaptionStyle"));
         content.Children.Add(Ui.Text(isSecond ? $"Your shared payments stay as they are. Their kind is called {usual.Name}, which you can rename in Settings. Choose the new kind in Review, or make it the usual one of a category or an event."
             : "Choose it in Review, or make it the usual one of a category or an event.", "MutedCaptionStyle"));
         dialog.Content = content;

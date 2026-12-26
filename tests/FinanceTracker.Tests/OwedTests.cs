@@ -35,6 +35,86 @@ public class OwedTests
     private static PartnerPayment Paid(int month, int day, decimal amount, string id = "p1", string? kind = null) => new(id, new(2026, month, day), "Shoes", amount, kind, Groceries);
 
     [Fact]
+    public void A_count_that_starts_even_before_the_first_statement_goes_by_the_currency_the_statements_bring()
+    {
+        using var w = TestWorkspace.With();
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 0, ""));
+        TestWorkspace.Add(w, Tx(-10m, "QUIBBLE", currency: "SEK"));
+        Assert.Equal("SEK", w.Sharing.Start!.Currency);
+
+        // From the next start on it stays that, whatever comes later.
+        var path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName() + ".db");
+        try
+        {
+            using (var first = new Workspace(new StateStore(path)))
+            {
+                first.StartSharing("Anna", Ratio.Half);
+                first.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 0, ""));
+                TestWorkspace.Add(first, Tx(-10m, "QUIBBLE", currency: "SEK"));
+            }
+            using var second = new Workspace(new StateStore(path));
+            TestWorkspace.Add(second, [.. Enumerable.Range(0, 3).Select(i => Tx(-10m - i, "ZORBLE", currency: "EUR"))]);
+            Assert.Equal(("EUR", "SEK", null), (second.BaseCurrency, second.Sharing.Start!.Currency, second.LastChange));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
+
+        // Nor does another PC, which settles the start it knew, change one that was set since.
+        var (mine, theirs, folder) = (path + "1", path + "2", path + "sync");
+        Directory.CreateDirectory(folder);
+        void Sync(Workspace pc)
+        {
+            pc.Sync.Connect(folder);
+            var job = pc.Sync.Prepare()!;
+            job.Run();
+            pc.FinishSync(job);
+        }
+        try
+        {
+            using (var a = new Workspace(new StateStore(mine)))
+            using (var b = new Workspace(new StateStore(theirs)))
+            {
+                a.StartSharing("Anna", Ratio.Half);
+                a.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 0, ""));
+                Sync(a);
+                Sync(b);
+                TestWorkspace.Add(b, Tx(-10m, "QUIBBLE", currency: "SEK"));
+                TestWorkspace.Add(a, Tx(-10m, "QUIBBLE", currency: "EUR"));
+            }
+            using var here = new Workspace(new StateStore(mine));
+            here.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "EUR"));
+            using var there = new Workspace(new StateStore(theirs));
+            Sync(there);
+            Sync(here);
+            Sync(there);
+            Assert.All([here, there], pc => Assert.Equal((50m, "EUR"), (pc.Sharing.Start!.Owed, pc.Sharing.Start.Currency)));
+
+            // Of two starts, the later one counts as a whole.
+            here.SetOweStart(new OweStart(new DateOnly(2026, 2, 1), 100m, "EUR"));
+            there.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "SEK"));
+            Sync(here);
+            Sync(there);
+            Sync(here);
+            Assert.All([here, there], pc => Assert.Equal(new OweStart(new DateOnly(2026, 1, 1), 50m, "SEK"), pc.Sharing.Start));
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(mine);
+            File.Delete(theirs);
+            Directory.Delete(folder, true);
+        }
+
+        // What was typed in as owed keeps its own.
+        w.SetOweStart(new OweStart(new DateOnly(2026, 1, 1), 50m, "EUR"));
+        Assert.Equal((50m, "EUR"), (w.Sharing.Start!.Owed, w.Sharing.Start.Currency));
+    }
+
+    [Fact]
     public void The_partners_share_counts_from_the_start_and_not_for_the_joint_account()
     {
         using var w = With();

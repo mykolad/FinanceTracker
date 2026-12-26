@@ -41,7 +41,7 @@ public sealed partial class SharingSettings : UserControl
         Unloaded += (_, _) => Data.Changed -= OnDataChanged;
     }
 
-    /// <summary>In the first setup: who owes whom is left out, as it needs the currency and the pages that come with the first statements.</summary>
+    /// <summary>In the first setup: of who owes whom only the day it starts and what is owed then, as the rest needs the statements.</summary>
     public bool IsSetup { get; set; }
 
     private static Workspace Data => AppServices.Workspace;
@@ -98,8 +98,7 @@ public sealed partial class SharingSettings : UserControl
         _cards.Children.Add(sharing.HasKinds ? Kinds() : OneKind(sharing.Usual!.Id));
         if (AccountsOf().Count > 0)
             _cards.Children.Add(Accounts());
-        if (!IsSetup)
-            _cards.Children.Add(Between());
+        _cards.Children.Add(Between());
     }
 
     private Border Card(string glyph, string title, string text, FrameworkElement? below, FrameworkElement? action)
@@ -182,11 +181,11 @@ public sealed partial class SharingSettings : UserControl
         {
             title.Text = $"Between you and {SharingText.Partner}";
             since.Text = Data.Sharing.Start is { } from ? $"Counted from {EventText.LongDate(from.From)}, starting {(from.Owed == 0 ? $"at {OwesText.Sum(0)}" : $"with: {OwesText.Says(from.Owed)}")}. Earlier payments don't count."
-                : "Who owes whom for shared costs. Not counted now.";
+                : IsSetup ? "Optional: who owes whom for shared costs, from a day you choose, and what was owed on that day." : "Who owes whom for shared costs. Not counted now.";
         });
         _texts[^1]();
         var below = new StackPanel { Spacing = 8, Children = { title, since } };
-        if (Data.Sharing.Start is not null)
+        if (Data.Sharing.Start is not null && !IsSetup)
         {
             var payee = new TextBox { Width = 300, HorizontalAlignment = HorizontalAlignment.Left, MaxLength = 100, PlaceholderText = "As the bank writes it" };
             payee.LostFocus += (_, _) =>
@@ -398,6 +397,7 @@ public sealed partial class SharingSettings : UserControl
         {
             case "start": Data.StartSharing("Anna", new Ratio(1, 3), words.Length > 1 ? new OweStart(DateOnly.Parse(words[1], System.Globalization.CultureInfo.InvariantCulture), 0) : null); break;
             case "ratio": Say(SharingDialogs.Changed(kind!, DateOnly.Parse(words[1], System.Globalization.CultureInfo.InvariantCulture), FinanceTracker.Ledger.Ratio.TryParse(words[2], out var mine) ? mine : default)); break;
+            case "count": _ = OwesDialogs.StartAsync(words.Length > 1 ? decimal.Parse(words[1], System.Globalization.CultureInfo.InvariantCulture) : 0); break;
             case "begin": _ = SharingDialogs.StartAsync(); break;
             case "kind": Data.AddKind(words[1], FinanceTracker.Ledger.Ratio.Half); break;
             case "history": _open.Add(kind!.Id); Show(); break;

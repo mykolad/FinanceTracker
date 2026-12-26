@@ -310,8 +310,12 @@ public sealed partial class FirstRunPage : Page
             _ = Ratios.AskAsync();
         else if (step == "change")
             await Ratios.DebugStepAsync("change");
+        else if (step.StartsWith("ratios ", StringComparison.Ordinal))
+            await Ratios.DebugStepAsync(step[7..]);
         else if (step == "half")
             AppServices.Workspace.StartSharing("Anna", Ratio.Half, null);
+        else if (step == "goal")
+            _ = InvestingGoals.AskAsync();
         else if (step == "outside")
             Investing.DebugOutside();
         else if (step == "later")
