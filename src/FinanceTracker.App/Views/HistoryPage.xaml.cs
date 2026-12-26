@@ -111,15 +111,15 @@ public sealed class HistoryAccount
 {
     private readonly Action _click;
 
-    internal HistoryAccount(AccountLine line, string baseCurrency, Action click)
+    internal HistoryAccount(AccountLine line, string baseCurrency, bool isForInvesting, Action click)
     {
         _click = click;
         string M(decimal amount) => Money.Format(amount, line.Currency);
-        Name = Label(line.Account, line.Currency, baseCurrency);
+        (Name, IsForInvesting) = (Label(line.Account, line.Currency, baseCurrency), isForInvesting);
         Count = $"{line.Transactions:N0}";
         (In, Out, Change) = (M(line.In), M(line.Out), M(line.Change));
         ChangeStyle = Ui.Style(line.Change > 0 ? "IncomingAmountStyle" : "AmountStyle");
-        Spoken = $"{Name}, {Count} transactions, {In} in, {Out} out, {Change} change";
+        Spoken = $"{AccountName.Spoken(Name, isForInvesting)}, {Count} transactions, {In} in, {Out} out, {Change} change";
     }
 
     /// <summary>With the currency when it isn't the usual one: an account can have several, and three of them are written "kr".</summary>
@@ -127,6 +127,7 @@ public sealed class HistoryAccount
         currency == baseCurrency || account.EndsWith($"({currency})", StringComparison.Ordinal) ? account : $"{account} ({currency})";
 
     public string Name { get; }
+    public bool IsForInvesting { get; }
     public string Count { get; }
     public string In { get; }
     public string Out { get; }
@@ -148,9 +149,10 @@ public sealed class HistoryTransaction
     public string Description => _row.Tx.Description;
     public string Category => _row.IsPayingBack ? $"Paying back · {SharingText.Partner}" : _row.IsSplit ? $"Split: {string.Join(", ", _row.Split.Select(l => Name(l.CategoryId)).Distinct())}" : Name(_row.CategoryId);
     public string Account => _row.Added is not null ? $"{SharingText.Partner} paid" : HistoryAccount.Label(_row.Tx.Account, _row.Tx.Currency, _baseCurrency);
+    public bool IsForInvesting => _row.IsAccountForInvesting;
     public string Amount => Money.Format(_row.Tx.Amount, _row.Tx.Currency);
     public Style AmountStyle => Ui.Style(_row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
-    public string Spoken => Columns.Spoken((ListColumns.Date, Date), (ListColumns.Description, Description), (ListColumns.Amount, Amount), (ListColumns.Category, Category), (ListColumns.Account, Account));
+    public string Spoken => Columns.Spoken((ListColumns.Date, Date), (ListColumns.Description, Description), (ListColumns.Amount, Amount), (ListColumns.Category, Category), (ListColumns.Account, AccountName.Spoken(Account, IsForInvesting)));
 
     /// <summary>Opens it in Review, where it can be changed.</summary>
     public void Click()
@@ -433,7 +435,8 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private void ShowAccounts()
     {
         var currency = Data.BaseCurrency;
-        AccountLines.ItemsSource = _history!.Accounts(Picked, currency).Select(a => new HistoryAccount(a, currency, () =>
+        var investing = _history!.Rows.Where(r => r.IsAccountForInvesting).Select(r => r.Tx.Account).ToHashSet();
+        AccountLines.ItemsSource = _history.Accounts(Picked, currency).Select(a => new HistoryAccount(a, currency, investing.Contains(a.Account), () =>
         {
             // All that moved on it, as in the figures that were clicked.
             (_account, _view, _tag, _selected, _inEvents) = ((a.Account, a.Currency), "transactions", null, null, null);

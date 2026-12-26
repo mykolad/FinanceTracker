@@ -28,7 +28,7 @@
                         <TextBlock Text="{x:Bind Category}" TextTrimming="CharacterEllipsis" />
                         <TextBlock Text="{x:Bind Events}" Style="{StaticResource MutedCaptionStyle}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Visibility="{x:Bind HasEvents}" />
                     </StackPanel>
-                    <TextBlock controls:Columns.Key="account" Grid.Column="4" Text="{x:Bind Account}" Style="{StaticResource MutedTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <controls:AccountName controls:Columns.Key="account" Grid.Column="4" Text="{x:Bind Account}" IsForInvesting="{x:Bind IsForInvesting}" TextStyle="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
                 </Grid>
             </Button>
         </DataTemplate>

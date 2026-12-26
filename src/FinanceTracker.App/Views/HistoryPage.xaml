@@ -55,7 +55,7 @@
                         <ColumnDefinition Width="130" />
                         <ColumnDefinition Width="130" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{x:Bind Name}" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <controls:AccountName Text="{x:Bind Name}" IsForInvesting="{x:Bind IsForInvesting}" TextStyle="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="1" Text="{x:Bind Count}" Style="{StaticResource MutedFigureStyle}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="2" Text="{x:Bind In}" Style="{StaticResource FigureStyle}" VerticalAlignment="Center" />
                     <TextBlock Grid.Column="3" Text="{x:Bind Out}" Style="{StaticResource FigureStyle}" VerticalAlignment="Center" />
@@ -79,7 +79,7 @@
                     <TextBlock controls:Columns.Key="description" Grid.Column="1" Text="{x:Bind Description}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                     <TextBlock controls:Columns.Key="amount" Grid.Column="2" Text="{x:Bind Amount}" Style="{x:Bind AmountStyle}" VerticalAlignment="Center" />
                     <TextBlock controls:Columns.Key="category" Grid.Column="3" Text="{x:Bind Category}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-                    <TextBlock controls:Columns.Key="account" Grid.Column="4" Text="{x:Bind Account}" Style="{StaticResource MutedTextStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <controls:AccountName controls:Columns.Key="account" Grid.Column="4" Text="{x:Bind Account}" IsForInvesting="{x:Bind IsForInvesting}" TextStyle="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
                 </Grid>
             </Button>
         </DataTemplate>

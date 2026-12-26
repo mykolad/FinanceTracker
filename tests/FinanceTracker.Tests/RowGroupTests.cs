@@ -40,9 +40,28 @@ public class RowGroupTests
         w.SetTag(["r0"], Tags.Shared);
         w.SetTag(["r2"], Tags.Private);
 
-        foreach (var by in new[] { GroupBy.Merchant, GroupBy.Category, GroupBy.Tag })
+        foreach (var by in new[] { GroupBy.Merchant, GroupBy.Category, GroupBy.Tag, GroupBy.Account })
             Assert.Equal(["r0", "r1", "r2", "r3"], Groups(w, by).SelectMany(g => g.Rows).Select(r => r.Id).Order());
         Assert.Equal(["r0", "r1"], Groups(w, GroupBy.Merchant)[0].Rows.Select(r => r.Id));
         Assert.Contains("r2", Groups(w, GroupBy.Tag).Single(g => g.Key == Tags.Private).Rows.Select(r => r.Id));
+    }
+
+    [Fact]
+    public void Accounts_go_by_name_and_two_of_one_name_stay_apart()
+    {
+        Models.Transaction In(string bank, string account, string iban, string text) => new()
+        {
+            Date = new(2026, 1, 1), Bank = bank, Account = account, AccountIban = iban, Description = text, Amount = -1, Currency = "EUR",
+        };
+        using var w = With(In("ZORBLE", "Savings", "2", "a"), In("QUIBBLE", "Savings", "1", "b"), In("QUIBBLE", "Everyday", "3", "c"), In("QUIBBLE", "Savings", "4", "d"), In("QUIBBLE", "Everyday", "", "e"));
+        w.SetInvestingAccounts(new Dictionary<string, string?> { ["4"] = CategoryTree.Securities });
+        // A statement that leaves out the number is of the account of that name.
+        var groups = Groups(w, GroupBy.Account);
+        Assert.Equal(["r2 r4", "r1", "r3", "r0"], groups.Select(g => string.Join(" ", g.Rows.Select(r => r.Id))));
+        Assert.Equal([new("QUIBBLE", "Everyday", "3"), new("QUIBBLE", "Savings", "1"), new("QUIBBLE", "Savings", "4"), new("ZORBLE", "Savings", "2")], groups.Select(g => RowGroups.AccountOf(g.Key)));
+        Assert.Equal(["r3"], w.Rows.Where(r => r.IsAccountForInvesting).Select(r => r.Id));
+        // Also a row that the user filed in another way.
+        w.SetCategory(["r3"], Supermarket);
+        Assert.True(w.Row(3).IsAccountForInvesting);
     }
 }

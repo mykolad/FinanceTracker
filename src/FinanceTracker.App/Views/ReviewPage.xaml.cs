@@ -441,10 +441,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private bool IsNarrowed => TransfersView.IsChecked == true && _request is null && !_showsHidden && !Hidden.IsNone;
 
     // Two accounts can have one name: at one bank when their numbers end the same, and at two when the user called both the same.
-    private string FullNameOf(TransferSide side)
+    private string FullNameOf(TransferSide side) => FullNameOf(side, KnownSides().From.Concat(KnownSides().To));
+
+    private static string FullNameOf(TransferSide side, IEnumerable<TransferSide> all)
     {
         var name = NameOf(side);
-        var others = KnownSides().From.Concat(KnownSides().To).Where(s => s != side && NameOf(s) == name).ToList();
+        var others = all.Where(s => s != side && NameOf(s) == name).ToList();
         var full = side.Number != "" && others.Any(s => s.Bank == side.Bank) ? $"{name} ({side.Number})" : name;
         return side.Bank != "" && others.Any(s => s.Bank != side.Bank) ? $"{side.Bank}: {full}" : full;
     }
@@ -493,7 +495,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private TickList.Lines<TransferSide> Ticks(IReadOnlyList<TransferSide> all, IReadOnlyList<TransferSide> hidden) => new(
         all.GroupBy(s => s.IsOnlyNumber ? "Without a statement" : s.Bank)
             .SelectMany(g => g.Key == "" ? g.Select(s => ("", (IReadOnlyList<(string, TransferSide)>)[(FullNameOf(s), s)])) : [(g.Key, g.Select(s => (s is { Account: "", IsOnlyNumber: false } ? "Account not known" : FullNameOf(s), s)).ToList())]).ToList(),
-        Sides.Known(hidden));
+        Sides.Known(hidden), Data.InvestingAccounts is var investing ? s => investing.ContainsKey(s.Number) : null);
 
     // What the list shows when nothing is searched for.
     private IEnumerable<LedgerRow> Listed(List<LedgerRow> rows)
@@ -550,7 +552,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private bool IsWhole(string key, List<LedgerRow> group) => By != GroupBy.Merchant || group.Count <= MostInGroup || _open.Contains(key);
 
-    private static string NameOf(GroupBy by) => by switch { GroupBy.Merchant => "Merchant", GroupBy.Category => "Category", GroupBy.Tag => "Tag", _ => "None" };
+    private static string NameOf(GroupBy by) => by switch { GroupBy.Merchant => "Merchant", GroupBy.Category => "Category", GroupBy.Tag => "Tag", GroupBy.Account => "Account", _ => "None" };
 
     private void OnGroupMenuOpening(object sender, object e)
     {
@@ -577,6 +579,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // "Groceries" for the group of a category, with what it is part of beside it.
     private (string Title, string Within, string Icon) TitleOf(string key, LedgerRow row) =>
         By == GroupBy.Merchant ? (NameOf(row), "", "")
+        : By == GroupBy.Account ? (FullNameOf(RowGroups.AccountOf(key), _groups.Keys.Select(RowGroups.AccountOf)), row.IsAccountForInvesting ? "for investing" : "", row.IsAccountForInvesting ? InvestingAccountsDialog.Glyph : "")
         : key == RowGroups.Open ? (By == GroupBy.Category ? "No category yet" : "No tag", "", "")
         : key == RowGroups.Split ? ("Split", "", "")
         : key == RowGroups.PaysBack ? ("Paying back", "", "")
@@ -586,7 +589,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     // How a sentence names some of a group's rows.
     private string RowsOf(int count, string key, LedgerRow row, string ticked = "") =>
-        By == GroupBy.Merchant ? $"{count:N0} {ticked}{NameOf(row)} rows" : $"{count:N0} {ticked}rows under '{TitleOf(key, row).Title}'";
+        By == GroupBy.Merchant ? $"{count:N0} {ticked}{NameOf(row)} rows" : By == GroupBy.Account ? $"{count:N0} {ticked}rows in {TitleOf(key, row).Title}" : $"{count:N0} {ticked}rows under '{TitleOf(key, row).Title}'";
 
     private void ShowHeaders()
     {

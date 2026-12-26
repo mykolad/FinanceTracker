@@ -324,6 +324,8 @@ public static class LedgerBuilder
             IsLeftOpen = isLeftOpen,
             HasLostSplit = hasLostSplit,
             IsByInvestingAccount = filed is { IsByMark: true },
+            AccountNumber = own.NumberOf(tx),
+            IsAccountForInvesting = input.Investing.Count > 0 && input.Investing.ContainsKey(own.NumberOf(tx)),
         };
         Fill(row, input);
         return row;

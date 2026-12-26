@@ -162,8 +162,7 @@
                             </Border>
                             <TextBlock controls:Columns.Key="tag" Grid.Column="4" Text="{x:Bind NoTagText, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind HasNoTag, Mode=OneWay}" />
 
-                            <TextBlock controls:Columns.Key="account" Grid.Column="5" Text="{x:Bind Account}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center"
-                                       TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Account}" />
+                            <controls:AccountName controls:Columns.Key="account" Grid.Column="5" Text="{x:Bind Account}" IsForInvesting="{x:Bind IsForInvesting, Mode=OneWay}" TextStyle="{StaticResource MutedCaptionStyle}" Lines="2" VerticalAlignment="Center" />
 
                             <!-- Focusable, so the reason is there for the keyboard and Narrator too. -->
                             <Button controls:Columns.Key="source" Grid.Column="6" Style="{StaticResource LineButtonStyle}" Padding="4" VerticalAlignment="Center" HorizontalAlignment="Left" Visibility="{x:Bind HasSource, Mode=OneWay}"

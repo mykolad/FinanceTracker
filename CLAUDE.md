@@ -135,7 +135,7 @@ otherwise take back what is just being reviewed on the other.
 savings, pocket money and plain transfers alike. A person is told by a bank transfer to two to four words without a company's, such as OÜ. No rule is made for
 them, and a description that a bank writes for any payment only gives a suggestion. Filing one payment to the user's own name leaves those with another description transfers.
 
-**Review can be grouped by merchant, category or tag** (`RowGroups`). A row is in one group, as it is filed now, so it moves when it is filed differently. What is done to a group of a category or a tag is about
+**Review can be grouped by merchant, category, tag or account** (`RowGroups`). A row is in one group, as it is filed now, so it moves when it is filed differently. What is done to a group of a category, a tag or an account is about
 just those rows, as for ticked ones: it makes no rule, though each choice teaches like any other. Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
 
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
@@ -245,6 +245,8 @@ leaves the investment sections out. Should those be imported one day, this has t
 account counts in that category and what comes back is subtracted. Every row of the account's own statement is neutral: purchases, fees and dividends too, so the totals are the same with that statement and without
 it (`InvestingAccountTests`). It beats the rules, but not what the user said of a row, except a transfer they accepted before they marked the account. Money that is invested by way of a second account needs both marked. Such rows teach
 `Habits` nothing, and pair only with each other. A number that several accounts share, as Revolut's pockets do, can't be marked.
+
+**Wherever a list shows an account, it is an `AccountName`**, which has the icon of an account for investing in front (`LedgerRow.IsAccountForInvesting`). In a sentence `AccountName.Spoken` says so where it matters.
 
 **The user's name files a transfer only as a last resort** (`OwnName`, `LedgerBuilder.FileOwnName`): when no rule, choice or
 past choice covers the row, and the other side is the whole name and nothing else, in any order. A relative, a company with the

@@ -138,6 +138,7 @@ public sealed partial class SharingSettings : UserControl
     private Border Accounts()
     {
         var below = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        var investing = Data.Rows.Where(r => r.IsAccountForInvesting).Select(r => (r.Tx.Bank, r.Tx.Account)).ToHashSet();
         foreach (var account in AccountsOf())
         {
             var name = account.Account.Contains(account.Bank, StringComparison.OrdinalIgnoreCase) ? account.Account : $"{account.Bank} · {account.Account}";
@@ -160,8 +161,7 @@ public sealed partial class SharingSettings : UserControl
             }
             var track = new Border { Style = Ui.Style("SegmentTrackStyle"), Child = choices };
             Grid.SetColumn(track, 1);
-            var label = Ui.Text(name);
-            label.VerticalAlignment = VerticalAlignment.Center;
+            var label = new AccountName { Text = name, IsForInvesting = investing.Contains(account), Lines = 2, VerticalAlignment = VerticalAlignment.Center };
             below.Children.Add(new Border
             {
                 Style = Ui.Style("RowStyle"), Padding = new Thickness(0, 6, 0, 6),
