@@ -55,6 +55,10 @@ public sealed class Kpi
     public string Change { get; } = "";
     public string ChangeGlyph { get; } = "";
     public Visibility HasArrow { get; } = Visibility.Collapsed;
+
+    /// <summary>The transactions the figure is made of, or null where a click on the card opens nothing.</summary>
+    internal Action? Open { get; init; }
+    public Visibility Opens => Ui.Show(Open is not null);
 }
 
 /// <summary>"€356.30 for Riga weekend", which opens the event. Or, without one, how many more there are.</summary>
@@ -476,12 +480,13 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var (badge, detail) = Counted(s, spending);
         // What is left over is only the user's where every amount is.
         var isOwn = !Data.Sharing.HasRatio || (mine && _tag is null);
+        var opensSpending = Behind(s, CategoryTree.Spending, _tag is null ? "Spending" : $"{_tag} spending");
         Kpi[] kpis =
         [
-            new Kpi("Income", s.Income, p?.Income, previousMonth.Name),
-            isWithout ? new Kpi(_tag is null ? "Spending" : $"{_tag} spending", Money.Signed(spending, s.Currency), spending > 0, $"Without {EventNames(s)}") { Badge = badge, IsYours = mine, Detail = detail }
-                : new Kpi(_tag is null ? "Spending" : $"{_tag} spending", spending, _tag is null ? p?.Spending : -p?.SpendingByCategory.Total, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s), Badge = badge, IsYours = mine, Detail = detail },
-            new Kpi("Invested", Money.Base(s.Invested), s.Invested > 0, s.Invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{s.Invested / s.Income:P1} of income" : "", isMarked: true),
+            new Kpi("Income", s.Income, p?.Income, previousMonth.Name) { Open = Behind(s, CategoryTree.Income, "Income") },
+            isWithout ? new Kpi(_tag is null ? "Spending" : $"{_tag} spending", Money.Signed(spending, s.Currency), spending > 0, $"Without {EventNames(s)}") { Badge = badge, IsYours = mine, Detail = detail, Open = opensSpending }
+                : new Kpi(_tag is null ? "Spending" : $"{_tag} spending", spending, _tag is null ? p?.Spending : -p?.SpendingByCategory.Total, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s), Badge = badge, IsYours = mine, Detail = detail, Open = opensSpending },
+            new Kpi("Invested", Money.Base(s.Invested), s.Invested > 0, s.Invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{s.Invested / s.Income:P1} of income" : "", isMarked: true) { Open = Behind(s, CategoryTree.Investments, "Invested") },
             !isOwn ? new Kpi("Net (excl. transfers)", "–", false, "Shown with All and Your share, where every amount is yours")
                 : s.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(s.Net), s.Net > 0, "Left over after spending and investing")
                 : new Kpi("Net (excl. transfers)", Money.Base(s.Net), false,
@@ -490,11 +495,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Kpis.Children.Clear();
         foreach (var kpi in kpis)
         {
-            var card = new ContentControl
-            {
-                Content = kpi, ContentTemplate = (DataTemplate)Resources["KpiTemplate"], IsTabStop = false,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
-            };
+            var card = Card(kpi);
             Grid.SetColumn(card, Kpis.Children.Count);
             Kpis.Children.Add(card);
         }
@@ -730,7 +731,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
                     continue;
                 lines.AddRange(subcategory.Parts.Take(TransactionsListed).Select(p => new SummaryLine(p, () => Open([p.Row], p.Row.Tx.Description))));
                 if (subcategory.Parts.Count > TransactionsListed)
-                    lines.Add(new SummaryLine($"Show all {subcategory.Parts.Count:N0} rows in Review", () => Open(subcategory.Parts.Select(p => p.Row), subcategory.Name)));
+                    lines.Add(new SummaryLine($"Show all {subcategory.Parts.Count:N0} rows in Transactions", () => Open(subcategory.Parts.Select(p => p.Row), subcategory.Name)));
             }
         }
         Lines.ItemsSource = lines;
@@ -753,6 +754,43 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private void OnReviewUncategorized(object sender, RoutedEventArgs e) =>
         App.MainWindow.Go("review", new ReviewRequest(_summary!.Uncategorized.Select(r => r.Id).ToList(), "Uncategorized"));
+
+    private FrameworkElement Card(Kpi kpi)
+    {
+        var template = (DataTemplate)Resources["KpiTemplate"];
+        if (kpi.Open is null)
+        {
+            var content = new ContentControl
+            {
+                Content = kpi, ContentTemplate = template, IsTabStop = false, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch,
+            };
+            return new Border { Style = Ui.Style("CardStyle"), Child = content };
+        }
+        var card = new Button { Style = Ui.Style("CardButtonStyle"), Content = kpi, ContentTemplate = template };
+        card.Click += (_, _) => kpi.Open();
+        ToolTipService.SetToolTip(card, "Show these transactions");
+        AutomationProperties.SetName(card, $"{kpi.Label}, {kpi.Value}. Show these transactions");
+        return card;
+    }
+
+    /// <summary>Opens the rows a card's figure is made of, or null where there are none.</summary>
+    private Action? Behind(MonthSummary s, string section, string label)
+    {
+        var parts = s.Behind(section);
+        // What the partner paid isn't in the list, as it is in no statement.
+        var ids = parts.Where(p => p.Row.Added is null).Select(p => p.Row.Id).Distinct().ToList();
+        if (ids.Count == 0)
+            return null;
+        List<string> notes = [];
+        if (parts.Any(p => p.Whole != p.Amount))
+            notes.Add("These are the whole payments, so they add up to more than your share.");
+        if (parts.GroupBy(p => p.Row.Id).Any(g => g.First().Row is { IsSplit: true } row && row.Split.Count > g.Count()))
+            notes.Add("A split payment is listed in full, also when only a part of it counts.");
+        if (parts.Any(p => p.Row.Added is not null))
+            notes.Add($"What {SharingText.Partner} paid isn't listed, as it is in no statement.");
+        var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), Note: string.Join(" ", notes));
+        return () => App.MainWindow.Go("review", request);
+    }
 
     private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(AppServices.Month);
 

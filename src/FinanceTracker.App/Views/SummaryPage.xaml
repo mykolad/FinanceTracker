@@ -7,7 +7,6 @@
     xmlns:views="using:FinanceTracker.App.Views">
     <Page.Resources>
         <DataTemplate x:Key="KpiTemplate" x:DataType="views:Kpi">
-            <Border Style="{StaticResource CardStyle}">
                 <Grid>
                     <!-- Money put aside is what the page is for, so its card stands out. -->
                     <Border Height="3" VerticalAlignment="Top" CornerRadius="8,8,0,0" Background="{ThemeResource SystemFillColorSuccessBrush}" Visibility="{x:Bind IsMarked}" />
@@ -47,8 +46,8 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                     </StackPanel>
+                    <FontIcon Glyph="&#xE76C;" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,20,16,0" Visibility="{x:Bind Opens}" />
                 </Grid>
-            </Border>
         </DataTemplate>
 
         <DataTemplate x:Key="CheckTemplate" x:DataType="views:SanityCheck">

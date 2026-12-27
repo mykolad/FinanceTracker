@@ -314,8 +314,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             _shownGroups.Add(group.Key);
         }
         if (section == "")
-            Groups.Children.Add(Ui.Text(words.Length == 0 ? "No rules yet. Choose a category in Review, and the app offers to make one."
-                : $"No rule for “{SearchBox.Text.Trim()}”. Add it to a category with “Add merchant”, or file one of its payments in Review.", "MutedTextStyle"));
+            Groups.Children.Add(Ui.Text(words.Length == 0 ? "No rules yet. Choose a category in Transactions, and the app offers to make one."
+                : $"No rule for “{SearchBox.Text.Trim()}”. Add it to a category with “Add merchant”, or file one of its payments in Transactions.", "MutedTextStyle"));
     }
 
     private Panel? _editorIn;

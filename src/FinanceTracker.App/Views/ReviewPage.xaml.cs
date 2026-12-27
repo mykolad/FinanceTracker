@@ -19,7 +19,8 @@ namespace FinanceTracker.App.Views;
 /// <param name="RowIds">Only these rows, as from a sanity check or a line of the Summary.</param>
 /// <param name="WithTransfers">Whether the list of transactions shows the transfers among them too.</param>
 /// <param name="IsAnyMonth">Whether they can be from any month, rather than the one being looked at.</param>
-internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false, bool WithTransfers = false);
+/// <param name="Note">What there is to know of these rows, such as why they add up to something else than the figure they are behind.</param>
+internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false, bool WithTransfers = false, string Note = "");
 
 public sealed partial class ReviewPage : Page, IKeepsViewState
 #if DEBUG
@@ -196,7 +197,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Empty.Visibility = Ui.Show(isEmpty);
         ListCard.Visibility = ColumnsButton.Visibility = Foot.Visibility = Filters.Visibility = Between.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
         var isRequest = _request is { IsAnyMonth: true };
-        EmptyTitle.Text = isRequest ? "Nothing left here" : isAnyMonth ? "Nothing to review" : $"Nothing to review for {month.Label}";
+        EmptyTitle.Text = isRequest ? "Nothing left here" : isAnyMonth ? "No transactions" : $"No transactions in {month.Label}";
         var isAllLeftOut = isAnyMonth ? Data.Months.Count > 0 : Data.Months.Contains(month);
         EmptyText.Text = isRequest ? "What you opened isn't in your transactions any more. Close it above to see the others."
             : !isAllLeftOut ? "Import a bank statement to start."
@@ -205,7 +206,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         LeftOutLink.Content = EmptyLeftOutLink.Content = $"{Data.LeftOut.Count:N0} left out";
         LeftOutLink.Visibility = EmptyLeftOutLink.Visibility = Ui.Show(Data.LeftOut.Count > 0);
         Months.IsAnyMonth = isAnyMonth;
-        RequestChip.Visibility = Ui.Show(_request is not null);
+        RequestLine.Visibility = Ui.Show(_request is not null);
+        RequestNote.Text = _request?.Note ?? "";
         RequestText.Text = _request is null ? "" : _request.IsAnyMonth ? $"{_request.Label} · All months" : _request.Label;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RequestChip, $"Only {RequestText.Text}. Close");
         if (isEmpty)
@@ -249,7 +251,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // The other view can still have some, and then it isn't all done.
         var elsewhere = words.Length > 0 || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
         NothingMark.Visibility = Ui.Show(elsewhere == 0 && !isBetween);
-        NothingTitle.Text = isBetween ? "No transfers" : elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? "Transfers" : "Transactions")}";
+        NothingTitle.Text = isBetween ? "No transfers" : elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? TransfersView : TransactionsView).Content}";
         NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : elsewhere == 1 ? "1 transfer" : $"{elsewhere:N0} transfers")} that need{(elsewhere == 1 ? "s" : "")} your review";
         NothingOther.Visibility = Ui.Show(elsewhere > 0);
         var transfers = Count(view, isTransfers);
@@ -266,7 +268,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         else if (guesses.Count > 0)
             FootText.Text += $" · {guesses.Count:N0} suggested";
         ToolTipService.SetToolTip(SummaryButton, isTransfers ? "Takes the finished transfers out of Needs review. Suggested ones stay until you approve them."
-            : "The suggestions in this list count as right from now on, and the app learns from them. Rows that need an answer from you stay in Review. You can undo it.");
+            : "The suggestions in this list count as right from now on, and the app learns from them. Rows that need an answer from you stay in the list. You can undo it.");
         // See summary settles the others.
         var approvable = isTransfers ? Count(Approvable(inScope), isTransfers) : 0;
         ApproveButton.Content = approvable == 1 ? "Approve 1 suggested category" : $"Approve {approvable:N0} suggested categories";
@@ -855,7 +857,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var undo = Data.After(added, () => Data.SetCategory([filed.Id], categoryId));
         // It may have been a transfer only because of the side that is none any more. Then it is asked about, as it can be real income.
         var now = Data.Rows.FirstOrDefault(r => r.Id == rest.Id) ?? rest;
-        var left = now.IsTransfer ? "stays under Transfers" : now.CategoryId is { } other ? $"is now {Data.Tree.Path(other)}" : "has no category now and waits for yours under Transactions";
+        var left = now.IsTransfer ? "stays under Transfers" : now.CategoryId is { } other ? $"is now {Data.Tree.Path(other)}" : $"has no category now and waits for yours under {TransactionsView.Content}";
         TellAbove($"{Name(filed)} is filed as {Data.Tree.Path(categoryId)}. {Name(rest)} {left}.", undo);
     }
 
@@ -1065,7 +1067,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var key = KeyOf(first);
         var ids = _shown.Where(r => r.IsTicked && KeyOf(r) == key).Select(r => r.Id).ToHashSet();
         if (ids.Count > 1 && !await Question.BulkChange.AskAsync($"Leave out {ids.Count:N0} rows?",
-                $"The {RowsOf(ids.Count, key, first.Row, "ticked ")} disappear from Review and count in no total and no export. You can bring them back at any time.", $"Leave out {ids.Count:N0} rows"))
+                $"The {RowsOf(ids.Count, key, first.Row, "ticked ")} disappear from Transactions and count in no total and no export. You can bring them back at any time.", $"Leave out {ids.Count:N0} rows"))
             return;
         // As they are now: something can have changed while the question was open.
         LeaveOut(Data.Rows.Where(r => ids.Contains(r.Id)).ToList());

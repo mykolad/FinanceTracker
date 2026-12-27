@@ -162,7 +162,7 @@ internal static class RegularDialogs
         {
             Spacing = 12,
             Width = 460,
-            Children = { Ui.Text("Ticked names count as one regular payment. Each payment keeps its own text in Review."), new ScrollViewer { MaxHeight = 320, Content = list }, search },
+            Children = { Ui.Text("Ticked names count as one regular payment. Each payment keeps its own text in Transactions."), new ScrollViewer { MaxHeight = 320, Content = list }, search },
         };
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;

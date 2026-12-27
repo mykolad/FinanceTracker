@@ -39,7 +39,7 @@
         </Grid.RowDefinitions>
         <StackPanel Spacing="2">
             <TextBlock Text="Rules" Style="{StaticResource TitleTextBlockStyle}" />
-            <TextBlock Text="Rules file payments by merchant. Most are added when you choose a category in Review." Style="{StaticResource MutedTextStyle}" />
+            <TextBlock Text="Rules file payments by merchant. Most are added when you choose a category in Transactions." Style="{StaticResource MutedTextStyle}" />
         </StackPanel>
 
         <Grid x:Name="Tools" Grid.Row="1" ColumnSpacing="8">
@@ -67,7 +67,7 @@
         <StackPanel Grid.Row="2" Spacing="8">
             <InfoBar x:Name="FromReviewBar" IsOpen="False" IsClosable="False">
                 <InfoBar.ActionButton>
-                    <Button Content="Back to Review" Click="OnBackToReview" />
+                    <Button Content="Back to Transactions" Click="OnBackToReview" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <InfoBar x:Name="DoneBar" IsOpen="False" Severity="Success">

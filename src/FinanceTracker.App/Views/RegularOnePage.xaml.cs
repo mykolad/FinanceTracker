@@ -106,7 +106,7 @@ public sealed partial class RegularOnePage : Page, IKeepsViewState
         Title.Text = payment.Merchant;
         Subtitle.Text = $"{RegularText.Detail(payment)} · {RegularText.When(payment)}";
         var count = payment.Rows.Count();
-        RowsButton.Content = $"Show {EventText.Payments(count)} in Review";
+        RowsButton.Content = $"Show {EventText.Payments(count)} in Transactions";
         NotButton.Content = Data.Repeats.TurnedDown.Contains(payment) ? "Bring back" : "Not a regular payment";
 
         var last = payment.PriceChanges.LastOrDefault();
@@ -225,7 +225,7 @@ public sealed partial class RegularOnePage : Page, IKeepsViewState
     private void ShowLatest(RepeatPayment payment, int count)
     {
         Latest.Children.Clear();
-        var all = new HyperlinkButton { Content = $"All {count:N0} in Review", Style = Ui.Style("LinkStyle"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right };
+        var all = new HyperlinkButton { Content = $"All {count:N0} in Transactions", Style = Ui.Style("LinkStyle"), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Right };
         all.Click += OnRows;
         Latest.Children.Add(new Grid { Padding = new Thickness(16, 10, 12, 6), Children = { Ui.Text("Latest payments", "BodyStrongTextBlockStyle"), all } });
         foreach (var paid in payment.Rows.OrderByDescending(r => r.Tx.Date).Take(LatestShown))
