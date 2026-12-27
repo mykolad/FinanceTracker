@@ -619,6 +619,22 @@ public class OwedTests
     }
 
     [Fact]
+    public void A_payment_kept_as_it_was_filed_stays_when_the_one_it_followed_is_paying_back()
+    {
+        using var w = TestWorkspace.With(Friend(10, 2, -285, "Rent share"));
+        w.StartSharing("Anna", Ratio.Half, new OweStart(October, 0));
+        w.SetPayee("EXAMPLE ANNA");
+        w.SetPayeeSure(true);
+        w.SetCategory(["r0"], Other);
+        TestWorkspace.Add(w, Friend(10, 2, -285, "Rent share"), Friend(11, 2, -285, "Rent share"));
+        Assert.Equal((false, false, Other), (w.Row(1).IsPayingBack, w.Row(1).NeedsReview, w.Row(1).CategoryId));
+        w.SetCategory(["r0"], Groceries);
+        Assert.Equal((false, Other), (w.Row(1).IsPayingBack, w.Row(1).CategoryId));
+        w.SetPayingBack(["r0"], true);
+        Assert.Equal((false, Other), (w.Row(1).IsPayingBack, w.Row(1).CategoryId));
+    }
+
+    [Fact]
     public void A_payment_that_waits_for_review_after_a_split_one_stays_in_review_when_that_one_is_paying_back()
     {
         using var w = TestWorkspace.With(Friend(10, 2, -285, "Rent share"));

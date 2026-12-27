@@ -92,7 +92,7 @@ public sealed partial class Workspace
     private static bool IsToKeep(LedgerRow was, LedgerRow now) => was is { IsFromPastChoices: true, NeedsReview: false } && !now.IsPayingBack && !now.IsByInvestingAccount && (!now.IsTransfer || now.IsFromOwnName)
         && !(IsFiledAlike(was, now) && was.Source == now.Source);
 
-    private static (Entry, string?) AsFiled(LedgerRow row, string now) => Set(Assign, row.Id, "filed", new FiledAs(row.CategoryId, row.IsSplit ? row.Split.ToList() : null, now));
+    private static (Entry, string?) AsFiled(LedgerRow row, string now) => Set(Assign, row.Id, "filed", new FiledAs(row.CategoryId, row.IsSplit ? row.Split.ToList() : null, now) { IsNotPayingBack = row.IsFiledAsPartnerBefore });
 
     // Without a tag of the user's own it goes on having the one of its category.
     private static IEnumerable<(Entry, string?)> AsItIs(LedgerRow row) => Writes(row, new PastChoice(row.CategoryId, null, row.Split, 1))
