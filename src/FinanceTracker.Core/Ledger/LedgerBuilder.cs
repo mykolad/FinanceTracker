@@ -58,9 +58,10 @@ public static class LedgerBuilder
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule,
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Tag);
+        var moved = FileMovesForSaving(rows, input, own, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid));
         FileInvestmentAccount(rows, input, File);
         FileOwnName(rows, input);
-        PairTransfers(rows, input, own, [.. topUps, .. Conversions(rows)]);
+        PairTransfers(rows, input, own, [.. topUps, .. moved, .. Conversions(rows)]);
         var currency = CurrencyOwed(rows, input.Sharing);
         var uncounted = FromMissingStatements(rows, input, own, invested.Select(p => p.In).ToHashSet());
         foreach (var row in rows.Where(r => r.IsOneSided))
@@ -522,6 +523,84 @@ public static class LedgerBuilder
         }
     }
 
+    /// <summary>
+    /// A rule for words such as "for child savings" fits both sides of a move between the user's own accounts, and the money is only on its way.
+    /// With both sides here they cancel out as savings and as a transfer alike, so they are shown as what they are. What arrives without the
+    /// other side would take from the savings, unless it comes back from where the user saved before.
+    /// </summary>
+    /// <returns>The two sides of each move.</returns>
+    private static List<(Transaction Out, Transaction In)> FileMovesForSaving(List<LedgerRow> rows, LedgerInput input, OwnAccounts own, Func<Transaction, LedgerRow> byRules)
+    {
+        var moved = new List<(Transaction Out, Transaction In)>();
+        if (!HasOwnAccounts(input.Tree))
+            return moved;
+        var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
+        bool IsSaved(LedgerRow row) => row is { Source: RowSource.Rule or RowSource.Learned, SectionId: CategoryTree.Investments } && row.RuleId != "";
+        // What the user said of a row, or of an account, stands.
+        var saved = rows.Where(r => r is { IsUserCategory: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, IsByInvestingAccount: false, RepaysCard: null }
+            && IsSaved(r) && !input.Assignments.GetValueOrDefault(r.Id, Assignment.None).NotTransfer).ToList();
+        if (saved.Count == 0)
+            return moved;
+        var matcher = new TransferMatcher(own: own);
+        // One of them names the other's account, and neither names a third one: that is a payment of its own.
+        bool AreSides(Transaction a, Transaction b) => matcher.IsOtherSide(a, b) && (own.Names(a, b) || own.Names(b, a))
+            && (a.CounterpartyIban == "" || own.Names(a, b)) && (b.CounterpartyIban == "" || own.Names(b, a));
+        // One side approved or filed as a transfer by the user takes the other along, or that would count as saved.
+        var settled = rows.Where(r => r is { IsUserCategory: true, IsTransfer: true, RepaysCard: null }).Select(r => byRules(r.Tx)).Where(IsSaved);
+        foreach (var alike in saved.Concat(settled).GroupBy(r => (r.CategoryId, Amount: Math.Abs(r.Tx.Amount), r.Tx.Currency)))
+        {
+            var arrivals = alike.Where(r => r.Tx.Amount > 0).Select(r => r.Tx).ToList();
+            var used = new Dictionary<Transaction, Transaction>();
+            // One that has an arrival already takes another where that leaves one for this payment.
+            bool Finds(Transaction left, HashSet<Transaction> tried)
+            {
+                foreach (var arrived in arrivals.Where(t => AreSides(left, t)).OrderBy(t => own.Names(t, left) ? 0 : 1).ThenBy(t => Math.Abs(t.Date.DayNumber - left.Date.DayNumber)))
+                {
+                    if (tried.Add(arrived) && (!used.TryGetValue(arrived, out var holder) || Finds(holder, tried)))
+                    {
+                        used[arrived] = left;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            foreach (var left in alike.Where(r => r.Tx.Amount < 0).Select(r => r.Tx).OrderBy(t => t.Date))
+                Finds(left, []);
+            foreach (var (arrived, left) in used)
+            {
+                moved.Add((left, arrived));
+                if (!rows[index[left]].IsUserCategory)
+                    rows[index[left]] = AsTransfer(rows[index[left]], $"It went to {arrived.Account}, which is your account too, and a rule files both sides alike.", input);
+                if (!rows[index[arrived]].IsUserCategory)
+                    rows[index[arrived]] = AsTransfer(rows[index[arrived]], $"It came from {left.Account}, which is your account too, and a rule files both sides alike.", input);
+            }
+        }
+        var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
+        var alone = saved.Where(r => r.Tx.Amount > 0 && rows[index[r.Tx]] == r).ToList();
+        if (alone.Count == 0)
+            return moved;
+        var byAmount = rows.ToLookup(r => (r.Tx.Amount, r.Tx.Currency));
+        var spentBefore = rows.Where(r => r.Tx.CounterpartyIban != "").SelectMany(r => r.Parts.Where(p => p.Amount < 0).Select(p => (r.Tx, p.CategoryId))).ToLookup(p => (p.Tx.CounterpartyIban, p.CategoryId), p => p.Tx.Date);
+        // The payment it is the other side of, when that is certain, or else those that it could be.
+        bool IsOtherSideInvested(LedgerRow row)
+        {
+            var could = byAmount[(-row.Tx.Amount, row.Tx.Currency)].Where(r => matcher.IsOtherSide(row.Tx, r.Tx)).ToList();
+            var sides = could.Where(r => AreSides(row.Tx, r.Tx)).ToList();
+            return (sides.Count > 0 ? sides : could).Any(r => r.Parts.Any(p => p.SectionId == CategoryTree.Investments));
+        }
+        // Without a number there is no telling that it is the same account.
+        bool IsBack(LedgerRow row) => spentBefore[(row.Tx.CounterpartyIban, row.CategoryId)].Any(d => d <= row.Tx.Date);
+        foreach (var row in alone)
+        {
+            if ((own.OtherSide(row.Tx) is not null || names.Any(n => n.IsOtherSide(row.Tx)))
+                // Accepted as the rule has it, or filed so by hand before.
+                && !row.IsReviewed && input.Assignments.GetValueOrDefault(row.Id)?.Filed is not { IsByRule: true } && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
+                && !IsOtherSideInvested(row) && !IsBack(row))
+                rows[index[row.Tx]] = AsTransfer(row, "It came from an account of your own, so it isn't money back from savings.", input, isByWhatIsHere: true);
+        }
+        return moved;
+    }
+
     // Revolut's own words for the account it has for shares, whose statement isn't imported, so the money counts once. Only the
     // whole text, as a payment can mention one. What the user did with such rows before is offered instead when it was something else.
     private static void FileInvestmentAccount(List<LedgerRow> rows, LedgerInput input, Func<Transaction, Filed, LedgerRow> file)
@@ -563,13 +642,14 @@ public static class LedgerBuilder
 
     internal static bool IsTransferLeaf(CategoryTree tree, string id) => tree.Leaf(id) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Transfers;
 
-    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input, string? categoryId = null, bool isFromOwnName = false)
+    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input, string? categoryId = null, bool isFromOwnName = false, bool isByWhatIsHere = false)
     {
         var filed = new LedgerRow
         {
             Tx = row.Tx, CategoryId = categoryId ?? CategoryTree.OwnAccounts, SectionId = CategoryTree.Transfers, Source = RowSource.OwnAccount, Reason = reason,
             DecidedAt = row.DecidedAt, IsReviewed = row.IsReviewed, Suggestion = row.Suggestion, Events = row.Events,
             IsFromOwnName = isFromOwnName,
+            IsByWhatIsHere = isByWhatIsHere,
         };
         Fill(filed, input);
         return filed;
