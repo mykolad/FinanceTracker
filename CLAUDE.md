@@ -135,6 +135,9 @@ otherwise take back what is just being reviewed on the other.
 savings, pocket money and plain transfers alike. A person is told by a bank transfer to two to four words without a company's, such as OÜ. No rule is made for
 them, and a description that a bank writes for any payment only gives a suggestion. Filing one payment to the user's own name leaves those with another description transfers.
 
+**Review is called "Transactions" on screen**, and its two tabs "Money in and out" and "Transfers", so that no tab has the page's name. The code and this file
+say Review. The cards on Summary open it with what each figure is made of (`MonthSummary.Behind`), and with a line on why the rows can add up to something else.
+
 **Review can be grouped by merchant, category, tag or account** (`RowGroups`). A row is in one group, as it is filed now, so it moves when it is filed differently. What is done to a group of a category, a tag or an account is about
 just those rows, as for ticked ones: it makes no rule, though each choice teaches like any other. Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
 

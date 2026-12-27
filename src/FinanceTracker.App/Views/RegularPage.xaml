@@ -45,7 +45,7 @@
                     <FontIcon Glyph="&#xE895;" FontSize="40" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock Text="Nothing found yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
                     <TextBlock x:Name="EmptyText" MaxWidth="540" TextWrapping="Wrap" TextAlignment="Center" />
-                    <TextBlock Text="You can mark one yourself now: in Review, open ⋯ on a payment and choose Mark as regular payment." Style="{StaticResource MutedCaptionStyle}" MaxWidth="540" TextWrapping="Wrap" TextAlignment="Center" />
+                    <TextBlock Text="You can mark one yourself now: in Transactions, open ⋯ on a payment and choose Mark as regular payment." Style="{StaticResource MutedCaptionStyle}" MaxWidth="540" TextWrapping="Wrap" TextAlignment="Center" />
                     <Button Content="Import more statements" HorizontalAlignment="Center" Margin="0,4,0,0" Click="OnImport" />
                 </StackPanel>
             </Border>

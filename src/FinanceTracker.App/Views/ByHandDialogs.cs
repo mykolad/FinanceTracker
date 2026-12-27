@@ -48,8 +48,8 @@ internal static class ByHandDialogs
             SharingDialogs.Say(preview,
                 typed.Currency != Data.BaseCurrency && (Data.RateOf(typed.Currency, typed.Date) is null || Data.RateOf(Data.BaseCurrency, typed.Date) is null)
                     ? $"Your totals are in {Data.BaseCurrency}. It counts in them once the app has the exchange rate of that day."
-                    : known is null && isLeftOpen ? "It waits in Review until you choose a category."
-                    : known is null && category.SelectedId is null ? "Without a category, your rules decide, or it waits in Review."
+                    : known is null && isLeftOpen ? "It waits in Transactions until you choose a category."
+                    : known is null && category.SelectedId is null ? "Without a category, your rules decide, or it waits in Transactions."
                     : $"It is counted in {YearMonth.Of(typed.Date).Label}.",
                 typed.Amount < 0 ? $"If the cash came from an ATM, file that withdrawal under {Data.Tree.ShortPath(CategoryTree.OwnAccounts)}. Otherwise the money counts twice." : "",
                 row is { IsSplit: true } && typed.Amount != known!.Amount ? "It is split. With another amount it becomes whole again." : "");

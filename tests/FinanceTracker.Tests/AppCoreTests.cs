@@ -357,6 +357,33 @@ public class LedgerTests
     }
 
     [Fact]
+    public void What_is_behind_a_figure_adds_up_to_it()
+    {
+        using var w = TestWorkspace.With(Tx(2500m, "Salary"), Tx(-40m, "LIDL"), Tx(-90m, "LIDL"), Tx(-35m, "SOMEONE"), Tx(-100m, "for pension savings"), Tx(-60m, "QUIBBLE"));
+        w.SharesCosts = true;
+        w.SetCategoryAndTag(["r1"], TestWorkspace.Supermarket, Tags.Shared);
+        w.SetCategoryAndTag(["r2"], TestWorkspace.Supermarket, Tags.Private);
+        w.Split(w.Row(5), [new SplitLine(TestWorkspace.Supermarket, Tags.Shared, -20m), new SplitLine(CategoryTree.OwnAccounts, null, -40m)]);
+        var (made, trip) = w.AddEvent("Trip");
+        w.After(made, () => w.SetEvent(["r2"], trip));
+        w.StartSharing("Anna", Ratio.Half);
+        foreach (var mine in new[] { false, true })
+        {
+            foreach (var isWithout in new[] { false, true })
+            {
+                foreach (var tag in new[] { null, Tags.Shared, Tags.Private })
+                {
+                    var s = MonthSummary.For(w, new(2026, 1), tag, isWithout, mine);
+                    decimal Sum(string section) => s.Behind(section).Sum(p => p.Amount);
+                    Assert.Equal((s.Income, s.Investments, -s.SpendingByCategory.Total), (Sum(CategoryTree.Income), Sum(CategoryTree.Investments), Sum(CategoryTree.Spending)));
+                    Assert.True(tag is not null || Sum(CategoryTree.Spending) == s.Spending);
+                }
+            }
+        }
+        Assert.Equal(["r1", "r2", "r5"], MonthSummary.For(w, new(2026, 1)).Behind(CategoryTree.Spending).Select(p => p.Row.Id).Order());
+    }
+
+    [Fact]
     public void Wording_banks_use_for_any_payment_asks_for_the_users_name()
     {
         using var w = TestWorkspace.With();

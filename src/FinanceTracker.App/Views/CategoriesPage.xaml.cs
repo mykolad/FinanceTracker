@@ -249,10 +249,10 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
         DetailIcon.Icon = CategoryIcons.Of(Data.Tree, node.Id);
         DetailIcon.IsChosen = node.Icon is not null;
         DetailRows.Text = $"{rows:N0}";
-        RowsLabel.Text = rows == 1 ? "transaction in Review ›" : "transactions in Review ›";
+        RowsLabel.Text = rows == 1 ? "transaction ›" : "transactions ›";
         DetailRules.Text = $"{rules:N0}";
         RulesLabel.Text = rules == 1 ? "rule in Rules ›" : "rules in Rules ›";
-        AutomationProperties.SetName(RowsLink, $"{Ui.Transactions(rows)} in Review");
+        AutomationProperties.SetName(RowsLink, $"{Ui.Transactions(rows)}");
         AutomationProperties.SetName(RulesLink, $"{Ui.Rules(rules)} in Rules");
         ToolTipService.SetToolTip(RowsLink, $"Show the transactions filed under {node.Name}, from all months");
         ToolTipService.SetToolTip(RulesLink, $"Show the rules that file into {node.Name}");

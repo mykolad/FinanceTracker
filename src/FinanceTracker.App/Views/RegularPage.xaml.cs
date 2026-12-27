@@ -370,7 +370,7 @@ public sealed partial class RegularPage : Page, IKeepsViewState
             menu.Items.Add(item);
         }
         Item("Open", "\uE8A7", () => Open(payment));
-        Item("Show its payments in Review", "\uE9D5", () => RegularText.ShowRows(payment));
+        Item("Show its payments in Transactions", "\uE9D5", () => RegularText.ShowRows(payment));
         Item("Same service as…", "\uE71B", async () => Tell(await RegularDialogs.SameServiceAsync(payment)));
         if (payment.State == RepeatState.Ended)
             Item("It goes on", RegularText.Glyph, () => Tell(RegularDialogs.Keep(payment)));
