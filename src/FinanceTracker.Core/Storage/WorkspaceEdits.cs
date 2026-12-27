@@ -328,6 +328,49 @@ public sealed partial class Workspace
     public UndoStep StartSharing(string partner, Ratio mine, OweStart? start = null) => Commit([.. start is null ? [] : StartWrites(start), Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
         Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, mine, Sharing.FirstKind)]);
 
+    // Half each, as the setup shows it. Nothing is stored or sent before the user has seen it.
+    private bool _isHalfSuggested;
+
+    private static readonly SharedKind Half = new(Sharing.FirstKind, Sharing.FirstName, [new RatioStep(Sharing.FirstKind, null, Ratio.Half)]);
+
+    /// <summary>
+    /// Half each, for the setup to show where costs are shared and no ratio is set yet. Not once there are payments: their totals would change unasked.
+    /// The name stays open.
+    /// </summary>
+    public void SuggestSharing() => Suggest(_isHalfSuggested || (SharesCosts && !Sharing.HasRatio && HasNoPayments));
+
+    private bool HasNoPayments => Imported.Count == 0 && StoredPartnerPayments().Count == 0;
+
+    /// <summary>Takes the suggestion away again, as costs aren't shared after all.</summary>
+    public void DropSuggestedSharing() => Suggest(false);
+
+    private void Suggest(bool isHalf)
+    {
+        if (isHalf == _isHalfSuggested)
+            return;
+        _isHalfSuggested = isHalf;
+        ForgetWorkedOut();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Stores what was suggested, once the user goes on from it or changes something about it. Not the user's own change, so Undo doesn't name it. It is as old
+    /// as a default, though it goes to the other PCs: a ratio chosen on one of them wins whenever it arrives.
+    /// </summary>
+    public void ConfirmSuggestedSharing()
+    {
+        if (!_isHalfSuggested)
+            return;
+        _isHalfSuggested = false;
+        ForgetWorkedOut();
+        // A ratio or payments can have come from another PC meanwhile.
+        if (StoredSharing().HasRatio || !HasNoPayments)
+            return;
+        List<(Entry Entry, string? Value)> writes = [Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, Ratio.Half, Sharing.FirstKind)];
+        _store.Seed(writes.Select(w => (w.Entry, (string?)null)));
+        Commit(writes, _ => true, isQuiet: true);
+    }
+
     public UndoStep SetPartner(string name) => Commit([Set(Setting, "partner", "value", name.Trim())]);
 
     private static IEnumerable<(Entry, string?)> NewStep(string kindId, DateOnly? from, Ratio mine, string? id = null)
@@ -624,13 +667,9 @@ public sealed partial class Workspace
     public UndoStep SetUsualTag(string categoryId, string tag, bool alsoExisting) =>
         Commit(UsualTag(categoryId, tag, alsoExisting).ToList());
 
-    /// <summary>
-    /// The same for several categories, with all their subcategories. Where that is what a category is by default, so are its subcategories:
-    /// insurance can be shared though other financial costs are private.
-    /// </summary>
+    /// <summary>The same for several categories, with all their subcategories.</summary>
     public UndoStep SetUsualTags(IEnumerable<(string CategoryId, string Tag)> tags) =>
-        Commit(tags.SelectMany(t => UsualTag(t.CategoryId, t.Tag, alsoExisting: true)
-            .Select(w => StarterData.UsualTags.GetValueOrDefault(t.CategoryId) == t.Tag && StarterData.UsualTags.GetValueOrDefault(w.Item1.Id) is { } own ? Set(Node, w.Item1.Id, "tag", own) : w)).ToList());
+        Commit(tags.SelectMany(t => UsualTag(t.CategoryId, t.Tag, alsoExisting: true)).ToList());
 
     // A subcategory that went along with its category until now keeps what it had. Without one it stays without.
     private IEnumerable<(Entry, string?)> UsualTag(string categoryId, string tag, bool alsoExisting) =>

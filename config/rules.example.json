@@ -137,7 +137,7 @@
     },
 
     {
-      "$comment": "The Canteen rule must stay above the Restaurants rule - a canteen is an everyday meal, usually tagged Private, while a restaurant is Shared.",
+      "$comment": "The Canteen rule must stay above the Restaurants rule - lunch in a canteen is an everyday meal, not a restaurant.",
       "name": "Canteen",
       "any": [ "Canteen", "Staff restaurant" ],
       "category": "Eating out",

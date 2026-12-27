@@ -14,12 +14,12 @@ public sealed partial class SharingSettings : UserControl
 {
     private readonly StackPanel _cards = new();
     private readonly DoneBar _done = new() { Margin = new Thickness(0, 0, 0, 4) };
-    private readonly TextBox _partner = new() { Width = 240, MaxLength = 40, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBox _partner = new() { Width = 240, PlaceholderText = "First name", MaxLength = 40, VerticalAlignment = VerticalAlignment.Center };
     private readonly HashSet<string> _open = [];
 
     // What says a name or a ratio. Renewed in place, so a click on a button isn't lost when leaving the name box changes the text.
     private readonly List<Action> _texts = [];
-    private string _shown = "";
+    private string _shown = "", _nameShown = "";
     private Border? _nameCard;
 
     public SharingSettings()
@@ -55,6 +55,15 @@ public sealed partial class SharingSettings : UserControl
             Say(await SharingDialogs.StartAsync(!IsSetup));
     }
 
+    /// <summary>Puts the keyboard in the name box while there is no name yet.</summary>
+    internal void AskName()
+    {
+        if (_nameCard is null || Data.StoredPartner != "")
+            return;
+        UpdateLayout();
+        _partner.Focus(FocusState.Programmatic);
+    }
+
     private void Say(EventDone? done)
     {
         if (done is not null)
@@ -64,11 +73,13 @@ public sealed partial class SharingSettings : UserControl
     private void SavePartner()
     {
         var name = _partner.Text.Trim();
-        if (name == "")
-            _partner.Text = Data.Sharing.Partner;
-        else if (name != Data.Sharing.Partner)
-            Data.Describe(Data.SetPartner(name), $"Changed the name to {name}");
+        // Only what the user typed. The name can have changed on another PC while the box was in use.
+        if (name != _nameShown && name != Data.StoredPartner)
+            Data.Describe(Data.SetPartner(name), name == "" ? "Took out the name of the person you share with" : $"Changed the name to {name}");
+        ShowPartner();
     }
+
+    private void ShowPartner() => _partner.Text = _nameShown = Data.StoredPartner;
 
     private void Show()
     {
@@ -76,7 +87,7 @@ public sealed partial class SharingSettings : UserControl
         Visibility = Ui.Show(Data.SharesCosts);
         // Not under the user's hands while typing.
         if (_partner.FocusState == FocusState.Unfocused)
-            _partner.Text = sharing.Partner;
+            ShowPartner();
         var structure = string.Join("|", sharing.Kinds.Select(k => $"{k.Id},{k.Steps.Count},{_open.Contains(k.Id)}")) + "|" + string.Join("|", AccountsOf()) + (sharing.Start is null ? "" : "|counted");
         if (structure == _shown && _cards.Children.Count > 0)
         {

@@ -389,4 +389,138 @@ public class SharingTests
         w.StartSharing("Anna", Ratio.Half);
         Assert.Equal((1, 1, "1/2"), (w.Sharing.Kinds.Count, w.Sharing.Usual!.Steps.Count, w.Sharing.Usual.Now.Mine.ToString()));
     }
+
+    [Fact]
+    public void The_setup_suggests_half_each_and_never_replaces_what_is_set()
+    {
+        using var w = TestWorkspace.With();
+        w.SharesCosts = false;
+        w.SuggestSharing();
+        w.SharesCosts = true;
+        Assert.False(w.Sharing.HasRatio);
+        w.SuggestSharing();
+        Assert.Equal((Ratio.Half, ""), (w.Sharing.Usual!.Now.Mine, w.StoredPartner));
+        // Changed before the user went on: the rest of it is stored along.
+        w.CorrectRatio(w.Sharing.Usual!.Now, new Ratio(1, 3));
+        w.SetPartner("Anna");
+        w.SuggestSharing();
+        Assert.Equal((new Ratio(1, 3), "Anna"), (w.Sharing.Usual!.Now.Mine, w.StoredPartner));
+
+        // What the user chose stays when they say no after all.
+        w.DropSuggestedSharing();
+        Assert.True(w.Sharing.HasRatio);
+
+        // A suggestion that nobody made anything of goes, and can come again.
+        using var undecided = TestWorkspace.With();
+        undecided.SharesCosts = true;
+        undecided.SuggestSharing();
+        undecided.SharesCosts = false;
+        undecided.DropSuggestedSharing();
+        undecided.SharesCosts = true;
+        Assert.False(undecided.Sharing.HasRatio);
+        undecided.SuggestSharing();
+        Assert.Equal(Ratio.Half, undecided.Sharing.Usual!.Now.Mine);
+
+        // Totals of payments that are there don't change unasked, nor of those that were left out and can come back.
+        using var other = TestWorkspace.With(Tx(-10m, "LIDL"));
+        other.SharesCosts = true;
+        other.SuggestSharing();
+        Assert.False(other.Sharing.HasRatio);
+        other.SetLeftOut([other.Row(0).Id], true);
+        other.SuggestSharing();
+        Assert.False(other.Sharing.HasRatio);
+    }
+
+    [Fact]
+    public void A_suggestion_stays_on_its_PC_until_it_is_confirmed_and_goes_when_payments_arrive()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            using var setup = TestWorkspace.With();
+            using var peer = TestWorkspace.With(Tx(-10m, "LIDL"));
+            Directory.CreateDirectory(folder);
+            setup.Sync.Connect(folder);
+            peer.Sync.Connect(folder);
+            peer.SharesCosts = true;
+            static void Sync(Workspace w)
+            {
+                var job = w.Sync.Prepare()!;
+                job.Run();
+                w.FinishSync(job);
+            }
+            setup.SharesCosts = true;
+            setup.SuggestSharing();
+            Sync(setup);
+            Sync(peer);
+            Assert.False(peer.Sharing.HasRatio);
+            setup.DropSuggestedSharing();
+            setup.SuggestSharing();
+            Assert.True(setup.Sharing.HasRatio);
+            // The payments of the other PC come while the step is open.
+            Sync(setup);
+            Assert.Single(setup.Rows);
+            Assert.False(setup.Sharing.HasRatio);
+            setup.ConfirmSuggestedSharing();
+            Sync(setup);
+            Sync(peer);
+            Assert.Equal((false, false), (setup.Sharing.HasRatio, peer.Sharing.HasRatio));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_ratio_chosen_on_one_PC_beats_what_the_setup_of_another_suggested_later(bool suggestedFirst)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+            using var a = new Workspace(new StateStore(":memory:", () => clock));
+            using var b = new Workspace(new StateStore(":memory:", () => clock));
+            Directory.CreateDirectory(folder);
+            a.Sync.Connect(folder);
+            b.Sync.Connect(folder);
+            static void Sync(Workspace w)
+            {
+                var job = w.Sync.Prepare()!;
+                job.Run();
+                w.FinishSync(job);
+            }
+            a.StartSharing("Anna", new Ratio(1, 3));
+            clock = clock.AddMinutes(1);
+            // What the other one chose hasn't arrived yet.
+            b.SharesCosts = true;
+            b.SuggestSharing();
+            Assert.Equal(Ratio.Half, b.Sharing.Usual!.Now.Mine);
+            b.ConfirmSuggestedSharing();
+            Assert.Equal(Ratio.Half, b.Sharing.Usual!.Now.Mine);
+            foreach (var w in suggestedFirst ? new[] { b, a, b } : [a, b, a])
+                Sync(w);
+            Assert.Equal((new Ratio(1, 3), new Ratio(1, 3)), (a.Sharing.Usual!.Now.Mine, b.Sharing.Usual!.Now.Mine));
+
+            // Only seen and then taken back, it says nothing to the others, and neither does it before the user went on.
+            using var c = new Workspace(new StateStore(":memory:", () => clock));
+            c.Sync.Connect(folder);
+            c.SharesCosts = true;
+            c.SuggestSharing();
+            c.DropSuggestedSharing();
+            Assert.False(c.Sharing.HasRatio);
+            c.SuggestSharing();
+            foreach (var w in new[] { c, a, b, c })
+                Sync(w);
+            Assert.Equal((new Ratio(1, 3), new Ratio(1, 3), new Ratio(1, 3)), (a.Sharing.Usual!.Now.Mine, b.Sharing.Usual!.Now.Mine, c.Sharing.Usual!.Now.Mine));
+            c.ConfirmSuggestedSharing();
+            Assert.Equal(new Ratio(1, 3), c.Sharing.Usual!.Now.Mine);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }

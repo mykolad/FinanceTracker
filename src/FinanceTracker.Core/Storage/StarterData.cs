@@ -62,10 +62,6 @@ public static class StarterData
         return Values().Where(v => v.Item1 is { Kind: "node", Field: "tag" } node ? nodes.Contains(node.Id) : v.Item1 is { Kind: "rule", Id: "starter-insurance", Field: "doc" });
     }
 
-    /// <summary>What a category and its subcategories usually are before the user says anything.</summary>
-    internal static IReadOnlyDictionary<string, string?> UsualTags { get; } =
-        Values().Where(v => v.Item1 is { Kind: "node", Field: "tag" }).ToDictionary(v => v.Item1.Id, v => v.Item2 is null ? null : JsonSerializer.Deserialize<string?>(v.Item2));
-
     private static IEnumerable<AppRule> StarterRules(CategoriesConfig categories)
     {
         var sectionOf = categories.SectionOfCategory;

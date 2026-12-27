@@ -72,6 +72,10 @@ public sealed partial class FirstRunPage : Page
         StackPanel[] panels = [Step0, Step1, Step2, Step3, Step4, Step5];
         for (var i = 0; i < panels.Length; i++)
             panels[i].Visibility = Ui.Show(i == _step);
+        if (_step == 2)
+            DrawCategories();
+        else if (_step == 3)
+            Ratios.AskName();
         Steps.Visibility = BackButton.Visibility = Ui.Show(_step > 0);
         ShortText.Visibility = Ui.Show(_step == 0);
         NextButton.Content = _step switch { 0 => "Get started", 5 => "Finish", _ => "Next" };
@@ -134,7 +138,16 @@ public sealed partial class FirstRunPage : Page
             (data.SharesCosts ? ShareYes : ShareNo).IsChecked = true;
         _usual = data.Tree.Children(CategoryTree.Spending)
             .Select(c => new UsualTag(c.Id, c.Name, isAnswered ? data.Tree.DefaultTag(c.Id) == Tags.Shared : LikelyShared.Contains(c.Id))).ToList();
-        Categories.ItemsSource = _usual;
+    }
+
+    // New boxes each time the step is shown: Windows can draw one that was clicked, hidden and shown again with a dash, until the mouse is over it.
+    // The list is loaded anew with them, as it would hand out the old boxes again.
+    private void DrawCategories()
+    {
+        if (Categories is not null)
+            UnloadObject(Categories);
+        FindName(nameof(Categories));
+        Categories!.ItemsSource = _usual;
     }
 
     private void SaveSharing()
@@ -216,6 +229,13 @@ public sealed partial class FirstRunPage : Page
             case 2:
                 OwnNames.Save();
                 SaveSharing();
+                if (AppServices.Workspace.SharesCosts)
+                    AppServices.Workspace.SuggestSharing();
+                else
+                    AppServices.Workspace.DropSuggestedSharing();
+                break;
+            case 3:
+                AppServices.Workspace.ConfirmSuggestedSharing();
                 break;
             case 5:
                 Finish();

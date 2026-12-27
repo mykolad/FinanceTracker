@@ -28,7 +28,11 @@ public class TaggerTests
         var restaurant = Tx(-30m, category: "Eating out");
         restaurant.Subcategory = "Restaurant";
 
-        ExampleTagger().Apply([canteen, restaurant]);
+        new Tagger(
+        [
+            new TagRule { WhenCategory = "Eating out", WhenSubcategory = "Everyday meal", Tag = "Private" },
+            new TagRule { WhenCategory = "Eating out", Tag = "Shared" },
+        ], Tagger.Untagged).Apply([canteen, restaurant]);
 
         Assert.Equal("Private", canteen.Tag);
         Assert.Equal("Shared", restaurant.Tag);
