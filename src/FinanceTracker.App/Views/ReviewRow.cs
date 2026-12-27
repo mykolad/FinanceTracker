@@ -67,7 +67,7 @@ public sealed class GroupHeader
     public Visibility HasFileActions => Ui.Show(!IsTransfer && CanFile);
     public Visibility AsksTransfer => Ui.Show(IsTransfer);
     public Visibility HasTagActions => Ui.Show(!IsTransfer && CanFile && !IsToTransfers && AppServices.Workspace.SharesCosts);
-    public Visibility HasKinds => Ui.Show(AppServices.Workspace.Sharing.HasKinds);
+    public Visibility HasKinds => Ui.Show(AppServices.Workspace.Sharing.HasRatio);
 }
 
 /// <summary>
@@ -120,12 +120,17 @@ public sealed partial class ReviewLayout : ObservableObject
     [NotifyPropertyChangedFor(nameof(TagWidth), nameof(HasTags))]
     public partial bool SharesCosts { get; set; } = true;
 
-    /// <summary>There is more than one kind of shared to choose from. The arrow to do it and their names take room.</summary>
+    /// <summary>There is a kind of shared to choose, if only what is for the partner alone. The arrow to do it and their names take room.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TagWidth))]
     public partial bool HasKinds { get; set; }
 
-    public GridLength TagWidth => new(!SharesCosts ? 0 : HasKinds ? IsNarrow ? 104 : 216 : IsNarrow ? 76 : 158);
+    /// <summary>What stands in place of Shared can be long: a kind of the user's own, or a long name of the partner.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TagWidth))]
+    public partial bool HasLongKinds { get; set; }
+
+    public GridLength TagWidth => new(!SharesCosts ? 0 : HasKinds ? IsNarrow ? 104 : HasLongKinds ? 216 : 194 : IsNarrow ? 76 : 158);
     public Visibility HasTags => Ui.Show(SharesCosts);
 
     [ObservableProperty]
@@ -359,10 +364,10 @@ public sealed partial class ReviewRow : ObservableObject
     internal string? KindId => Row.Parts is [{ KindId: { } id }] ? id : null;
 
     /// <summary>"Shared", or the name of its kind when that isn't the usual one.</summary>
-    public string SharedLabel => Sharing.HasKinds && Sharing.Find(KindId) is { } kind && kind != Sharing.Usual ? kind.Name : Tags.Shared;
-    public string SharedTip => Sharing.Find(KindId) is { } kind ? $"{(Sharing.HasKinds ? kind.Name : Tags.Shared)}: {SharingText.Pair(kind.On(Row.Tx.Date).Mine)}" : "Shared: you pay for it together";
+    public string SharedLabel => Sharing.Find(KindId) is { } kind && kind != Sharing.Usual ? kind.Name : Tags.Shared;
+    public string SharedTip => Sharing.Find(KindId) is { } kind ? $"{SharingText.Label(kind)}: {SharingText.Pair(kind.On(Row.Tx.Date).Mine)}" : "Shared: you pay for it together";
     // Only spending is divided.
-    public Visibility HasKindArrow => Ui.Show(Sharing.HasKinds && Row.Parts is [{ SectionId: CategoryTree.Spending or null }]);
+    public Visibility HasKindArrow => Ui.Show(Sharing.HasRatio && Row.Parts is [{ SectionId: CategoryTree.Spending or null }]);
     public string KindName => $"Kind of shared for {Description}";
 
     public Visibility HasSource => Ui.Show(!Row.IsPayingBack && (Row.Source != RowSource.None || Reason != ""));
@@ -391,7 +396,7 @@ public sealed partial class ReviewRow : ObservableObject
         get
         {
             var tag = !Layout.SharesCosts || Row.IsTransfer || Row.IsSplit || Row.Tag is null ? ""
-                : Row.IsUserTag ? $" You tagged it {Row.Tag}."
+                : Row.IsUserTag ? $" You tagged it {(IsShared ? SharedLabel : Row.Tag)}."
                 : Row.TagRuleName != "" ? $" Tagged {Row.Tag} by rule '{Row.TagRuleName}'." : "";
             var doubt = Row is { IsDoubtfulRepayment: true, RepaysCard: { } month }
                 ? $" It isn't exactly what your credit card's payments of {month.Label} add up to, and those are here too." : "";

@@ -141,7 +141,7 @@ public sealed partial class SharingSettings : UserControl
         var change = Change("Change your share");
         change.Click += async (_, _) => await ChangeAsync(id);
         change.VerticalAlignment = VerticalAlignment.Top;
-        return Card("\uE8EF", "Your share of shared costs", "Used to work out what is yours. Private payments are always all yours.", below, change);
+        return Card("\uE8EF", "Your share of shared costs", "Used to work out what is yours. Private payments are always all yours. For what you buy for your partner alone, choose “For” and their name from the arrow next to Shared.", below, change);
     }
 
     private static List<(string Bank, string Account)> AccountsOf() => Data.Rows.Select(r => (r.Tx.Bank, r.Tx.Account)).Distinct().Order().ToList();
@@ -279,7 +279,7 @@ public sealed partial class SharingSettings : UserControl
         var add = new Button { Content = "Add a kind…", Margin = new Thickness(0, 10, 0, 0) };
         add.Click += async (_, _) => Say(await SharingDialogs.AddKindAsync());
         below.Children.Add(add);
-        return Card("\uE8EF", "Kinds of shared", "Each kind has its own ratio. New shared payments get the usual kind, or the kind their category uses.", below, null);
+        return Card("\uE8EF", "Kinds of shared", "Each kind has its own ratio. New shared payments get the usual kind, or the kind their category uses. For what you buy for your partner alone, choose “For” and their name from the arrow next to Shared.", below, null);
     }
 
     private MenuFlyout More(SharedKind kind, bool isUsual)

@@ -127,6 +127,7 @@
       "name": "Car insurance", "any": [ "Kasko", "Casco", "Liikluskindlustus", "Autokindlustus", "Car insurance", "Motor insurance" ], "direction": "out", "category": "Transport", "subcategory": "Car insurance"
     },
     { "name": "Home insurance", "any": [ "Kodukindlustus", "Korterikindlustus", "Home insurance" ], "direction": "out", "category": "Home", "subcategory": "Home insurance" },
+    { "name": "Travel insurance", "any": [ "Reisikindlustus", "Matkavakuutus", "Travel insurance", "Reiseversicherung", "Reseförsäkring" ], "direction": "out", "category": "Travel", "subcategory": "Travel insurance" },
     { "name": "Car rental", "any": [ "Sixt", "Hertz", "Rent a car" ], "category": "Travel", "subcategory": "Car rental" },
 
     {
@@ -198,7 +199,7 @@
       "name": "Insurance",
       "any": [ "Laenukaitse", "Tervisekindlustus", "Health insurance" ],
       "category": "Financial",
-      "subcategory": "Insurance"
+      "subcategory": "Other insurance"
     },
     {
       "$comment": "The words of a loan's principal and interest, whatever it is for. If yours isn't for a home, use Financial with Loan principal and Loan interest instead.",

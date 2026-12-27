@@ -21,7 +21,8 @@ public sealed partial class Workspace
     {
         var ids = rowIds.ToHashSet();
         // Another kind for what is shared already says nothing new about the merchant, and must not outrank a rule made since.
-        var isKindOnly = tag != Tags.Shared ? [] : Rows.Where(r => ids.Contains(r.Id) && r is { Tag: Tags.Shared, IsSplit: false } && (kind is not null || HasChosenKind(r.Id))).Select(r => r.Id).ToHashSet();
+        // Where only the category made it Shared, that has to be stored too: in a category that is Private the choice would be lost.
+        var isKindOnly = tag != Tags.Shared ? [] : Rows.Where(r => ids.Contains(r.Id) && r is { Tag: Tags.Shared, IsSplit: false } && (kind is not null ? r.IsUserTag : HasChosenKind(r.Id))).Select(r => r.Id).ToHashSet();
         ids.ExceptWith(isKindOnly);
         // The user is tagging the row as it stands, so a category it only has from past choices is
         // kept too. It would otherwise fall back to what the rules say.

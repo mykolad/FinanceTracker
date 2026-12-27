@@ -45,13 +45,13 @@ public static class SpiirCategories
         [Of("Ferie", "Billeje")] = Spending("Travel", "Car rental"),
         [Of("Ferie", "Sommerhus & camping")] = Spending("Travel", "Hotels"),
         [Of("Ferie", "Ferieaktiviteter")] = Spending("Travel", "Activities"),
-        [Of("Ferie", "Rejseforsikring")] = Spending("Travel", "Other travel"),
+        [Of("Ferie", "Rejseforsikring")] = Spending("Travel", "Travel insurance"),
 
         [Of("Andre leveomkostninger", "Apotek & medicin")] = Spending("Health & Beauty", "Pharmacy"),
         [Of("Andre leveomkostninger", "Behandling & læger")] = Spending("Health & Beauty", "Doctor"),
         [Of("Andre leveomkostninger", "Institution")] = Spending("Kids", "Education"),
         [Of("Andre leveomkostninger", "Livs- & ulykkesforsikring")] = Spending("Financial", "Life insurance"),
-        [Of("Andre leveomkostninger", "Sundheds- & sygeforsikring")] = Spending("Financial", "Insurance"),
+        [Of("Andre leveomkostninger", "Sundheds- & sygeforsikring")] = Spending("Financial", "Other insurance"),
         [Of("Andre leveomkostninger", "TV & streaming")] = Spending("Subscriptions", "Streaming"),
         [Of("Andre leveomkostninger", "Telefoni & internet")] = Spending("Subscriptions", "Mobile & Internet"),
 

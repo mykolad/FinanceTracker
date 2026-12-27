@@ -86,7 +86,8 @@ public sealed class ReviewFindingTests : IDisposable
     [InlineData("Financial", "Bank fees", Tags.Private)]
     [InlineData("Financial", "Life insurance", Tags.Private)]
     [InlineData("Financial", "Loan interest", Tags.Private)]
-    [InlineData("Financial", "Insurance", Tags.Private)]
+    [InlineData("Financial", "Other insurance", Tags.Private)]
+    [InlineData("Travel", "Travel insurance", Tags.Shared)]
     [InlineData("Home", "Home insurance", Tags.Shared)]
     [InlineData("Transport", "Car insurance", Tags.Shared)]
     [InlineData("Transport", "Road tax", Tags.Shared)]
@@ -225,6 +226,22 @@ public sealed class ReviewFindingTests : IDisposable
         // The rules that were there before keep their numbers, so it is the same for who has them from an earlier version.
         var order = w.Rules.ToDictionary(r => r.Id, r => r.Order);
         Assert.Equal(order["starter-insurance"] - 0.5, order["starter-life insurance"]);
+        Assert.Equal(order["starter-car rental"] - 0.5, order["starter-travel insurance"]);
+    }
+
+    [Fact]
+    public void Insurance_is_filed_by_what_is_insured_and_by_the_insurer_only_suggested()
+    {
+        // As an earlier version left the category.
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", "spending/financial/insurance", "name"), "\"Insurance\"")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-9m, "Reisikindlustus ERGO"), Tx(-31m, "PZU Kindlustus"), Tx(-31m, "ZORBLE Insurance"));
+        var other = CategoryTree.SeedId("Spending", "Financial", "Other insurance");
+        Assert.Equal(("spending/financial/insurance", "Other insurance"), (other, w.Tree.Find(other)!.Name));
+        Assert.Equal((CategoryTree.SeedId("Spending", "Travel", "Travel insurance"), RowSource.Rule), (w.Row(0).CategoryId, w.Row(0).Source));
+        Assert.All(new[] { 1, 2 }, i => Assert.Equal((other, RowSource.Suggested), (w.Row(i).CategoryId, w.Row(i).Source)));
+        Assert.All(new[] { 1, 2 }, i => Assert.True(w.Row(i).NeedsReview));
     }
 
     [Fact]

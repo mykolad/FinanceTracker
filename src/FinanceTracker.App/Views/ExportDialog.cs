@@ -197,8 +197,8 @@ internal static class ExportDialog
             var chosen = Chosen();
             dialog.IsPrimaryButtonEnabled = chosen is { Payments.Count: > 0 };
             var count = chosen?.Payments.Count ?? 0;
-            SharingDialogs.Say(preview, chosen is null ? "The first date has to come before the last." : count == 0 ? "Nothing is marked Shared in these dates."
-                : $"{EventText.Payments(count)}, {Money.Base(chosen.Total)} in all. {(chosen.MissingStatements == "" ? "" : $"Statements are missing: {chosen.MissingStatements}. The workbook says so.")}");
+            SharingDialogs.Say(preview, chosen is null ? "The first date has to come before the last." : count == 0 ? chosen.ForPartner == 0 ? "Nothing is marked Shared in these dates." : $"Nothing to export: what is marked Shared in these dates is for {SharingText.Partner} alone."
+                : $"{EventText.Payments(count)}, {Money.Base(chosen.Total)} in all. {(chosen.MissingStatements == "" ? "" : $"Statements are missing: {chosen.MissingStatements}. The workbook says so.")}{(chosen.ForPartner == 0 ? "" : $" {EventText.Payments(chosen.ForPartner)} for {SharingText.Partner} alone {(chosen.ForPartner == 1 ? "is" : "are")} left out.")}");
         }
         period.SelectionChanged += (_, _) =>
         {

@@ -17,10 +17,13 @@ internal static class SharingText
     public static string Partner => Data.Sharing.Partner is { Length: > 0 } name ? name : "Partner";
 
     /// <summary>"You 1/3 · Anna 2/3".</summary>
-    public static string Pair(Ratio mine) => $"You {mine} · {Partner} {mine.Other}";
+    public static string Pair(Ratio mine) => mine.Mine == 0 ? $"{Partner} pays all of it" : $"You {mine} · {Partner} {mine.Other}";
 
     /// <summary>"Holidays" where there are several kinds. With one it has no name.</summary>
     public static string Name(SharedKind kind) => Data.Sharing.HasKinds ? kind.Name : "The ratio";
+
+    /// <summary>What it is called where one is picked. With one kind that is only Shared.</summary>
+    public static string Label(SharedKind kind) => kind == Data.Sharing.Usual && !Data.Sharing.HasKinds ? Tags.Shared : kind.Name;
 
     /// <summary>"Since 15 Nov 2026 · 1 change".</summary>
     public static string Since(SharedKind kind) => kind.Now.From is not { } from ? "For all payments"
@@ -38,7 +41,8 @@ internal static class SharingText
         var used = Data.Sharing.Kinds.Where(k => kinds.Contains(k.Id)).ToList();
         var ratios = used.Count == 0 ? "" : used.Any(k => k.Between(first, last).Count > 2) ? ", each payment at the ratio of its own date"
             : ": " + string.Join(", ", used.Select(k => $"{(Data.Sharing.HasKinds ? k.Name + " " : "")}{In(k, first, last)}"));
-        return tag is null ? $"What is yours: Private in full, plus your share of shared costs{ratios}." : $"Your share of shared costs{ratios}. {Partner}'s part is left out.";
+        var forPartner = kinds.Contains(Sharing.ForPartner) ? $" What you bought for {Partner} alone isn't in it." : "";
+        return tag is null ? $"What is yours: Private in full, plus your share of shared costs{ratios}.{forPartner}" : $"Your share of shared costs{ratios}. {Partner}'s part is left out.";
     }
 
     /// <summary>"1/3 until 14 Nov and 1/2 from 15 Nov", for the days between two.</summary>
@@ -404,7 +408,7 @@ internal static class SharingDialogs
 
     private static string? NameProblem(string name, string? exceptId = null) => string.IsNullOrWhiteSpace(name) ? "Enter a name."
         : name.Trim().Equals(Tags.Private, StringComparison.OrdinalIgnoreCase) || name.Trim().Equals(Tags.Shared, StringComparison.OrdinalIgnoreCase) ? "That name is taken by Shared and Private."
-        : Data.Sharing.Kinds.Any(k => k.Id != exceptId && k.Name.Equals(name.Trim(), StringComparison.CurrentCultureIgnoreCase)) ? "There's already a kind with this name." : null;
+        : Data.Sharing.Choices.Any(k => k.Id != exceptId && k.Name.Equals(name.Trim(), StringComparison.CurrentCultureIgnoreCase)) ? "There's already a kind with this name." : null;
 
     public static async Task<EventDone?> AddKindAsync()
     {

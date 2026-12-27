@@ -46,6 +46,7 @@ public sealed class CategoryTree
         ["spending/eating out/everyday meal"] = "spending/eating out/canteen",
         ["spending/home/property tax"] = "spending/taxes/property tax",
         ["spending/transport/road tax"] = "spending/taxes/road tax",
+        ["spending/financial/other insurance"] = "spending/financial/insurance",
         ["spending/private"] = "spending/private debt",
         ["spending/private/private debt"] = "spending/private debt/private debt",
     };
