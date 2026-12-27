@@ -144,7 +144,7 @@ public static class LedgerBuilder
         bool? PaysBack(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack;
         // Null while the user said nothing of the row that tells what later ones are.
         bool? IsFiled(LedgerRow row) => PaysBack(row) == true || row.IsLeftOpen ? false
-            : row.IsSplit || (row is { IsUserCategory: true, IsKept: false }) ? row.IsSplit || row.SectionId is CategoryTree.Income or CategoryTree.Spending : null;
+            : row.IsSplit || (row is { IsUserCategory: true, IsKept: false }) ? row.Parts.All(p => p.SectionId is CategoryTree.Income or CategoryTree.Spending) : null;
 
         var found = new HashSet<string>();
         foreach (var alike in rows.Where(r => input.Sharing.IsLikelyPartner(r.Tx) && Merchant.IsNamed(r.Tx) && Merchant.Memo(r.Tx) != "")

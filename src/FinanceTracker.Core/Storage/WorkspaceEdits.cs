@@ -86,7 +86,7 @@ public sealed partial class Workspace
         return step;
     }
 
-    private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
+    private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.IsPayingBack == b.IsPayingBack && a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
 
     // A transfer has the bank's word or a rule's, except for one by the user's name: that gives way to a past choice.
     private static bool IsToKeep(LedgerRow was, LedgerRow now) => was is { IsFromPastChoices: true, NeedsReview: false } && !now.IsPayingBack && !now.IsByInvestingAccount && (!now.IsTransfer || now.IsFromOwnName)

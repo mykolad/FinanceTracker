@@ -1,5 +1,7 @@
 using FinanceTracker.Ledger;
 using FinanceTracker.Models;
+using FinanceTracker.Categorization;
+using FinanceTracker.Rules;
 using FinanceTracker.Storage;
 using FinanceTracker.Suggestions;
 using static FinanceTracker.Tests.TestData;
@@ -590,6 +592,22 @@ public class OwedTests
         Assert.True(w.Row(5).IsPayingBack);
         w.SetCategory(["r2"], Groceries);
         Assert.False(w.Row(5).IsPayingBack);
+        w.Split(w.Row(2), [new SplitLine(CategoryTree.OwnAccounts, null, -200), new SplitLine(CategoryTree.Securities, null, -85)]);
+        Assert.True(w.Row(5).IsPayingBack);
+        w.Split(w.Row(2), [new SplitLine(Other, null, -200), new SplitLine(Groceries, Tags.Private, -85)]);
+        Assert.False(w.Row(5).IsPayingBack);
+    }
+
+    [Fact]
+    public void A_payment_that_a_rule_files_the_same_way_is_reviewed_too_when_it_stops_being_paying_back()
+    {
+        using var w = WithRent(isSure: true);
+        w.SaveRules([new AppRule { Id = "rent", Name = "Rent", Kind = RuleKind.Category, CategoryId = Other, Conditions = [new RuleCondition { Field = RuleFields.Description, Op = RuleOps.Contains, Values = ["Rent share"] }] }]);
+        w.AcceptReview(w.Rows.Select(r => r.Id));
+        Assert.True(w.Row(5).IsPayingBack);
+        w.SetCategory(["r0"], Other);
+        Assert.False(w.Row(5).IsPayingBack);
+        Assert.Contains("r5", w.InReview);
     }
 
     [Fact]
@@ -597,7 +615,8 @@ public class OwedTests
     {
         using var w = WithRent(isSure: true);
         w.SetCategory(["r0"], Other);
-        Assert.Superset(new HashSet<string> { "r2", "r5" }, w.InReview.ToHashSet());
+        Assert.Contains("r2", w.InReview);
+        Assert.Contains("r5", w.InReview);
         w.AcceptReview(["r0", "r2", "r5"]);
         Assert.DoesNotContain("r5", w.InReview);
         // Accepted as it was, so this stays although the choices behind it are gone.
