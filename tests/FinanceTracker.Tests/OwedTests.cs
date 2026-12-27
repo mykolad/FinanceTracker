@@ -712,23 +712,44 @@ public class OwedTests
     [InlineData("choice")]
     [InlineData("rule")]
     [InlineData("alike")]
+    [InlineData("move")]
+    [InlineData("merge")]
+    [InlineData("delete")]
     public void A_tag_from_before_it_was_an_investment_is_forgotten_when_it_becomes_a_cost(string how)
     {
         using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"), On(10, 3, -30, "QUIBBLE"));
         w.StartSharing("Anna", Ratio.Half);
         w.SetDefaultTag(Groceries, Tags.Shared);
         w.SetTag(["r0"], Tags.Private);
-        w.SaveRules([TestWorkspace.Rule("QUIBBLE", CategoryTree.Securities, 1)]);
+        // One of its own, to move, merge and delete.
+        var zorbles = w.AddNode(CategoryTree.Investments, "Zorbles").Id;
+        var shares = w.Tree.LeavesUnder(zorbles).Single();
+        w.SetDefaultTag(shares.Id, Tags.Shared);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", shares.Id, 1)]);
         Assert.All(w.Rows, r => Assert.Equal(CategoryTree.Investments, r.SectionId));
         var undo = how switch
         {
             "choice" => w.SetCategory(["r0"], Groceries),
             "rule" => w.SaveRules([TestWorkspace.Rule("QUIBBLE", Groceries, 0)]),
+            "move" => w.MoveNode(shares.ParentId!, CategoryTree.Spending),
+            "merge" => w.MergeInto(shares.Id, Groceries),
+            "delete" => w.DeleteNode(shares.Id, Groceries, keepRules: false),
             _ => w.FileAlike(w.Rows, Groceries, null, forLater: true).Undo,
         };
-        Assert.Equal((Groceries, Tags.Shared, false), (w.Rows.Single(r => r.Id == "r0").CategoryId, w.Rows.Single(r => r.Id == "r0").Tag, w.Rows.Single(r => r.Id == "r0").IsUserTag));
+        Assert.Equal((CategoryTree.Spending, Tags.Shared, false), (w.Rows.Single(r => r.Id == "r0").SectionId, w.Rows.Single(r => r.Id == "r0").Tag, w.Rows.Single(r => r.Id == "r0").IsUserTag));
         w.Undo(undo);
         Assert.All(w.Rows, r => Assert.Equal(CategoryTree.Investments, r.SectionId));
+    }
+
+    [Fact]
+    public void A_tag_rule_shows_no_investments_as_it_counts_none()
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"));
+        w.SetCategory(["r0"], CategoryTree.Securities);
+        var rule = new Rules.AppRule { Id = "t", Kind = Rules.RuleKind.Tag, Tag = Tags.Shared, Conditions = [new Categorization.RuleCondition { Field = Categorization.RuleFields.Text, Values = ["QUIBBLE"] }] };
+        Assert.Empty(Rules.RuleAnalysis.Preview(w.Input, w.Rows, [rule], "t").Matches);
+        w.SetCategory(["r0"], Groceries);
+        Assert.Single(Rules.RuleAnalysis.Preview(w.Input, w.Rows, [rule], "t").Matches);
     }
 
     [Fact]

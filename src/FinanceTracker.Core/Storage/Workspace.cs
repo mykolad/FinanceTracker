@@ -813,8 +813,10 @@ public sealed partial class Workspace : IDisposable
     /// <param name="chosen">The writes among them that are a choice, and so count from now.</param>
     internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null)
     {
-        var fresh = (chosen ?? []).Select(w => w.Entry).ToHashSet();
-        return Commit(writes.Concat(chosen ?? []), e => e.Kind == Assign && !fresh.Contains(e), alsoUnchanged: IsDecisionTime);
+        var all = writes.ToList();
+        chosen = [.. chosen ?? [], .. WithoutHiddenTags([.. all, .. chosen ?? []])];
+        var fresh = chosen.Select(w => w.Entry).ToHashSet();
+        return Commit(all.Concat(chosen), e => e.Kind == Assign && !fresh.Contains(e), alsoUnchanged: IsDecisionTime);
     }
 
     private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null)

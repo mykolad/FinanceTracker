@@ -88,12 +88,12 @@ public sealed partial class Workspace
     }
 
     // Investments have no tag, so one that is stored for them shows nowhere. It isn't what the user says of the category such a row goes to now,
-    // whether that is by a choice, a rule or an account that isn't for investing any more.
+    // whether that is by a choice, a rule, another place for the category or an account that isn't for investing any more.
     private List<(Entry Entry, string? Value)> WithoutHiddenTags(IReadOnlyList<(Entry Entry, string? Value)> writes)
     {
         var said = writes.Where(w => w is { Entry: { Kind: Assign, Field: "tag" }, Value: not null }).Select(w => w.Entry.Id).ToHashSet();
         var hidden = Rows.Where(r => r.SectionId == CategoryTree.Investments && !said.Contains(r.Id)).Select(r => r.Id)
-            .Where(id => _store.Get(new Entry(Assign, id, "tag")) is not null || _store.Get(new Entry(Assign, id, "kind")) is not null).ToHashSet();
+            .Where(id => Current(new Entry(Assign, id, "tag")) is not null || Current(new Entry(Assign, id, "kind")) is not null).ToHashSet();
         if (hidden.Count == 0)
             return [];
         var written = writes.Select(w => w.Entry).ToHashSet();
@@ -695,8 +695,13 @@ public sealed partial class Workspace
             .Append(Set(Node, categoryId, "tag", tag));
 
     /// <summary>Puts a node under another parent of the same level. Where it is shown there goes by its name.</summary>
-    public UndoStep MoveNode(string id, string parentId) => Tree.Find(id)?.ParentId == parentId ? new UndoStep()
-        : Commit([Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1)]);
+    public UndoStep MoveNode(string id, string parentId)
+    {
+        if (Tree.Find(id)?.ParentId == parentId)
+            return new UndoStep();
+        (Entry, string?)[] writes = [Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1)];
+        return Commit([.. writes, .. WithoutHiddenTags(writes)]);
+    }
 
     /// <summary>
     /// Merges a subcategory into another, or a category into another: its rows and rules follow.
