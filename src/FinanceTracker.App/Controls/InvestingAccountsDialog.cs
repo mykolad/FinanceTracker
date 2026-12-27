@@ -16,7 +16,9 @@ internal static class InvestingAccountsDialog
     private static Workspace Data => AppServices.Workspace;
 
     /// <summary>The account's name, or the end of its number.</summary>
-    public static string NameOf(AccountSeen account) => account.Name != "" ? account.Name : $"Account …{account.Number[Math.Max(0, account.Number.Length - 4)..]}";
+    public static string NameOf(AccountSeen account) => NameOf(account.Name, account.Number);
+
+    public static string NameOf(string name, string number) => name != "" ? name : $"Account …{number[Math.Max(0, number.Length - 4)..]}";
 
     /// <param name="first">The number of the account to show at the top.</param>
     /// <returns>What was changed, or null when nothing was.</returns>
@@ -59,11 +61,18 @@ internal static class InvestingAccountsDialog
         }, accounts.Count == 0 ? null : "Save", accounts.Count == 0 ? "Close" : "Cancel");
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || chosen.Count == 0)
             return null;
+        return Save(chosen, "Changed which accounts are for investing.");
+    }
+
+    /// <param name="accounts">Those that change, by number, with their category or null for one that isn't for investing.</param>
+    /// <param name="what">What was done. How many rows it changed is added.</param>
+    internal static EventDone? Save(IReadOnlyDictionary<string, string?> accounts, string what)
+    {
         var before = Data.Rows.ToDictionary(r => r.Id);
-        var undo = Data.SetInvestingAccounts(chosen);
+        var undo = Data.SetInvestingAccounts(accounts);
         if (undo.IsEmpty)
             return null;
         var changed = Data.Rows.Count(r => before.TryGetValue(r.Id, out var old) && !r.LooksLike(old));
-        return new EventDone($"Changed which accounts are for investing. {(changed == 0 ? "No row is filed differently." : $"{Ui.Rows(changed)} {(changed == 1 ? "is" : "are")} filed differently, in all months.")}", undo);
+        return new EventDone($"{what} {(changed == 0 ? "No row is filed differently." : $"{Ui.Rows(changed)} {(changed == 1 ? "is" : "are")} filed differently, in all months.")}", undo);
     }
 }
