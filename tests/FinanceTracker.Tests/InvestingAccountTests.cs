@@ -362,6 +362,13 @@ public class InvestingAccountTests
         w.SetInvestingAccounts(new Dictionary<string, string?> { [Robot] = CategoryTree.Securities, [Invest] = CategoryTree.Securities });
         Assert.Empty(Hints(w));
 
+        // Another account of the user's that the money goes on to is still suggested once the first is marked, also without a statement.
+        using var chain = TestWorkspace.With([.. Broker.Where(t => t.Account != "Robot")]);
+        chain.OwnNames = ["Your Name"];
+        Assert.Equal([Invest, Robot], Hints(chain));
+        chain.SetInvestingAccounts(new Dictionary<string, string?> { [Invest] = CategoryTree.Securities });
+        Assert.Equal([Robot], Hints(chain));
+
         // A number that another account has too can't be marked, also while all of that one's payments are left out.
         using var pockets = TestWorkspace.With([.. Broker, Row(-7, "Pocket", Robot, "", "ZORBLE", 3, "ZORBLE")]);
         pockets.OwnNames = ["Your Name"];

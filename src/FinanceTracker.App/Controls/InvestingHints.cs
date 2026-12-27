@@ -62,11 +62,15 @@ public sealed partial class InvestingHints : UserControl
         Look();
     }
 
-    /// <summary>An account was marked, or that was undone, so rows are filed differently.</summary>
+    /// <summary>An account was marked, here or on another PC, or that was undone, so rows are filed differently.</summary>
     internal event Action? Filed;
 
     // Such as a new category, or an answer that was given on another PC.
-    private void OnDataChanged(object? sender, EventArgs e) => Look();
+    private void OnDataChanged(object? sender, EventArgs e)
+    {
+        if (Look())
+            Filed?.Invoke();
+    }
 
     private void OnUndone(UndoStep step)
     {
@@ -74,14 +78,15 @@ public sealed partial class InvestingHints : UserControl
         Filed?.Invoke();
     }
 
-    internal void Look()
+    /// <returns>Whether other accounts or categories are shown than before.</returns>
+    internal bool Look()
     {
         var hints = Data.InvestingHints(_ids);
         // What was just done says so for as long as the page is open.
         Visibility = Ui.Show(hints.Count > 0 || _done.Visibility == Visibility.Visible);
         var categories = Data.Tree.LeavesUnder(CategoryTree.Investments).ToList();
         if (hints.SequenceEqual(_shown) && categories.Select(c => (c.Id, c.Name)).SequenceEqual(_categories.Select(c => (c.Id, c.Name))))
-            return;
+            return false;
         (_shown, _categories) = (hints, categories);
         _lines.Children.Clear();
         foreach (var hint in hints)
@@ -90,6 +95,7 @@ public sealed partial class InvestingHints : UserControl
         _card.Visibility = Ui.Show(hints.Count > 0);
         if (hints.Count > 0)
             FrameworkElementAutomationPeer.FromElement(_title)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        return true;
     }
 
     private Grid Line(InvestingHint hint)

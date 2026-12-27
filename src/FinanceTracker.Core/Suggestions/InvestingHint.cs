@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FinanceTracker.Ledger;
+using FinanceTracker.Matching;
 using FinanceTracker.Models;
 
 namespace FinanceTracker.Suggestions;
@@ -35,13 +36,14 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
     /// </summary>
     /// <param name="shared">Numbers that several accounts have, which can't be marked.</param>
     /// <param name="isSettled">Whether the user marked an account, or said that it isn't for investing.</param>
-    public static IReadOnlyList<InvestingHint> Find(IReadOnlyList<LedgerRow> rows, IReadOnlySet<string> among, CategoryTree tree, IReadOnlySet<string> shared, Func<string, bool> isSettled)
+    public static IReadOnlyList<InvestingHint> Find(IReadOnlyList<LedgerRow> rows, IReadOnlySet<string> among, CategoryTree tree, IReadOnlySet<string> shared, IReadOnlyList<string> ownNames, Func<string, bool> isSettled)
     {
+        var names = ownNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
         var own = rows.Where(r => r.AccountNumber != "").ToLookup(r => r.AccountNumber);
         // One that a move of money names is probably the user's own. Then all payments to it count, however they are filed.
-        // What is bought and paid in a marked account goes to others.
+        // What is bought and paid in a marked account goes to others, and only what goes to the user's own name goes on to another account of theirs.
         var others = rows.Where(r => r.Tx.CounterpartyIban != "").GroupBy(r => r.Tx.CounterpartyIban)
-            .Where(g => g.Any(r => (r.IsTransfer && !r.IsInsideInvesting) || r.SectionId == CategoryTree.Investments)).SelectMany(g => g).ToLookup(r => r.Tx.CounterpartyIban);
+            .Where(g => g.Any(r => (r.IsTransfer && (!r.IsInsideInvesting || names.Any(n => n.IsOtherSide(r.Tx)))) || r.SectionId == CategoryTree.Investments)).SelectMany(g => g).ToLookup(r => r.Tx.CounterpartyIban);
         var touched = rows.Where(r => among.Contains(r.Id)).SelectMany(r => new[] { r.AccountNumber, r.Tx.CounterpartyIban }).Where(n => n != "").Distinct();
         var found = new List<InvestingHint>();
         foreach (var number in touched.Where(n => !shared.Contains(n) && !isSettled(n)).Order(StringComparer.Ordinal))
