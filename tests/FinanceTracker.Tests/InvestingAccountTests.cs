@@ -333,10 +333,30 @@ public class InvestingAccountTests
         Assert.Equal([(Invest, CategoryTree.Securities, ""), (Child, Savings, "")], hints.Select(h => (h.Number, h.CategoryId, h.Name)));
     }
 
+    [Fact]
+    public void Every_payment_to_an_account_counts_and_only_a_category_under_investments_is_offered()
+    {
+        using var w = TestWorkspace.With([.. Broker.Where(t => t.Account == "Main"), Row(-60, "Main", Main, Child, "Transfer to child growth account", 3)]);
+        w.OwnNames = ["Your Name"];
+        Assert.Equal([Invest, Child], Hints(w));
+        // One of them went on something else.
+        using var mixed = TestWorkspace.With([.. Broker.Where(t => t.Account == "Main"), Row(-20, "Main", Main, Invest, "Groceries", 6)]);
+        mixed.OwnNames = ["Your Name"];
+        mixed.SetCategory([mixed.Rows.First(r => r.Tx.Description == "Groceries").Id], mixed.Tree.LeavesUnder(CategoryTree.Spending).First().Id);
+        Assert.Empty(Hints(mixed));
+
+        w.MoveNode(Savings, w.Tree.Children(CategoryTree.Spending).First().Id);
+        Assert.All(w.InvestingHints(w.Rows.Select(r => r.Id).ToHashSet()), h => Assert.Contains(h.CategoryId, w.Tree.LeavesUnder(CategoryTree.Investments).Select(l => l.Id)));
+    }
+
     [Theory]
     // Everyday accounts, one of which only passes money on, one that got money back, and one for savings.
     [InlineData(false, "Salary", "Transfer to investment account", "Transfer to investment account")]
     [InlineData(false, "Transfer from investment account", "ZORBLE", "Transfer from my investment account")]
+    [InlineData(false, "Transfer from investment account (dividend)", "Transfer to investment account", "Transfer to investment account")]
+    [InlineData(false, "Übertrag vom Investmentkonto", "Übertrag von meinem Wertpapierkonto", "Übertrag vom Investmentkonto")]
+    [InlineData(false, "Överföring från investeringskonto", "Överföring från mitt värdepapperskonto", "Överföring från investeringskonto")]
+    [InlineData(false, "Security deposit refund", "Security deposit", "Return of security deposit")]
     [InlineData(false, "Interest", "Income tax on interest", "Interest")]
     [InlineData(false, "AKTSIASELTS QUIBBLE", "AS Zorble", "AKTSIASELTS ZORBLE")]
     // In other languages.

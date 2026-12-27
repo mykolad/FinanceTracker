@@ -11,14 +11,16 @@ namespace FinanceTracker.Suggestions;
 public sealed record InvestingHint(string Number, string Name, string CategoryId, string Example, int Payments)
 {
     // What only happens in an account that holds securities, and words that name investing in general, which a payment to such an account has too.
-    // In English, Estonian, Finnish, German and Swedish. No bank or its products. "Aktsiaselts" is a kind of company, and in most shops' names.
-    private static readonly Regex Trade = Words(@"securit(?:y|ies)|shares|stocks|dividends?|brokerage|stock exchange|euronext|nasdaq|xetra"
+    // In English, Estonian, Finnish, German and Swedish. No bank or its products. "Aktsiaselts" is a kind of company, and in most shops' names. A "security" alone is often what a landlord keeps.
+    private static readonly Regex Trade = Words(@"securities|shares|stocks|dividends?|brokerage|stock exchange|euronext|nasdaq|xetra"
         + @"|väärtpaber\p{L}*|aktsia(?!selts)\p{L}*|dividen\p{L}*|börs\p{L}*|osaku\p{L}*|fondiosak\p{L}*|arvopaper\p{L}*|osak(?:e|kee)\p{L}*|osink\p{L}*|pörssi\p{L}*"
         + @"|wertpapier\p{L}*|aktien?|värdepapper\p{L}*|aktier|utdelning\p{L}*");
     private static readonly Regex General = Words(@"\p{L}*invest\p{L}*|sijoit\p{L}*|growth account|kasvukonto\p{L}*");
 
     // Money that came back from such an account says that the other one is for investing, not this one.
-    private static readonly Regex Back = Words(@"from (?:\p{L}+ ){0,2}(?:invest\p{L}*|growth) account|investeerimiskontolt|kasvukontolt|sijoitustililtä");
+    private static readonly Regex Back = Words(@"from (?:\p{L}+ ){0,2}(?:invest\p{L}*|growth|securities|brokerage|shares?|stocks?) account"
+        + @"|(?:investeerimis|kasvu|väärtpaberi)kontolt|(?:sijoitus|arvopaperi|osake)tililtä"
+        + @"|vo[nm] (?:\p{L}+ ){0,2}(?:invest|wertpapier|aktien)\p{L}*konto|från (?:\p{L}+ ){0,2}(?:invest|värdepapper|aktie)\p{L}*konto(?:t)?");
     private static readonly Regex ForChild = Words(@"child\p{L}*|kids?|laps\p{L}*|lapse\p{L}*|kind(?:er)?|barn\p{L}*"), ForPension = Words(@"\p{L}*pension\p{L}*|eläke\p{L}*|rente\p{L}*");
 
     // Below this a few payments could be about anything.
@@ -34,7 +36,9 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
     {
         var shared = AccountSeen.SharedNumbers(rows.Select(r => r.Tx));
         var own = rows.Where(r => r.Tx.AccountIban != "").ToLookup(r => r.Tx.AccountIban);
-        var others = rows.Where(r => r.Tx.CounterpartyIban != "" && (r.IsTransfer || r.SectionId == CategoryTree.Investments)).ToLookup(r => r.Tx.CounterpartyIban);
+        // One that a move of money names is probably the user's own. Then all payments to it count, however they are filed.
+        var others = rows.Where(r => r.Tx.CounterpartyIban != "").GroupBy(r => r.Tx.CounterpartyIban)
+            .Where(g => g.Any(r => r.IsTransfer || r.SectionId == CategoryTree.Investments)).SelectMany(g => g).ToLookup(r => r.Tx.CounterpartyIban);
         var touched = rows.Where(r => among.Contains(r.Id)).SelectMany(r => new[] { r.Tx.AccountIban, r.Tx.CounterpartyIban }).Where(n => n != "").Distinct();
         var found = new List<InvestingHint>();
         foreach (var number in touched.Where(n => !shared.Contains(n) && !isSettled(n)).Order(StringComparer.Ordinal))
@@ -45,7 +49,7 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
                 continue;
             if (!hasStatement)
                 its = others[number].Select(r => r.Tx).ToList();
-            var said = its.Where(t => Trade.IsMatch(t.Description) || (General.IsMatch(t.Description) && !(hasStatement && Back.IsMatch(t.Description)))).ToList();
+            var said = its.Where(t => (Trade.IsMatch(t.Description) || General.IsMatch(t.Description)) && !(hasStatement && Back.IsMatch(t.Description))).ToList();
             var looksSo = hasStatement ? its.Count >= Fewest && said.Count * 3 >= its.Count * 2 && said.Any(t => t.Amount > 0 || Trade.IsMatch(t.Description))
                 : said.Count == its.Count && said.Any(t => t.Amount < 0);
             if (!looksSo)
@@ -64,8 +68,9 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
     {
         string Id(string name) => CategoryTree.SeedId("Investments", "Investments", name);
         var likely = texts.Any(t => ForChild.IsMatch(t)) ? Id("Child savings") : texts.Any(t => ForPension.IsMatch(t)) ? Id("Pension") : CategoryTree.Securities;
-        // The user can have deleted any of them.
-        return new[] { likely, CategoryTree.Securities }.FirstOrDefault(id => tree.Leaf(id) is not null) ?? tree.LeavesUnder(CategoryTree.Investments).FirstOrDefault()?.Id;
+        // The user can have deleted any of them, or moved it out of Investments.
+        var leaves = tree.LeavesUnder(CategoryTree.Investments).Select(l => l.Id).ToList();
+        return new[] { likely, CategoryTree.Securities }.FirstOrDefault(leaves.Contains) ?? leaves.FirstOrDefault();
     }
 
     private static Regex Words(string words) => new($@"(?<!\p{{L}})(?:{words})(?!\p{{L}})", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

@@ -226,6 +226,7 @@ public sealed partial class ImportPage : Page
     {
         InitializeComponent();
         Banks.SetUp += (_, _) => _ = AddFormatAsync();
+        InvestingCard.Filed += ShowProgress;
         Refresh();
         ShowDownload();
         AppServices.Sorting.Changed += OnSortingChanged;

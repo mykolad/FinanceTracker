@@ -49,7 +49,14 @@ public sealed partial class InvestingHints : UserControl
         Look();
     }
 
-    private void OnUndone(UndoStep step) => Look();
+    /// <summary>An account was marked, or that was undone, so rows are filed differently.</summary>
+    internal event Action? Filed;
+
+    private void OnUndone(UndoStep step)
+    {
+        Look();
+        Filed?.Invoke();
+    }
 
     internal void Look()
     {
@@ -95,6 +102,7 @@ public sealed partial class InvestingHints : UserControl
         if (InvestingAccountsDialog.Save(new Dictionary<string, string?> { [hint.Number] = categoryId }, $"Marked {InvestingAccountsDialog.NameOf(hint.Name, hint.Number)} for investing.") is { } done)
             _done.Say(done.Text, done.Undo);
         Look();
+        Filed?.Invoke();
     }
 
 #if DEBUG
