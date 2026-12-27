@@ -537,6 +537,86 @@ public class OwedTests
         Assert.True(w.Row(6).IsPayingBack);
     }
 
+    private static Transaction Friend(int month, int day, decimal amount, string text) => Tx(amount, text, "EXAMPLE ANNA", date: new DateOnly(2026, month, day));
+
+    /// <summary>The partner's part of the rent goes out each month, and once their part of a tax came in.</summary>
+    private static Workspace WithRent(bool isSure)
+    {
+        var w = TestWorkspace.With(Friend(10, 2, -285, "Rent share"), Friend(10, 21, 400, "Tax for rent"), Friend(11, 2, -285, "Rent share"), Friend(11, 9, 50, "Dinner"),
+            Friend(11, 12, -30, "Dinner"), Friend(12, 2, -285, "Rent share"), Friend(9, 2, -285, "Rent share"));
+        w.SharesCosts = true;
+        w.StartSharing("Anna", Ratio.Half, new OweStart(new(2026, 9, 1), 0));
+        w.SetPayee("EXAMPLE ANNA");
+        w.SetPayeeSure(isSure);
+        return w;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_payment_like_one_that_was_filed_under_a_category_goes_the_same_way(bool isSure)
+    {
+        using var w = WithRent(isSure);
+        (bool IsPayingBack, bool IsAsked, string? Category) Is(int row) => (w.Row(row).IsPayingBack, w.AsksPayingBack(w.Row(row)), w.Row(row).IsPayingBack ? null : w.Row(row).CategoryId);
+        var open = (isSure, !isSure, (string?)null);
+        Assert.All(Enumerable.Range(0, 7), i => Assert.Equal(open, Is(i)));
+
+        var undo = w.SetCategory(["r0"], Other);
+        Assert.Equal((false, false, Other), Is(2));
+        Assert.Equal((false, false, Other), Is(5));
+        Assert.Equal(-285m, MonthSummary.For(w, new YearMonth(2026, 12), mine: true).Income);
+        // Neither what came before it nor what says something else.
+        Assert.All([1, 3, 4], i => Assert.Equal(open, Is(i)));
+        Assert.Equal((isSure, !isSure), (Is(6).IsPayingBack, Is(6).IsAsked));
+        Assert.Equal(isSure ? 285m - 400 - 50 + 30 : 0, Owed.For(w)!.Total);
+
+        // What was said last counts.
+        w.SetPayingBack(["r2"], true);
+        Assert.Equal((isSure, !isSure), (Is(5).IsPayingBack, Is(5).IsAsked));
+        w.SetPayingBack(["r2"], false);
+        Assert.Equal((false, false, Other), Is(5));
+        w.Undo(undo);
+        Assert.Equal(open, Is(5));
+    }
+
+    [Fact]
+    public void A_payment_that_was_filed_as_a_transfer_or_left_open_says_nothing_of_later_ones()
+    {
+        using var w = WithRent(isSure: true);
+        w.SetCategory(["r0"], Other);
+        w.SetCategory(["r2"], CategoryTree.OwnAccounts);
+        Assert.True(w.Row(5).IsPayingBack);
+        w.SetCategory(["r2"], Assignment.Uncategorized);
+        Assert.True(w.Row(5).IsPayingBack);
+        w.SetCategory(["r2"], Groceries);
+        Assert.False(w.Row(5).IsPayingBack);
+    }
+
+    [Fact]
+    public void A_payment_that_stops_or_starts_being_paying_back_with_a_choice_is_reviewed()
+    {
+        using var w = WithRent(isSure: true);
+        w.SetCategory(["r0"], Other);
+        Assert.Superset(new HashSet<string> { "r2", "r5" }, w.InReview.ToHashSet());
+        w.AcceptReview(["r0", "r2", "r5"]);
+        Assert.DoesNotContain("r5", w.InReview);
+        // Accepted as it was, so this stays although the choices behind it are gone.
+        w.SetPayingBack(["r0", "r2"], true);
+        Assert.True(w.Row(5) is { IsPayingBack: false, IsUserCategory: true });
+    }
+
+    [Fact]
+    public void Without_a_description_of_its_own_each_payment_is_asked_about()
+    {
+        using var w = TestWorkspace.With(Friend(10, 2, -285, "Payment"), Friend(11, 2, -285, "Payment"));
+        w.StartSharing("Anna", Ratio.Half, new OweStart(October, 0));
+        w.SetPayee("EXAMPLE ANNA");
+        w.SetCategory(["r0"], Other);
+        Assert.True(w.AsksPayingBack(w.Row(1)));
+        w.SetPayeeSure(true);
+        Assert.True(w.Row(1).IsPayingBack);
+    }
+
     [Fact]
     public void In_the_report_a_transfer_can_become_a_shared_cost()
     {

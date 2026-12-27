@@ -390,7 +390,8 @@ What goes to the sync folder is cut into files of about 8 MB, and about that muc
 **Paying back is not a category.** The row gets no parts (`LedgerRow.IsPayingBack`), so every total
 leaves it out by itself; code that reads `Parts[0]` has to allow for that. It beats every rule and
 category. The partner's name at the bank is enough only once the user said "Always", as that takes
-money out of income unseen. In the report it is in Transfers, as every row there needs a category.
+money out of income unseen. A payment with the description of an earlier one that the user filed as income or spending goes the way of that one
+(`LedgerBuilder.PartnerLikeBefore`), without the question and also with "Always": the partner's part of the rent isn't paying back. Any other description is still asked about. In the report it is in Transfers, as every row there needs a category.
 
 **Money from the partner is asked about, not filed** (`Sharing.IsLikelyPartner`): the name the user confirmed, or money coming in from a
 person who has the partner's name. That is so for one filed as a transfer too, as the partner's account isn't the user's own. It is asked whether or not who owes whom is counted (`Workspace.AsksPayingBack`), and such money is never offered as a transfer. A repayment just after

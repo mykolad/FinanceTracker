@@ -51,7 +51,7 @@ public static class LedgerBuilder
             .Select(tx => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid))
             .ToList();
         // First, as paying back is never a side of a transfer, and what the two pay each other says nothing about how else money from that name is filed.
-        MarkPayingBack(rows, input);
+        var likeBefore = MarkPayingBack(rows, input);
         LedgerRow File(Transaction tx, Filed filed) => Classify(tx, input, matcher, categoryRules, tagRules, own, repaid, filed);
         var (topUps, invested) = FileCards(rows, input, repayments, own, File);
         FileOtherSides(rows, input, own, [.. topUps, .. invested], File);
@@ -71,7 +71,7 @@ public static class LedgerBuilder
         FindCardsCountedTwice(rows);
         // Last, as a row that is filed anew on the way is another object.
         foreach (var row in rows)
-            (row.AccountNumber, row.IsAccountForInvesting) = (own.NumberOf(row.Tx), input.Investing.ContainsKey(own.NumberOf(row.Tx)));
+            (row.AccountNumber, row.IsAccountForInvesting, row.IsPartnerLikeBefore) = (own.NumberOf(row.Tx), input.Investing.ContainsKey(own.NumberOf(row.Tx)), likeBefore.Contains(row.Id));
         return rows;
     }
 
@@ -116,20 +116,45 @@ public static class LedgerBuilder
         && (text.StartsWith("to ", StringComparison.Ordinal) || text.StartsWith("from ", StringComparison.Ordinal) ? TransferMatcher.IsCashFund(tx) || text.StartsWith("to pocket", StringComparison.Ordinal) || text.StartsWith("from pocket", StringComparison.Ordinal) : text.StartsWith("pocket withdrawal", StringComparison.Ordinal));
 
     // Above every rule and choice of a category: the user said it of this very row, or of everything from this name.
-    private static void MarkPayingBack(List<LedgerRow> rows, LedgerInput input)
+    // Only a payment with the same description as one the user filed under a category goes the way of that one, and those are returned.
+    private static HashSet<string> MarkPayingBack(List<LedgerRow> rows, LedgerInput input)
     {
         var sharing = input.Sharing;
         if (!sharing.HasRatio)
-            return;
+            return [];
+        var likeBefore = PartnerLikeBefore(rows, input);
         // Only the main currency and the user's own accounts are in the balance. Anything else would leave the income without being counted anywhere.
         var currency = CurrencyOwed(rows, sharing);
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];
             if (row.Tx.Currency == currency && !sharing.IsJoint(row.Tx)
-                && (input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack ?? (sharing.IsPayeeSure && !row.IsUserCategory && !row.IsLeftOpen && !row.IsSplit && sharing.IsWithPayee(row.Tx))))
+                && (input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack ?? (sharing.IsPayeeSure && !likeBefore.Contains(row.Id) && !row.IsUserCategory && !row.IsLeftOpen && !row.IsSplit && sharing.IsWithPayee(row.Tx))))
                 rows[i] = row.AsPayingBack();
         }
+        return likeBefore;
+    }
+
+    /// <summary>
+    /// The payments from and to the partner that are like an earlier one the user filed as income or spending: the same name, description, direction and
+    /// currency. What the user said last counts, so not after one that was paying back.
+    /// </summary>
+    private static HashSet<string> PartnerLikeBefore(List<LedgerRow> rows, LedgerInput input)
+    {
+        bool? PaysBack(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack;
+        // Null while the user said nothing of the row that tells what later ones are.
+        bool? IsFiled(LedgerRow row) => PaysBack(row) == true || row.IsLeftOpen ? false
+            : row.IsSplit || (row is { IsUserCategory: true, IsKept: false }) ? row.IsSplit || row.SectionId is CategoryTree.Income or CategoryTree.Spending : null;
+
+        var found = new HashSet<string>();
+        foreach (var alike in rows.Where(r => input.Sharing.IsLikelyPartner(r.Tx) && Merchant.IsNamed(r.Tx) && Merchant.Memo(r.Tx) != "")
+            .GroupBy(r => (Merchant.Key(r.Tx), Merchant.Memo(r.Tx).ToUpperInvariant(), r.Tx.Amount < 0, r.Tx.Currency)))
+        {
+            var said = alike.Select(r => (r.Tx, IsFiled: IsFiled(r))).Where(r => r.IsFiled is not null)
+                .OrderByDescending(r => r.Tx.Date).ThenByDescending(r => r.Tx.BookedAt).ThenByDescending(r => r.Tx.Id, StringComparer.Ordinal).ToList();
+            found.UnionWith(alike.Where(r => PaysBack(r) is null && said.FirstOrDefault(s => Habits.IsBefore(s.Tx, r.Tx)).IsFiled == true).Select(r => r.Id));
+        }
+        return found;
     }
 
     private static string? CurrencyOwed(List<LedgerRow> rows, Sharing sharing) =>
@@ -149,7 +174,7 @@ public static class LedgerBuilder
         RuleChoice? Choice(LedgerRow row) => row.Source is RowSource.Rule or RowSource.Learned
             ? new RuleChoice(new PastChoice(row.CategoryId, null, [], 0), row.RuleId, row.RuleChangedAt) { IsLearned = learned.Contains(row.RuleId) } : null;
 
-        var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tag, input.OwnNames);
+        var habits = new Habits(rows, row => Choice(byRules(row.Tx)), tag, input.OwnNames, input.Sharing);
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];

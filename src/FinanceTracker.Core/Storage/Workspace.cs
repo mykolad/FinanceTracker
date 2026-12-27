@@ -294,10 +294,10 @@ public sealed partial class Workspace : IDisposable
     public bool CanPayBack(LedgerRow row) => Sharing.HasRatio && !row.IsSplit && row.Added is null && row.Tx.Currency == (Sharing.Start?.Currency ?? BaseCurrency) && !Sharing.IsJoint(row.Tx);
 
     /// <summary>
-    /// A payment from or to the partner that nobody has said anything about. Filed as a transfer it is asked about too: the partner's account
+    /// A payment from or to the partner that nobody has said anything about, nor filed an earlier one with the same description under a category. Filed as a transfer it is asked about too: the partner's account
     /// isn't the user's own. Also while who owes whom isn't counted, as it is no income either way.
     /// </summary>
-    public bool AsksPayingBack(LedgerRow row) => (Sharing.Start is not { } start || row.Tx.Date >= start.From) && !row.IsPayingBack && row.OtherSide is null
+    public bool AsksPayingBack(LedgerRow row) => (Sharing.Start is not { } start || row.Tx.Date >= start.From) && row is { IsPayingBack: false, IsFiledAsPartnerBefore: false, OtherSide: null }
         && (!row.IsUserCategory || row.IsTransfer) && Sharing.IsLikelyPartner(row.Tx) && CanPayBack(row) && !HasSaidPayingBack(row.Id);
 
     // The second is said of a card, as it can be joint by the name it had before, also when another PC tells that only later. It isn't a

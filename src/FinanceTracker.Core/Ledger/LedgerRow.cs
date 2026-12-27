@@ -224,6 +224,12 @@ public sealed class LedgerRow
     /// </summary>
     public bool IsPayingBack { get; private set; }
 
+    /// <summary>From or to the partner, with the description of an earlier one that the user filed as income or spending. So it is no paying back either.</summary>
+    internal bool IsPartnerLikeBefore { get; set; }
+
+    /// <summary>It was filed the way of that one, and nothing about it is open.</summary>
+    internal bool IsFiledAsPartnerBefore => IsPartnerLikeBefore && !IsPayingBack && !IsTransfer && !NeedsReview;
+
     /// <summary>Paid by the partner and typed in by the user. It is in no statement, and so not among <see cref="Storage.Workspace.Rows"/>.</summary>
     public PartnerPayment? Added { get; init; }
 

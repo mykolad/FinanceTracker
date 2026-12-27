@@ -214,7 +214,7 @@ public sealed partial class SharingSettings : UserControl
             _texts.Add(() =>
             {
                 var partner = SharingText.Partner;
-                ((TextBlock)label.Children[0]).Text = $"{partner}'s name on your statements. Review then asks whether money from or to it is paying back.";
+                ((TextBlock)label.Children[0]).Text = $"{partner}'s name on your statements. Review then asks whether money from or to it is paying back, unless you filed an earlier payment with the same description under a category.";
                 AutomationProperties.SetName(payee, $"{partner}'s name on your statements");
                 if (payee.FocusState == FocusState.Unfocused)
                     payee.Text = Data.Sharing.Payee;

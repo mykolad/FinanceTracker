@@ -73,7 +73,7 @@ public sealed partial class Workspace
         var rules = writes.Where(w => w.Entry.Kind == RuleEntry).Select(w => w.Entry.Id).ToHashSet();
         var now = _store.NextStamp();
         // Tried out first, so that all of it is stored and taken back as one.
-        var others = RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !InReview.Contains(r.Id) && !r.IsPayingBack
+        var others = RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !InReview.Contains(r.Id) && (!r.IsPayingBack || was.IsFiledAsPartnerBefore)
             && !(IsFiledAlike(r, was) && r.Source == was.Source && r.NeedsReview == was.NeedsReview)).ToList();
         var asBefore = others.Where(r => IsToKeep(before[r.Id], r) && !rules.Contains(r.RuleId)).Select(r => before[r.Id]).ToList();
         var isAsBefore = asBefore.Select(r => r.Id).ToHashSet();
@@ -197,11 +197,11 @@ public sealed partial class Workspace
     /// So it is for a person, for the user's own name, which is on savings, pocket money and plain transfers alike, and for what is put aside, as that can be to it too.
     /// </summary>
     public bool GoesByText(LedgerRow row) => Merchant.IsCounterparty(row.Tx)
-        && (row.SectionId is CategoryTree.Transfers or CategoryTree.Investments || Habits.GoesByText(row.Tx, OwnNames.Select(n => new Matching.OwnName(n))));
+        && (row.SectionId is CategoryTree.Transfers or CategoryTree.Investments || Habits.GoesByText(row.Tx, OwnNames.Select(n => new Matching.OwnName(n)), Sharing));
 
     // The merchant's rule, where one can be made that covers these rows and changes no others. One statement can say that it is a person where another doesn't.
     private AppRule? RuleFor(Transaction of, string? categoryId, IReadOnlySet<string> ids) =>
-        categoryId is null || (OwnNames.Select(n => new Matching.OwnName(n)).ToList() is var names && Rows.Any(r => Merchant.Key(r.Tx) == Merchant.Key(of) && Habits.GoesByText(r.Tx, names))) || Teaching.IsMixed(Rows, of, categoryId, ids)
+        categoryId is null || (OwnNames.Select(n => new Matching.OwnName(n)).ToList() is var names && Rows.Any(r => Merchant.Key(r.Tx) == Merchant.Key(of) && Habits.GoesByText(r.Tx, names, Sharing))) || Teaching.IsMixed(Rows, of, categoryId, ids)
             || Teaching.Others(Rows, of, categoryId, ids, Tree).Count > 0 ? null : Teaching.ExactRule(Rows, of, Tree);
 
     /// <summary>Whether <see cref="FileAlike"/> would make a rule for every merchant among these rows, so that later ones go the same way.</summary>
