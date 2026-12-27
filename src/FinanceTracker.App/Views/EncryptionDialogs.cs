@@ -303,7 +303,6 @@ internal static class EncryptionDialogs
                 Ui.Text(Forgotten, "MutedCaptionStyle"),
             },
         }, "Turn off");
-        dialog.DefaultButton = ContentDialogButton.Close;
         dialog.IsPrimaryButtonEnabled = false;
         box.PasswordChanged += (_, _) => DataEncryptionDialogs.Typed(dialog, box, problem);
         Confirm(dialog, p => SyncEncryption.Open(seal, p) is not null, box, problem, "That isn't the passphrase.");

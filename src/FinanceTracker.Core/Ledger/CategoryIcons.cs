@@ -46,6 +46,7 @@ public static class CategoryIcons
         ("Coin with arrows", "\uE14B"), ("Banknote", "\uE14C"), ("Euro banknote", "\uE14D"), ("Two banknotes", "\uE14E"), ("Stack of coins", "\uE14F"),
         ("Piggy bank", "\uE150"), ("Safe", "\uE151"), ("Coin into a box", "\uE152"), ("Jar with coins", "\uE153"),
         ("Bicycle", "\uE154"), ("Motorcycle helmet", "\uE155"), ("Rising line in a chart", "\uE156"), ("Umbrella", "\uE157"),
+        ("Tennis racket", "\uE158"), ("Tennis racket and ball", "\uE159"), ("Crossed rackets", "\uE15A"),
     ];
 
     private static readonly Dictionary<string, string> Named = Library.ToDictionary(i => i.Name, i => i.Glyph);
@@ -90,7 +91,7 @@ public static class CategoryIcons
         ("Spending/Travel/Activities", "Camera"), ("Spending/Travel/Travel insurance", "Umbrella"),
         ("Spending/Leisure", "Music"),
         ("Spending/Leisure/Events & tickets", "Ticket"), ("Spending/Leisure/Concerts & cinema", "Film"), ("Spending/Leisure/Books & games", "Book"),
-        ("Spending/Hobbies", "Bicycle"),
+        ("Spending/Hobbies", "Bicycle"), ("Spending/Hobbies/Other hobbies", "Tennis racket and ball"),
         ("Spending/Gifts", "Gift box"),
         ("Spending/Gifts/Charity", "Heart"),
         ("Spending/Financial", "Bank"),

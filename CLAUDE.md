@@ -461,6 +461,9 @@ dragging only moves one to another group. Only the four sections have an order o
 **What can be clicked and doesn't look like a button, such as a line of a list, has `LineButtonStyle`** or a style made from it: under the mouse the usual button only gets a little
 lighter, which nobody sees on a light page.
 
+**A dialog opens with the cursor where typing starts, and Enter confirms.** WinUI puts the cursor in the first thing that Tab gets to, after `Opened`, so focusing a box there does nothing. What stands before
+the box and isn't chosen first gets `IsTabStop = false` until the box had the cursor, as the icon in `CategoryDialogs.AddAsync`. Only a dialog that deletes or turns something off with nothing typed has Cancel for Enter.
+
 **A category that only repeats its section is never shown** (`CategoryTree.RepeatOf`): Income under Income, Investments under Investments, Transfer under Transfers. The data and the Excel report have the level, so on
 screen use `ShownChildren`, `Path` and `PathInSection`, and add to it when the user adds to the section.
 
