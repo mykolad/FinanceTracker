@@ -14,8 +14,8 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <CheckBox IsThreeState="True" IsChecked="{x:Bind Header.IsTicked, Mode=OneWay}" Click="OnTickGroup" Tag="{x:Bind}" MinWidth="0" MinHeight="0" Padding="0" VerticalAlignment="Center"
@@ -24,7 +24,7 @@
                             <FontIcon FontFamily="{x:Bind Header.IconFont, Mode=OneWay}" Glyph="{x:Bind Header.Icon, Mode=OneWay}" FontSize="14" Visibility="{x:Bind Header.HasIcon, Mode=OneWay}" AutomationProperties.AccessibilityView="Raw" />
                             <TextBlock Text="{x:Bind Header.Title, Mode=OneWay}" MaxWidth="260" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock Grid.Column="2" Text="{x:Bind Header.Sum, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{x:Bind Header.Sum, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Header.Sum, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                         <HyperlinkButton Grid.Column="3" Content="{x:Bind Header.More, Mode=OneWay}" FontSize="12" Style="{StaticResource LinkStyle}" VerticalAlignment="Center" Click="OnShowGroup" Tag="{x:Bind}" Visibility="{x:Bind Header.HasMore, Mode=OneWay}" />
                         <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="8">
                             <TextBlock Text="{x:Bind Header.Scope, Mode=OneWay}" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" Visibility="{x:Bind Header.HasActions, Mode=OneWay}" />
@@ -242,31 +242,50 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-            <Button x:Name="RequestChip" Click="OnCloseRequest" CornerRadius="14" Padding="12,4" HorizontalAlignment="Left" ToolTipService.ToolTip="Stop showing only these">
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock x:Name="RequestText" FontSize="13" />
-                    <FontIcon Glyph="&#xE711;" FontSize="10" />
+                    <Button x:Name="RequestChip" Click="OnCloseRequest" CornerRadius="14" Padding="12,4" ToolTipService.ToolTip="Stop showing only these">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="RequestText" FontSize="13" />
+                            <FontIcon Glyph="&#xE711;" FontSize="10" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="CategoryChip" Click="OnCloseCategory" CornerRadius="14" Padding="12,4" ToolTipService.ToolTip="Show every category">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="CategoryChipText" FontSize="13" />
+                            <FontIcon Glyph="&#xE711;" FontSize="10" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="TagChip" Click="OnCloseTag" CornerRadius="14" Padding="12,4" ToolTipService.ToolTip="Show every tag">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="TagChipText" FontSize="13" />
+                            <FontIcon Glyph="&#xE711;" FontSize="10" />
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
-            </Button>
                 <TextBlock x:Name="RequestNote" Grid.Column="1" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" VerticalAlignment="Center" />
             </Grid>
-            <Grid x:Name="Filters" ColumnSpacing="8">
+            <Grid x:Name="Filters" ColumnSpacing="8" SizeChanged="OnFiltersSized">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource SegmentTrackStyle}">
+                <Border x:Name="ViewTabs" Style="{StaticResource SegmentTrackStyle}">
                     <StackPanel Orientation="Horizontal">
                         <RadioButton x:Name="TransactionsView" Content="Money in and out" Style="{StaticResource SegmentStyle}" FontSize="13" Padding="14,4" GroupName="view" IsChecked="True" Click="OnFilterChanged" />
                         <RadioButton x:Name="TransfersView" Content="Transfers" Style="{StaticResource SegmentStyle}" FontSize="13" Padding="14,4" GroupName="view" Click="OnFilterChanged" />
                     </StackPanel>
                 </Border>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <StackPanel x:Name="FilterButtons" Grid.Column="1" Orientation="Horizontal" Spacing="8" SizeChanged="OnFiltersSized">
                     <ToggleButton x:Name="OnlyReview" ToolTipService.ToolTip="Show only the rows that wait for your decision" IsChecked="True" Click="OnFilterChanged" />
                     <DropDownButton x:Name="GroupButton" ToolTipService.ToolTip="Put rows together by merchant, category or tag, to change several at once">
                         <DropDownButton.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnGroupMenuOpening" />
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <DropDownButton x:Name="FilterButton" Content="Filter" ToolTipService.ToolTip="Show only one category or tag">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedLeft" Opening="OnFilterMenuOpening" />
                         </DropDownButton.Flyout>
                     </DropDownButton>
                     <ToggleButton x:Name="AllMonths" ToolTipService.ToolTip="Show the rows of every month, not only the one above" Content="All months" Click="OnFilterChanged" />

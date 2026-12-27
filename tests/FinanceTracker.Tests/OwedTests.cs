@@ -604,4 +604,57 @@ public class OwedTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void What_is_behind_each_figure_adds_up_to_it()
+    {
+        // Spending, a refund, a joint account's, one split in three ways, one before the start and one in dollars.
+        var refund = On(10, 9, 12.35m, "QUIBBLE");
+        LedgerRow[] Of(Workspace w, IEnumerable<LedgerPart> parts) => parts.Select(p => p.Row).Distinct().ToArray();
+        using var w = TestWorkspace.With(On(10, 2, -285.01m, "QUIBBLE"), On(10, 3, -60.03m, "ZORBLE"), refund, On(10, 5, -100, "WIMBLE"),
+            On(9, 5, -40, "SNARK"), On(10, 6, -40, "GRONK", currency: "USD"), On(10, 7, -50, "FLUMP"));
+        w.StartSharing("Anna", new Ratio(2, 3), new OweStart(October, 0));
+        var half = w.AddKind("Half", Ratio.Half).Id;
+        w.SetCategory(["r0", "r1", "r2", "r4", "r5", "r6"], Groceries);
+        w.SetTag(["r0", "r1", "r2", "r4", "r5", "r6"], Tags.Shared);
+        w.SetTag(["r1"], Tags.Shared, half);
+        w.SetTag(["r6"], Tags.Shared, Sharing.ForPartner);
+        w.Split(w.Row(3), [new SplitLine(Groceries, Tags.Shared, -70), new SplitLine(Groceries, Tags.Shared, -20) { Kind = half }, new SplitLine(Other, Tags.Private, -10)]);
+        var owed = Owed.For(w)!;
+        var all = Of(w, owed.Shared);
+        Assert.Equal(5, all.Length);
+        Assert.Equal(owed.Paid, -all.Sum(r => new RowFilter(Tag: RowFilter.Divided).AmountOf(r, w.Tree)));
+        Assert.Equal(owed.Theirs, all.SelectMany(r => r.Parts).Sum(w.Sharing.Owes));
+        foreach (var kind in owed.Kinds)
+        {
+            var filter = new RowFilter(Tag: RowFilter.OfKind(kind.Kind.Id));
+            var rows = Of(w, owed.Shared.Where(p => p.KindId == kind.Kind.Id));
+            Assert.NotEmpty(rows);
+            Assert.All(rows, r => Assert.True(filter.Has(r, w.Tree)));
+            Assert.Equal(kind.Theirs, rows.SelectMany(r => filter.PartsOf(r, w.Tree)).Sum(w.Sharing.Owes));
+        }
+        // What comes back takes away from what is owed.
+        Assert.Equal(-4.12m, w.Row(2).Parts.Sum(w.Sharing.Owes));
+        // Nothing is owed for what was before the start, or isn't in the currency of the count.
+        Assert.Equal(0, w.Row(4).Parts.Concat(w.Row(5).Parts).Sum(w.Sharing.Owes));
+        // A category and a tag have to be true of the same line.
+        Assert.False(new RowFilter(Other, Tags.Shared).Has(w.Row(3), w.Tree));
+        Assert.Equal(-10, new RowFilter(CategoryTree.Income, Tags.Private).AmountOf(w.Row(3), w.Tree));
+    }
+
+    [Fact]
+    public void Shared_savings_are_a_group_of_their_own_as_they_are_not_divided()
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"), On(10, 3, -30, "ZORBLE"));
+        w.SetCategoryAndTag(["r0"], CategoryTree.Securities, Tags.Shared);
+        w.SetCategoryAndTag(["r1"], Groceries, Tags.Shared);
+        IEnumerable<string> Keys() => RowGroups.Of(w.Rows, GroupBy.Tag, w.Tree, w.Sharing).Select(g => g.Key);
+        Assert.Equal([Tags.Shared], Keys());
+        w.StartSharing("Anna", Ratio.Half, null);
+        Assert.Equal([Tags.Shared, RowGroups.NotDivided], Keys());
+        Assert.True(new RowFilter(Tag: RowGroups.NotDivided).Has(w.Row(0), w.Tree));
+        Assert.False(new RowFilter(Tag: RowGroups.NotDivided).Has(w.Row(1), w.Tree));
+        Assert.True(new RowFilter(Tag: RowFilter.Divided).Has(w.Row(1), w.Tree));
+        Assert.True(new RowFilter(Tag: Tags.Shared).Has(w.Row(0), w.Tree));
+    }
 }

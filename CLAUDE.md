@@ -141,6 +141,10 @@ say Review. The cards on Summary open it with what each figure is made of (`Mont
 **Review can be grouped by merchant, category, tag or account** (`RowGroups`). A row is in one group, as it is filed now, so it moves when it is filed differently. What is done to a group of a category, a tag or an account is about
 just those rows, as for ticked ones: it makes no rule, though each choice teaches like any other. Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
 
+**Transactions can be shown by category and by tag** (`RowFilter`). Both have to be true of the same line of a split payment, and only the lines that fit are added up, in the
+group's total and at the bottom. That is how the lines of "You and Anna" open exactly what they are made of (`Owed.Shared`, `Sharing.Owes`). A split payment is a group of its own all the same, as an action on
+a group leaves it alone. What is Shared and no cost, such as savings, is the group "Shared, not divided".
+
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
 payment names. The choice counts only in Transfers, where its buttons are, and See summary is then about just the rows it leaves.
 

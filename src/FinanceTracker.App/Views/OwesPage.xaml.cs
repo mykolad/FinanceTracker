@@ -173,19 +173,20 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         var change = new HyperlinkButton { Content = $"Change what was owed on {Ui.ShortDate(owed.Start.From)}…", Style = Ui.Style("LinkStyle"), Margin = new Thickness(30, 0, 0, 0) };
         change.Click += OnStart;
         Sum.Children.Add(change);
-        Line("", "", "Shared costs you paid from your own accounts", owed.Payments == 0 ? "None yet" : $"{Count(owed.Payments, "payment", "payments")} from {Listed(owed.Accounts)}", OwesText.Sum(owed.Paid), "");
-        Line("+", "plus", $"{Partner}'s share of them", Ratios(owed), "", OwesText.Sum(owed.Theirs));
+        var shared = Shared(owed.Shared, OwesText.Page, Span.Text);
+        Line("", "", "Shared costs you paid from your own accounts", owed.Payments == 0 ? "None yet" : $"{Count(owed.Payments, "payment", "payments")} from {Listed(owed.Accounts)}", OwesText.Sum(owed.Paid), "", open: shared);
+        Line("+", "plus", $"{Partner}'s share of them", Ratios(owed), "", OwesText.Sum(owed.Theirs), open: shared);
         var added = owed.CountOf(OwedMoveKind.Added);
         Line("−", "minus", $"Your share of what {Partner} paid", added == 0 ? "Nothing added" : $"{Count(added, "payment", "payments")} you added", added == 0 ? "" : $"of {OwesText.Sum(owed.Added)}", added == 0 ? "–" : OwesText.Sum(owed.AddedMine));
-        Line("−", "minus", $"{Partner} paid you back", Transfers(owed, OwedMoveKind.PaidBack), "", owed.PaidBack == 0 ? "–" : OwesText.Sum(owed.PaidBack));
-        Line("+", "plus", $"You paid {Partner}", Transfers(owed, OwedMoveKind.PaidPartner), "", owed.PaidPartner == 0 ? "–" : OwesText.Sum(owed.PaidPartner));
+        Line("−", "minus", $"{Partner} paid you back", Transfers(owed, OwedMoveKind.PaidBack), "", owed.PaidBack == 0 ? "–" : OwesText.Sum(owed.PaidBack), open: Transferred(owed, OwedMoveKind.PaidBack, $"{Partner} paid you back"));
+        Line("+", "plus", $"You paid {Partner}", Transfers(owed, OwedMoveKind.PaidPartner), "", owed.PaidPartner == 0 ? "–" : OwesText.Sum(owed.PaidPartner), open: Transferred(owed, OwedMoveKind.PaidPartner, $"You paid {Partner}"));
         if (owed.CountOf(OwedMoveKind.Settled) > 0)
             Line(owed.Settled > 0 ? "+" : "−", owed.Settled > 0 ? "plus" : "minus", "Settled up", Count(owed.CountOf(OwedMoveKind.Settled), "time", "times"), "", OwesText.Sum(Math.Abs(owed.Settled)));
         Line("=", "comes to", owed.Total == 0 ? "Even" : owed.Total > 0 ? $"{Partner} owes you" : $"You owe {Partner}", "", "", OwesText.Sum(Math.Abs(owed.Total)), isTotal: true);
         if (owed.Joint != 0)
             Line("", "", "Paid from the joint account", "Shared, so it counts in Summary, but nobody owes anything for it.", OwesText.Sum(owed.Joint), "", isAside: true);
 
-        void Line(string sign, string spoken, string label, string detail, string whole, string value, bool isTotal = false, bool isAside = false)
+        void Line(string sign, string spoken, string label, string detail, string whole, string value, bool isTotal = false, bool isAside = false, Action? open = null)
         {
             var words = new StackPanel { Children = { Ui.Text(label, isTotal ? "BodyStrongTextBlockStyle" : isAside ? "MutedTextStyle" : "BodyTextBlockStyle") } };
             if (detail != "")
@@ -193,11 +194,40 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             // Next to the share itself where there is no room for a column of its own.
             var second = new TextBlock { Text = whole, Style = Ui.Style("MutedFigureStyle") };
             var figure = new TextBlock { Text = value, Style = Ui.Style(isTotal ? "AmountStyle" : "FigureStyle") };
-            var grid = Row([new(24), new(1, GridUnitType.Star), new(_isNarrow && value != "" ? 0 : 130), new(_isNarrow && value == "" ? 0 : 120)], Ui.Text(sign, "MutedTextStyle"), words, second, figure);
-            AutomationProperties.SetName(grid, string.Join(", ", new[] { spoken, label, detail, whole, value }.Where(t => t is not ("" or "–"))));
-            Sum.Children.Add(new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(0, 8, 0, 8), BorderThickness = new Thickness(0, isTotal ? 1 : 0, 0, 0), Child = grid });
+            var grid = Row([new(24), new(1, GridUnitType.Star), new(_isNarrow && value != "" ? 0 : 130), new(_isNarrow && value == "" ? 0 : 120), new(12)], Ui.Text(sign, "MutedTextStyle"), words, second, figure, Chevron(open));
+            var name = string.Join(", ", new[] { spoken, label, detail, whole, value }.Where(t => t is not ("" or "–")));
+            Sum.Children.Add(new Border { Style = Ui.Style("RowStyle"), BorderThickness = new Thickness(0, isTotal ? 1 : 0, 0, 0), Child = Opening(grid, name, new Thickness(0, 8, 0, 8), open) });
         }
     }
+
+    // ------------------------------------------------------------- what a figure is made of
+
+    private static FontIcon Chevron(Action? open) => new() { Glyph = "\uE76C", FontSize = 10, Opacity = open is null ? 0 : 1 };
+
+    // A line that opens its payments is a button as a whole.
+    private static FrameworkElement Opening(Grid grid, string? name, Thickness padding, Action? open)
+    {
+        if (open is null)
+        {
+            grid.Padding = padding;
+            if (name is not null)
+                AutomationProperties.SetName(grid, name);
+            return grid;
+        }
+        var button = new Button { Style = Ui.Style("LineButtonStyle"), Content = grid, Padding = padding, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(button, $"{name}. Show these transactions");
+        ToolTipService.SetToolTip(button, "Show these transactions");
+        button.Click += (_, _) => open();
+        return button;
+    }
+
+    // Grouped, as the question is mostly which categories are among them.
+    private static Action? Shared(IReadOnlyList<LedgerPart> parts, string label, string period, string? kind = null) => parts.Count == 0 ? null
+        : () => App.MainWindow.Go("review", new ReviewRequest(parts.Select(p => p.Row.Id).Distinct().ToList(), label, IsAnyMonth: true, WithTransfers: true,
+            Filter: new RowFilter(Tag: kind is null ? RowFilter.Divided : RowFilter.OfKind(kind)), GroupBy: GroupBy.Category, Period: period));
+
+    private Action? Transferred(Owed owed, OwedMoveKind move, string label) => owed.Moves.Where(m => m.Kind == move).Select(m => m.Row!.Id).ToList() is { Count: > 0 } ids
+        ? () => App.MainWindow.Go("review", new ReviewRequest(ids, label, IsAnyMonth: true, WithTransfers: true, Period: Span.Text)) : null;
 
     private static string Listed(IReadOnlyList<string> names) => names.Count <= 1 ? string.Concat(names) : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
 
@@ -232,19 +262,14 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         return grid;
     }
 
-    private void Table(GridLength[] widths, string[] heads, IEnumerable<(string Spoken, FrameworkElement[] Cells)> rows)
+    private void Table(GridLength[] widths, string[] heads, IEnumerable<(string Spoken, FrameworkElement[] Cells, Action? Open)> rows)
     {
-        Add(heads.Select((h, i) => (FrameworkElement)new TextBlock { Text = h, Style = Ui.Style("ColumnHeadStyle"), TextWrapping = TextWrapping.Wrap, HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right, TextAlignment = i == 0 ? TextAlignment.Left : TextAlignment.Right }).ToArray(), 6, null);
-        foreach (var (spoken, cells) in rows)
-            Add(cells, 9, spoken);
+        Add(heads.Select((h, i) => (FrameworkElement)new TextBlock { Text = h, Style = Ui.Style("ColumnHeadStyle"), TextWrapping = TextWrapping.Wrap, HorizontalAlignment = i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right, TextAlignment = i == 0 ? TextAlignment.Left : TextAlignment.Right }).ToArray(), 6, null, null);
+        foreach (var (spoken, cells, open) in rows)
+            Add(cells, 9, spoken, open);
 
-        void Add(FrameworkElement[] cells, double space, string? spoken)
-        {
-            var grid = Row(widths, cells);
-            if (spoken is not null)
-                AutomationProperties.SetName(grid, spoken);
-            Details.Children.Add(new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(16, space, 16, space), Child = grid });
-        }
+        void Add(FrameworkElement[] cells, double space, string? spoken, Action? open) =>
+            Details.Children.Add(new Border { Style = Ui.Style("RowStyle"), Child = Opening(Row([.. widths, new(12)], [.. cells, Chevron(open)]), spoken, new Thickness(16, space, 16, space), open) });
     }
 
     private static TextBlock Figure(string text, string style = "FigureStyle") => new() { Text = text, Style = Ui.Style(style) };
@@ -272,7 +297,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
                     new StackPanel { Children = { title, Ui.Text(sub, "MutedCaptionStyle") } },
                     Figure(Or(m.Paid)), Figure(Or(m.Theirs)), Figure(m.AddedCount == 0 ? "–" : $"{OwesText.Sum(m.Added)} · {OwesText.Sum(m.AddedMine)}"), Figure(Or(m.PaidBack)), Figure(OwesText.Sum(m.End), "AmountStyle"),
                 ];
-                return ($"{m.Month.Label}, {sub}, you paid {OwesText.Sum(m.Paid)}, {Partner}'s share {OwesText.Sum(m.Theirs)}, paid back {OwesText.Sum(m.PaidBack)}, at month end {OwesText.Says(m.End)}. {ratios}", cells);
+                return ($"{m.Month.Label}, {sub}, you paid {OwesText.Sum(m.Paid)}, {Partner}'s share {OwesText.Sum(m.Theirs)}, paid back {OwesText.Sum(m.PaidBack)}, at month end {OwesText.Says(m.End)}. {ratios}", cells, Shared(owed.Shared.Where(p => YearMonth.Of(p.Row.Tx.Date) == m.Month).ToList(), OwesText.Page, m.Month.Label));
             }));
         Foot($"\"At month end\" is what {Partner} owes you after that month. A minus sign means you owe {Partner}.");
     }
@@ -290,9 +315,9 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         var rows = owed.Kinds.Select(k => ($"{k.Kind.Name}, {SharingText.Pair(k.Kind.Now.Mine)}, comes to {OwesText.Sum(k.Theirs - k.Mine)}", new FrameworkElement[]
         {
             Ui.Text(k.Kind.Name, "BodyStrongTextBlockStyle"), Figure(SharingText.Pair(k.Kind.Now.Mine), "MutedFigureStyle"), Figure(Or(k.Theirs)), Figure(Or(k.Mine)), Figure(OwesText.Sum(k.Theirs - k.Mine), "AmountStyle"),
-        })).ToList();
+        }, Shared(owed.Shared.Where(p => p.KindId == k.Kind.Id).ToList(), OwesText.Page, Span.Text, k.Kind.Id))).ToList();
         void Extra(string label, string note, decimal amount, bool isTotal = false) => rows.Add(($"{label}, {OwesText.Sum(amount)}",
-            [Ui.Text(label, isTotal ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"), Figure(note, "MutedFigureStyle"), Figure(""), Figure(""), Figure(OwesText.Sum(amount), isTotal ? "AmountStyle" : "FigureStyle")]));
+            [Ui.Text(label, isTotal ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"), Figure(note, "MutedFigureStyle"), Figure(""), Figure(""), Figure(OwesText.Sum(amount), isTotal ? "AmountStyle" : "FigureStyle")], null));
         if (owed.Start.Owed != 0)
             Extra("Owed at the start", "", owed.Start.Owed);
         Extra("Paid back", "Not by kind", owed.PaidPartner - owed.PaidBack);

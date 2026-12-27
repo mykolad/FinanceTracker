@@ -275,7 +275,7 @@ public sealed partial class ReviewRow : ObservableObject
             var sharing = AppServices.Workspace.Sharing;
             if (sharing.Start is not { } start || Row.Tx.Date < start.From || Row.Tx.Currency != start.Currency || sharing.IsJoint(Row.Tx) || !Row.Parts.Any(p => p.KindId is not null))
                 return "";
-            return $"{SharingText.Partner} {Money.Format(-Row.Parts.Where(p => p.KindId is not null).Sum(p => p.Amount - sharing.Mine(p.Amount, p.KindId, Row.Tx.Date)), start.Currency)}";
+            return $"{SharingText.Partner} {Money.Format(Row.Parts.Sum(sharing.Owes), start.Currency)}";
         }
     }
     public Visibility HasUnderAmount => Ui.Show(UnderAmount != "");
