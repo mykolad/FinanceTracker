@@ -816,6 +816,9 @@ public sealed partial class Workspace : IDisposable
         var all = writes.ToList();
         chosen = [.. chosen ?? [], .. WithoutHiddenTags([.. all, .. chosen ?? []])];
         var fresh = chosen.Select(w => w.Entry).ToHashSet();
+        var lines = LinesWithoutHiddenTags(all);
+        all.RemoveAll(w => lines.ContainsKey(w.Entry));
+        all.AddRange(lines.Select(l => (l.Key, l.Value)));
         return Commit(all.Concat(chosen), e => e.Kind == Assign && !fresh.Contains(e), alsoUnchanged: IsDecisionTime);
     }
 
@@ -1134,7 +1137,9 @@ public sealed partial class Workspace : IDisposable
     }
 
     // The rows as they would be with these changes.
-    private IReadOnlyList<LedgerRow> RowsWith(IReadOnlyList<(Entry Entry, string? Value)> writes)
+    private IReadOnlyList<LedgerRow> RowsWith(IReadOnlyList<(Entry Entry, string? Value)> writes) => With(writes, () => Rows);
+
+    private T With<T>(IReadOnlyList<(Entry Entry, string? Value)> writes, Func<T> look)
     {
         var changed = writes.Select(w => (w.Entry.Kind, w.Entry.Id)).Distinct().ToList();
         try
@@ -1142,7 +1147,7 @@ public sealed partial class Workspace : IDisposable
             return _store.Try(writes, () =>
             {
                 changed.ForEach(c => Reload(c.Kind, c.Id));
-                return Rows;
+                return look();
             });
         }
         finally

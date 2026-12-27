@@ -880,6 +880,36 @@ public class OwedTests
         Assert.All(w.Rows, r => Assert.Equal(CategoryTree.Investments, r.SectionId));
     }
 
+    [Theory]
+    [InlineData("move")]
+    [InlineData("merge")]
+    [InlineData("mergeCategory")]
+    [InlineData("delete")]
+    public void So_is_one_of_a_line_of_a_split(string how)
+    {
+        using var w = TestWorkspace.With(On(10, 2, -50, "QUIBBLE"));
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetDefaultTag(Groceries, Tags.Shared);
+        var hobbies = w.AddNode(CategoryTree.Spending, "Wimbles").Id;
+        w.SetDefaultTag(hobbies, Tags.Private);
+        var place = w.Tree.LeavesUnder(hobbies).Single().Id;
+        var zorbles = w.AddNode(CategoryTree.Investments, "Zorbles").Id;
+        var shares = w.Tree.LeavesUnder(zorbles).Single();
+        w.SetDefaultTag(zorbles, Tags.Private);
+        w.Split(w.Rows.Single(), [new(shares.Id, Tags.Shared, -20) { Kind = Sharing.AsUsual }, new(place, Tags.Shared, -30)]);
+        var undo = how switch
+        {
+            "move" => w.MoveNode(zorbles, CategoryTree.Spending),
+            "merge" => w.MergeInto(shares.Id, place),
+            "mergeCategory" => w.MergeInto(zorbles, hobbies),
+            _ => w.DeleteNode(zorbles, place, keepRules: true),
+        };
+        // The line it was picked for stays shared, and the other has the tag of where it is now.
+        Assert.Equal([(CategoryTree.Spending, Tags.Private), (CategoryTree.Spending, Tags.Shared)], w.Rows.Single().Parts.Select(p => (p.SectionId, p.Tag)));
+        w.Undo(undo);
+        Assert.Equal([Tags.Shared, Tags.Shared], w.Rows.Single().Split.Select(l => l.Tag));
+    }
+
     [Fact]
     public void A_tag_rule_shows_no_investments_as_it_counts_none()
     {

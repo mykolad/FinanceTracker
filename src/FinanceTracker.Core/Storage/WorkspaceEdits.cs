@@ -101,6 +101,35 @@ public sealed partial class Workspace
             .SelectMany(id => new[] { Set<string>(Assign, id, "tag", null), Set<string>(Assign, id, "kind", null) }).Where(w => !written.Contains(w.Item1)).ToList();
     }
 
+    // The same for the lines of a split, where a category that they name moves or gives way to another one. Nothing else changes a line's category
+    // without the user seeing its tag. As stored, so also for a version of a row that isn't shown. They come instead of what is written of the same row.
+    private Dictionary<Entry, string?> LinesWithoutHiddenTags(List<(Entry Entry, string? Value)> writes)
+    {
+        var (before, after) = (Tree, With(writes, () => Tree));
+        var written = writes.GroupBy(w => w.Entry).ToDictionary(g => g.Key, g => g.Last().Value);
+        var changes = new Dictionary<Entry, string?>();
+        foreach (var (id, a) in _assignments)
+        {
+            var (split, filed) = (new Entry(Assign, id, "split"), new Entry(Assign, id, "filed"));
+            if (Changed(a.Split, written.TryGetValue(split, out var lines) ? Parse<List<SplitLine>>(lines) : a.Split) is { } now)
+                changes[split] = Set(Assign, id, "split", now).Item2;
+            var filedNow = written.TryGetValue(filed, out var other) ? Parse<FiledAs>(other) : a.Filed;
+            if (Changed(a.Filed?.Split, filedNow?.Split) is { } filedLines)
+                changes[filed] = Set(Assign, id, "filed", filedNow! with { Split = filedLines }).Item2;
+        }
+        return changes;
+
+        List<SplitLine>? Changed(List<SplitLine>? was, List<SplitLine>? now)
+        {
+            if (was is null || now is null || was.Count != now.Count || !was.Where((l, i) => HasNewTag(l, now[i])).Any())
+                return null;
+            return now.Select((l, i) => !HasNewTag(was[i], l) ? l : l with { Tag = after.Leaf(l.CategoryId) is { } leaf ? after.DefaultTag(leaf.Id) : null, Kind = null }).ToList();
+        }
+
+        bool HasNewTag(SplitLine was, SplitLine now) => before.Leaf(was.CategoryId) is { } leaf && before.SectionOf(leaf.Id) == CategoryTree.Investments
+            && (after.Leaf(now.CategoryId) is not { } next || after.SectionOf(next.Id) != CategoryTree.Investments);
+    }
+
     private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.IsPayingBack == b.IsPayingBack && a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
 
     // A transfer has the bank's word or a rule's, except for one by the user's name: that gives way to a past choice.
@@ -700,7 +729,7 @@ public sealed partial class Workspace
         if (Tree.Find(id)?.ParentId == parentId)
             return new UndoStep();
         (Entry, string?)[] writes = [Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1)];
-        return Commit([.. writes, .. WithoutHiddenTags(writes)]);
+        return CommitStored(writes);
     }
 
     /// <summary>
