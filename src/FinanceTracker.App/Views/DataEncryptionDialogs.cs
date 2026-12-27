@@ -290,7 +290,6 @@ internal static class DataEncryptionDialogs
             Spacing = 12, Width = 420,
             Children = { Ui.Text(text), Ui.Labelled("Enter the passphrase to confirm", box), problem, Ui.Text(Forgotten, "MutedCaptionStyle") },
         }, action);
-        dialog.DefaultButton = ContentDialogButton.Close;
         dialog.IsPrimaryButtonEnabled = false;
         box.PasswordChanged += (_, _) => Typed(dialog, box, problem);
         EncryptionDialogs.Confirm(dialog, p => DataFile.Try(note, p) is not null, box, problem, "That isn't the passphrase.");

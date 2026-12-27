@@ -64,7 +64,9 @@ internal static class CategoryDialogs
         };
         nameBox.TextChanged += (_, _) => Check();
         parents.SelectionChanged += (_, _) => Check();
-        dialog.Opened += (_, _) => nameBox.Focus(FocusState.Programmatic);
+        // The dialog puts the cursor in the first thing that Tab gets to, and only after it said that it opened. That has to be the name, not the icon.
+        iconButton.IsTabStop = false;
+        nameBox.GotFocus += (_, _) => iconButton.IsTabStop = true;
         Check();
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
             return null;
