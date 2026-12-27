@@ -674,8 +674,11 @@ public sealed partial class Workspace
     public double TopOrder(RuleKind kind) => _rules.Values.Where(r => r.Kind == kind).Select(r => r.Order).DefaultIfEmpty(1).Min() - 1;
 
     /// <summary>Puts a kind's rules in the given order.</summary>
-    public UndoStep Reorder(IReadOnlyList<string> ruleIds) =>
-        Commit(ruleIds.Select((id, i) => Set<double?>(RuleEntry, id, "order", i)));
+    public UndoStep Reorder(IReadOnlyList<string> ruleIds)
+    {
+        var writes = ruleIds.Select((id, i) => Set<double?>(RuleEntry, id, "order", i)).ToList();
+        return Commit([.. writes, .. WithoutHiddenTags(writes)]);
+    }
 
     // Saving a rule as it was isn't a new decision, so it leaves what was learned since alone.
     private IEnumerable<(Entry, string?)> Writes(AppRule rule) => _rules.TryGetValue(rule.Id, out var saved) && saved.SameAs(rule)

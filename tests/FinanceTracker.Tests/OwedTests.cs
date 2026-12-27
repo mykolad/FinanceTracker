@@ -851,6 +851,7 @@ public class OwedTests
     [InlineData("choice")]
     [InlineData("rule")]
     [InlineData("alike")]
+    [InlineData("order")]
     [InlineData("move")]
     [InlineData("merge")]
     [InlineData("delete")]
@@ -864,12 +865,14 @@ public class OwedTests
         var zorbles = w.AddNode(CategoryTree.Investments, "Zorbles").Id;
         var shares = w.Tree.LeavesUnder(zorbles).Single();
         w.SetDefaultTag(shares.Id, Tags.Shared);
-        w.SaveRules([TestWorkspace.Rule("QUIBBLE", shares.Id, 1)]);
+        var (above, below) = (TestWorkspace.Rule("QUIBBLE", shares.Id, 1), TestWorkspace.Rule("QUIBBLE", Groceries, 2));
+        w.SaveRules([above, below]);
         Assert.All(w.Rows, r => Assert.Equal(CategoryTree.Investments, r.SectionId));
         var undo = how switch
         {
             "choice" => w.SetCategory(["r0"], Groceries),
             "rule" => w.SaveRules([TestWorkspace.Rule("QUIBBLE", Groceries, 0)]),
+            "order" => w.Reorder([below.Id, above.Id]),
             "move" => w.MoveNode(shares.ParentId!, CategoryTree.Spending),
             "merge" => w.MergeInto(shares.Id, Groceries),
             "delete" => w.DeleteNode(shares.Id, Groceries, keepRules: false),

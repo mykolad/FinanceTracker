@@ -583,7 +583,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void Open(SpendingLine line)
     {
         if (line.Parts.Select(p => p.Row).Where(r => r.Added is null).Select(r => r.Id).Distinct().ToList() is { Count: > 0 } ids)
-            App.MainWindow.Go("review", new ReviewRequest(ids, line.Id == "" ? line.Name : "Summary", Filter: new RowFilter(line.Id == "" ? line.Parts[0].CategoryId : line.Id, line.Id == "" ? line.Parts[0].Tag : _tag)));
+            App.MainWindow.Go("review", new ReviewRequest(ids, line.Id == "" ? line.Name : "Summary", Filter: new RowFilter(line.Id == "" ? line.Parts[0].CategoryId : line.Id, line.Id == "" ? line.Parts[0].Tag : _tag),
+                Note: string.Join(" ", NotesOn(line.Parts, _summary!.Currency))));
         else
             App.MainWindow.Go("owes");
     }
@@ -617,17 +618,24 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var ids = parts.Where(p => p.Row.Added is null).Select(p => p.Row.Id).Distinct().ToList();
         if (ids.Count == 0)
             return null;
+        var notes = NotesOn(parts, s.Currency);
+        if (parts.GroupBy(p => p.Row.Id).Any(g => g.First().Row is { IsSplit: true } row && row.Split.Count > g.Count()))
+            notes.Add("A split payment is listed in full, also when only a part of it counts.");
+        var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), Note: string.Join(" ", notes));
+        return () => App.MainWindow.Go("review", request);
+    }
+
+    // Why the rows can add up to something else than the figure they are behind.
+    private static List<string> NotesOn(IReadOnlyList<LedgerPart> parts, string currency)
+    {
         List<string> notes = [];
         if (parts.Any(p => p.Whole != p.Amount))
             notes.Add("These are the whole payments, not only your share of them.");
-        if (parts.GroupBy(p => p.Row.Id).Any(g => g.First().Row is { IsSplit: true } row && row.Split.Count > g.Count()))
-            notes.Add("A split payment is listed in full, also when only a part of it counts.");
         if (parts.Any(p => p.Converted is not null))
-            notes.Add($"Payments in other currencies are listed as the bank has them, and count in {s.Currency}.");
+            notes.Add($"Payments in other currencies are listed as the bank has them, and count in {currency}.");
         if (parts.Any(p => p.Row.Added is not null))
             notes.Add($"What {SharingText.Partner} paid isn't listed, as it is in no statement.");
-        var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), Note: string.Join(" ", notes));
-        return () => App.MainWindow.Go("review", request);
+        return notes;
     }
 
     private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(AppServices.Month);
