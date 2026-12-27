@@ -73,7 +73,7 @@ public sealed partial class Workspace
         var rules = writes.Where(w => w.Entry.Kind == RuleEntry).Select(w => w.Entry.Id).ToHashSet();
         var now = _store.NextStamp();
         // Tried out first, so that all of it is stored and taken back as one.
-        var others = RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !InReview.Contains(r.Id) && (!r.IsPayingBack || was.IsFiledAsPartnerBefore)
+        var others = RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !InReview.Contains(r.Id) && (!r.IsPayingBack || was.IsPartnerLikeBefore)
             && !(IsFiledAlike(r, was) && r.Source == was.Source && r.NeedsReview == was.NeedsReview)).ToList();
         var asBefore = others.Where(r => IsToKeep(before[r.Id], r) && !rules.Contains(r.RuleId)).Select(r => before[r.Id]).ToList();
         var isAsBefore = asBefore.Select(r => r.Id).ToHashSet();
@@ -121,7 +121,7 @@ public sealed partial class Workspace
             // Nor is what a plain word in the name says stored anywhere.
             || (r.Source == RowSource.Suggested && r.Suggestion?.CategoryId != r.CategoryId))).ToDictionary(r => r.Id);
         return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? AsItIs(r) : [])
-            .Append(Set<bool?>(Assign, id, "reviewed", true)), byRule.Select(r => Set(Assign, r.Id, "filed", new FiledAs(null, null, now) { IsByRule = true })).ToList());
+            .Append(Set<bool?>(Assign, id, "reviewed", true)), byRule.Select(r => Set(Assign, r.Id, "filed", new FiledAs(null, null, now) { IsByRule = true, IsNotPayingBack = r.IsFiledAsPartnerBefore })).ToList());
     }
 
     /// <summary>Does with rows what the user did with the merchant before.</summary>

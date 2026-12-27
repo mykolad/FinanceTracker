@@ -143,10 +143,13 @@ public static class LedgerBuilder
     {
         bool? PaysBack(LedgerRow row) => input.Assignments.GetValueOrDefault(row.Id, Assignment.None).PaysBack;
         // Null while the user said nothing of the row that tells what later ones are.
-        bool? IsFiled(LedgerRow row) => PaysBack(row) == true || row.IsLeftOpen ? false
-            : row.IsSplit || (row is { IsUserCategory: true, IsKept: false }) ? row.Parts.All(p => p.SectionId is CategoryTree.Income or CategoryTree.Spending) : null;
+        bool? IsFiled(LedgerRow row) => PaysBack(row) == true ? false
+            // One that was left open before it was split still says so.
+            : row.IsSplit || (row is { IsUserCategory: true, IsKept: false }) ? row.Parts.All(p => p.SectionId is CategoryTree.Income or CategoryTree.Spending)
+            : row.IsLeftOpen ? false : null;
 
-        var found = new HashSet<string>();
+        // What was accepted stays, also when the one it was like is said to be paying back later.
+        var found = rows.Where(r => PaysBack(r) is null && input.Assignments.GetValueOrDefault(r.Id)?.Filed is { IsNotPayingBack: true }).Select(r => r.Id).ToHashSet();
         foreach (var alike in rows.Where(r => input.Sharing.IsLikelyPartner(r.Tx) && Merchant.IsNamed(r.Tx) && Merchant.Memo(r.Tx) != "")
             .GroupBy(r => (Merchant.Key(r.Tx), Merchant.Memo(r.Tx).ToUpperInvariant(), r.Tx.Amount < 0, r.Tx.Currency)))
         {

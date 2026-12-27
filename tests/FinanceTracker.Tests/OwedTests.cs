@@ -608,6 +608,30 @@ public class OwedTests
         w.SetCategory(["r0"], Other);
         Assert.False(w.Row(5).IsPayingBack);
         Assert.Contains("r5", w.InReview);
+
+        // Accepted like that it stays, also when the one it followed is paying back after all.
+        w.AcceptReview(w.Rows.Select(r => r.Id));
+        w.SetPayingBack(["r0"], true);
+        Assert.Equal((false, Other), (w.Row(5).IsPayingBack, w.Row(5).CategoryId));
+        // The rule still says what it is, and the user's own word comes first.
+        w.SetPayingBack(["r5"], true);
+        Assert.True(w.Row(5).IsPayingBack);
+    }
+
+    [Fact]
+    public void A_payment_that_waits_for_review_after_a_split_one_stays_in_review_when_that_one_is_paying_back()
+    {
+        using var w = TestWorkspace.With(Friend(10, 2, -285, "Rent share"));
+        w.StartSharing("Anna", Ratio.Half, new OweStart(October, 0));
+        w.SetPayee("EXAMPLE ANNA");
+        w.SetPayeeSure(true);
+        // Left open first, which the split settles.
+        w.SetCategory(["r0"], Assignment.Uncategorized);
+        w.Split(w.Row(0), [new SplitLine(Other, null, -200), new SplitLine(Groceries, Tags.Private, -85)]);
+        TestWorkspace.Add(w, Friend(10, 2, -285, "Rent share"), Friend(11, 2, -285, "Rent share"));
+        Assert.Equal((false, true, false), (w.Row(1).IsPayingBack, w.Row(1).NeedsReview, w.InReview.Contains("r1")));
+        w.SetPayingBack(["r0"], true);
+        Assert.Equal((true, true), (w.Row(1).IsPayingBack, w.InReview.Contains("r1")));
     }
 
     [Fact]
