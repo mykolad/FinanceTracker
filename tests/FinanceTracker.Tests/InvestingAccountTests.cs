@@ -119,6 +119,40 @@ public class InvestingAccountTests
     }
 
     [Fact]
+    public void The_sides_of_a_move_stay_together_next_to_an_equal_transfer()
+    {
+        using var w = WithRule(Row(-67, "Main", Main, "EE000000000000000097", "Transfer", 2), Row(67, "Second", Invest, Main, ForSavings, 2), Row(-67, "Main", Main, Invest, ForSavings, 4));
+        w.SetCategory(["r0"], CategoryTree.OwnAccounts);
+        Assert.NotNull(w.Row(1).PairId);
+        Assert.Equal((null, w.Row(1).PairId), (w.Row(0).PairId, w.Row(2).PairId));
+    }
+
+    [Fact]
+    public void What_the_other_side_is_decides_and_not_a_payment_to_a_third_account()
+    {
+        using var w = WithRule(Row(-67, "Main", Main, Child, ForSavings, 1), Row(67, "Second", Invest, Main, ForSavings, 1), Row(-67, "Main", Main, Invest, "Transfer", 1));
+        Assert.Equal((true, -67m), (w.Row(1).IsTransfer, Sum(w, CategoryTree.Investments)));
+    }
+
+    [Fact]
+    public void Money_back_is_also_found_where_the_payment_was_split()
+    {
+        using var w = WithRule(Row(-100, "Main", Main, Child, "To the bank", 1), Row(20, "Main", Main, Child, ForSavings, 20));
+        w.Split(w.Row(0), [new(Savings, null, -70), new(Fees, null, -30)]);
+        Assert.Equal(-50, Sum(w, CategoryTree.Investments));
+    }
+
+    [Fact]
+    public void A_name_alone_makes_no_money_back_and_what_was_accepted_by_it_stays()
+    {
+        using var w = WithRule(Row(-100, "Main", Main, "", ForSavings, 1), Row(30, "Main", Main, "", ForSavings, 20));
+        Assert.Equal((true, -100m), (w.Row(1).IsTransfer, Sum(w, CategoryTree.Investments)));
+        w.MarkReviewed(["r1"]);
+        w.OwnNames = [];
+        Assert.Equal((true, -100m), (w.Row(1).IsTransfer, Sum(w, CategoryTree.Investments)));
+    }
+
+    [Fact]
     public void Savings_that_only_one_side_calls_so_still_count()
     {
         using var w = WithRule(Row(-50, "Main", Main, Invest, ForSavings, 1), Row(50, "Second", Invest, Main, "Something else", 1));
