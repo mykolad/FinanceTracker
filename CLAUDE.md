@@ -103,7 +103,7 @@ and environment variables keep the name FinanceTracker, as does the console app.
 `%LOCALAPPDATA%\Offworld Budget`, what PCs share in `OneDrive\Apps\Offworld Budget` unless the
 user chose another folder, and exports in `Documents\Offworld Budget`.
 
-WinUI 3, unpackaged for development; `-p:FinanceTrackerPackage=true` builds the
+WinUI 3 for Windows 11 only, unpackaged for development; `-p:FinanceTrackerPackage=true` builds the
 Store package (`docs/STORE.md`). CI builds it on Windows in its own job, and the
 Linux job uses `FinanceTracker.CrossPlatform.slnf`.
 
@@ -476,8 +476,8 @@ alone is only suggested as Other insurance (`PlainWords`), never filed there by 
 never says which tax it was. Paying off a credit card is "Between own accounts" and has no category of its own.
 
 **A category's icon is what the user chose, else its own default, else its category's, else a neutral one** (`CategoryIcons`). Only the
-choice is stored. The library has only characters that both Segoe Fluent Icons (Windows 11) and Segoe MDL2 Assets (Windows 10) have, so
-check both before adding one. The others are drawn for this app: `tools/category-icons` has the drawings and makes the font of them, and the defaults use no emoji, as those are the
+choice is stored. The library has only characters of Segoe Fluent Icons, Windows 11's own font, so check that it
+has one before adding it. The others are drawn for this app: `tools/category-icons` has the drawings and makes the font of them, and the defaults use no emoji, as those are the
 only colourful ones. The drawn ones and emoji need fonts of their own: set the icon with `Ui.IconFont` or `SetIcon`, or it shows as an empty box.
 
 **Rows refer to categories by id**, so renaming or moving one touches no row or

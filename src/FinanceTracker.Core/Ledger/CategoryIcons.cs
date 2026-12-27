@@ -5,8 +5,7 @@ namespace FinanceTracker.Ledger;
 
 /// <summary>
 /// The small icon of a category: a character of Windows' own icon font, one drawn for this app, or an emoji the user typed. Of
-/// Windows' the library has only characters that are in the fonts of both Windows 10 and 11, where they are called Segoe MDL2
-/// Assets and Segoe Fluent Icons. The drawn ones are made from tools/category-icons.
+/// Windows' the library has only characters that are in Segoe Fluent Icons, the font of Windows 11. The drawn ones are made from tools/category-icons.
 /// </summary>
 public static class CategoryIcons
 {
