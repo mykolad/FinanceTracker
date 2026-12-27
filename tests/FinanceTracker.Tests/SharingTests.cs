@@ -180,6 +180,30 @@ public class SharingTests
         Assert.Empty(undivided.Sharing.Choices);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_was_picked_for_a_payment_stays_when_its_category_is_a_private_one(bool isForPartner)
+    {
+        // Shared only because its category is.
+        using var w = TestWorkspace.With(On(11, 14, -100, "BOLT FOOD"), On(11, 20, -40, "BOLT FOOD"));
+        w.StartSharing("Anna", new Ratio(1, 3), new OweStart(new(2026, 11, 1), 0));
+        w.SetDefaultTag(TestWorkspace.Takeaway, Tags.Shared);
+        Assert.Equal((Tags.Shared, false, RowSource.Rule), (w.Row(0).Tag, w.Row(0).IsUserTag, w.Row(0).Source));
+        var kind = isForPartner ? Sharing.ForPartner : w.AddKind("Holidays", new Ratio(1, 5)).Id;
+        var undo = w.SetTag(["r0"], Tags.Shared, kind);
+        // It is about this one, and teaches nothing about the merchant.
+        Assert.Equal((RowSource.Rule, true, Sharing.FirstKind), (w.Row(0).Source, w.Row(0).IsKept, w.Row(1).Parts[0].KindId));
+
+        var clothes = CategoryTree.SeedId("Spending", "Shopping", "Clothing");
+        w.SetDefaultTag(clothes, Tags.Private);
+        var moved = w.SetCategory(["r0"], clothes);
+        Assert.Equal((Tags.Shared, kind), (w.Row(0).Tag, w.Row(0).Parts[0].KindId));
+        w.Undo(moved);
+        w.Undo(undo);
+        Assert.Equal((false, Sharing.FirstKind), (w.Row(0).IsUserTag, w.Row(0).Parts[0].KindId));
+    }
+
     private static readonly DateOnly November_1 = new(2026, 11, 1);
 
     [Fact]
