@@ -216,7 +216,7 @@
                                 <FontIcon Glyph="&#xEAFC;" FontSize="18" />
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                     <TextBlock Text="Accounts for investing" />
-                                    <TextBlock Text="After importing statements, mark your accounts for investing or savings in Settings. Money you move to them is then filed as invested automatically." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                                    <TextBlock Text="Import suggests accounts that look like ones for investing. You can also mark an account, such as one for savings, in Settings. Money you move to it is then filed as invested automatically." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                                 </StackPanel>
                                 <TextBlock Grid.Column="2" Text="After import" Style="{StaticResource MutedTextStyle}" VerticalAlignment="Center" />
                             </Grid>

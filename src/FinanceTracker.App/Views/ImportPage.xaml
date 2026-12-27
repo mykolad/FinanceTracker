@@ -3,6 +3,7 @@
     x:Class="FinanceTracker.App.Views.ImportPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FinanceTracker.App.Controls"
     xmlns:views="using:FinanceTracker.App.Views">
     <Page.Resources>
         <DataTemplate x:Key="AroundGapTemplate" x:DataType="views:GapRow">
@@ -217,6 +218,7 @@
                     </StackPanel>
                 </Border>
                 <InfoBar x:Name="NameBar" Severity="Success" AutomationProperties.LiveSetting="Polite" />
+                <controls:InvestingHints x:Name="InvestingCard" />
             </StackPanel>
 
             <views:BankTable x:Name="Banks" Margin="0,2,0,0" />

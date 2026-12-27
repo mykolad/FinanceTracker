@@ -620,9 +620,24 @@ public sealed partial class Workspace : IDisposable
         // With another category it is still marked since then, or it would go over what the user said of a row meanwhile.
         var writes = accounts.Where(a => known.GetValueOrDefault(a.Key)?.CategoryId != a.Value).Select(a => Set(Setting, Investing + a.Key, "value",
             a.Value is null ? null : known.GetValueOrDefault(a.Key) is { } marked ? marked with { CategoryId = a.Value } : new InvestingAccount(a.Value, _store.NextStamp()))).ToList();
+        // One that isn't for investing any more was asked about, in a way.
+        writes.AddRange(accounts.Where(a => a.Value is null && known.ContainsKey(a.Key)).Select(a => Set(Setting, NotInvesting + a.Key, "value", "yes")));
         // What goes to the account teaches nothing any more, and finished rows that learned from it stay.
         return Commit([.. writes, .. KeptAsFiled(writes, _ => true)]);
     }
+
+    // By number as well, so every PC knows and none asks again.
+    private const string NotInvesting = "notInvesting:";
+
+    /// <summary>The accounts that some payments are about and that look like ones for investing. Not those the user marked or said no to.</summary>
+    public IReadOnlyList<InvestingHint> InvestingHints(IReadOnlySet<string> rowIds)
+    {
+        var marked = InvestingAccounts;
+        return rowIds.Count == 0 ? [] : InvestingHint.Find(Rows, rowIds, Tree, n => marked.ContainsKey(n) || GetSetting(NotInvesting + n) is not null);
+    }
+
+    /// <summary>The user said that an account isn't for investing. It can still be marked in Settings.</summary>
+    public void SayNotForInvesting(string number) => SetSetting(NotInvesting + number, "yes");
 
     /// <summary>Whether a transaction is split by itself when the user split the same merchant and amount before.</summary>
     public bool SplitsLikeBefore

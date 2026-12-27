@@ -285,4 +285,67 @@ public class InvestingAccountTests
         w.SetInvestingAccounts(All);
         Assert.Equal((-102m, false), (Sum(w, CategoryTree.Investments), w.Rows.Any(r => r.NeedsReview)));
     }
+
+    // As banks write it: money comes into one account, goes on to another, and shares are bought there.
+    private static readonly Transaction[] Broker =
+    [
+        .. new[] { 1, 11, 21 }.SelectMany(d => new[]
+        {
+            Row(-102, "Main", Main, Invest, "Transfer to investment account", d), Row(102, "Invest", Invest, Main, "Transfer to investment account", d),
+            Row(-100, "Invest", Invest, Robot, "Quibble regular investment", d + 1), Row(-2, "Invest", Invest, Robot, "Quibble regular investment fee", d + 1),
+            Row(100, "Robot", Robot, Invest, "Quibble regular investment", d + 1), Row(-50, "Robot", Robot, "", "1234/ABC/1/50/Buy/ Stock exchange", d + 2, ""),
+        }),
+        .. Enumerable.Range(1, 8).Select(d => Row(-9, "Main", Main, "", "ZORBLE", d, "ZORBLE")), Row(2000, "Main", Main, "", "Salary", 1, "QUIBBLE"),
+    ];
+
+    private static List<string> Hints(Workspace w) => w.InvestingHints(w.Rows.Select(r => r.Id).ToHashSet()).Select(h => h.Number).ToList();
+
+    [Fact]
+    public void Accounts_that_hold_investments_are_suggested_and_the_one_the_money_comes_from_is_not()
+    {
+        using var w = TestWorkspace.With(Broker);
+        w.OwnNames = ["Your Name"];
+        Assert.Equal([Invest, Robot], Hints(w));
+        Assert.All(w.InvestingHints(w.Rows.Select(r => r.Id).ToHashSet()), h => Assert.Equal(CategoryTree.Securities, h.CategoryId));
+        // Only accounts that this import is about.
+        Assert.Empty(w.InvestingHints(w.Rows.Where(r => r.Tx.Description == "ZORBLE" && r.Tx.CounterpartyIban == "").Select(r => r.Id).ToHashSet()));
+        Assert.Empty(w.InvestingAccounts);
+
+        // A no is kept, and a yes that is undone asks again.
+        w.SayNotForInvesting(Invest);
+        Assert.Equal([Robot], Hints(w));
+        var marked = w.SetInvestingAccounts(new Dictionary<string, string?> { [Robot] = CategoryTree.Securities });
+        Assert.Empty(Hints(w));
+        w.Undo(marked);
+        Assert.Equal([Robot], Hints(w));
+        // Marked and taken off again is a no as well.
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Robot] = CategoryTree.Securities });
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Robot] = null });
+        Assert.Empty(Hints(w));
+    }
+
+    [Fact]
+    public void An_account_without_a_statement_is_suggested_by_what_all_payments_to_it_say()
+    {
+        using var w = TestWorkspace.With([.. Broker.Where(t => t.Account == "Main"), Row(-60, "Main", Main, Child, "Transfer to child growth account", 3), Row(-70, "Main", Main, Robot, "Investment", 4), Row(-70, "Main", Main, Robot, "Rainy day", 5)]);
+        w.OwnNames = ["Your Name"];
+        var hints = w.InvestingHints(w.Rows.Select(r => r.Id).ToHashSet());
+        Assert.Equal([(Invest, CategoryTree.Securities, ""), (Child, Savings, "")], hints.Select(h => (h.Number, h.CategoryId, h.Name)));
+    }
+
+    [Theory]
+    // Everyday accounts, one of which only passes money on, one that got money back, and one for savings.
+    [InlineData(false, "Salary", "Transfer to investment account", "Transfer to investment account")]
+    [InlineData(false, "Transfer from investment account", "ZORBLE", "Transfer from my investment account")]
+    [InlineData(false, "Interest", "Income tax on interest", "Interest")]
+    [InlineData(false, "AKTSIASELTS QUIBBLE", "AS Zorble", "AKTSIASELTS ZORBLE")]
+    // In other languages.
+    [InlineData(true, "Igakuine investeering", "Väärtpaberite ost", "Dividendid")]
+    [InlineData(true, "Sijoitustilille", "Osakkeiden osto", "Osinko")]
+    [InlineData(true, "Kasvukontole", "Ost/ Börs", "Ost/ Börs")]
+    public void It_goes_by_what_most_payments_of_the_account_say(bool isSuggested, string first, string second, string third)
+    {
+        using var w = TestWorkspace.With(Row(100, "Quiet", Robot, "", first, 1, "QUIBBLE"), Row(-50, "Quiet", Robot, "", second, 2, "QUIBBLE"), Row(third.Contains("to inv", StringComparison.Ordinal) ? -5 : 5, "Quiet", Robot, "", third, 3, "QUIBBLE"));
+        Assert.Equal(isSuggested ? [Robot] : [], Hints(w));
+    }
 }

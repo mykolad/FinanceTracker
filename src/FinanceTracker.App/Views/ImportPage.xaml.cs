@@ -309,6 +309,8 @@ public sealed partial class ImportPage : Page
         NameBar.Message = found == 0 ? "No payment here needed it. It is used for the next files too."
             : $"{(found == 1 ? "1 payment is" : $"{found:N0} payments are")} now sorted as between your own accounts.";
         NameBar.IsOpen = true;
+        // More of them can be known as the user's own now.
+        InvestingCard.Look();
         ShowProgress();
     }
 
@@ -467,6 +469,7 @@ public sealed partial class ImportPage : Page
         // Not while a file waits for an answer and nothing else came in: its card says what to do.
         var hasAnswer = AppServices.ImportSession.Any(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
         ShowName(hasAnswer);
+        InvestingCard.Show(hasAnswer ? _ids : []);
         ResultBar.IsOpen = hasAnswer && !isRunning;
         ResultBar.Visibility = Ui.Show(ResultBar.IsOpen);
         var review = rows.Count(OwesText.IsOpen);
@@ -507,6 +510,8 @@ public sealed partial class ImportPage : Page
             NameBox.Text = step[5..];
             OnSaveName(this, new RoutedEventArgs());
         }
+        else if (step is "invest" or "notinvest")
+            InvestingCard.DebugPress(step == "invest");
         else if (step == "download")
             OnDownload(this, new RoutedEventArgs());
         else if (step == "bank")
