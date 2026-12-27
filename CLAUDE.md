@@ -251,6 +251,10 @@ account counts in that category and what comes back is subtracted. Every row of 
 it (`InvestingAccountTests`). It beats the rules, but not what the user said of a row, except a transfer they accepted before they marked the account. Money that is invested by way of a second account needs both marked. Such rows teach
 `Habits` nothing, and pair only with each other. A number that several accounts share, as Revolut's pockets do, can't be marked.
 
+**Money on its way to savings is a transfer** (`LedgerBuilder.FileMovesForSaving`). A rule for "for child savings" fits both sides of a move between two of the user's accounts. When it files both alike they become one transfer,
+which changes no total, as they cancelled out before. A side whose rule says something else still counts, so savings into an account with its own statement stay. Money that arrives with such words from the user's own account or name, without its other side, is a transfer
+too, unless the same savings went to that account before: then it is money back. Where the user made one side a transfer, the other becomes one too.
+
 **Import suggests which accounts to mark, and never marks one by itself** (`InvestingHint`). It goes by general words in what the payments say, never by a bank or its products. Most of an account's own payments have to
 speak of investing, and shares are bought there or the money that comes in is meant for it, so the everyday account that only sends money there isn't suggested. An account without a statement needs all payments to it to say so. A "No" is kept by the
 account's number for every PC, and taking the mark off an account counts as one. When adding a word, try it on real statements: everyday accounts must stay out.

@@ -203,6 +203,9 @@ public sealed class LedgerRow
     /// <summary>Filed as a transfer by the user's name alone, which goes when the name is changed.</summary>
     public bool IsFromOwnName { get; init; }
 
+    /// <summary>Filed as a transfer by which other payments and names there are, which can change. Approving it writes it down.</summary>
+    public bool IsByWhatIsHere { get; init; }
+
     /// <summary>The category the user chose no longer exists, such as one deleted on another PC.</summary>
     public bool LostCategory { get; init; }
 
