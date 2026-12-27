@@ -117,7 +117,7 @@ public sealed partial class Workspace
         var ids = rowIds.ToHashSet();
         // What past choices say about a row changes as the user makes new ones, and what their name says goes with the name.
         // A suggestion for one typed in goes once that is changed. Accepting it settles it.
-        var guessed = Rows.Where(r => ids.Contains(r.Id) && (r.IsFromPastChoices || r.IsFromOwnName || r is { Tx.IsByHand: true, Source: RowSource.Suggested }
+        var guessed = Rows.Where(r => ids.Contains(r.Id) && (r.IsFromPastChoices || r.IsFromOwnName || r.IsByWhatIsHere || r is { Tx.IsByHand: true, Source: RowSource.Suggested }
             // Nor is what a plain word in the name says stored anywhere.
             || (r.Source == RowSource.Suggested && r.Suggestion?.CategoryId != r.CategoryId))).ToDictionary(r => r.Id);
         return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? AsItIs(r) : [])

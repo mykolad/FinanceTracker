@@ -152,6 +152,34 @@ public class InvestingAccountTests
         Assert.Equal((true, -100m), (w.Row(1).IsTransfer, Sum(w, CategoryTree.Investments)));
     }
 
+    private static void Import(Workspace w, Transaction row) =>
+        w.AddImport(new ImportRecord("j", "main.csv", "QUIBBLE", "", "2026-01-01", "2026-01-31", 1, 1, 0, []), [row.WithId("s0")]);
+
+    [Fact]
+    public void An_approved_arrival_stays_a_transfer_whatever_is_imported_later()
+    {
+        using var w = WithRule(Row(30, "Main", Main, Child, ForSavings, 20));
+        w.MarkReviewed(["r0"]);
+        Import(w, Row(-100, "Main", Main, Child, ForSavings, 1));
+        Assert.Equal((true, -100m), (w.Row(0).IsTransfer, Sum(w, CategoryTree.Investments)));
+        // Its own other side doesn't count as saved then.
+        using var both = WithRule(Row(67, "Second", Invest, Main, ForSavings, 1));
+        both.MarkReviewed(["r0"]);
+        Import(both, Row(-67, "Main", Main, Invest, ForSavings, 1));
+        Assert.Equal((true, 0m), (both.Row(0).IsTransfer, Sum(both, CategoryTree.Investments)));
+        Assert.NotNull(both.Row(0).PairId);
+    }
+
+    [Fact]
+    public void An_arrival_approved_as_savings_stays_so_when_a_name_is_added()
+    {
+        using var w = TestWorkspace.With(Row(67, "Second", Invest, Main, ForSavings, 1));
+        w.SaveRules([TestWorkspace.Rule("for savings", Savings, 1)]);
+        w.MarkReviewed(["r0"]);
+        w.OwnNames = ["Your Name"];
+        Assert.Equal(67, Sum(w, CategoryTree.Investments));
+    }
+
     [Fact]
     public void Savings_that_only_one_side_calls_so_still_count()
     {
@@ -159,8 +187,14 @@ public class InvestingAccountTests
         Assert.Equal(-50, Sum(w, CategoryTree.Investments));
         // The user said of one side what it is, so the other isn't changed behind their back.
         using var other = WithRule(Row(-50, "Main", Main, Invest, ForSavings, 1), Row(50, "Second", Invest, Main, ForSavings, 1));
+        other.SetCategory(["r1"], Savings);
+        Assert.Equal(0, Sum(other, CategoryTree.Investments));
+        // Said to be a transfer, one is no use without the other.
         other.SetCategory(["r1"], CategoryTree.OwnAccounts);
-        Assert.Equal(-50, Sum(other, CategoryTree.Investments));
+        Assert.Equal((0m, true, true), (Sum(other, CategoryTree.Investments), other.Row(0).IsTransfer, other.Row(0).PairId is not null));
+        using var sender = WithRule(Row(-50, "Main", Main, Invest, ForSavings, 1), Row(50, "Second", Invest, Main, ForSavings, 1));
+        sender.SetCategory(["r0"], CategoryTree.OwnAccounts);
+        Assert.Equal((0m, true), (Sum(sender, CategoryTree.Investments), sender.Row(1).PairId is not null));
     }
 
     [Fact]

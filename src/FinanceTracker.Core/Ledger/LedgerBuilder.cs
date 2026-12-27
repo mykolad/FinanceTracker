@@ -58,7 +58,7 @@ public static class LedgerBuilder
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule,
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Tag);
-        var moved = FileMovesForSaving(rows, input, own);
+        var moved = FileMovesForSaving(rows, input, own, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid));
         FileInvestmentAccount(rows, input, File);
         FileOwnName(rows, input);
         PairTransfers(rows, input, own, [.. topUps, .. moved, .. Conversions(rows)]);
@@ -529,22 +529,25 @@ public static class LedgerBuilder
     /// other side would take from the savings, unless it comes back from where the user saved before.
     /// </summary>
     /// <returns>The two sides of each move.</returns>
-    private static List<(Transaction Out, Transaction In)> FileMovesForSaving(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
+    private static List<(Transaction Out, Transaction In)> FileMovesForSaving(List<LedgerRow> rows, LedgerInput input, OwnAccounts own, Func<Transaction, LedgerRow> byRules)
     {
         var moved = new List<(Transaction Out, Transaction In)>();
         if (!HasOwnAccounts(input.Tree))
             return moved;
         var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
+        bool IsSaved(LedgerRow row) => row is { Source: RowSource.Rule or RowSource.Learned, SectionId: CategoryTree.Investments } && row.RuleId != "";
         // What the user said of a row, or of an account, stands.
-        var saved = rows.Where(r => r is { Source: RowSource.Rule or RowSource.Learned, SectionId: CategoryTree.Investments, IsUserCategory: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, IsByInvestingAccount: false, RepaysCard: null }
-            && r.RuleId != "" && !input.Assignments.GetValueOrDefault(r.Id, Assignment.None).NotTransfer).ToList();
+        var saved = rows.Where(r => r is { IsUserCategory: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, IsByInvestingAccount: false, RepaysCard: null }
+            && IsSaved(r) && !input.Assignments.GetValueOrDefault(r.Id, Assignment.None).NotTransfer).ToList();
         if (saved.Count == 0)
             return moved;
         var matcher = new TransferMatcher(own: own);
         // One of them names the other's account, and neither names a third one: that is a payment of its own.
         bool AreSides(Transaction a, Transaction b) => matcher.IsOtherSide(a, b) && (own.Names(a, b) || own.Names(b, a))
             && (a.CounterpartyIban == "" || own.Names(a, b)) && (b.CounterpartyIban == "" || own.Names(b, a));
-        foreach (var alike in saved.GroupBy(r => (r.CategoryId, Amount: Math.Abs(r.Tx.Amount), r.Tx.Currency)))
+        // Approved or filed as a transfer before the payment it came from was imported. That one mustn't count as saved then.
+        var settled = rows.Where(r => r is { IsUserCategory: true, IsTransfer: true, Tx.Amount: > 0 }).Select(r => byRules(r.Tx)).Where(IsSaved);
+        foreach (var alike in saved.Concat(settled).GroupBy(r => (r.CategoryId, Amount: Math.Abs(r.Tx.Amount), r.Tx.Currency)))
         {
             var arrivals = alike.Where(r => r.Tx.Amount > 0).Select(r => r.Tx).OrderBy(t => t.Date).ToList();
             foreach (var left in alike.Where(r => r.Tx.Amount < 0).Select(r => r.Tx).OrderBy(t => t.Date))
@@ -554,7 +557,8 @@ public static class LedgerBuilder
                 arrivals.Remove(arrived);
                 moved.Add((left, arrived));
                 rows[index[left]] = AsTransfer(rows[index[left]], $"It went to {arrived.Account}, which is your account too, and a rule files both sides alike.", input);
-                rows[index[arrived]] = AsTransfer(rows[index[arrived]], $"It came from {left.Account}, which is your account too, and a rule files both sides alike.", input);
+                if (!rows[index[arrived]].IsUserCategory)
+                    rows[index[arrived]] = AsTransfer(rows[index[arrived]], $"It came from {left.Account}, which is your account too, and a rule files both sides alike.", input);
             }
         }
         var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
@@ -571,9 +575,9 @@ public static class LedgerBuilder
         {
             if ((own.OtherSide(row.Tx) is not null || names.Any(n => n.IsOtherSide(row.Tx)))
                 // Accepted as the rule has it, or filed so by hand before.
-                && input.Assignments.GetValueOrDefault(row.Id)?.Filed is not { IsByRule: true } && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
+                && !row.IsReviewed && input.Assignments.GetValueOrDefault(row.Id)?.Filed is not { IsByRule: true } && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
                 && !IsOtherSideInvested(row) && !IsBack(row))
-                rows[index[row.Tx]] = AsTransfer(row, "It came from an account of your own, so it isn't money back from savings.", input, isFromOwnName: own.OtherSide(row.Tx) is null);
+                rows[index[row.Tx]] = AsTransfer(row, "It came from an account of your own, so it isn't money back from savings.", input, isByWhatIsHere: true);
         }
         return moved;
     }
@@ -619,13 +623,14 @@ public static class LedgerBuilder
 
     internal static bool IsTransferLeaf(CategoryTree tree, string id) => tree.Leaf(id) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Transfers;
 
-    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input, string? categoryId = null, bool isFromOwnName = false)
+    private static LedgerRow AsTransfer(LedgerRow row, string reason, LedgerInput input, string? categoryId = null, bool isFromOwnName = false, bool isByWhatIsHere = false)
     {
         var filed = new LedgerRow
         {
             Tx = row.Tx, CategoryId = categoryId ?? CategoryTree.OwnAccounts, SectionId = CategoryTree.Transfers, Source = RowSource.OwnAccount, Reason = reason,
             DecidedAt = row.DecidedAt, IsReviewed = row.IsReviewed, Suggestion = row.Suggestion, Events = row.Events,
             IsFromOwnName = isFromOwnName,
+            IsByWhatIsHere = isByWhatIsHere,
         };
         Fill(filed, input);
         return filed;
