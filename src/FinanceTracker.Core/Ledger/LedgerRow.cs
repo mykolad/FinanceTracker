@@ -44,6 +44,9 @@ public sealed record FiledAs(string? CategoryId, List<SplitLine>? Split, string 
     /// <summary>A rule filed it and the user accepted that. While a rule covers the row, that one says what it is, and no past choice. So it names no category itself.</summary>
     public bool IsByRule { get; init; }
 
+    /// <summary>It was like an earlier payment with the partner that wasn't paying back. Accepted so, it isn't either, whatever becomes of that one.</summary>
+    public bool IsNotPayingBack { get; init; }
+
     /// <summary>What a newer version of the app, on another PC, put in it that this one doesn't know. Kept and written back.</summary>
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
@@ -223,6 +226,12 @@ public sealed class LedgerRow
     /// its category is kept for when the user takes this back.
     /// </summary>
     public bool IsPayingBack { get; private set; }
+
+    /// <summary>From or to the partner, with the description of an earlier one that the user filed as income or spending. So it is no paying back either.</summary>
+    internal bool IsPartnerLikeBefore { get; set; }
+
+    /// <summary>It was filed the way of that one, and nothing about it is open.</summary>
+    internal bool IsFiledAsPartnerBefore => IsPartnerLikeBefore && !IsPayingBack && !IsTransfer && !NeedsReview;
 
     /// <summary>Paid by the partner and typed in by the user. It is in no statement, and so not among <see cref="Storage.Workspace.Rows"/>.</summary>
     public PartnerPayment? Added { get; init; }
