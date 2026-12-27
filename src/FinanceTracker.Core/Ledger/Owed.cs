@@ -136,7 +136,7 @@ public sealed class Owed
             Moves = moves,
             // Money to the partner is asked about in Review first. Once the user said that it is something else, it is a cost like any other.
             Unsorted = rows.Where(r => r.Tx.Currency == currency && !sharing.IsJoint(r.Tx)
-                    && !(sharing.IsWithPayee(r.Tx) && !r.IsUserCategory && !workspace.HasSaidPayingBack(r.Id))).SelectMany(r => r.Parts)
+                    && !(sharing.IsWithPayee(r.Tx) && !r.IsUserCategory && !r.IsFiledAsPartnerBefore && !workspace.HasSaidPayingBack(r.Id))).SelectMany(r => r.Parts)
                 .Where(p => p.Tag is null && (p.SectionId == CategoryTree.Spending || (p.SectionId is null && p.Amount < 0))).ToList(),
             OtherCurrency = rows.Where(r => r.Tx.Currency != currency && r.Parts.Any(p => p.KindId is not null)).ToList(),
         };

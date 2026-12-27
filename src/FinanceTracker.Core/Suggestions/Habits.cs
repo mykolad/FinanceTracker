@@ -68,11 +68,11 @@ internal sealed class Habits
     /// <param name="rows">The rows as the user and the rules have them.</param>
     /// <param name="ruleChoice">What the rules alone say about a row, or null when none covers it.</param>
     /// <param name="tag">The tag a transaction has in a category while the user says nothing of it.</param>
-    public Habits(IEnumerable<LedgerRow> rows, Func<LedgerRow, RuleChoice?> ruleChoice, Func<Transaction, string?, string?> tag, IEnumerable<string> ownNames)
+    public Habits(IEnumerable<LedgerRow> rows, Func<LedgerRow, RuleChoice?> ruleChoice, Func<Transaction, string?, string?> tag, IEnumerable<string> ownNames, Sharing sharing)
     {
         var names = ownNames.Select(n => new OwnName(n)).ToList();
         var all = rows.Where(r => !r.IsPayingBack && !r.IsByInvestingAccount && Merchant.IsNamed(r.Tx)).ToList();
-        _byText = all.Where(r => GoesByText(r.Tx, names)).Select(r => Merchant.Key(r.Tx)).ToHashSet();
+        _byText = all.Where(r => GoesByText(r.Tx, names, sharing)).Select(r => Merchant.Key(r.Tx)).ToHashSet();
         _dates = all.GroupBy(r => Key(r.Tx)).ToDictionary(g => g.Key, g => g.Select(r => r.Tx.Date).Order().ToList());
         _repeatedInMonth = all.GroupBy(r => (Key(r.Tx), Math.Abs(r.Tx.Amount), r.Month)).Where(g => g.Count() > 1).Select(g => (g.Key.Item1, g.Key.Item2)).ToHashSet();
         _tag = tag;
@@ -126,10 +126,10 @@ internal sealed class Habits
     private (string, bool, string) Key(Transaction tx) => (_byText.Contains(Merchant.Key(tx)) ? $"{Merchant.Key(tx)}\n{Merchant.Memo(tx).ToUpperInvariant()}" : Merchant.Key(tx), tx.Amount < 0, tx.Currency);
 
     /// <summary>
-    /// Whether what the user says of a payment is about those with the same description only: to a person, or to the user's own name, which is on
+    /// Whether what the user says of a payment is about those with the same description only: to a person, the partner by whatever name, or to the user's own name, which is on
     /// savings, pocket money and plain transfers alike.
     /// </summary>
-    internal static bool GoesByText(Transaction tx, IEnumerable<OwnName> ownNames) => Merchant.IsPerson(tx) || ownNames.Any(n => n.IsUsable && n.IsOtherSide(tx));
+    internal static bool GoesByText(Transaction tx, IEnumerable<OwnName> ownNames, Sharing sharing) => Merchant.IsPerson(tx) || sharing.IsLikelyPartner(tx) || ownNames.Any(n => n.IsUsable && n.IsOtherSide(tx));
 
     // The tag comes from the category, and no words, or those that a bank writes for any payment, don't say that this one is for the same thing.
     private Habit Finished(Habit habit, Transaction tx) => habit with
@@ -223,7 +223,11 @@ internal sealed class Habits
     }
 
     // Of the same day only what is known to have been before it.
-    private static bool IsBefore(Observation o, Transaction tx) => o.Date < tx.Date || (o.Date == tx.Date && o.At < tx.BookedAt);
+    private static bool IsBefore(Observation o, Transaction tx) => IsBefore(o.Date, o.At, tx);
+
+    internal static bool IsBefore(Transaction earlier, Transaction tx) => IsBefore(earlier.Date, earlier.BookedAt, tx);
+
+    private static bool IsBefore(DateOnly date, DateTime? at, Transaction tx) => date < tx.Date || (date == tx.Date && at < tx.BookedAt);
 
     // A rule stands until the user has gone against it more than now and then.
     private bool GoesAgainst(List<Observation> seen, Func<Observation, bool> isCorrection, Transaction tx, DateOnly until)
