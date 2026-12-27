@@ -460,7 +460,8 @@ screen use `ShownChildren`, `Path` and `PathInSection`, and add to it when the u
 
 **By default a subcategory is Shared or Private as its category is**, without exceptions, so that what is ticked in the setup is what the user gets. An exception is for the user to make.
 
-**Financial, with insurance, and Taxes are Private by default; what the home and the car need is Shared** and stands there: Home insurance and Property tax under Home, Car insurance and Road tax under Transport. The tax office's name alone
+**Financial, with life and other insurance, and Taxes are Private by default; what the home and the car need is Shared** and stands there: Home insurance and Property tax under Home, Car insurance and Road tax under Transport. Travel insurance is under Travel and Shared like it. An insurer's name
+alone is only suggested as Other insurance (`PlainWords`), never filed there by a rule. The tax office's name alone
 never says which tax it was. Paying off a credit card is "Between own accounts" and has no category of its own.
 
 **A category's icon is what the user chose, else its own default, else its category's, else a neutral one** (`CategoryIcons`). Only the

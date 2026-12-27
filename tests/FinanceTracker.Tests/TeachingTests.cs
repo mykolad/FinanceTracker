@@ -34,6 +34,7 @@ public class TeachingTests
     [InlineData("Quibble Leasing AS", "Transport", "Car lease")]
     [InlineData("Zorble kodulaen", "Home loan & rent", "Home loan")]
     [InlineData("Quibble Söökla", "Eating out", "Everyday meal")]
+    [InlineData("Quibble Kindlustus AS", "Financial", "Other insurance")]
     [InlineData("ZORBLE FERRIES", "Travel", "Flights & ferries")]
     public void A_known_chain_or_word_is_suggested_without_the_model(string name, string category, string subcategory)
     {

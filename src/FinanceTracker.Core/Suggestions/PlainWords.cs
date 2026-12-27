@@ -34,6 +34,8 @@ public static class PlainWords
         Of("Shopping", "Clothing", @"h&m|uniqlo|primark|riided|riidepood|rõiva\p{L}*|jalats\p{L}*"),
         Of("Eating out", "Restaurant", @"restaurant|restora\p{L}*|ravintola|\p{L}*kohvik\p{L}*|kahvila"),
         Of("Eating out", "Everyday meal", @"canteen|cafeteria|söökla\p{L}*|lounasravintola|henkilöstöravintola"),
+        // An insurer's name doesn't say what is insured. No rule, so it never beats what the user chose for one that has their home or car.
+        Of("Financial", "Other insurance", @"insurance|kindlustus|kindlustuse|kindlustusselts\p{L}*|vakuutus|vakuutusyhtiö|versicherung(?:en)?|försäkring(?:ar)?|ergo|pzu|gjensidige"),
         // A tax office takes every tax, and seldom says which one it was.
         Of("Taxes", "Other taxes", "maksu- ja tolliamet|emta|verohallinto|tax office|tax (?:and customs )?board"),
         // Not every "raamatu...": bookkeeping starts the same.

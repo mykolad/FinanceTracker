@@ -45,7 +45,7 @@ public static class CategoryIcons
         ("Gift bag", "\uE146"), ("Bow", "\uE147"), ("Hand with coin", "\uE148"), ("From one person to another", "\uE149"), ("Euro note", "\uE14A"),
         ("Coin with arrows", "\uE14B"), ("Banknote", "\uE14C"), ("Euro banknote", "\uE14D"), ("Two banknotes", "\uE14E"), ("Stack of coins", "\uE14F"),
         ("Piggy bank", "\uE150"), ("Safe", "\uE151"), ("Coin into a box", "\uE152"), ("Jar with coins", "\uE153"),
-        ("Bicycle", "\uE154"), ("Motorcycle helmet", "\uE155"), ("Rising line in a chart", "\uE156"),
+        ("Bicycle", "\uE154"), ("Motorcycle helmet", "\uE155"), ("Rising line in a chart", "\uE156"), ("Umbrella", "\uE157"),
     ];
 
     private static readonly Dictionary<string, string> Named = Library.ToDictionary(i => i.Name, i => i.Glyph);
@@ -87,14 +87,14 @@ public static class CategoryIcons
         ("Spending/Shopping/Electronics", "Laptop"), ("Spending/Shopping/Home goods", "Lamp"),
         ("Spending/Travel", "Globe"),
         ("Spending/Travel/Flights & ferries", "Plane"), ("Spending/Travel/Hotels", "Bed"), ("Spending/Travel/Car rental", "Car from the side"),
-        ("Spending/Travel/Activities", "Camera"),
+        ("Spending/Travel/Activities", "Camera"), ("Spending/Travel/Travel insurance", "Umbrella"),
         ("Spending/Leisure", "Music"),
         ("Spending/Leisure/Events & tickets", "Ticket"), ("Spending/Leisure/Concerts & cinema", "Film"), ("Spending/Leisure/Books & games", "Book"),
         ("Spending/Hobbies", "Bicycle"),
         ("Spending/Gifts", "Gift box"),
         ("Spending/Gifts/Charity", "Heart"),
         ("Spending/Financial", "Bank"),
-        ("Spending/Financial/Loan interest", "Percent"), ("Spending/Financial/Bank fees", "Card"), ("Spending/Financial/Insurance", "Shield"), ("Spending/Financial/Life insurance", "Heartbeat"),
+        ("Spending/Financial/Loan interest", "Percent"), ("Spending/Financial/Bank fees", "Card"), ("Spending/Financial/Other insurance", "Shield"), ("Spending/Financial/Life insurance", "Heartbeat"),
         ("Spending/Taxes", "Calculator"),
         ("Spending/Home/Property tax", "Calculator"), ("Spending/Transport/Road tax", "Calculator"),
         ("Spending/Private", "Person"),

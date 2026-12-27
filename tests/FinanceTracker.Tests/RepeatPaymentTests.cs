@@ -182,7 +182,7 @@ public class RepeatPaymentTests
         DateOnly[] dates = [new(2025, 1, 5), new(2026, 1, 5)];
         var rows = Life(1).Concat(Life(1).Select(t => On(t.Date.AddYears(1), -t.Amount, "LIDL"))).Concat(dates.Select(d => On(d, 79, "EXAMPLE INSURANCE"))).ToArray();
         using var w = TestWorkspace.With(rows);
-        w.SetCategory([$"r{rows.Length - 1}", $"r{rows.Length - 2}"], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        w.SetCategory([$"r{rows.Length - 1}", $"r{rows.Length - 2}"], CategoryTree.SeedId("Spending", "Financial", "Other insurance"));
         var insurance = new RepeatPayments(w).All.Single();
         Assert.Equal((RepeatInterval.Yearly, 79m, new DateOnly(2027, 1, 5)), (insurance.Every, insurance.PerYear, insurance.Next));
     }
@@ -321,7 +321,7 @@ public class RepeatPaymentTests
     public void Another_policy_after_a_pause_is_another_one()
     {
         using var w = TestWorkspace.With([.. Monthly("EXAMPLE INSURANCE", 0, 4, 10), .. Monthly("EXAMPLE INSURANCE", 7, 5, 80), .. Life(12)]);
-        w.SetCategory([.. Enumerable.Range(0, 9).Select(i => $"r{i}")], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        w.SetCategory([.. Enumerable.Range(0, 9).Select(i => $"r{i}")], CategoryTree.SeedId("Spending", "Financial", "Other insurance"));
         Assert.Equal([(5, RepeatState.Active), (4, RepeatState.Ended)], new RepeatPayments(w).All.Select(p => (p.Paid.Count, p.State)));
     }
 
@@ -405,7 +405,7 @@ public class RepeatPaymentTests
     {
         using var w = TestWorkspace.With([On(Start, 184, "EXAMPLE SHIELD"), On(Start, 99, "EXAMPLE SHOP"), .. Life(6)]);
         Assert.Empty(w.Repeats.Waiting);
-        w.SetCategory(["r0"], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        w.SetCategory(["r0"], CategoryTree.SeedId("Spending", "Financial", "Other insurance"));
         Assert.Equal(["r0"], w.Repeats.Waiting.Select(r => r.Id));
         w.MarkRepeating(w.Row(0), RepeatInterval.Yearly);
         Assert.Equal((0, 1), (w.Repeats.Waiting.Count, w.Repeats.All.Count));
@@ -415,7 +415,7 @@ public class RepeatPaymentTests
     public void Insurance_that_costs_a_little_more_every_year_has_a_new_price_each_time()
     {
         using var w = TestWorkspace.With([On(Start, 298, "EXAMPLE SHIELD"), On(Start.AddYears(1).AddDays(3), 312, "EXAMPLE SHIELD"), .. Life(14)]);
-        w.SetCategory(["r0", "r1"], CategoryTree.SeedId("Spending", "Financial", "Insurance"));
+        w.SetCategory(["r0", "r1"], CategoryTree.SeedId("Spending", "Financial", "Other insurance"));
         var shield = w.Repeats.All.Single();
         Assert.Equal((RepeatInterval.Yearly, false, 312m, 298m), (shield.Every, shield.Varies, shield.Amount, shield.PriceChanges.Single().From));
     }
