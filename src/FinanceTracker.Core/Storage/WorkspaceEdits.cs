@@ -330,12 +330,27 @@ public sealed partial class Workspace
 
     /// <summary>
     /// Half each, for the setup to show where costs are shared and no ratio is set yet. Not once there are payments: their totals would change unasked.
-    /// The name stays open. Not the user's own change, so Undo doesn't name it.
+    /// The name stays open. Not the user's own change, so Undo doesn't name it, and a ratio chosen on another PC wins whenever it arrives.
     /// </summary>
     public void SuggestSharing()
     {
-        if (SharesCosts && !Sharing.HasRatio && Rows.Count == 0)
-            CommitQuietly([Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, Ratio.Half, Sharing.FirstKind)]);
+        if (SharesCosts && !Sharing.HasRatio && Imported.Count == 0 && StoredPartnerPayments().Count == 0)
+            CommitSuggested([Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, Ratio.Half, Sharing.FirstKind)]);
+    }
+
+    /// <summary>Takes the suggestion away again while the user made nothing of it, or it would count once costs are shared after all.</summary>
+    public void DropSuggestedSharing()
+    {
+        if (StoredSharing() is { Start: null, Kinds: [{ Steps: [var only] }] } && only.Id == Sharing.FirstKind
+            && _store.StampOf(new Entry(Step, only.Id, "mine"))?.StartsWith(StateStore.SeedStamp, StringComparison.Ordinal) == true)
+            CommitSuggested([Delete(Step, only.Id)]);
+    }
+
+    // As old as a default, though it goes to the other PCs: whatever the user says anywhere is newer.
+    private void CommitSuggested(IReadOnlyList<(Entry Entry, string? Value)> writes)
+    {
+        _store.Seed(writes.Select(w => (w.Entry, (string?)null)));
+        Commit(writes, _ => true, isQuiet: true);
     }
 
     public UndoStep SetPartner(string name) => Commit([Set(Setting, "partner", "value", name.Trim())]);

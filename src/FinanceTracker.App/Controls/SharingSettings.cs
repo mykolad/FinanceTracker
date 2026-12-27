@@ -19,7 +19,7 @@ public sealed partial class SharingSettings : UserControl
 
     // What says a name or a ratio. Renewed in place, so a click on a button isn't lost when leaving the name box changes the text.
     private readonly List<Action> _texts = [];
-    private string _shown = "";
+    private string _shown = "", _nameBefore = "";
     private Border? _nameCard;
 
     public SharingSettings()
@@ -27,6 +27,7 @@ public sealed partial class SharingSettings : UserControl
         IsTabStop = false;
         Content = new StackPanel { Children = { _done, _cards } };
         AutomationProperties.SetName(_partner, "Name of the person you share with");
+        _partner.GotFocus += (_, _) => _nameBefore = _partner.Text;
         _partner.LostFocus += (_, _) => SavePartner();
         _partner.KeyDown += (_, e) =>
         {
@@ -73,7 +74,10 @@ public sealed partial class SharingSettings : UserControl
     private void SavePartner()
     {
         var name = _partner.Text.Trim();
-        if (name == "")
+        // Only a name that the user took out themself. One can have come from another PC while the box was empty.
+        if (name == "" && Data.StoredPartner != "" && _nameBefore == Data.StoredPartner)
+            Data.Describe(Data.SetPartner(""), "Took out the name of the person you share with");
+        else if (name == "")
             _partner.Text = Data.StoredPartner;
         else if (name != Data.StoredPartner)
             Data.Describe(Data.SetPartner(name), $"Changed the name to {name}");

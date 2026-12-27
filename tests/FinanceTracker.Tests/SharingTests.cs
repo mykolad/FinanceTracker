@@ -405,10 +405,64 @@ public class SharingTests
         w.SuggestSharing();
         Assert.Equal((new Ratio(1, 3), "Anna"), (w.Sharing.Usual!.Now.Mine, w.StoredPartner));
 
-        // Totals of payments that are there don't change unasked.
+        // What the user chose stays when they say no after all.
+        w.DropSuggestedSharing();
+        Assert.True(w.Sharing.HasRatio);
+
+        // A suggestion that nobody made anything of goes, and can come again.
+        using var undecided = TestWorkspace.With();
+        undecided.SharesCosts = true;
+        undecided.SuggestSharing();
+        undecided.SharesCosts = false;
+        undecided.DropSuggestedSharing();
+        undecided.SharesCosts = true;
+        Assert.False(undecided.Sharing.HasRatio);
+        undecided.SuggestSharing();
+        Assert.Equal(Ratio.Half, undecided.Sharing.Usual!.Now.Mine);
+
+        // Totals of payments that are there don't change unasked, nor of those that were left out and can come back.
         using var other = TestWorkspace.With(Tx(-10m, "LIDL"));
         other.SharesCosts = true;
         other.SuggestSharing();
         Assert.False(other.Sharing.HasRatio);
+        other.SetLeftOut([other.Row(0).Id], true);
+        other.SuggestSharing();
+        Assert.False(other.Sharing.HasRatio);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_ratio_chosen_on_one_PC_beats_what_the_setup_of_another_suggested_later(bool suggestedFirst)
+    {
+        var folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            var clock = DateTimeOffset.Parse("2026-11-01T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+            using var a = new Workspace(new StateStore(":memory:", () => clock));
+            using var b = new Workspace(new StateStore(":memory:", () => clock));
+            Directory.CreateDirectory(folder);
+            a.Sync.Connect(folder);
+            b.Sync.Connect(folder);
+            static void Sync(Workspace w)
+            {
+                var job = w.Sync.Prepare()!;
+                job.Run();
+                w.FinishSync(job);
+            }
+            a.StartSharing("Anna", new Ratio(1, 3));
+            clock = clock.AddMinutes(1);
+            // What the other one chose hasn't arrived yet.
+            b.SharesCosts = true;
+            b.SuggestSharing();
+            Assert.Equal(Ratio.Half, b.Sharing.Usual!.Now.Mine);
+            foreach (var w in suggestedFirst ? new[] { b, a, b } : [a, b, a])
+                Sync(w);
+            Assert.Equal((new Ratio(1, 3), new Ratio(1, 3)), (a.Sharing.Usual!.Now.Mine, b.Sharing.Usual!.Now.Mine));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 }

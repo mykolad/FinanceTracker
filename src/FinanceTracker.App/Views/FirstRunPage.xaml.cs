@@ -229,7 +229,10 @@ public sealed partial class FirstRunPage : Page
             case 2:
                 OwnNames.Save();
                 SaveSharing();
-                AppServices.Workspace.SuggestSharing();
+                if (AppServices.Workspace.SharesCosts)
+                    AppServices.Workspace.SuggestSharing();
+                else
+                    AppServices.Workspace.DropSuggestedSharing();
                 break;
             case 5:
                 Finish();
