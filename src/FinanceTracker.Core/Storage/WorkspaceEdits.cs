@@ -337,7 +337,9 @@ public sealed partial class Workspace
     /// Half each, for the setup to show where costs are shared and no ratio is set yet. Not once there are payments: their totals would change unasked.
     /// The name stays open.
     /// </summary>
-    public void SuggestSharing() => Suggest(_isHalfSuggested || (SharesCosts && !Sharing.HasRatio && Imported.Count == 0 && StoredPartnerPayments().Count == 0));
+    public void SuggestSharing() => Suggest(_isHalfSuggested || (SharesCosts && !Sharing.HasRatio && HasNoPayments));
+
+    private bool HasNoPayments => Imported.Count == 0 && StoredPartnerPayments().Count == 0;
 
     /// <summary>Takes the suggestion away again, as costs aren't shared after all.</summary>
     public void DropSuggestedSharing() => Suggest(false);
@@ -361,8 +363,8 @@ public sealed partial class Workspace
             return;
         _isHalfSuggested = false;
         ForgetWorkedOut();
-        // One can have come from another PC meanwhile.
-        if (StoredSharing().HasRatio)
+        // A ratio or payments can have come from another PC meanwhile.
+        if (StoredSharing().HasRatio || !HasNoPayments)
             return;
         List<(Entry Entry, string? Value)> writes = [Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, Ratio.Half, Sharing.FirstKind)];
         _store.Seed(writes.Select(w => (w.Entry, (string?)null)));

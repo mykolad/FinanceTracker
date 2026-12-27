@@ -431,6 +431,47 @@ public class SharingTests
         Assert.False(other.Sharing.HasRatio);
     }
 
+    [Fact]
+    public void A_suggestion_stays_on_its_PC_until_it_is_confirmed_and_goes_when_payments_arrive()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
+        try
+        {
+            using var setup = TestWorkspace.With();
+            using var peer = TestWorkspace.With(Tx(-10m, "LIDL"));
+            Directory.CreateDirectory(folder);
+            setup.Sync.Connect(folder);
+            peer.Sync.Connect(folder);
+            peer.SharesCosts = true;
+            static void Sync(Workspace w)
+            {
+                var job = w.Sync.Prepare()!;
+                job.Run();
+                w.FinishSync(job);
+            }
+            setup.SharesCosts = true;
+            setup.SuggestSharing();
+            Sync(setup);
+            Sync(peer);
+            Assert.False(peer.Sharing.HasRatio);
+            setup.DropSuggestedSharing();
+            setup.SuggestSharing();
+            Assert.True(setup.Sharing.HasRatio);
+            // The payments of the other PC come while the step is open.
+            Sync(setup);
+            Assert.Single(setup.Rows);
+            Assert.False(setup.Sharing.HasRatio);
+            setup.ConfirmSuggestedSharing();
+            Sync(setup);
+            Sync(peer);
+            Assert.Equal((false, false), (setup.Sharing.HasRatio, peer.Sharing.HasRatio));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
