@@ -102,7 +102,7 @@
                 <Border x:Name="NoPayments" Style="{StaticResource CardStyle}" Padding="32,40">
                     <StackPanel HorizontalAlignment="Center" Spacing="10">
                         <TextBlock Text="No payments yet" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
-                        <TextBlock Text="Find them by date or by merchant, or tick them in Review and choose Add to event…" Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Center" />
+                        <TextBlock Text="Find them by date or by merchant, or tick them in Transactions and choose Add to event…" Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Center" />
                         <Button Content="Add payments" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Click="OnAdd" />
                     </StackPanel>
                 </Border>

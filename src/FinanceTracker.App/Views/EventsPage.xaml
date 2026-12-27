@@ -45,7 +45,7 @@
                     <TextBlock Text="An event groups payments that belong together, even months apart. For example, a trip: the flights in January, the hotel in May and the restaurants in July."
                                MaxWidth="520" TextWrapping="Wrap" TextAlignment="Center" />
                     <Button Content="New event" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Margin="0,6,0,0" Click="OnNew" />
-                    <TextBlock Text="You can also tick payments in Review and choose Add to event…" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Center" />
+                    <TextBlock Text="You can also tick payments in Transactions and choose Add to event…" Style="{StaticResource MutedCaptionStyle}" HorizontalAlignment="Center" />
                 </StackPanel>
             </Border>
         </StackPanel>

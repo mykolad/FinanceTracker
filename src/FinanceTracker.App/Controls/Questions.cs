@@ -9,7 +9,7 @@ namespace FinanceTracker.App.Controls;
 /// <param name="When">Ends "Don't ask again when I".</param>
 internal sealed record Question(string Key, string Label, string When)
 {
-    public static readonly Question BulkChange = new("review.bulkChange", "Changing several rows in Review", "change several rows");
+    public static readonly Question BulkChange = new("review.bulkChange", "Changing several rows in Transactions", "change several rows");
 
     public static readonly Question DeleteRule = new("rules.delete", "Deleting a rule", "delete rules");
 

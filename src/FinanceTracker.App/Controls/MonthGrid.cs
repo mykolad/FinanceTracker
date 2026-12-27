@@ -258,7 +258,7 @@ public sealed partial class MonthGrid : UserControl
             Add(expected.Payment.Merchant, $"Expected, not paid yet · {RegularText.When(expected.Payment).ToLowerInvariant()}", (expected.IsIncome ? "+" : "") + RegularText.Amount(expected.Payment), expected.IsIncome, expected.IsIncome ? null : expected.Payment, true, null);
         if (day.Parts.Any(p => p.Row.Added is null))
         {
-            var link = new HyperlinkButton { Content = "Show this day in Review", Style = Ui.Style("LinkStyle"), Margin = new Thickness(-4, 8, 0, 0) };
+            var link = new HyperlinkButton { Content = "Show this day in Transactions", Style = Ui.Style("LinkStyle"), Margin = new Thickness(-4, 8, 0, 0) };
             link.Click += (_, _) => App.MainWindow.Go("review", new ReviewRequest(day.Parts.Where(p => p.Row.Added is null).Select(p => p.Row.Id).Distinct().ToList(), Title(day)));
             _panel.Children.Add(link);
         }

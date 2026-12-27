@@ -204,7 +204,7 @@ internal static class EventDialogs
             Children =
             {
                 Ui.Text($"{where} A payment belongs to one event at a time{(isAll ? "" : moving.Count == 1 ? ", so it moves" : ", so they move")}."),
-                Ui.Text($"If {(moving.Count == 1 ? "it" : "one")} covers both, split it first: ⋯ › Split transaction… in Review, then choose an event for each line.", "MutedCaptionStyle"),
+                Ui.Text($"If {(moving.Count == 1 ? "it" : "one")} covers both, split it first: ⋯ › Split transaction… in Transactions, then choose an event for each line.", "MutedCaptionStyle"),
             },
         }, isAll ? $"Move to {toName}" : $"Add {EventText.Payments(rows.Count)}")) == ContentDialogResult.Primary;
     }

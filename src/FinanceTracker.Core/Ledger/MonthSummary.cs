@@ -37,6 +37,12 @@ public sealed class MonthSummary
 
     public required SpendingLine SpendingByCategory { get; init; }
 
+    /// <summary>Everything that has a category and counts, whatever the tag, without events where those are left out.</summary>
+    public required IReadOnlyList<LedgerPart> Counted { get; init; }
+
+    /// <summary>What a section's figure is made of. For spending that is only what has the tag that was chosen.</summary>
+    public IReadOnlyList<LedgerPart> Behind(string sectionId) => sectionId == CategoryTree.Spending ? SpendingByCategory.Parts : Counted.Where(p => p.SectionId == sectionId).ToList();
+
     /// <summary>How much of the spending shown belongs to events.</summary>
     public EventShare Events => EventShare.Of(SpendingByCategory.Parts);
 
@@ -98,6 +104,7 @@ public sealed class MonthSummary
             Income = Section(CategoryTree.Income),
             Spending = Section(CategoryTree.Spending),
             Investments = Section(CategoryTree.Investments),
+            Counted = parts.Where(p => p.CategoryId is not null).ToList(),
             SpendingByCategory = Line(tree, tree.Find(CategoryTree.Spending)!, parts.Where(p => p.SectionId == CategoryTree.Spending && (tag is null || p.Tag == tag)).ToList()),
             OneSidedTransfers = rows.Where(r => r.IsSideMissing).ToList(),
             CardCountedTwice = counted.Where(r => leaveOutEvents ? r.CountsCardTwiceWithoutEvents : r.CountsCardTwice).ToList(),

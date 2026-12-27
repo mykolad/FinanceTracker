@@ -146,12 +146,12 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             var (first, last) = (rows.Min(r => r.Tx.Date), rows.Max(r => r.Tx.Date));
             var (has, are) = rows.Count == 1 ? ("has", "It's") : ("have", "They're");
             Notice($"{Count(rows.Count, "payment", "payments")} from {EventText.Span(first, last)} {has} no Shared or Private yet, {OwesText.Sum(Math.Abs(owed.Unsorted.Sum(p => p.Whole)))} in all. {are} left out until you sort {(rows.Count == 1 ? "it" : "them")}.",
-                "Sort in Review", rows);
+                "Sort in Transactions", rows);
         }
         if (owed.OtherCurrency.Count > 0)
         {
             var listed = string.Join("; ", owed.OtherCurrency.Take(2).Select(r => $"{r.Tx.Description}, {Money.Format(Math.Abs(r.Tx.Amount), r.Tx.Currency)} on {Ui.ShortDate(r.Tx.Date)}")) + (owed.OtherCurrency.Count > 2 ? $" and {owed.OtherCurrency.Count - 2:N0} more" : "");
-            Notice($"{Count(owed.OtherCurrency.Count, "shared payment", "shared payments")} in another currency {(owed.OtherCurrency.Count == 1 ? "is" : "are")} left out: {listed}. Only payments in {owed.Currency} count here.", "Show in Review", owed.OtherCurrency);
+            Notice($"{Count(owed.OtherCurrency.Count, "shared payment", "shared payments")} in another currency {(owed.OtherCurrency.Count == 1 ? "is" : "are")} left out: {listed}. Only payments in {owed.Currency} count here.", "Show in Transactions", owed.OtherCurrency);
         }
         Notices.Visibility = Ui.Show(Notices.Children.Count > 0);
 

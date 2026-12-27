@@ -202,7 +202,7 @@
                 </Border>
                 <InfoBar x:Name="ResultBar" IsClosable="False" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton>
-                        <Button x:Name="OpenReviewButton" Content="Open Review" Style="{StaticResource AccentButtonStyle}" Click="OnOpenReview" />
+                        <Button x:Name="OpenReviewButton" Content="Review transactions" Style="{StaticResource AccentButtonStyle}" Click="OnOpenReview" />
                     </InfoBar.ActionButton>
                 </InfoBar>
 

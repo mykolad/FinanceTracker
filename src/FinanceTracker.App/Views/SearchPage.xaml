@@ -9,7 +9,7 @@
     <Page.Resources>
         <DataTemplate x:Key="HitTemplate" x:DataType="views:SearchLine">
             <Button Click="{x:Bind Click}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{StaticResource LineButtonStyle}" CornerRadius="0" Padding="16,6"
-                    AutomationProperties.Name="{x:Bind Spoken}" ToolTipService.ToolTip="Open in Review">
+                    AutomationProperties.Name="{x:Bind Spoken}" ToolTipService.ToolTip="Open in Transactions">
                 <Grid ColumnSpacing="12" controls:Columns.Follow="True">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition controls:Columns.Key="date" Width="90" />
@@ -88,7 +88,7 @@
                             <TextBlock x:Name="Found" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                             <TextBlock x:Name="Sum" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                         </StackPanel>
-                        <Button x:Name="ReviewButton" Grid.Column="1" Content="Open all in Review" Click="OnReview" VerticalAlignment="Center" ToolTipService.ToolTip="See them together, and change them there" />
+                        <Button x:Name="ReviewButton" Grid.Column="1" Content="Open all in Transactions" Click="OnReview" VerticalAlignment="Center" ToolTipService.ToolTip="See them together, and change them there" />
                     </Grid>
                     <Border x:Name="Head" Style="{StaticResource RowStyle}" Padding="16,6">
                         <Grid ColumnSpacing="12" controls:Columns.Follow="True">
