@@ -448,6 +448,7 @@ internal static class SharingDialogs
     public static async Task<EventDone?> RenameAsync(SharedKind kind)
     {
         var name = new TextBox { Text = kind.Name, MaxLength = 30 };
+        name.SelectAll();
         var problem = Ui.Text("", "MutedCaptionStyle");
         var dialog = Ui.Dialog($"Rename {kind.Name}", new StackPanel { Spacing = 8, Width = 360, Children = { Ui.Labelled("Name", name), problem } }, "Rename");
         void Check()
