@@ -218,12 +218,14 @@ public static class LedgerBuilder
             || (row.IsUserTag && best.Split.Any(l => l.Tag != row.Tag));
         var isAsTheRuleSays = row.Source is RowSource.Rule or RowSource.Learned && !best.IsSplit && best.CategoryId == row.CategoryId && best.Tag == row.Tag;
         var keepsRow = isOnlyOffered || (isAsTheRuleSays && habit.IsCertain);
+        // One that is kept as it was can be an investment by now, where its category moved, and those have no tag.
+        var hasTags = CategoryTree.HasTags(keepsRow ? row.SectionId : section);
         var filed = new LedgerRow
         {
             Tx = row.Tx,
             CategoryId = keepsRow ? row.CategoryId : best.CategoryId,
             SectionId = keepsRow ? row.SectionId : section,
-            Tag = keepsRow || row.IsUserTag ? row.Tag : best.Tag,
+            Tag = keepsRow || (row.IsUserTag && hasTags) ? row.Tag : best.Tag,
             Source = keepsRow ? row.Source : habit.IsCertain ? RowSource.Learned : RowSource.Suggested,
             Confidence = keepsRow ? row.Confidence : habit.IsCertain ? Confidence.High : Confidence.Medium,
             Reason = keepsRow ? row.Reason : habit.Reason,
@@ -232,7 +234,7 @@ public static class LedgerBuilder
             RuleChangedAt = keepsRow ? row.RuleChangedAt : "",
             IsRefundByRule = row.IsRefundByRule,
             TagRuleName = keepsRow ? row.TagRuleName : "",
-            IsUserTag = row.IsUserTag,
+            IsUserTag = row.IsUserTag && hasTags,
             Suggestion = row.Suggestion,
             Split = keepsRow ? [] : best.Split,
             Events = row.Events,

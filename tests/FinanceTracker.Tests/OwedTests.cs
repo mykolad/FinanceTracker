@@ -914,6 +914,30 @@ public class OwedTests
     }
 
     [Fact]
+    public void A_row_that_was_kept_as_filed_has_no_tag_once_its_category_is_an_investment()
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"));
+        w.StartSharing("Anna", Ratio.Half);
+        var zorbles = w.AddNode(CategoryTree.Spending, "Zorbles").Id;
+        w.SetDefaultTag(zorbles, Tags.Private);
+        w.SetCategory(["r0"], w.Tree.LeavesUnder(zorbles).Single().Id);
+        // Tagged while a rule filed it, and filed like the first one since the rule is gone.
+        var rule = TestWorkspace.Rule("QUIBBLE", Groceries);
+        w.SaveRules([rule]);
+        w.AddImport(new Importing.ImportRecord("j", "later.csv", "SEB", "", "2026-10-09", "2026-10-09", 1, 1, 0, []), [On(10, 9, -30, "QUIBBLE").WithId("r1")]);
+        w.SetTag(["r1"], Tags.Shared);
+        w.DeleteRule(rule.Id);
+        w.SetCategory(["r0"], Groceries);
+        LedgerRow Kept() => w.Rows.Single(r => r.Id == "r1");
+        Assert.Equal((CategoryTree.Spending, "Zorbles", Tags.Shared), (Kept().SectionId, w.Tree.Leaf(Kept().CategoryId)!.Name, Kept().Tag));
+        Assert.True(Kept().IsFromPastChoices);
+        w.MoveNode(zorbles, CategoryTree.Investments);
+        Assert.Equal((CategoryTree.Investments, Tags.Private, false), (Kept().SectionId, Kept().Tag, Kept().IsUserTag));
+        w.MoveNode(zorbles, CategoryTree.Spending);
+        Assert.Equal((CategoryTree.Spending, Tags.Private), (Kept().SectionId, Kept().Tag));
+    }
+
+    [Fact]
     public void A_tag_rule_shows_no_investments_as_it_counts_none()
     {
         using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"));
