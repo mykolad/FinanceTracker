@@ -16,8 +16,9 @@
     "",
     "Only SPENDING is really worth splitting: Income, Investments and Transfers are",
     "personal by default and are settled by the first rules below. 'By default' means",
-    "exactly that - child savings sits above them as a deliberate exception, and you",
-    "can re-tag any single row in Excel.",
+    "exactly that - a rule of your own above them wins, and you can re-tag any single",
+    "row in Excel. No subcategory differs from its category here; add such a rule for",
+    "one that should.",
     "",
     "!! Which SPENDING is shared is a STARTING GUESS about your household and is worth",
     "!! reviewing - only you know which of these are really shared."
@@ -34,23 +35,9 @@
       "tag": "Private"
     },
     {
-      "$comment": "Exception to 'Income is personal': rent from the family property is family money. Must stay ABOVE the Income rule below to win.",
-      "name": "Rent income is shared",
-      "whenCategory": "Income",
-      "whenSubcategory": "Rent income",
-      "tag": "Shared"
-    },
-    {
       "name": "Income is personal",
       "whenCategory": "Income",
       "tag": "Private"
-    },
-    {
-      "$comment": "The one exception to 'Investments are personal': money put aside for the kids is family money. Must stay ABOVE the Investments rule below to win. Note this does not reach the 'Spending - Shared' total, which counts the Spending section only - it shows up in the Shared column of the Investments row.",
-      "name": "Child savings are shared",
-      "whenCategory": "Investments",
-      "whenSubcategory": "Child savings",
-      "tag": "Shared"
     },
     {
       "name": "Investments are personal",
@@ -59,23 +46,7 @@
     },
 
     {
-      "$comment": "Subcategory overrides first - they must beat the category rules below.",
-      "name": "Everyday meals are personal",
-      "whenCategory": "Eating out",
-      "whenSubcategory": "Everyday meal",
-      "tag": "Private"
-    },
-    {
-      "name": "Home mobile & internet is shared",
-      "whenCategory": "Subscriptions",
-      "whenSubcategory": "Mobile & Internet",
-      "tag": "Shared"
-    },
-    { "name": "Insurance is shared", "whenCategory": "Financial", "whenSubcategory": "Insurance", "tag": "Shared" },
-    { "name": "Home goods are shared", "whenCategory": "Shopping", "whenSubcategory": "Home goods", "tag": "Shared" },
-
-    {
-      "$comment": "Whole-category rules.",
+      "$comment": "Whole-category rules. A rule for a subcategory ('whenSubcategory') must sit above the one for its category.",
       "name": "Household running costs",
       "whenCategory": "Home",
       "tag": "Shared"
@@ -93,7 +64,7 @@
     { "name": "Personal leisure", "whenCategory": "Leisure", "tag": "Private" },
     { "name": "Personal hobbies", "whenCategory": "Hobbies", "tag": "Private" },
     { "name": "Gifts are personal", "whenCategory": "Gifts", "tag": "Private" },
-    { "name": "Bank, loans and life insurance are personal", "whenCategory": "Financial", "tag": "Private" },
+    { "name": "Bank, loans and insurance are personal", "whenCategory": "Financial", "tag": "Private" },
     { "name": "Taxes are personal", "whenCategory": "Taxes", "tag": "Private" },
 
     {
@@ -104,7 +75,7 @@
     }
 
     /* Deliberately left to defaultTag ("Untagged") because they are genuinely unknown,
-       and all of them are Spending: Shopping / Other shopping, Cash / ATM, and
+       and all of them are Spending: Shopping, Cash / ATM, and
        whatever is still Uncategorized. Tag them by hand in Excel, or add rules here
        once you decide. */
   ]

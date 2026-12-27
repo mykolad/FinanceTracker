@@ -167,7 +167,8 @@ internal static class SharingDialogs
         AutomationProperties.SetName(amount, $"Amount already owed on that day, in {Data.BaseCurrency}");
         // Nothing typed is nothing owed.
         decimal? Owed() => amount.Text.Trim() == "" ? 0 : Money.TryParse(amount.Text, out var sum) && sum >= 0 && sum == Math.Round(sum, 2) ? who.SelectedIndex == 0 ? sum : -sum : null;
-        void Check() => dialog.IsPrimaryButtonEnabled = name.Text.Trim() != "" && ratio.Chosen is not null && (count.IsChecked != true || (Day(from) is not null && Owed() is not null));
+        // In the setup the name can stay empty, as it can where half each is suggested.
+        void Check() => dialog.IsPrimaryButtonEnabled = (name.Text.Trim() != "" || !canCount) && ratio.Chosen is not null && (count.IsChecked != true || (Day(from) is not null && Owed() is not null));
         count.Click += (_, _) => { from.IsEnabled = who.IsEnabled = amount.IsEnabled = count.IsChecked == true; Check(); };
         amount.TextChanged += (_, _) => Check();
         from.DateChanged += (_, _) => Check();

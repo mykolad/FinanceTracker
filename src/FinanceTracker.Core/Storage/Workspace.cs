@@ -273,7 +273,7 @@ public sealed partial class Workspace : IDisposable
                 SavedAt = new[] { "from", "mine" }.Select(f => _store.StampOf(new Entry(Step, s.Id, f)) ?? "").Max(StringComparer.Ordinal)!,
             });
         var kinds = _store.Ids(Kind).Where(id => Read<bool?>(Kind, id, Deleted) != true && steps[id].Any()).Select(id => new SharedKind(id, Read<string>(Kind, id, "name") ?? Sharing.FirstName, Sharing.InOrder(steps[id])));
-        return new Sharing(StoredPartner, kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"))
+        return new Sharing(StoredPartner, _isHalfSuggested && !kinds.Any() && HasNoPayments ? [Half] : kinds, GetSetting("usualKind") ?? Sharing.FirstKind, id => Read<string>(Kind, id, "into"))
         {
             Start = GetSetting("oweFrom") is { } from && IsDay(from) ? new OweStart(DateOnly.ParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture), Amount(GetSetting("oweStart")) ?? 0, GetSetting("oweCurrency") is { Length: > 0 } currency ? currency : ImportedCurrency) : null,
             Payee = GetSetting("payee") ?? "",
@@ -803,11 +803,15 @@ public sealed partial class Workspace : IDisposable
 
     private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null)
     {
+        var all = writes.ToList();
+        // What the user does about sharing builds on what they were shown.
+        if (_isHalfSuggested && all.Any(w => w.Entry.Kind is Kind or Step))
+            ConfirmSuggestedSharing();
         var undo = new UndoStep();
         undo.Nodes.UnionWith(_nodes.Keys.Where(id => Tree.SelfAndAncestors(id).Any(n => CategoryTree.IsSection(n.Id))));
         var changes = new List<(Entry Entry, string? Value)>();
         // The last write to an entry is the one that counts.
-        foreach (var (entry, value) in writes.GroupBy(w => w.Entry).Select(g => g.Last()))
+        foreach (var (entry, value) in all.GroupBy(w => w.Entry).Select(g => g.Last()))
         {
             var stored = _store.Get(entry);
             // A choice that says the same as the row's other version is still written: the two can come apart again.
@@ -1176,8 +1180,11 @@ public sealed partial class Workspace : IDisposable
             default:
                 return;
         }
-        (_imported, _byLeftOut, _leftOutBy, _rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _counted, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+        ForgetWorkedOut();
     }
+
+    private void ForgetWorkedOut() =>
+        (_imported, _byLeftOut, _leftOutBy, _rows, _input, _repeats, _repeatIncome, _coverage, _sharing, _mine, _whole, _counted, _partnerPayments, _byId, _baseCurrency) = (null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
 
     private static Assignment ReadAssignment(string id, Func<Entry, string?> get)
     {

@@ -344,6 +344,7 @@ user's own. The report says which it is in `Counted as` and adds the columns `Ra
 
 **"Change…" opens the latest ratio as it is set, with its date** (`SharingDialogs.ChangeAsync`), so what was saved can be seen, and the date alone can be corrected. A new share
 from a date on is a choice of its own there. The first setup asks for no date.
+It opens with half each (`Workspace.SuggestSharing`) and an empty box for the partner's name, which may stay empty.
 
 **The setup and Import fit a window of the usual size (1280×800) without scrolling**, Import also while the model is downloaded and with any number of banks (`BankTable`
 shows five and "Show all"). Look at both in that size after a change. A setup step is about one thing: a new question gets a step of its own.
@@ -453,7 +454,9 @@ screen use `ShownChildren`, `Path` and `PathInSection`, and add to it when the u
 
 **The category tree is one list that is updated, never filled anew** (`CategoriesPage.Refresh`, `CategoryItem.Show`): with new items WinUI's tree closes what was open.
 
-**Financial and Taxes are Private by default, except insurance; what the home and the car need is Shared** and stands there: Property tax under Home, Road tax under Transport. The tax office's name alone
+**By default a subcategory is Shared or Private as its category is**, without exceptions, so that what is ticked in the setup is what the user gets. An exception is for the user to make.
+
+**Financial, with insurance, and Taxes are Private by default; what the home and the car need is Shared** and stands there: Home insurance and Property tax under Home, Car insurance and Road tax under Transport. The tax office's name alone
 never says which tax it was. Paying off a credit card is "Between own accounts" and has no category of its own.
 
 **A category's icon is what the user chose, else its own default, else its category's, else a neutral one** (`CategoryIcons`). Only the
