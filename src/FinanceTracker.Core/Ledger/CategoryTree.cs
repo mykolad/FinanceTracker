@@ -102,6 +102,12 @@ public sealed class CategoryTree
     private static bool IsCatchAll(string name) =>
         name.Equals("Other", StringComparison.OrdinalIgnoreCase) || name.StartsWith("Other ", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Whether the user says Shared or Private there. Transfers have neither. What is put aside is the user's own and never divided, so it
+    /// counts as Private wherever only one of the two is asked for.
+    /// </summary>
+    public static bool HasTags(string? sectionId) => sectionId is not (Transfers or Investments);
+
     public static bool IsSection(string id) => FixedSections.Any(s => s.Id == id);
 
     /// <summary>The node and everything above it, from the node up.</summary>
@@ -144,6 +150,8 @@ public sealed class CategoryTree
     /// <summary>What a node's rows are tagged unless a rule or the user says otherwise: its own default, or its category's.</summary>
     public string? DefaultTag(string id)
     {
+        if (SectionOf(id) == Investments)
+            return Tags.Private;
         var tag = SelfAndAncestors(id).Select(n => n.DefaultTag).FirstOrDefault(t => t is not null);
         return tag is Tags.Shared or Tags.Private ? tag : null;
     }

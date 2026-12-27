@@ -9,10 +9,10 @@ public enum GroupBy { None, Merchant, Category, Tag, Account }
 public static class RowGroups
 {
     /// <summary>The groups that are no category and no tag.</summary>
-    public const string Open = "", Split = "split", PaysBack = "pays back", Transfers = "transfers";
+    public const string Open = "", Split = "split", PaysBack = "pays back", Transfers = "transfers", Invested = "invested";
 
-    /// <summary>Tagged Shared, but no cost, such as savings: the user's own although a ratio is set.</summary>
-    public const string NotDivided = "not divided";
+    /// <summary>Income that is tagged Shared: it isn't divided, although a ratio is set.</summary>
+    public const string SharedIncome = "shared income";
 
     internal const string KindPrefix = "kind ";
 
@@ -25,8 +25,9 @@ public static class RowGroups
         : by == GroupBy.Category ? row.CategoryId ?? Open
         // They never get a tag, so they may not be among the payments that wait for one: what is chosen for those is for spending.
         : row.IsTransfer ? Transfers
+        : row.SectionId == CategoryTree.Investments ? Invested
         : row.Tag == Tags.Shared && row.Parts.FirstOrDefault()?.KindId is { } kind && (sharing.HasKinds || kind == Sharing.ForPartner) ? KindPrefix + kind
-        : row.Tag == Tags.Shared && sharing.HasRatio && row.Parts.FirstOrDefault()?.KindId is null ? NotDivided
+        : row.Tag == Tags.Shared && sharing.HasRatio && row.Parts.FirstOrDefault()?.KindId is null ? SharedIncome
         : row.Tag ?? Open;
 
     /// <summary>The account that an account's group is for.</summary>
@@ -50,7 +51,7 @@ public static class RowGroups
         if (by == GroupBy.Category)
             inOrder.AddRange(tree.Sections.SelectMany(s => Under(tree, s.Id)));
         else
-            inOrder.AddRange([Tags.Shared, .. sharing.Choices.Select(k => KindPrefix + k.Id), NotDivided, Tags.Private]);
+            inOrder.AddRange([Tags.Shared, .. sharing.Choices.Select(k => KindPrefix + k.Id), SharedIncome, Tags.Private, Invested]);
         inOrder.AddRange([Split, PaysBack, Transfers]);
         var places = inOrder.Select((key, place) => (key, place)).ToDictionary(p => p.key, p => p.place);
         return groups.OrderBy(g => places.GetValueOrDefault(g.Key, int.MaxValue)).ToList();

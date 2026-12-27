@@ -368,7 +368,7 @@ public sealed partial class EventPage : Page, IKeepsViewState
         ToolTipService.SetToolTip(path, category);
         Cell(row, 1, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, detail } });
         Cell(row, 2, path);
-        if (Data.SharesCosts && payment.Parts.Select(p => p.Tag).Distinct().ToList() is [{ } tag])
+        if (Data.SharesCosts && payment.Parts.Where(p => CategoryTree.HasTags(p.SectionId)).Select(p => p.Tag).Distinct().ToList() is [{ } tag])
         {
             var label = new TagLabel { Text = tag, FontSize = 12, IsIconOnly = _isNarrow, VerticalAlignment = VerticalAlignment.Center };
             ToolTipService.SetToolTip(label, tag);

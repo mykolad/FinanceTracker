@@ -30,7 +30,7 @@ public static class RuleAnalysis
         var matcher = new RuleMatcher();
         foreach (var row in rows)
         {
-            if (kind == RuleKind.Tag && row.SectionId == CategoryTree.Transfers)
+            if (kind == RuleKind.Tag && !CategoryTree.HasTags(row.SectionId))
                 continue;
             var winner = -1;
             // As when filing: money back is asked of the rules once none matches it as it is.

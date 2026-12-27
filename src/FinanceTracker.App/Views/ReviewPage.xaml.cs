@@ -564,7 +564,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         RowFilter.None => "No tag",
         RowFilter.Divided => "Shared costs",
-        RowGroups.NotDivided => "Shared, not divided",
+        RowGroups.SharedIncome => "Shared income",
         Tags.Shared when Data.Sharing.HasRatio => "All shared",
         _ => RowGroups.KindOf(tag) is { } kind ? Data.Sharing.Find(kind)?.Name ?? Tags.Shared : tag,
     };
@@ -609,7 +609,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (Data.SharesCosts)
         {
             var tags = new MenuFlyoutSubItem { Text = "Tag" };
-            string[] kinds = !Data.Sharing.HasRatio ? [] : [.. Data.Sharing.HasKinds ? Data.Sharing.Kinds.Select(k => RowFilter.OfKind(k.Id)) : [RowFilter.Divided], RowFilter.OfKind(Sharing.ForPartner), RowGroups.NotDivided];
+            string[] kinds = !Data.Sharing.HasRatio ? [] : [.. Data.Sharing.HasKinds ? Data.Sharing.Kinds.Select(k => RowFilter.OfKind(k.Id)) : [RowFilter.Divided], RowFilter.OfKind(Sharing.ForPartner), RowGroups.SharedIncome];
             foreach (var tag in (string?[])[null, Tags.Shared, .. kinds, Tags.Private, RowFilter.None])
             {
                 var item = new RadioMenuFlyoutItem { Text = tag is null ? "Any" : TagText(tag), GroupName = "tag", IsChecked = tag == _filter.Tag };
@@ -700,7 +700,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         : key == RowGroups.Split ? ("Split", "", "")
         : key == RowGroups.PaysBack ? ("Paying back", "", "")
         : key == RowGroups.Transfers ? ("Transfers", "have no tag", "")
-        : By == GroupBy.Tag ? (key == Tags.Shared ? key : TagText(key), key == RowGroups.NotDivided ? "savings and income are yours" : "", "")
+        : key == RowGroups.Invested ? ("Investments", "yours, without a tag", "")
+        : By == GroupBy.Tag ? (key == Tags.Shared ? key : TagText(key), key == RowGroups.SharedIncome ? "not divided" : "", "")
         : Data.Tree.Find(key) is { } category ? (category.Name, category.ParentId is { } parent ? ReviewRow.Short(Data.Tree, parent) : "", CategoryIcons.Of(Data.Tree, key)) : (key, "", "");
 
     // How a sentence names some of a group's rows.
@@ -751,7 +752,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 CanFile = chosen.Any(CanFile),
                 HasPick = !pick.IsNothing,
                 CanApply = !pick.IsNothing && chosen.Any(CanFile),
-                IsToTransfers = IsTransferPick(pick.CategoryId),
+                IsWithoutTag = pick.CategoryId is { } to ? !CategoryTree.HasTags(Data.Tree.SectionOf(to)) : chosen.All(r => !CategoryTree.HasTags(r.SectionId)),
                 ApplyTip = pick.IsNothing ? "Choose a category, Shared or Private, or both first." : $"Files {which}: {goesTo}.",
                 CategoryTip = pick.CategoryId is null ? $"Choose one category for {which}." : $"{Data.Tree.Path(pick.CategoryId)}. Nothing changes until you press Apply.",
                 SharedTip = $"Mark {which} as Shared when you press Apply.",
@@ -1038,7 +1039,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             if (added is not null)
                 Data.Confirm(added);
             if (id is not null)
-                Pick(key, p => IsTransferPick(id) ? new GroupPick(id) : p with { CategoryId = id, Kind = Data.Tree.SectionOf(id) == CategoryTree.Spending ? p.Kind : null });
+                Pick(key, p => !CategoryTree.HasTags(Data.Tree.SectionOf(id)) ? new GroupPick(id) : p with { CategoryId = id, Kind = Data.Tree.SectionOf(id) == CategoryTree.Spending ? p.Kind : null });
         });
     }
 
@@ -1333,7 +1334,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             Forget(row, isTagOnly || filed.CategoryId is null ? $"Tagged {filed.Tag}." : $"Filed as {place}{TagText(filed)}.", change);
     }
 
-    private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
+    private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts || !CategoryTree.HasTags(row.SectionId) ? "" : $", {row.Tag}";
 
     private void OnInfoClosed(InfoBar sender, object args)
     {

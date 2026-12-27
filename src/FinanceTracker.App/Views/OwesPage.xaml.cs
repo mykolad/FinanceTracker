@@ -15,15 +15,18 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     , IDebugSteps
 #endif
 {
-    private const string ByMonth = "months", ByKind = "kinds", Between = "between";
+    private const string ByCategory = "categories", ByMonth = "months", ByKind = "kinds", Between = "between";
 
     private bool _isNarrow;
-    private string _view = ByMonth;
+    private string _view = ByCategory;
+    // Of the categories: null for every kind of shared.
+    private string? _kind;
+    private readonly SpendingTable _table = new();
 
     public OwesPage()
     {
         InitializeComponent();
-        foreach (var id in new[] { ByMonth, ByKind, Between })
+        foreach (var id in new[] { ByCategory, ByMonth, ByKind, Between })
         {
             var tab = new RadioButton { Tag = id, GroupName = "owes", Style = Ui.Style("SegmentStyle"), FontSize = 13, Padding = new Thickness(14, 4, 14, 4) };
             tab.Click += (_, _) =>
@@ -33,6 +36,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             };
             Tabs.Children.Add(tab);
         }
+        _table.Asked += (_, line) => Open(line);
         Data.Changed += OnDataChanged;
         Unloaded += (_, _) => Data.Changed -= OnDataChanged;
     }
@@ -43,14 +47,17 @@ public sealed partial class OwesPage : Page, IKeepsViewState
 
     public YearMonth ShownMonth => AppServices.Month;
 
-    private sealed record ViewState(string View);
+    private sealed record ViewState(string View, string? Kind = null, List<string>? Open = null);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState(_view));
+    public string SaveViewState() => ViewStates.Write(new ViewState(_view, _kind, [.. _table.Opened]));
 
     public void RestoreViewState(string state)
     {
-        if (ViewStates.Read<ViewState>(state) is { View: ByMonth or ByKind or Between } view)
-            _view = view.View;
+        if (ViewStates.Read<ViewState>(state) is { View: ByCategory or ByMonth or ByKind or Between } view)
+        {
+            (_view, _kind) = (view.View, view.Kind);
+            _table.Opened.UnionWith(view.Open ?? []);
+        }
         Refresh();
     }
 
@@ -118,11 +125,11 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         ShowSum(owed);
         var hasKinds = Data.Sharing.HasKinds;
         if (!hasKinds && _view == ByKind)
-            _view = ByMonth;
+            _view = ByCategory;
         foreach (var tab in Tabs.Children.OfType<RadioButton>())
         {
             var id = (string)tab.Tag;
-            tab.Content = id switch { ByMonth => "By month", ByKind => "By kind", _ => $"Payments between you ({owed.Moves.Count(m => m.Kind != OwedMoveKind.Start):N0})" };
+            tab.Content = id switch { ByCategory => "By category", ByMonth => "By month", ByKind => "By kind", _ => $"Payments between you ({owed.Moves.Count(m => m.Kind != OwedMoveKind.Start):N0})" };
             tab.Visibility = Ui.Show(id != ByKind || hasKinds);
             tab.IsChecked = id == _view;
         }
@@ -131,8 +138,10 @@ public sealed partial class OwesPage : Page, IKeepsViewState
             ShowKinds(owed);
         else if (_view == Between)
             ShowMoves(owed);
-        else
+        else if (_view == ByMonth)
             ShowMonths(owed);
+        else
+            ShowCategories(owed);
     }
 
     // ------------------------------------------------------------------- what is left out
@@ -309,6 +318,40 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Details.Children.Add(foot);
     }
 
+    // As Summary has it for a month, with the partner's share instead of the user's.
+    private void ShowCategories(Owed owed)
+    {
+        if (_kind is not null && owed.Kinds.All(k => k.Kind.Id != _kind))
+            _kind = null;
+        var spending = owed.ByCategory(Data.Tree, Data.Sharing, _kind);
+        var sum = new TextBlock { Text = $"{Partner}'s share {OwesText.Sum(spending.Total)} of {OwesText.Sum(spending.WholeShared)}", Style = Ui.Style("MutedCaptionStyle"), VerticalAlignment = VerticalAlignment.Center };
+        var top = new Grid { ColumnSpacing = 16, Padding = new Thickness(16, 0, 16, 10), ColumnDefinitions = { new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } }, Children = { sum } };
+        Grid.SetColumn(sum, 1);
+        if (owed.Kinds.Count > 1)
+        {
+            // Names can be long, and there can be many kinds.
+            var kinds = new ComboBox { ItemsSource = owed.Kinds.Select(k => k.Kind.Name).Prepend("All shared costs").ToList(), SelectedIndex = owed.Kinds.ToList().FindIndex(k => k.Kind.Id == _kind) + 1, MinWidth = 200 };
+            AutomationProperties.SetName(kinds, "Kind of shared");
+            kinds.SelectionChanged += (_, _) =>
+            {
+                _kind = kinds.SelectedIndex > 0 ? owed.Kinds[kinds.SelectedIndex - 1].Kind.Id : null;
+                DispatcherQueue.Later(Refresh);
+            };
+            top.Children.Add(kinds);
+        }
+        Details.Children.Add(top);
+        _table.Show(spending, new SpendingColumns(false, ShowsMine: true, Shared: "Whole cost", Total: $"{Partner}'s share"));
+        Details.Children.Add(_table);
+        Foot(spending.Parts.Count == 0 ? "No shared costs yet." : "Shared costs you paid from your own accounts." + (owed.CountOf(OwedMoveKind.Added) == 0 ? "" : $" What {Partner} paid is under Payments between you."));
+    }
+
+    private void Open(SpendingLine line)
+    {
+        var ids = line.Parts.Select(p => p.Row.Id).Distinct().ToList();
+        App.MainWindow.Go("review", line.Id == "" ? new ReviewRequest(ids, line.Name, IsAnyMonth: true)
+            : new ReviewRequest(ids, OwesText.Page, IsAnyMonth: true, WithTransfers: true, Filter: new RowFilter(line.Id, _kind is null ? RowFilter.Divided : RowFilter.OfKind(_kind)), Period: Span.Text));
+    }
+
     private void ShowKinds(Owed owed)
     {
         GridLength wide = new(140);
@@ -408,7 +451,9 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     {
         switch (step)
         {
-            case ByMonth or ByKind or Between: _view = step; Refresh(); break;
+            case "open" when Owed.For(Data)!.ByCategory(Data.Tree, Data.Sharing, _kind).Children is [var first, ..]: _table.Opened.UnionWith([first.Id, first.Children[0].Id]); Refresh(); break;
+            case "kind": _kind = Data.Sharing.Usual!.Id; Refresh(); break;
+            case ByCategory or ByMonth or ByKind or Between: _view = step; Refresh(); break;
             case "add": _ = OwesDialogs.PaidAsync(); break;
             case "edit": _ = OwesDialogs.PaidAsync(Data.PartnerPayments[0]); break;
             case "start": _ = OwesDialogs.StartAsync(); break;

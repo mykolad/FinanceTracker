@@ -643,18 +643,68 @@ public class OwedTests
     }
 
     [Fact]
-    public void Shared_savings_are_a_group_of_their_own_as_they_are_not_divided()
+    public void Shared_income_is_a_group_of_its_own_as_it_is_not_divided()
     {
-        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"), On(10, 3, -30, "ZORBLE"));
-        w.SetCategoryAndTag(["r0"], CategoryTree.Securities, Tags.Shared);
+        using var w = TestWorkspace.With(On(10, 2, 20, "QUIBBLE"), On(10, 3, -30, "ZORBLE"));
+        w.SetCategoryAndTag(["r0"], Other, Tags.Shared);
         w.SetCategoryAndTag(["r1"], Groceries, Tags.Shared);
         IEnumerable<string> Keys() => RowGroups.Of(w.Rows, GroupBy.Tag, w.Tree, w.Sharing).Select(g => g.Key);
         Assert.Equal([Tags.Shared], Keys());
         w.StartSharing("Anna", Ratio.Half, null);
-        Assert.Equal([Tags.Shared, RowGroups.NotDivided], Keys());
-        Assert.True(new RowFilter(Tag: RowGroups.NotDivided).Has(w.Row(0), w.Tree));
-        Assert.False(new RowFilter(Tag: RowGroups.NotDivided).Has(w.Row(1), w.Tree));
-        Assert.True(new RowFilter(Tag: RowFilter.Divided).Has(w.Row(1), w.Tree));
-        Assert.True(new RowFilter(Tag: Tags.Shared).Has(w.Row(0), w.Tree));
+        Assert.Equal([Tags.Shared, RowGroups.SharedIncome], Keys());
+        var income = w.Rows.Single(r => r.Id == "r0");
+        var cost = w.Rows.Single(r => r.Id == "r1");
+        Assert.True(new RowFilter(Tag: RowGroups.SharedIncome).Has(income, w.Tree));
+        Assert.False(new RowFilter(Tag: RowGroups.SharedIncome).Has(cost, w.Tree));
+        Assert.True(new RowFilter(Tag: RowFilter.Divided).Has(cost, w.Tree));
+        Assert.True(new RowFilter(Tag: Tags.Shared).Has(income, w.Tree));
+    }
+
+    [Fact]
+    public void Investments_have_no_tag_and_one_moved_to_a_cost_gets_that_of_its_category()
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"), On(10, 3, -30, "ZORBLE"));
+        w.StartSharing("Anna", new Ratio(1, 3));
+        w.SetOweStart(new OweStart(October, 0));
+        w.SetDefaultTag(Groceries, Tags.Shared);
+        w.SetTag(["r0"], Tags.Private);
+        // What was said of the category, a tag rule and the row itself all count for nothing while it is an investment.
+        w.SetDefaultTag(CategoryTree.Securities, Tags.Shared);
+        w.SaveRules([new Rules.AppRule { Id = "t", Kind = Rules.RuleKind.Tag, Tag = Tags.Shared, Conditions = [new Categorization.RuleCondition { Field = Categorization.RuleFields.Description, Op = Categorization.RuleOps.Contains, Values = ["QUIBBLE"] }] }]);
+        w.SetCategory(["r0"], CategoryTree.Securities);
+        LedgerRow Row() => w.Rows.Single(r => r.Id == "r0");
+        Assert.Equal((Tags.Private, false, ""), (Row().Tag, Row().IsUserTag, Row().TagRuleName));
+        Assert.Equal(RowGroups.Invested, RowGroups.KeyOf(Row(), GroupBy.Tag, w.Sharing));
+        Assert.Equal(0, Owed.For(w)!.Total);
+        w.SaveRules([]);
+        w.DeleteRule("t");
+        var moved = w.SetCategory(["r0"], Groceries);
+        Assert.Equal((Tags.Shared, false), (Row().Tag, Row().IsUserTag));
+        Assert.Equal(13.33m, Owed.For(w)!.Total);
+        w.Undo(moved);
+        Assert.Equal(CategoryTree.Investments, Row().SectionId);
+        // The line of a split one too.
+        w.Split(w.Rows.Single(r => r.Id == "r1"), [new SplitLine(CategoryTree.Securities, Tags.Shared, -10), new SplitLine(Groceries, Tags.Shared, -20)]);
+        Assert.Equal([Tags.Private, Tags.Shared], w.Rows.Single(r => r.Id == "r1").Parts.Select(p => p.Tag));
+        Assert.Equal(13.33m, Owed.For(w)!.Total);
+    }
+
+    [Fact]
+    public void By_category_adds_up_to_the_partners_share_of_every_kind()
+    {
+        using var w = With();
+        var kind = w.AddKind("Half", Ratio.Half).Id;
+        var gifts = CategoryTree.SeedId("Spending", "Gifts", "Gifts");
+        w.Split(w.Rows.Single(r => r.Id == "r2"), [new SplitLine(Groceries, Tags.Shared, -21) { Kind = Sharing.ForPartner }, new SplitLine(gifts, Tags.Private, -9), new SplitLine(gifts, Tags.Shared, -30) { Kind = kind }]);
+        // Shared already, but nobody has said what it was.
+        w.SetTag(["r9"], Tags.Shared);
+        var owed = Owed.For(w)!;
+        var all = owed.ByCategory(w.Tree, w.Sharing);
+        Assert.Equal((owed.Theirs, owed.Paid), (all.Total, all.WholeShared));
+        Assert.Equal(all.Total, all.Children.Sum(c => c.Total));
+        Assert.Contains(all.Children, c => c.Id == RowFilter.None && c.Children.Count == 0 && c.WholeShared == 15);
+        foreach (var k in owed.Kinds)
+            Assert.Equal(k.Theirs, owed.ByCategory(w.Tree, w.Sharing, k.Kind.Id).Total);
+        Assert.Equal((21m, 21m), (owed.ByCategory(w.Tree, w.Sharing, Sharing.ForPartner).Total, owed.ByCategory(w.Tree, w.Sharing, Sharing.ForPartner).WholeShared));
     }
 }

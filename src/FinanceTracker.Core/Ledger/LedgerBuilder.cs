@@ -315,7 +315,7 @@ public static class LedgerBuilder
             DecidedAt = assignment.DecidedAt,
             IsKept = assignment.KeptAt != "" && assignment.KeptAt == assignment.DecidedAt,
             IsUserCategory = userChose,
-            IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
+            IsUserTag = assignment.Tag is not null && CategoryTree.HasTags(sectionId),
             IsReviewed = assignment.Reviewed && !hasLostSplit,
             // One that files nothing by itself is offered in the list of categories.
             Suggestion = Suggested(tx, assignment, tree) is { } hint && hint.IsOnlyAHint(tree) ? hint : assignment.Suggestion,
@@ -389,7 +389,7 @@ public static class LedgerBuilder
         var tree = input.Tree;
         var leaf = tree.Leaf(line.CategoryId)?.Id;
         var section = leaf is null ? null : tree.SectionOf(leaf);
-        return Shared(new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored }, line.Kind, input);
+        return Shared(new LedgerPart(row, leaf, section, section switch { CategoryTree.Transfers => null, CategoryTree.Investments => Tags.Private, _ => line.Tag }, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored }, line.Kind, input);
     }
 
     /// <summary>
@@ -404,12 +404,14 @@ public static class LedgerBuilder
         return kind == Tags.Private ? part with { Tag = Tags.Private } : part with { KindId = kind };
     }
 
-    /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none.</summary>
+    /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none, and investments are the user's own whatever was said.</summary>
     private static (string? Tag, AppRule? Rule) TagFor(Transaction tx, Assignment assignment, CategoryTree tree,
         RuleMatcher matcher, List<CompiledRule> tagRules, string? categoryId, string? sectionId)
     {
         if (sectionId == CategoryTree.Transfers)
             return (null, null);
+        if (sectionId == CategoryTree.Investments)
+            return (Tags.Private, null);
         if (assignment.Tag is { } chosen)
             return (chosen, null);
         if (tagRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, categoryId))?.Rule is { } rule)

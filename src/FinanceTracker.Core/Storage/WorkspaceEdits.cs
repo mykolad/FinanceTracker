@@ -68,6 +68,11 @@ public sealed partial class Workspace
     /// <param name="alsoAbout">Payments it is about that have no row now, or will have another name.</param>
     private UndoStep CommitDecision(HashSet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, params IEnumerable<Transaction> alsoAbout)
     {
+        // A tag from before investments had none, or from before it was one, is not what the user says of the category it goes to now.
+        var hidden = Rows.Where(r => ids.Contains(r.Id) && r.SectionId == CategoryTree.Investments).Select(r => r.Id).ToHashSet();
+        hidden.IntersectWith(writes.Where(w => w.Entry is { Kind: Assign, Field: "category" } && w.Value is not null).Select(w => w.Entry.Id));
+        hidden.ExceptWith(writes.Where(w => w.Entry is { Kind: Assign, Field: "tag" }).Select(w => w.Entry.Id));
+        writes = [.. writes, .. hidden.SelectMany(id => Tagged(id, null, null))];
         var merchants = Rows.Where(r => ids.Contains(r.Id)).Select(r => r.Tx).Concat(alsoAbout).Where(Merchant.IsNamed).Select(Merchant.Key).ToHashSet();
         var before = Rows.Where(r => !ids.Contains(r.Id)).ToDictionary(r => r.Id);
         var rules = writes.Where(w => w.Entry.Kind == RuleEntry).Select(w => w.Entry.Id).ToHashSet();

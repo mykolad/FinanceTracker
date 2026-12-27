@@ -55,6 +55,11 @@ public sealed class Owed
     /// <summary>What <see cref="Paid"/> is made of: payments, and of split ones the lines that are shared.</summary>
     public required IReadOnlyList<LedgerPart> Shared { get; init; }
 
+    /// <summary>The partner's share of what the user paid, by category. The whole cost is in <see cref="SpendingLine.WholeShared"/>.</summary>
+    /// <param name="kind">Of one kind of shared only.</param>
+    public SpendingLine ByCategory(CategoryTree tree, Sharing sharing, string? kind = null) =>
+        MonthSummary.ByCategory(tree, Shared.Where(p => kind is null || p.KindId == kind).Select(p => p with { Amount = -sharing.Owes(p), WholeAmount = p.Whole }).ToList());
+
     /// <summary>Shared costs paid from joint accounts. Nobody owes anything for them.</summary>
     public required decimal Joint { get; init; }
 

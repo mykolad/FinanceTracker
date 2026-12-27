@@ -37,7 +37,7 @@ public sealed record RowFilter(string? CategoryId = null, string? Tag = null)
         null => true,
         None => part.Tag is null && (part.SectionId == CategoryTree.Spending || (part.SectionId is null && part.Amount < 0)),
         Divided => part.KindId is not null,
-        RowGroups.NotDivided => part.Tag == Tags.Shared && part.KindId is null,
+        RowGroups.SharedIncome => part.Tag == Tags.Shared && part.KindId is null,
         _ => RowGroups.KindOf(Tag) is { } kind ? part.KindId == kind : part.Tag == Tag,
     };
 }

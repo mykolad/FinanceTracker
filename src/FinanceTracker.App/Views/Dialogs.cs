@@ -215,7 +215,6 @@ internal static class RowDialogs
             var box = new TextBox { Text = amount is { } a ? Money.ForBox(a) : "", PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
             var remove = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = "", FontSize = 12 } };
             AutomationProperties.SetName(tags, "Tag");
-            tags.Visibility = Ui.Show(workspace.SharesCosts);
             AutomationProperties.SetName(box, "Amount");
             AutomationProperties.SetName(remove, "Remove line");
             if (lines.Count == 0)
@@ -245,6 +244,7 @@ internal static class RowDialogs
             void ShowTag()
             {
                 isShowing = true;
+                tags.Visibility = Ui.Show(workspace.SharesCosts && (category.SelectedId is not { } place || CategoryTree.HasTags(workspace.Tree.SectionOf(place))));
                 var now = kind is null ? UsualKind() : workspace.Sharing.Resolve(kind);
                 // A kind that was deleted can have become private.
                 tags.SelectedIndex = stored == Tags.Private || now == Tags.Private ? kinds.Count : Math.Max(0, kinds.FindIndex(k => k?.Id == now));
