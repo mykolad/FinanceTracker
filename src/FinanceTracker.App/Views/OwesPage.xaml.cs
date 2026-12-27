@@ -348,7 +348,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     private void Open(SpendingLine line)
     {
         var ids = line.Parts.Select(p => p.Row.Id).Distinct().ToList();
-        App.MainWindow.Go("review", line.Id == "" ? new ReviewRequest(ids, line.Name, IsAnyMonth: true)
+        App.MainWindow.Go("review", line.Id == "" ? new ReviewRequest(ids, line.Name, IsAnyMonth: true, WithTransfers: true, Filter: new RowFilter(line.Parts[0].CategoryId ?? RowFilter.None, RowFilter.OfKind(line.Parts[0].KindId!)), Period: Span.Text)
             : new ReviewRequest(ids, OwesText.Page, IsAnyMonth: true, WithTransfers: true, Filter: new RowFilter(line.Id, _kind is null ? RowFilter.Divided : RowFilter.OfKind(_kind)), Period: Span.Text));
     }
 

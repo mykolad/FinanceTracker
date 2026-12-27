@@ -622,6 +622,7 @@ public sealed partial class Workspace : IDisposable
             a.Value is null ? null : known.GetValueOrDefault(a.Key) is { } marked ? marked with { CategoryId = a.Value } : new InvestingAccount(a.Value, _store.NextStamp()))).ToList();
         // One that isn't for investing any more was asked about, in a way.
         writes.AddRange(accounts.Where(a => a.Value is null && known.ContainsKey(a.Key)).Select(a => Set(Setting, NotInvesting + a.Key, "value", "yes")));
+        writes.AddRange(WithoutHiddenTags(writes));
         // What goes to the account teaches nothing any more, and finished rows that learned from it stay.
         return Commit([.. writes, .. KeptAsFiled(writes, _ => true)]);
     }

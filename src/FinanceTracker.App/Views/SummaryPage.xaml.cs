@@ -580,10 +580,10 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowLines() => Table.Show(_summary!.SpendingByCategory, _columns);
 
     // What the partner paid isn't in Transactions, as it is in no statement.
-    private static void Open(SpendingLine line)
+    private void Open(SpendingLine line)
     {
         if (line.Parts.Select(p => p.Row).Where(r => r.Added is null).Select(r => r.Id).Distinct().ToList() is { Count: > 0 } ids)
-            App.MainWindow.Go("review", new ReviewRequest(ids, line.Name));
+            App.MainWindow.Go("review", new ReviewRequest(ids, line.Id == "" ? line.Name : "Summary", Filter: new RowFilter(line.Id == "" ? line.Parts[0].CategoryId : line.Id, line.Id == "" ? line.Parts[0].Tag : _tag)));
         else
             App.MainWindow.Go("owes");
     }

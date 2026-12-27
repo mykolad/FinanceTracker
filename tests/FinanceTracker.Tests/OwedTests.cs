@@ -707,4 +707,34 @@ public class OwedTests
             Assert.Equal(k.Theirs, owed.ByCategory(w.Tree, w.Sharing, k.Kind.Id).Total);
         Assert.Equal((21m, 21m), (owed.ByCategory(w.Tree, w.Sharing, Sharing.ForPartner).Total, owed.ByCategory(w.Tree, w.Sharing, Sharing.ForPartner).WholeShared));
     }
+
+    [Theory]
+    [InlineData("choice")]
+    [InlineData("rule")]
+    [InlineData("alike")]
+    public void A_tag_from_before_it_was_an_investment_is_forgotten_when_it_becomes_a_cost(string how)
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"), On(10, 3, -30, "QUIBBLE"));
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetDefaultTag(Groceries, Tags.Shared);
+        w.SetTag(["r0"], Tags.Private);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", CategoryTree.Securities, 1)]);
+        Assert.All(w.Rows, r => Assert.Equal(CategoryTree.Investments, r.SectionId));
+        var undo = how switch
+        {
+            "choice" => w.SetCategory(["r0"], Groceries),
+            "rule" => w.SaveRules([TestWorkspace.Rule("QUIBBLE", Groceries, 0)]),
+            _ => w.FileAlike(w.Rows, Groceries, null, forLater: true).Undo,
+        };
+        Assert.Equal((Groceries, Tags.Shared, false), (w.Rows.Single(r => r.Id == "r0").CategoryId, w.Rows.Single(r => r.Id == "r0").Tag, w.Rows.Single(r => r.Id == "r0").IsUserTag));
+        w.Undo(undo);
+        Assert.All(w.Rows, r => Assert.Equal(CategoryTree.Investments, r.SectionId));
+    }
+
+    [Fact]
+    public void A_category_that_is_gone_has_no_usual_tag()
+    {
+        using var w = TestWorkspace.With();
+        Assert.Null(w.Tree.DefaultTag("gone"));
+    }
 }

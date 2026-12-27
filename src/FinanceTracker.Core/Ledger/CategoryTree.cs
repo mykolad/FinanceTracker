@@ -150,7 +150,7 @@ public sealed class CategoryTree
     /// <summary>What a node's rows are tagged unless a rule or the user says otherwise: its own default, or its category's.</summary>
     public string? DefaultTag(string id)
     {
-        if (SectionOf(id) == Investments)
+        if (SelfAndAncestors(id).LastOrDefault()?.Id == Investments)
             return Tags.Private;
         var tag = SelfAndAncestors(id).Select(n => n.DefaultTag).FirstOrDefault(t => t is not null);
         return tag is Tags.Shared or Tags.Private ? tag : null;

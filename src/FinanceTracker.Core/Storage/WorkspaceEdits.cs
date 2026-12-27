@@ -68,11 +68,7 @@ public sealed partial class Workspace
     /// <param name="alsoAbout">Payments it is about that have no row now, or will have another name.</param>
     private UndoStep CommitDecision(HashSet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, params IEnumerable<Transaction> alsoAbout)
     {
-        // A tag from before investments had none, or from before it was one, is not what the user says of the category it goes to now.
-        var hidden = Rows.Where(r => ids.Contains(r.Id) && r.SectionId == CategoryTree.Investments).Select(r => r.Id).ToHashSet();
-        hidden.IntersectWith(writes.Where(w => w.Entry is { Kind: Assign, Field: "category" } && w.Value is not null).Select(w => w.Entry.Id));
-        hidden.ExceptWith(writes.Where(w => w.Entry is { Kind: Assign, Field: "tag" }).Select(w => w.Entry.Id));
-        writes = [.. writes, .. hidden.SelectMany(id => Tagged(id, null, null))];
+        writes = [.. writes, .. WithoutHiddenTags(writes)];
         var merchants = Rows.Where(r => ids.Contains(r.Id)).Select(r => r.Tx).Concat(alsoAbout).Where(Merchant.IsNamed).Select(Merchant.Key).ToHashSet();
         var before = Rows.Where(r => !ids.Contains(r.Id)).ToDictionary(r => r.Id);
         var rules = writes.Where(w => w.Entry.Kind == RuleEntry).Select(w => w.Entry.Id).ToHashSet();
@@ -89,6 +85,20 @@ public sealed partial class Workspace
         var step = Commit([.. writes, .. asBefore.Select(r => AsFiled(r, now))]);
         step.PutInReview = follow;
         return step;
+    }
+
+    // Investments have no tag, so one that is stored for them shows nowhere. It isn't what the user says of the category such a row goes to now,
+    // whether that is by a choice, a rule or an account that isn't for investing any more.
+    private List<(Entry Entry, string? Value)> WithoutHiddenTags(IReadOnlyList<(Entry Entry, string? Value)> writes)
+    {
+        var said = writes.Where(w => w is { Entry: { Kind: Assign, Field: "tag" }, Value: not null }).Select(w => w.Entry.Id).ToHashSet();
+        var hidden = Rows.Where(r => r.SectionId == CategoryTree.Investments && !said.Contains(r.Id)).Select(r => r.Id)
+            .Where(id => _store.Get(new Entry(Assign, id, "tag")) is not null || _store.Get(new Entry(Assign, id, "kind")) is not null).ToHashSet();
+        if (hidden.Count == 0)
+            return [];
+        var written = writes.Select(w => w.Entry).ToHashSet();
+        return RowsWith(writes).Where(r => hidden.Contains(r.Id) && r.SectionId != CategoryTree.Investments).Select(r => r.Id).ToList()
+            .SelectMany(id => new[] { Set<string>(Assign, id, "tag", null), Set<string>(Assign, id, "kind", null) }).Where(w => !written.Contains(w.Item1)).ToList();
     }
 
     private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
@@ -605,6 +615,7 @@ public sealed partial class Workspace
     private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null, Func<Entry, bool>? alsoUnchanged = null)
     {
         var rules = writes.Select(w => w.Entry.Id).ToHashSet();
+        writes = [.. writes, .. WithoutHiddenTags(writes)];
         return Commit([.. writes, .. KeptAsFiled(writes, r => !rules.Contains(r.RuleId))], keepsPlace ?? (_ => false), alsoUnchanged: alsoUnchanged);
     }
 

@@ -240,11 +240,14 @@ internal static class RowDialogs
             // What is stored, also where what it shows is another: a kind or event that is private now can be back after an undo.
             var stored = tag == Tags.Private ? Tags.Private : Tags.Shared;
             var (isShowing, isChosen) = (false, false);
+            // Its category can have been deleted on another PC.
+            bool HasTags() => workspace.Tree.Leaf(category.SelectedId) is not { } leaf || CategoryTree.HasTags(workspace.Tree.SectionOf(leaf.Id));
+            var hadTags = HasTags();
             string? UsualKind() => workspace.Sharing.Resolve((inEvent.SelectedIndex > 0 ? events[inEvent.SelectedIndex - 1].Kind : null) ?? (category.SelectedId is { } id ? workspace.Tree.DefaultKind(id) : null));
             void ShowTag()
             {
                 isShowing = true;
-                tags.Visibility = Ui.Show(workspace.SharesCosts && (category.SelectedId is not { } place || CategoryTree.HasTags(workspace.Tree.SectionOf(place))));
+                tags.Visibility = Ui.Show(workspace.SharesCosts && (HasTags()));
                 var now = kind is null ? UsualKind() : workspace.Sharing.Resolve(kind);
                 // A kind that was deleted can have become private.
                 tags.SelectedIndex = stored == Tags.Private || now == Tags.Private ? kinds.Count : Math.Max(0, kinds.FindIndex(k => k?.Id == now));
@@ -269,6 +272,10 @@ internal static class RowDialogs
             list.Children.Add(view);
             category.Picked += (_, _) =>
             {
+                // What was hidden while the line was an investment says nothing about a cost.
+                if (!hadTags && HasTags())
+                    (isChosen, kind) = (false, null);
+                hadTags = HasTags();
                 // What the user picked for the line stays, now or when it was split.
                 if (!isChosen && kind is null)
                     stored = workspace.Tree.DefaultTag(category.SelectedId!) ?? stored;
