@@ -18,6 +18,11 @@ public sealed partial class InvestingHints : UserControl
     private readonly StackPanel _lines = new() { Spacing = 10 };
     private readonly Border _card;
     private IReadOnlySet<string> _ids = new HashSet<string>();
+    private IReadOnlyList<InvestingHint> _shown = [];
+    private IReadOnlyList<CategoryNode> _categories = [];
+
+    // What the user picked, by the account's number, as the lines are made anew when another one is answered.
+    private readonly Dictionary<string, string> _picked = [];
 
     public InvestingHints()
     {
@@ -34,8 +39,16 @@ public sealed partial class InvestingHints : UserControl
         };
         Content = new StackPanel { Spacing = 8, Children = { _card, _done } };
         Visibility = Visibility.Collapsed;
-        Loaded += (_, _) => Data.Undone += OnUndone;
-        Unloaded += (_, _) => Data.Undone -= OnUndone;
+        Loaded += (_, _) =>
+        {
+            Data.Undone += OnUndone;
+            Data.Changed += OnDataChanged;
+        };
+        Unloaded += (_, _) =>
+        {
+            Data.Undone -= OnUndone;
+            Data.Changed -= OnDataChanged;
+        };
     }
 
     private static Workspace Data => AppServices.Workspace;
@@ -52,6 +65,9 @@ public sealed partial class InvestingHints : UserControl
     /// <summary>An account was marked, or that was undone, so rows are filed differently.</summary>
     internal event Action? Filed;
 
+    // Such as a new category, or an answer that was given on another PC.
+    private void OnDataChanged(object? sender, EventArgs e) => Look();
+
     private void OnUndone(UndoStep step)
     {
         Look();
@@ -61,13 +77,17 @@ public sealed partial class InvestingHints : UserControl
     internal void Look()
     {
         var hints = Data.InvestingHints(_ids);
+        // What was just done says so for as long as the page is open.
+        Visibility = Ui.Show(hints.Count > 0 || _done.Visibility == Visibility.Visible);
+        var categories = Data.Tree.LeavesUnder(CategoryTree.Investments).ToList();
+        if (hints.SequenceEqual(_shown) && categories.Select(c => (c.Id, c.Name)).SequenceEqual(_categories.Select(c => (c.Id, c.Name))))
+            return;
+        (_shown, _categories) = (hints, categories);
         _lines.Children.Clear();
         foreach (var hint in hints)
             _lines.Children.Add(Line(hint));
         _title.Text = hints.Count == 1 ? "This account looks like one for investing" : "These accounts look like ones for investing";
         _card.Visibility = Ui.Show(hints.Count > 0);
-        // What was just done says so for as long as the page is open.
-        Visibility = Ui.Show(hints.Count > 0 || _done.Visibility == Visibility.Visible);
         if (hints.Count > 0)
             FrameworkElementAutomationPeer.FromElement(_title)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
@@ -75,8 +95,10 @@ public sealed partial class InvestingHints : UserControl
     private Grid Line(InvestingHint hint)
     {
         var name = InvestingAccountsDialog.NameOf(hint.Name, hint.Number);
-        var leaves = Data.Tree.LeavesUnder(CategoryTree.Investments).ToList();
-        var box = new ComboBox { Width = 180, VerticalAlignment = VerticalAlignment.Center, ItemsSource = leaves.Select(l => l.Name).ToList(), SelectedIndex = leaves.FindIndex(l => l.Id == hint.CategoryId) };
+        var leaves = _categories;
+        var chosen = _picked.TryGetValue(hint.Number, out var picked) && leaves.Any(l => l.Id == picked) ? picked : hint.CategoryId;
+        var box = new ComboBox { Width = 180, VerticalAlignment = VerticalAlignment.Center, ItemsSource = leaves.Select(l => l.Name).ToList(), SelectedIndex = leaves.TakeWhile(l => l.Id != chosen).Count() };
+        box.SelectionChanged += (_, _) => _picked[hint.Number] = leaves[Math.Max(0, box.SelectedIndex)].Id;
         AutomationProperties.SetName(box, $"{name}: where money put into it counts");
         var yes = new Button { Content = "Mark for investing", VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(yes, $"Mark {name} for investing");

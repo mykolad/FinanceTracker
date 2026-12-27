@@ -21,6 +21,8 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
     private static readonly Regex Back = Words(@"from (?:\p{L}+ ){0,2}(?:invest\p{L}*|growth|securities|brokerage|shares?|stocks?) account"
         + @"|(?:investeerimis|kasvu|väärtpaberi)kontolt|(?:sijoitus|arvopaperi|osake)tililtä"
         + @"|vo[nm] (?:\p{L}+ ){0,2}(?:invest|wertpapier|aktien)\p{L}*konto|från (?:\p{L}+ ){0,2}(?:invest|värdepapper|aktie)\p{L}*konto(?:t)?");
+    // A payment that names such an account buys nothing where it is.
+    private static readonly Regex Account = Words(@"(?:securities|brokerage|shares?|stocks?) account|(?:väärtpaberi|aktsia|wertpapier|aktien|värdepapper|aktie)\p{L}*konto\p{L}*|(?:arvopaperi|osake)\p{L}*til\p{L}*");
     private static readonly Regex ForChild = Words(@"child\p{L}*|kids?|laps\p{L}*|lapse\p{L}*|kind(?:er)?|barn\p{L}*"), ForPension = Words(@"\p{L}*pension\p{L}*|eläke\p{L}*|rente\p{L}*");
 
     // Below this a few payments could be about anything.
@@ -31,15 +33,16 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
     /// securities are bought there or the money that comes in is for investing. So an everyday account that only sends money to one isn't among them.
     /// Another account of the user's goes by what the payments to it say, all of them.
     /// </summary>
+    /// <param name="shared">Numbers that several accounts have, which can't be marked.</param>
     /// <param name="isSettled">Whether the user marked an account, or said that it isn't for investing.</param>
-    public static IReadOnlyList<InvestingHint> Find(IReadOnlyList<LedgerRow> rows, IReadOnlySet<string> among, CategoryTree tree, Func<string, bool> isSettled)
+    public static IReadOnlyList<InvestingHint> Find(IReadOnlyList<LedgerRow> rows, IReadOnlySet<string> among, CategoryTree tree, IReadOnlySet<string> shared, Func<string, bool> isSettled)
     {
-        var shared = AccountSeen.SharedNumbers(rows.Select(r => r.Tx));
-        var own = rows.Where(r => r.Tx.AccountIban != "").ToLookup(r => r.Tx.AccountIban);
+        var own = rows.Where(r => r.AccountNumber != "").ToLookup(r => r.AccountNumber);
         // One that a move of money names is probably the user's own. Then all payments to it count, however they are filed.
+        // What is bought and paid in a marked account goes to others.
         var others = rows.Where(r => r.Tx.CounterpartyIban != "").GroupBy(r => r.Tx.CounterpartyIban)
-            .Where(g => g.Any(r => r.IsTransfer || r.SectionId == CategoryTree.Investments)).SelectMany(g => g).ToLookup(r => r.Tx.CounterpartyIban);
-        var touched = rows.Where(r => among.Contains(r.Id)).SelectMany(r => new[] { r.Tx.AccountIban, r.Tx.CounterpartyIban }).Where(n => n != "").Distinct();
+            .Where(g => g.Any(r => (r.IsTransfer && !r.IsInsideInvesting) || r.SectionId == CategoryTree.Investments)).SelectMany(g => g).ToLookup(r => r.Tx.CounterpartyIban);
+        var touched = rows.Where(r => among.Contains(r.Id)).SelectMany(r => new[] { r.AccountNumber, r.Tx.CounterpartyIban }).Where(n => n != "").Distinct();
         var found = new List<InvestingHint>();
         foreach (var number in touched.Where(n => !shared.Contains(n) && !isSettled(n)).Order(StringComparer.Ordinal))
         {
@@ -50,7 +53,7 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
             if (!hasStatement)
                 its = others[number].Select(r => r.Tx).ToList();
             var said = its.Where(t => (Trade.IsMatch(t.Description) || General.IsMatch(t.Description)) && !(hasStatement && Back.IsMatch(t.Description))).ToList();
-            var looksSo = hasStatement ? its.Count >= Fewest && said.Count * 3 >= its.Count * 2 && said.Any(t => t.Amount > 0 || Trade.IsMatch(t.Description))
+            var looksSo = hasStatement ? its.Count >= Fewest && said.Count * 3 >= its.Count * 2 && said.Any(t => t.Amount > 0 || (Trade.IsMatch(t.Description) && !Account.IsMatch(t.Description)))
                 : said.Count == its.Count && said.Any(t => t.Amount < 0);
             if (!looksSo)
                 continue;

@@ -633,7 +633,7 @@ public sealed partial class Workspace : IDisposable
     public IReadOnlyList<InvestingHint> InvestingHints(IReadOnlySet<string> rowIds)
     {
         var marked = InvestingAccounts;
-        return rowIds.Count == 0 ? [] : InvestingHint.Find(Rows, rowIds, Tree, n => marked.ContainsKey(n) || GetSetting(NotInvesting + n) is not null);
+        return rowIds.Count == 0 ? [] : InvestingHint.Find(Rows, rowIds, Tree, AccountSeen.SharedNumbers(Imported), n => marked.ContainsKey(n) || GetSetting(NotInvesting + n) is not null);
     }
 
     /// <summary>The user said that an account isn't for investing. It can still be marked in Settings.</summary>

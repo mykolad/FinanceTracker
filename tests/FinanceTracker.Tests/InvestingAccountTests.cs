@@ -349,6 +349,32 @@ public class InvestingAccountTests
         Assert.All(w.InvestingHints(w.Rows.Select(r => r.Id).ToHashSet()), h => Assert.Contains(h.CategoryId, w.Tree.LeavesUnder(CategoryTree.Investments).Select(l => l.Id)));
     }
 
+    [Fact]
+    public void What_only_seems_to_be_an_account_for_investing_is_not_suggested()
+    {
+        // Only sent there, so nothing was bought here.
+        using var sends = TestWorkspace.With([.. Enumerable.Range(1, 3).Select(d => Row(-50, "Main", Main, "", "Transfer to securities account", d, "QUIBBLE"))]);
+        Assert.Empty(Hints(sends));
+
+        // Who gets the fees of a marked account is no account of the user's.
+        using var w = TestWorkspace.With([.. Broker, Row(-3, "Robot", Robot, Child, "Investment management fee", 15, "QUIBBLE FUNDS")]);
+        w.OwnNames = ["Your Name"];
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Robot] = CategoryTree.Securities, [Invest] = CategoryTree.Securities });
+        Assert.Empty(Hints(w));
+
+        // A number that another account has too can't be marked, also while all of that one's payments are left out.
+        using var pockets = TestWorkspace.With([.. Broker, Row(-7, "Pocket", Robot, "", "ZORBLE", 3, "ZORBLE")]);
+        pockets.OwnNames = ["Your Name"];
+        Assert.Equal([Invest], Hints(pockets));
+        pockets.SetLeftOut(pockets.Rows.Where(r => r.Tx.Account == "Pocket").Select(r => r.Id).ToList(), true);
+        Assert.Equal([Invest], Hints(pockets));
+
+        // Rows of the same account that lack its number, as another format of the bank gives them, count as well.
+        using var mixed = TestWorkspace.With([.. Broker, .. Enumerable.Range(1, 20).Select(d => Row(-8, "Robot", "", "", "QUIBBLE", d, "QUIBBLE"))]);
+        mixed.OwnNames = ["Your Name"];
+        Assert.Equal([Invest], Hints(mixed));
+    }
+
     [Theory]
     // Everyday accounts, one of which only passes money on, one that got money back, and one for savings.
     [InlineData(false, "Salary", "Transfer to investment account", "Transfer to investment account")]
@@ -356,6 +382,7 @@ public class InvestingAccountTests
     [InlineData(false, "Transfer from investment account (dividend)", "Transfer to investment account", "Transfer to investment account")]
     [InlineData(false, "Übertrag vom Investmentkonto", "Übertrag von meinem Wertpapierkonto", "Übertrag vom Investmentkonto")]
     [InlineData(false, "Överföring från investeringskonto", "Överföring från mitt värdepapperskonto", "Överföring från investeringskonto")]
+    [InlineData(false, "Transfer from brokerage account", "Transfer to securities account", "Transfer to brokerage account")]
     [InlineData(false, "Security deposit refund", "Security deposit", "Return of security deposit")]
     [InlineData(false, "Interest", "Income tax on interest", "Interest")]
     [InlineData(false, "AKTSIASELTS QUIBBLE", "AS Zorble", "AKTSIASELTS ZORBLE")]
@@ -365,7 +392,7 @@ public class InvestingAccountTests
     [InlineData(true, "Kasvukontole", "Ost/ Börs", "Ost/ Börs")]
     public void It_goes_by_what_most_payments_of_the_account_say(bool isSuggested, string first, string second, string third)
     {
-        using var w = TestWorkspace.With(Row(100, "Quiet", Robot, "", first, 1, "QUIBBLE"), Row(-50, "Quiet", Robot, "", second, 2, "QUIBBLE"), Row(third.Contains("to inv", StringComparison.Ordinal) ? -5 : 5, "Quiet", Robot, "", third, 3, "QUIBBLE"));
+        using var w = TestWorkspace.With(Row(100, "Quiet", Robot, "", first, 1, "QUIBBLE"), Row(-50, "Quiet", Robot, "", second, 2, "QUIBBLE"), Row(third.StartsWith("Transfer to", StringComparison.Ordinal) ? -5 : 5, "Quiet", Robot, "", third, 3, "QUIBBLE"));
         Assert.Equal(isSuggested ? [Robot] : [], Hints(w));
     }
 }
