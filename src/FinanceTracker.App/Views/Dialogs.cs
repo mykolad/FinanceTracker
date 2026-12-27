@@ -255,8 +255,10 @@ internal static class RowDialogs
                     return;
                 isChosen = true;
                 stored = tags.SelectedIndex == kinds.Count ? Tags.Private : Tags.Shared;
-                // With one kind there is none to name, unless the event or category goes another way.
-                kind = tags.SelectedIndex == kinds.Count || (!workspace.Sharing.HasKinds && kinds[tags.SelectedIndex]?.Id == UsualKind()) ? null : kinds[tags.SelectedIndex]?.Id;
+                var picked = tags.SelectedIndex == kinds.Count ? null : kinds[tags.SelectedIndex]?.Id;
+                // With one kind Shared names none, unless the event or category goes another way. What is for the partner is always kept, as another
+                // category for the line would make it Shared again.
+                kind = !workspace.Sharing.HasKinds && picked == workspace.Sharing.Usual?.Id && picked == UsualKind() ? null : picked;
             };
             inEvent.SelectionChanged += (_, _) => ShowTag();
             var line = new Line(view, category, tags, inEvent, box, saved, inEvent.SelectedIndex, part.StoredEventId,
