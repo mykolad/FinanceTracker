@@ -549,12 +549,25 @@ public static class LedgerBuilder
         var settled = rows.Where(r => r is { IsUserCategory: true, IsTransfer: true, Tx.Amount: > 0 }).Select(r => byRules(r.Tx)).Where(IsSaved);
         foreach (var alike in saved.Concat(settled).GroupBy(r => (r.CategoryId, Amount: Math.Abs(r.Tx.Amount), r.Tx.Currency)))
         {
-            var arrivals = alike.Where(r => r.Tx.Amount > 0).Select(r => r.Tx).OrderBy(t => t.Date).ToList();
-            foreach (var left in alike.Where(r => r.Tx.Amount < 0).Select(r => r.Tx).OrderBy(t => t.Date))
+            var arrivals = alike.Where(r => r.Tx.Amount > 0).Select(r => r.Tx).ToList();
+            var used = new Dictionary<Transaction, Transaction>();
+            // One that has an arrival already takes another where that leaves one for this payment.
+            bool Finds(Transaction left, HashSet<Transaction> tried)
             {
-                if (arrivals.Where(t => AreSides(left, t)).MinBy(t => Math.Abs(t.Date.DayNumber - left.Date.DayNumber)) is not { } arrived)
-                    continue;
-                arrivals.Remove(arrived);
+                foreach (var arrived in arrivals.Where(t => AreSides(left, t)).OrderBy(t => own.Names(t, left) ? 0 : 1).ThenBy(t => Math.Abs(t.Date.DayNumber - left.Date.DayNumber)))
+                {
+                    if (tried.Add(arrived) && (!used.TryGetValue(arrived, out var holder) || Finds(holder, tried)))
+                    {
+                        used[arrived] = left;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            foreach (var left in alike.Where(r => r.Tx.Amount < 0).Select(r => r.Tx).OrderBy(t => t.Date))
+                Finds(left, []);
+            foreach (var (arrived, left) in used)
+            {
                 moved.Add((left, arrived));
                 rows[index[left]] = AsTransfer(rows[index[left]], $"It went to {arrived.Account}, which is your account too, and a rule files both sides alike.", input);
                 if (!rows[index[arrived]].IsUserCategory)
@@ -562,16 +575,21 @@ public static class LedgerBuilder
             }
         }
         var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
+        var alone = saved.Where(r => r.Tx.Amount > 0 && rows[index[r.Tx]] == r).ToList();
+        if (alone.Count == 0)
+            return moved;
+        var byAmount = rows.ToLookup(r => (r.Tx.Amount, r.Tx.Currency));
+        var spentBefore = rows.Where(r => r.Tx.CounterpartyIban != "").SelectMany(r => r.Parts.Where(p => p.Amount < 0).Select(p => (r.Tx, p.CategoryId))).ToLookup(p => (p.Tx.CounterpartyIban, p.CategoryId), p => p.Tx.Date);
         // The payment it is the other side of, when that is certain, or else those that it could be.
         bool IsOtherSideInvested(LedgerRow row)
         {
-            var sides = rows.Where(r => AreSides(row.Tx, r.Tx)).ToList();
-            return (sides.Count > 0 ? sides : rows.Where(r => matcher.IsOtherSide(row.Tx, r.Tx))).Any(r => r.Parts.Any(p => p.SectionId == CategoryTree.Investments));
+            var could = byAmount[(-row.Tx.Amount, row.Tx.Currency)].Where(r => matcher.IsOtherSide(row.Tx, r.Tx)).ToList();
+            var sides = could.Where(r => AreSides(row.Tx, r.Tx)).ToList();
+            return (sides.Count > 0 ? sides : could).Any(r => r.Parts.Any(p => p.SectionId == CategoryTree.Investments));
         }
         // Without a number there is no telling that it is the same account.
-        bool IsBack(LedgerRow row) => row.Tx.CounterpartyIban != ""
-            && rows.Any(r => r.Tx.CounterpartyIban == row.Tx.CounterpartyIban && r.Tx.Date <= row.Tx.Date && r.Parts.Any(p => p.Amount < 0 && p.CategoryId == row.CategoryId));
-        foreach (var row in saved.Where(r => r.Tx.Amount > 0 && rows[index[r.Tx]] == r))
+        bool IsBack(LedgerRow row) => spentBefore[(row.Tx.CounterpartyIban, row.CategoryId)].Any(d => d <= row.Tx.Date);
+        foreach (var row in alone)
         {
             if ((own.OtherSide(row.Tx) is not null || names.Any(n => n.IsOtherSide(row.Tx)))
                 // Accepted as the rule has it, or filed so by hand before.

@@ -152,6 +152,17 @@ public class InvestingAccountTests
         Assert.Equal((true, -100m), (w.Row(1).IsTransfer, Sum(w, CategoryTree.Investments)));
     }
 
+    [Fact]
+    public void Two_moves_of_the_same_amount_each_find_their_other_side()
+    {
+        using var w = WithRule(Row(-100, "Main", Main, Child, ForSavings, 1), Row(-100, "Second", Invest, Child, ForSavings, 2), Row(100, "Third", Child, "", ForSavings, 2), Row(100, "Third", Child, Main, ForSavings, 3));
+        Assert.Equal(0, Sum(w, CategoryTree.Investments));
+        Assert.Equal((w.Row(3).PairId, w.Row(2).PairId), (w.Row(0).PairId, w.Row(1).PairId));
+        // Where neither names the other, it is the days that leave one choice only.
+        using var days = WithRule(Row(-100, "Main", Main, Child, ForSavings, 6), Row(-100, "Second", Invest, Child, ForSavings, 9), Row(100, "Third", Child, "", ForSavings, 7), Row(100, "Third", Child, "", ForSavings, 2));
+        Assert.Equal((0m, 4), (Sum(days, CategoryTree.Investments), days.Rows.Count(r => r.PairId is not null)));
+    }
+
     private static void Import(Workspace w, Transaction row) =>
         w.AddImport(new ImportRecord("j", "main.csv", "QUIBBLE", "", "2026-01-01", "2026-01-31", 1, 1, 0, []), [row.WithId("s0")]);
 
