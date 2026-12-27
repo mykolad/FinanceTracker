@@ -369,6 +369,13 @@ public class InvestingAccountTests
         chain.SetInvestingAccounts(new Dictionary<string, string?> { [Invest] = CategoryTree.Securities });
         Assert.Equal([Robot], Hints(chain));
 
+        // Only the statement of the account for investing is there, and money went back from it to the everyday one.
+        using var back = TestWorkspace.With([.. Broker.Where(t => t.Account == "Invest" && t.Amount < 0), Row(-40, "Invest", Invest, Main, "Transfer from investment account", 25), Row(-3, "Invest", Invest, "", "Dividend in kind", 26, "")]);
+        back.OwnNames = ["Your Name"];
+        var hint = back.InvestingHints(back.Rows.Select(r => r.Id).ToHashSet());
+        Assert.DoesNotContain(hint, h => h.Number == Main);
+        Assert.Equal(CategoryTree.Securities, hint.Single(h => h.Number == Invest).CategoryId);
+
         // A number that another account has too can't be marked, also while all of that one's payments are left out.
         using var pockets = TestWorkspace.With([.. Broker, Row(-7, "Pocket", Robot, "", "ZORBLE", 3, "ZORBLE")]);
         pockets.OwnNames = ["Your Name"];

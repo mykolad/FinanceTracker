@@ -18,13 +18,13 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
         + @"|wertpapier\p{L}*|aktien?|värdepapper\p{L}*|aktier|utdelning\p{L}*");
     private static readonly Regex General = Words(@"\p{L}*invest\p{L}*|sijoit\p{L}*|growth account|kasvukonto\p{L}*");
 
-    // Money that came back from such an account says that the other one is for investing, not this one.
+    // Money that came back from such an account says that the other one is for investing, not the one it came to.
     private static readonly Regex Back = Words(@"from (?:\p{L}+ ){0,2}(?:invest\p{L}*|growth|securities|brokerage|shares?|stocks?) account"
         + @"|(?:investeerimis|kasvu|väärtpaberi)kontolt|(?:sijoitus|arvopaperi|osake)tililtä"
         + @"|vo[nm] (?:\p{L}+ ){0,2}(?:invest|wertpapier|aktien)\p{L}*konto|från (?:\p{L}+ ){0,2}(?:invest|värdepapper|aktie)\p{L}*konto(?:t)?");
     // A payment that names such an account buys nothing where it is.
     private static readonly Regex Account = Words(@"(?:securities|brokerage|shares?|stocks?) account|(?:väärtpaberi|aktsia|wertpapier|aktien|värdepapper|aktie)\p{L}*konto\p{L}*|(?:arvopaperi|osake)\p{L}*til\p{L}*");
-    private static readonly Regex ForChild = Words(@"child\p{L}*|kids?|laps\p{L}*|lapse\p{L}*|kind(?:er)?|barn\p{L}*"), ForPension = Words(@"\p{L}*pension\p{L}*|eläke\p{L}*|rente\p{L}*");
+    private static readonly Regex ForChild = Words(@"child\p{L}*|kids?|laps\p{L}*|lapse\p{L}*|(?<!in[ -])kind|kinder\p{L}*|barn\p{L}*"), ForPension = Words(@"\p{L}*pension\p{L}*|eläke\p{L}*|rente\p{L}*");
 
     // Below this a few payments could be about anything.
     private const int Fewest = 3;
@@ -54,7 +54,7 @@ public sealed record InvestingHint(string Number, string Name, string CategoryId
                 continue;
             if (!hasStatement)
                 its = others[number].Select(r => r.Tx).ToList();
-            var said = its.Where(t => (Trade.IsMatch(t.Description) || General.IsMatch(t.Description)) && !(hasStatement && Back.IsMatch(t.Description))).ToList();
+            var said = its.Where(t => (Trade.IsMatch(t.Description) || General.IsMatch(t.Description)) && !(t.Amount > 0 == hasStatement && Back.IsMatch(t.Description))).ToList();
             var looksSo = hasStatement ? its.Count >= Fewest && said.Count * 3 >= its.Count * 2 && said.Any(t => t.Amount > 0 || (Trade.IsMatch(t.Description) && !Account.IsMatch(t.Description)))
                 : said.Count == its.Count && said.Any(t => t.Amount < 0);
             if (!looksSo)
