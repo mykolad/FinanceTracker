@@ -152,7 +152,7 @@
                                     <RadioButton Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsShared, Mode=OneWay}" Click="OnSharedClick" Tag="{x:Bind}" AutomationProperties.Name="{x:Bind SharedLabel, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind SharedTip, Mode=OneWay}">
                                         <controls:TagLabel Shared="{x:Bind SharedLabel, Mode=OneWay}" TextRoom="74" FontSize="12" IsIconOnly="{x:Bind Layout.IsNarrow, Mode=OneWay}" />
                                     </RadioButton>
-                                    <Button Style="{StaticResource IconButtonStyle}" Width="24" MinWidth="0" Padding="0" VerticalAlignment="Stretch" Click="OnKindClick" Tag="{x:Bind}" Visibility="{x:Bind HasKindArrow, Mode=OneWay}" AutomationProperties.Name="{x:Bind KindName, Mode=OneWay}" ToolTipService.ToolTip="Choose the kind of shared">
+                                    <Button Style="{StaticResource IconButtonStyle}" Width="24" MinWidth="0" Padding="0" VerticalAlignment="Stretch" Click="OnKindClick" Tag="{x:Bind}" Visibility="{x:Bind HasKindArrow, Mode=OneWay}" AutomationProperties.Name="{x:Bind KindName, Mode=OneWay}" ToolTipService.ToolTip="Choose how it is shared, or that it is for your partner alone">
                                         <FontIcon Glyph="&#xE70D;" FontSize="8" />
                                     </Button>
                                     <RadioButton Style="{StaticResource SegmentStyle}" GroupName="{x:Bind Id}" IsChecked="{x:Bind IsPrivate, Mode=OneWay}" Click="OnPrivateClick" Tag="{x:Bind}" AutomationProperties.Name="Private" ToolTipService.ToolTip="Private: it is only yours">

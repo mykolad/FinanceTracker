@@ -51,6 +51,9 @@ public sealed class SharedExport
     /// <summary>Oldest first.</summary>
     public required IReadOnlyList<SharedPayment> Payments { get; init; }
 
+    /// <summary>How many payments were for the partner alone. They aren't in the workbook, as nobody shares them.</summary>
+    public int ForPartner { get; init; }
+
     /// <summary>Which part of the period the user's statements don't cover, or empty.</summary>
     public required string MissingStatements { get; init; }
 
@@ -69,6 +72,9 @@ public sealed class SharedExport
     {
         var (tree, sharing) = (workspace.Tree, workspace.Sharing);
         var keys = Keys(workspace.Rows.Select(r => r.Tx));
+        // One without a category yet was shared all the same, and is listed as such.
+        var shared = workspace.Rows.Where(r => r.Tx.Date >= first && r.Tx.Date <= last).SelectMany(r => r.Parts)
+            .Where(p => p.Tag == Tags.Shared && p.SectionId is null or CategoryTree.Spending).ToLookup(p => p.KindId == Sharing.ForPartner);
         return new SharedExport
         {
             First = first,
@@ -76,9 +82,8 @@ public sealed class SharedExport
             BaseCurrency = workspace.BaseCurrency,
             Partner = string.IsNullOrWhiteSpace(sharing.Partner) ? "Partner" : sharing.Partner,
             MissingStatements = MissingIn(workspace, first, last),
-            Payments = workspace.Rows.Where(r => r.Tx.Date >= first && r.Tx.Date <= last).SelectMany(r => r.Parts)
-                // One without a category yet was shared all the same, and is listed as such.
-                .Where(p => p.Tag == Tags.Shared && p.SectionId is null or CategoryTree.Spending)
+            ForPartner = shared[true].Select(p => p.Row).Distinct().Count(),
+            Payments = shared[false]
                 .OrderBy(p => p.Row.Tx.Date).ThenBy(p => p.Row.Id, StringComparer.Ordinal)
                 .Select(p => (Part: p, Leaf: tree.Leaf(p.CategoryId), p.Row.Tx))
                 .Select(p => new SharedPayment(p.Tx.Date, withNames ? Merchant.Text(p.Tx) : "", p.Leaf is null ? Categorizer.UncategorizedCategory : tree.Find(p.Leaf.ParentId)!.Name,

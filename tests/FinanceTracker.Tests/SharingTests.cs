@@ -131,6 +131,67 @@ public class SharingTests
     }
 
     [Fact]
+    public void What_is_bought_for_the_partner_alone_is_theirs_in_full()
+    {
+        using var w = With();
+        w.StartSharing("Anna", new Ratio(1, 3), new OweStart(new(2026, 11, 1), 0));
+        var (before, spent) = (Owed.For(w)!.Total, MonthSummary.For(w, November, mine: true).Spending);
+        // It isn't a kind, so nothing else on screen speaks of kinds, and none of its own can be the usual one.
+        Assert.Equal((false, 1, "For Anna"), (w.Sharing.HasKinds, w.Sharing.Kinds.Count, w.Sharing.Choices[^1].Name));
+        var undo = w.SetTag(["r3"], Tags.Shared, Sharing.ForPartner);
+
+        // Books that were private: 30 less of the user's own spending, and 30 more that Anna owes.
+        var mine = MonthSummary.For(w, November, mine: true);
+        Assert.Equal((spent + 30, before + 30), (mine.Spending, Owed.For(w)!.Total));
+        Assert.Equal(mine.Spending, HistorySummary.For(w, November, November, mine: true).Spending);
+        Assert.Equal(MonthSummary.For(w, November, mine: false).Spending, w.Rows.Where(r => r.Tx.Amount < 0).Sum(r => r.Tx.Amount));
+        Assert.Equal(30m, Owed.For(w)!.Kinds.Single(k => k.Kind.Id == Sharing.ForPartner).Theirs);
+        // Nobody shares it, so it isn't in what the two put together. The dialog says how many aren't.
+        var export = Excel.SharedExport.For(w, new(2026, 11, 1), new(2026, 11, 30));
+        Assert.Equal((250m, 1), (export.Total, export.ForPartner));
+        // A group of its own beside Shared.
+        Assert.Equal(["Shared", "kind partner"], RowGroups.Of(w.Rows.Where(r => r.Tag == Tags.Shared), GroupBy.Tag, w.Tree, w.Sharing).Select(g => g.Key));
+
+        w.SetPartner("Maria");
+        Assert.Equal("For Maria", w.Sharing.Find(w.Row(3).Parts[0].KindId)!.Name);
+        w.SetPartner("");
+        Assert.Equal("For partner", w.Sharing.Find(Sharing.ForPartner)!.Name);
+        // Another ratio for what is shared leaves it alone.
+        w.SetRatio(Sharing.FirstKind, new(2026, 11, 20), new Ratio(3, 4));
+        Assert.Equal(0m, w.Sharing.Mine(-30, Sharing.ForPartner, new(2026, 11, 21)));
+        w.Undo(undo);
+        Assert.Equal((Tags.Private, null), (w.Row(3).Tag, w.Row(3).Parts[0].KindId));
+    }
+
+    [Fact]
+    public void A_line_of_a_split_or_a_category_can_be_for_the_partner_alone()
+    {
+        using var w = With();
+        w.Split(w.Row(1), [new SplitLine(Groceries, Tags.Shared, -60), new SplitLine(Groceries, Tags.Shared, -40) { Kind = Sharing.ForPartner }]);
+        Assert.Equal([-30m, 0m], w.RowsAs(true).Single(r => r.Id == "r1").Parts.Select(p => p.Amount));
+        w.SetCategoryKind(Hotels, Sharing.ForPartner);
+        Assert.Equal(0m, w.RowsAs(true).Single(r => r.Id == "r2").Parts.Single().Amount);
+        // Shared as usual after all, although the category says otherwise.
+        w.SetTag(["r2"], Tags.Shared, Sharing.FirstKind);
+        Assert.Equal(-25m, w.RowsAs(true).Single(r => r.Id == "r2").Parts.Single().Amount);
+        // Money back for it is the partner's too, and there is no such choice while nothing is divided.
+        Assert.Equal(0m, w.Sharing.Mine(12, Sharing.ForPartner, November_1));
+        using var undivided = With(hasRatio: false);
+        Assert.Empty(undivided.Sharing.Choices);
+    }
+
+    private static readonly DateOnly November_1 = new(2026, 11, 1);
+
+    [Fact]
+    public void The_report_has_what_is_for_the_partner_at_nothing_and_the_whole_beside_it()
+    {
+        using var w = With();
+        w.SetTag(["r3"], Tags.Shared, Sharing.ForPartner);
+        var row = Excel.MonthExport.ToTransactions([w.RowsAs(true).Single(r => r.Id == "r3")], w.Tree, w.Events, w.Sharing).Single();
+        Assert.Equal((0m, -30m, "0/1", Tags.Shared), (row.Amount, row.WholeAmount, row.Ratio, row.Tag));
+    }
+
+    [Fact]
     public void Payments_of_a_deleted_kind_go_to_another_or_become_private()
     {
         using var w = With();

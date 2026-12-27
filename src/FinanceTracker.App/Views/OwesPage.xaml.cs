@@ -210,9 +210,10 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     private static string Ratios(Owed owed)
     {
         var last = Data.Rows is [var newest, ..] && newest.Tx.Date > owed.Start.From ? newest.Tx.Date : owed.Start.From;
-        var used = owed.Kinds.Where(k => k.Theirs != 0).Select(k => k.Kind).ToList();
-        return used.Any(k => k.Between(owed.Start.From, last).Count > 2) ? "Each payment at the ratio of its own date"
-            : string.Join(" · ", used.Select(k => $"{(Data.Sharing.HasKinds ? k.Name + ": your share " : "Your share ")}{SharingText.In(k, owed.Start.From, last)}"));
+        var used = owed.Kinds.Where(k => k.Theirs != 0 && k.Kind.Id != Sharing.ForPartner).Select(k => k.Kind).ToList();
+        var forPartner = owed.Kinds.FirstOrDefault(k => k.Kind.Id == Sharing.ForPartner) is { } all ? [$"{all.Kind.Name}: {OwesText.Sum(all.Theirs)} in full"] : Array.Empty<string>();
+        return string.Join(" · ", (used.Any(k => k.Between(owed.Start.From, last).Count > 2) ? ["Each payment at the ratio of its own date"]
+            : used.Select(k => $"{(Data.Sharing.HasKinds ? k.Name + ": your share " : "Your share ")}{SharingText.In(k, owed.Start.From, last)}")).Concat(forPartner));
     }
 
     // ------------------------------------------------------------------- the tables

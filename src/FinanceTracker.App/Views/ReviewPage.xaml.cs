@@ -187,7 +187,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var month = ShownMonth = AppServices.Month;
         Layout.SharesCosts = Data.SharesCosts;
-        Layout.HasKinds = Data.Sharing.HasKinds;
+        (Layout.HasKinds, Layout.HasLongKinds) = (Data.Sharing.HasRatio, Data.Sharing.HasKinds || SharingText.Partner.Length > 5);
         Layout.Fit(ActualWidth);
         PlaceEdges();
         var isAnyMonth = IsAnyMonth;
@@ -626,7 +626,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var count = chosen.Count;
             var which = $"the {(ticked > 0 ? $"{(count == 1 ? "" : $"{count:N0} ")}ticked {(count == 1 ? "row" : "rows")}" : $"{(count == 1 ? "" : $"{count:N0} ")}{(count == 1 ? "row" : "rows")} of {name}{(count < group.Count ? " that " + (count == 1 ? "is" : "are") + " left" : "")}")}";
             var pick = PickOf(shown.Key);
-            var sharedAs = Data.Sharing.Find(pick.Kind)?.Name ?? Tags.Shared;
+            var sharedAs = Data.Sharing.Find(pick.Kind) is { } picked ? SharingText.Label(picked) : Tags.Shared;
             var goesTo = string.Join(", ", new[] { pick.CategoryId is null ? "" : Data.Tree.Path(pick.CategoryId), pick.Tag == Tags.Shared ? sharedAs : pick.Tag ?? "" }.Where(t => t != ""));
             var isTransfer = By == GroupBy.Merchant && group.All(r => r.LikelyTransfer is not null && r.NeedsReview);
             foreach (var row in shown)
@@ -863,7 +863,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnSharedClick(object sender, RoutedEventArgs e)
     {
         var row = RowOf(sender);
-        if (Data.Sharing.HasKinds && row.Row.Tag == Tags.Shared && Data.HasChosenKind(row.Id))
+        if (row.Row.Tag == Tags.Shared && Data.HasChosenKind(row.Id))
             SetKind(row, null);
         else
             SetTag(row, Tags.Shared);
@@ -879,12 +879,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private static MenuFlyout KindMenu(string? now, DateOnly? date, Action<string> pick)
     {
         var menu = new MenuFlyout();
-        foreach (var kind in Data.Sharing.Kinds)
+        foreach (var kind in Data.Sharing.Choices)
         {
             var item = new RadioMenuFlyoutItem
             {
-                Text = $"Shared as {kind.Name}", GroupName = "kind", IsChecked = kind.Id == now,
-                KeyboardAcceleratorTextOverride = string.Join(" · ", new[] { date is { } day ? $"You {kind.On(day).Mine}" : "", kind == Data.Sharing.Usual ? "usual" : "" }.Where(t => t != "")),
+                Text = kind.Id == Sharing.ForPartner || !Data.Sharing.HasKinds ? SharingText.Label(kind) : $"Shared as {kind.Name}", GroupName = "kind", IsChecked = kind.Id == now,
+                KeyboardAcceleratorTextOverride = string.Join(" · ", new[] { kind.Id == Sharing.ForPartner ? $"{SharingText.Partner} pays all" : date is { } day ? $"You {kind.On(day).Mine}" : "", Data.Sharing.HasKinds && kind == Data.Sharing.Usual ? "usual" : "" }.Where(t => t != "")),
             };
             item.Click += (_, _) => pick(kind.Id);
             menu.Items.Add(item);
@@ -900,10 +900,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void SetKind(ReviewRow row, string? kind)
     {
         var undo = Data.SetTag([row.Id], Tags.Shared, kind);
-        var name = Data.Sharing.Find(Data.Rows.FirstOrDefault(r => r.Id == row.Id)?.Parts[0].KindId)?.Name ?? Tags.Shared;
         // The row shows it.
-        Forget(row, $"Shared as {name}.", undo);
+        Forget(row, SharedAs(Data.Rows.FirstOrDefault(r => r.Id == row.Id)?.Parts[0].KindId) + ".", undo);
     }
+
+    private static string SharedAs(string? kindId) => Data.Sharing.Find(kindId) is not { } kind ? Tags.Shared : kind.Id == Sharing.ForPartner || !Data.Sharing.HasKinds ? $"Tagged {SharingText.Label(kind)}" : $"Shared as {kind.Name}";
 
     private void SetGroupKind(ReviewRow first, string kind)
     {
@@ -913,7 +914,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         _picks.Remove(KeyOf(first));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
-        TellAbove($"{Ui.Rows(ids.Count)} shared as {Data.Sharing.Find(kind)!.Name}.", Data.SetTag(ids, Tags.Shared, kind));
+        TellAbove($"{Ui.Rows(ids.Count)}: {SharedAs(kind)}.", Data.SetTag(ids, Tags.Shared, kind));
     }
 
     private void OnPrivateClick(object sender, RoutedEventArgs e) => SetTag(RowOf(sender), Tags.Private);
@@ -946,7 +947,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         // The click has turned the button already, and the menu can be closed without a choice.
         ((ToggleButton)sender).IsChecked = pick.Tag == Tags.Shared;
         // Only spending has kinds.
-        if (Data.Sharing.HasKinds && (pick.CategoryId is not { } id || Data.Tree.SectionOf(id) == CategoryTree.Spending))
+        if (Data.Sharing.HasRatio && (pick.CategoryId is not { } id || Data.Tree.SectionOf(id) == CategoryTree.Spending))
             KindMenu(pick.Kind, null, kind => Pick(key, p => p with { Tag = Tags.Shared, Kind = kind })).ShowAt((FrameworkElement)sender);
         else
             PickTag(key, Tags.Shared);
@@ -965,7 +966,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private GroupPick PickOf(string key)
     {
         var pick = _picks.GetValueOrDefault(key) ?? new GroupPick();
-        return pick with { CategoryId = Data.Tree.Leaf(pick.CategoryId)?.Id, Kind = Data.Sharing.HasKinds ? Data.Sharing.Find(pick.Kind)?.Id : null };
+        return pick with { CategoryId = Data.Tree.Leaf(pick.CategoryId)?.Id, Kind = Data.Sharing.Find(pick.Kind)?.Id };
     }
 
     private void Pick(string key, Func<GroupPick, GroupPick> change)
@@ -1405,7 +1406,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             string Lines(IEnumerable<SplitLine> lines, string between, bool isFull) => string.Join(between, lines.Select(l =>
                 $"{Money.Format(row.Row.Tx.Amount < 0 ? -l.Amount : l.Amount, row.Row.Tx.Currency)} "
                 + (Data.Tree.Leaf(l.CategoryId) is not { } leaf ? Categorizer.UncategorizedCategory : isFull ? Data.Tree.Path(leaf.Id) : Data.Tree.ShortPath(leaf.Id))
-                + (l.Tag is null || !Data.SharesCosts ? "" : $", {(l.Tag == Tags.Shared && Data.Sharing.HasKinds ? Data.Sharing.Find(l.Kind)?.Name : null) ?? l.Tag}")));
+                + (l.Tag is null || !Data.SharesCosts ? "" : $", {(l.Tag == Tags.Shared && Data.Sharing.Find(l.Kind) is { } kind ? SharingText.Label(kind) : null) ?? l.Tag}")));
         }
 
         // What the bank says stays as it is. What the user typed in is theirs to change.
@@ -1675,7 +1676,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 _shown.Skip(2).First().IsTicked = true;
                 break;
             case "kind":
-                SetKind(_shown.First(r => r.IsShared), Data.Sharing.Kinds[^1].Id);
+                SetKind(_shown.First(r => r.IsShared), Data.Sharing.Choices[^1].Id);
                 break;
             case "payback":
                 TellPaidBack(_askedPayBack);

@@ -358,6 +358,10 @@ else the usual one** (`LedgerBuilder.Shared`). Rules don't know kinds. A deleted
 its payments became (`Sharing.Resolve`), so undo works without touching them. With one kind no
 screen mentions kinds at all.
 
+**What the user buys for the partner alone is a tag "For Anna"** (`Sharing.ForPartner`): Shared with a kind that is always there, isn't stored and has the ratio 0/1, so
+every total, who owes whom and the report get it right without knowing of it. Its name follows the partner's. It is in `Sharing.Choices`, which is what a payment, a line of a split
+and a category can get, and not in `Kinds`, which the user makes and whose number says whether screens speak of kinds. The export of shared spending leaves it out, as nobody shares it.
+
 **Months at different ratios are compared at whole cost** in the sentences on Summary, or a new
 ratio would read as if the user spent more.
 

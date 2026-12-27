@@ -22,7 +22,7 @@ public static class RowGroups
         : by == GroupBy.Category ? row.CategoryId ?? Open
         // They never get a tag, so they may not be among the payments that wait for one: what is chosen for those is for spending.
         : row.IsTransfer ? Transfers
-        : row.Tag == Tags.Shared && hasKinds && row.Parts.FirstOrDefault()?.KindId is { } kind ? KindPrefix + kind
+        : row.Tag == Tags.Shared && row.Parts.FirstOrDefault()?.KindId is { } kind && (hasKinds || kind == Sharing.ForPartner) ? KindPrefix + kind
         : row.Tag ?? Open;
 
     /// <summary>The account that an account's group is for.</summary>
@@ -46,7 +46,7 @@ public static class RowGroups
         if (by == GroupBy.Category)
             inOrder.AddRange(tree.Sections.SelectMany(s => Under(tree, s.Id)));
         else
-            inOrder.AddRange([Tags.Shared, .. sharing.Kinds.Select(k => KindPrefix + k.Id), Tags.Private]);
+            inOrder.AddRange([Tags.Shared, .. sharing.Choices.Select(k => KindPrefix + k.Id), Tags.Private]);
         inOrder.AddRange([Split, PaysBack, Transfers]);
         var places = inOrder.Select((key, place) => (key, place)).ToDictionary(p => p.key, p => p.place);
         return groups.OrderBy(g => places.GetValueOrDefault(g.Key, int.MaxValue)).ToList();

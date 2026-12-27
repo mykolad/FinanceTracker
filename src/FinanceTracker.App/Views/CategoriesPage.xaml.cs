@@ -302,15 +302,15 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
 
     private void ShowKind(CategoryNode node, bool isCategory, string? tag)
     {
-        // For what is Shared, also by hand. Nothing to choose with one kind, or where everything starts as Private.
-        KindBox.Visibility = Ui.Show(Data.Sharing.HasKinds && tag != Tags.Private && _asked is null);
-        if (!Data.Sharing.HasKinds)
+        // For what is Shared, also by hand. Nothing to choose where everything starts as Private.
+        KindBox.Visibility = Ui.Show(Data.Sharing.HasRatio && tag != Tags.Private && _asked is null);
+        if (!Data.Sharing.HasRatio)
             return;
         var now = Data.Tree.LeavesUnder(node.Id).Select(l => Data.Tree.DefaultKind(l.Id)).DefaultIfEmpty(Data.Tree.DefaultKind(node.Id)).Select(k => k == Sharing.AsUsual ? null : k).Distinct().ToList();
         _isFillingKind = true;
-        KindBox.ItemsSource = Data.Sharing.Kinds.Select((k, i) => i == 0 ? $"Shared as usual ({k.Name})" : $"Shared as {k.Name}").ToList();
+        KindBox.ItemsSource = Data.Sharing.Choices.Select((k, i) => k.Id == Sharing.ForPartner ? $"{k.Name}, who pays all of it" : i > 0 ? $"Shared as {k.Name}" : Data.Sharing.HasKinds ? $"Shared as usual ({k.Name})" : "Shared at your usual share").ToList();
         KindBox.PlaceholderText = "Subcategories differ";
-        KindBox.SelectedIndex = now.Count > 1 ? -1 : now[0] is not { } id ? 0 : Data.Sharing.Kinds.ToList().FindIndex(k => k.Id == Data.Sharing.Resolve(id));
+        KindBox.SelectedIndex = now.Count > 1 ? -1 : now[0] is not { } id ? 0 : Data.Sharing.Choices.ToList().FindIndex(k => k.Id == Data.Sharing.Resolve(id));
         _isFillingKind = false;
     }
 
@@ -318,9 +318,9 @@ public sealed partial class CategoriesPage : Page, IKeepsViewState
     {
         if (_isFillingKind || KindBox.SelectedIndex < 0)
             return;
-        var kind = Data.Sharing.Kinds[KindBox.SelectedIndex];
+        var kind = Data.Sharing.Choices[KindBox.SelectedIndex];
         _undoTag = Data.SetCategoryKind(_selectedId, KindBox.SelectedIndex == 0 ? null : kind.Id);
-        TaggedBar.Message = $"Shared payments of {Selected.Name} are {kind.Name} now, except where you picked another kind.";
+        TaggedBar.Message = $"Shared payments of {Selected.Name} are {(kind == Data.Sharing.Usual && !Data.Sharing.HasKinds ? "divided as usual" : kind.Name)} now, except where you picked something else.";
         Data.Describe(_undoTag, TaggedBar.Message);
         TaggedBar.IsOpen = true;
         ShowDetails();

@@ -74,6 +74,9 @@ public sealed class Sharing
     /// <summary>What the first kind is called until the user renames it. Seen only once there is a second.</summary>
     public const string FirstName = "Default";
 
+    /// <summary>What the user paid for the partner alone, who owes all of it. Always there and never stored, so its name follows the partner's.</summary>
+    public const string ForPartner = "partner";
+
     /// <summary>On a subcategory: the usual kind, whichever that is, although its category has another.</summary>
     public const string AsUsual = "usual";
 
@@ -85,9 +88,10 @@ public sealed class Sharing
     {
         Partner = partner;
         Kinds = kinds.Where(k => k.Steps.Count > 0).OrderBy(k => k.Id != usual).ThenBy(k => k.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(k => k.Id, StringComparer.Ordinal).ToList();
-        _kinds = Kinds.ToDictionary(k => k.Id);
+        Choices = Kinds.Count == 0 ? [] : [.. Kinds, new SharedKind(ForPartner, $"For {(string.IsNullOrWhiteSpace(partner) ? "partner" : partner)}", [new RatioStep(ForPartner, null, new Ratio(0, 1))])];
+        _kinds = Choices.ToDictionary(k => k.Id);
         _into = into;
-        Usual = usual is not null && _kinds.TryGetValue(usual, out var found) ? found : Kinds.Count > 0 ? Kinds[0] : null;
+        Usual = Kinds.FirstOrDefault(k => k.Id == usual) ?? Kinds.FirstOrDefault();
     }
 
     /// <summary>The name of the person costs are shared with, or "".</summary>
@@ -95,6 +99,9 @@ public sealed class Sharing
 
     /// <summary>The usual one first. One for most people, and then it has no name on screen.</summary>
     public IReadOnlyList<SharedKind> Kinds { get; }
+
+    /// <summary>What can be picked for a payment: the kinds, and last what is for the partner alone.</summary>
+    public IReadOnlyList<SharedKind> Choices { get; }
 
     public SharedKind? Usual { get; }
 

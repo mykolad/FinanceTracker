@@ -183,8 +183,8 @@ internal static class RowDialogs
         string[] eventNames = ["No event", .. events.Select(e => e.Name)];
 
         // Each kind of shared by its name, where there are several.
-        var kinds = workspace.Sharing.HasKinds ? workspace.Sharing.Kinds.Cast<SharedKind?>().ToList() : [null];
-        string[] tagNames = [.. kinds.Select(k => k?.Name ?? Tags.Shared), Tags.Private];
+        var kinds = workspace.Sharing.HasRatio ? workspace.Sharing.Choices.Cast<SharedKind?>().ToList() : [null];
+        string[] tagNames = [.. kinds.Select(k => k is null ? Tags.Shared : SharingText.Label(k)), Tags.Private];
 
         // The top line is never typed in: it gets what the others leave, so the lines always add up.
         decimal? Typed(Line line) => Money.TryParse(line.Amount.Text, out var a) ? a : null;
@@ -255,8 +255,8 @@ internal static class RowDialogs
                     return;
                 isChosen = true;
                 stored = tags.SelectedIndex == kinds.Count ? Tags.Private : Tags.Shared;
-                // With one kind there is none to name, unless the event or category names one that is private now.
-                kind = tags.SelectedIndex == kinds.Count ? null : kinds[tags.SelectedIndex]?.Id ?? (UsualKind() == Tags.Private ? workspace.Sharing.Usual?.Id : null);
+                // With one kind there is none to name, unless the event or category goes another way.
+                kind = tags.SelectedIndex == kinds.Count || (!workspace.Sharing.HasKinds && kinds[tags.SelectedIndex]?.Id == UsualKind()) ? null : kinds[tags.SelectedIndex]?.Id;
             };
             inEvent.SelectionChanged += (_, _) => ShowTag();
             var line = new Line(view, category, tags, inEvent, box, saved, inEvent.SelectedIndex, part.StoredEventId,
@@ -307,7 +307,7 @@ internal static class RowDialogs
         dialog.Content = new StackPanel
         {
             Spacing = 10,
-            Width = (events.Count > 0 ? 680 : 560) + (workspace.Sharing.HasKinds ? 40 : 0),
+            Width = (events.Count > 0 ? 680 : 560) + (workspace.Sharing.HasRatio ? 40 : 0),
             Children = { Ui.Text($"{row.Tx.Description} · {Ui.ShortDate(row.Tx.Date)} · {Money.Format(total, row.Tx.Currency)}", "MutedTextStyle"), head, list, addLine, status },
         };
         dialog.Resources["ContentDialogMaxWidth"] = events.Count > 0 ? 820.0 : 720.0;
@@ -342,7 +342,7 @@ internal static class RowDialogs
             ColumnSpacing = 8,
             ColumnDefinitions =
             {
-                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(!AppServices.Workspace.SharesCosts ? 0 : AppServices.Workspace.Sharing.HasKinds ? 150 : 110) }, new ColumnDefinition { Width = new GridLength(events.Count > 0 ? 150 : 0) },
+                new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(!AppServices.Workspace.SharesCosts ? 0 : AppServices.Workspace.Sharing.HasRatio ? 150 : 110) }, new ColumnDefinition { Width = new GridLength(events.Count > 0 ? 150 : 0) },
                 new ColumnDefinition { Width = new GridLength(110) }, new ColumnDefinition { Width = new GridLength(32) },
             },
         };

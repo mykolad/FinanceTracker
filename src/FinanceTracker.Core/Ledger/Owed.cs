@@ -131,7 +131,7 @@ public sealed class Owed
             Accounts = own.Select(p => p.Part.Row.Tx.Account).Distinct().Order(StringComparer.Ordinal).ToList(),
             Joint = -shared.Where(p => sharing.IsJoint(p.Part.Row.Tx)).Sum(p => p.Part.Whole),
             Months = months,
-            Kinds = sharing.Kinds.Select(k => new OwedKind(k, own.Where(p => p.Kind == k.Id).Sum(p => p.Theirs),
+            Kinds = sharing.Choices.Where(k => k.Id != Sharing.ForPartner || own.Any(p => p.Kind == k.Id)).Select(k => new OwedKind(k, own.Where(p => p.Kind == k.Id).Sum(p => p.Theirs),
                 typed.Where(p => p.Kind == k.Id).Sum(p => sharing.Mine(p.Payment.Amount, k.Id, p.Payment.Date)))).ToList(),
             Moves = moves,
             // Money to the partner is asked about in Review first. Once the user said that it is something else, it is a cost like any other.
