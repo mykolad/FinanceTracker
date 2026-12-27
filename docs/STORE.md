@@ -3,7 +3,7 @@
 The app is called **Offworld Budget**. The repository, projects and environment variables keep the
 name FinanceTracker.
 
-The Windows app ships as an MSIX package. Normal builds stay unpackaged, so `dotnet run`
+The Windows app ships as an MSIX package for Windows 11 only. Normal builds stay unpackaged, so `dotnet run`
 keeps working; a Store build adds `-p:FinanceTrackerPackage=true`.
 
 ## Before the first upload
