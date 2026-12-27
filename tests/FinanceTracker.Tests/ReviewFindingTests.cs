@@ -67,7 +67,7 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(expected, w.Tree.Find(id)!.Name);
         Assert.Equal((id, id), (w.Row(0).CategoryId, w.Row(1).CategoryId));
         Assert.Equal(3, w.Tree.Children(TestWorkspace.EatingOut).Count());
-        Assert.Equal(Tags.Private, w.Tree.Find(id)!.DefaultTag);
+        Assert.Equal(Tags.Shared, w.Tree.DefaultTag(id));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class ReviewFindingTests : IDisposable
     [InlineData("Financial", "Bank fees", Tags.Private)]
     [InlineData("Financial", "Life insurance", Tags.Private)]
     [InlineData("Financial", "Loan interest", Tags.Private)]
-    [InlineData("Financial", "Insurance", Tags.Shared)]
+    [InlineData("Financial", "Insurance", Tags.Private)]
     [InlineData("Home", "Home insurance", Tags.Shared)]
     [InlineData("Transport", "Car insurance", Tags.Shared)]
     [InlineData("Transport", "Road tax", Tags.Shared)]
@@ -585,8 +585,16 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.False(w.HasSaidSharesCosts);
         w.SetUsualTags([(groceries, Tags.Private), (eatingOut, Tags.Shared)]);
         Assert.All(w.Tree.Children(groceries), c => Assert.Equal(Tags.Private, w.Tree.DefaultTag(c.Id)));
-        // As they are by default, so what is an exception there stays one.
-        Assert.All(w.Tree.Children(eatingOut), c => Assert.Equal(c.Name == "Everyday meal" ? Tags.Private : Tags.Shared, w.Tree.DefaultTag(c.Id)));
+        Assert.All(w.Tree.Children(eatingOut), c => Assert.Equal(Tags.Shared, w.Tree.DefaultTag(c.Id)));
+    }
+
+    [Fact]
+    public void A_subcategory_is_by_default_what_its_category_is()
+    {
+        using var w = TestWorkspace.With();
+        string[] sections = [CategoryTree.Income, CategoryTree.Spending, CategoryTree.Investments, CategoryTree.Transfers];
+        foreach (var category in sections.SelectMany(w.Tree.Children))
+            Assert.All(w.Tree.Children(category.Id), c => Assert.Equal((category.Name, c.Name, w.Tree.DefaultTag(category.Id)), (category.Name, c.Name, w.Tree.DefaultTag(c.Id))));
     }
 
     [Fact]

@@ -389,4 +389,26 @@ public class SharingTests
         w.StartSharing("Anna", Ratio.Half);
         Assert.Equal((1, 1, "1/2"), (w.Sharing.Kinds.Count, w.Sharing.Usual!.Steps.Count, w.Sharing.Usual.Now.Mine.ToString()));
     }
+
+    [Fact]
+    public void The_setup_suggests_half_each_and_never_replaces_what_is_set()
+    {
+        using var w = TestWorkspace.With();
+        w.SharesCosts = false;
+        w.SuggestSharing();
+        w.SharesCosts = true;
+        Assert.False(w.Sharing.HasRatio);
+        w.SuggestSharing();
+        Assert.Equal((Ratio.Half, ""), (w.Sharing.Usual!.Now.Mine, w.StoredPartner));
+        w.CorrectRatio(w.Sharing.Usual!.Now, new Ratio(1, 3));
+        w.SetPartner("Anna");
+        w.SuggestSharing();
+        Assert.Equal((new Ratio(1, 3), "Anna"), (w.Sharing.Usual!.Now.Mine, w.StoredPartner));
+
+        // Totals of payments that are there don't change unasked.
+        using var other = TestWorkspace.With(Tx(-10m, "LIDL"));
+        other.SharesCosts = true;
+        other.SuggestSharing();
+        Assert.False(other.Sharing.HasRatio);
+    }
 }

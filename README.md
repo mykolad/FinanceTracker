@@ -221,11 +221,12 @@ those sections in one line each, so everything after them only ever sees Spendin
 
 `config/tags.json` holds the tag list, the default, and an ordered rule list.
 Tag rules run *after* categorisation, so they can match on the category that was
-just assigned — which is what keeps the file short:
+just assigned — which is what keeps the file short. In the template every subcategory
+is what its category is; the second rule shows how to add an exception of your own:
 
 ```json
 { "name": "Groceries are shared", "whenCategory": "Groceries", "tag": "Shared" }
-{ "name": "Everyday meals are personal",
+{ "name": "My lunches are personal",
   "whenCategory": "Eating out", "whenSubcategory": "Everyday meal", "tag": "Private" }
 ```
 
@@ -235,17 +236,16 @@ can be forced `Private` regardless of its category. First match wins here too, s
 subcategory rules must sit above their category rule.
 
 **Which spending is shared is a guess and worth reviewing** — only you know. It
-currently assumes: home, groceries, kids, transport, travel and eating out are
-shared (except everyday meals such as lunch at work, which are yours); health & beauty,
-subscriptions and leisure are private; the home loan and insurance are shared,
-bank fees are not.
+currently assumes: home, the home loan or rent, utilities, groceries, kids, transport,
+travel and eating out are shared; health & beauty, subscriptions, leisure, hobbies, gifts,
+taxes and financial costs such as bank fees are private.
 
-"By default" is literal, not a cage: child savings sits above the Investments rule
-as a deliberate exception, because money put aside for the kids is family money.
-Any single row can also be re-tagged in Excel.
+"By default" is literal, not a cage: if money put aside for the kids is family money to
+you, add a rule for `Child savings` above the Investments rule. Any single row can also be
+re-tagged in Excel.
 
 Anything no rule matches becomes `Untagged` and is highlighted, rather than being
-guessed into your family budget. `Shopping / Other shopping`, `Cash / ATM` and
+guessed into your family budget. `Shopping`, `Cash / ATM` and
 uncategorised rows are deliberately left there. Transfers are exempt —
 they never reach a total, so the report ignores them when counting untagged rows
 instead of nagging about the many pocket transfers.

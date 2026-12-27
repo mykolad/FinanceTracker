@@ -328,6 +328,16 @@ public sealed partial class Workspace
     public UndoStep StartSharing(string partner, Ratio mine, OweStart? start = null) => Commit([.. start is null ? [] : StartWrites(start), Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
         Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, mine, Sharing.FirstKind)]);
 
+    /// <summary>
+    /// Half each, for the setup to show where costs are shared and no ratio is set yet. Not once there are payments: their totals would change unasked.
+    /// The name stays open. Not the user's own change, so Undo doesn't name it.
+    /// </summary>
+    public void SuggestSharing()
+    {
+        if (SharesCosts && !Sharing.HasRatio && Rows.Count == 0)
+            CommitQuietly([Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, Ratio.Half, Sharing.FirstKind)]);
+    }
+
     public UndoStep SetPartner(string name) => Commit([Set(Setting, "partner", "value", name.Trim())]);
 
     private static IEnumerable<(Entry, string?)> NewStep(string kindId, DateOnly? from, Ratio mine, string? id = null)
@@ -624,13 +634,9 @@ public sealed partial class Workspace
     public UndoStep SetUsualTag(string categoryId, string tag, bool alsoExisting) =>
         Commit(UsualTag(categoryId, tag, alsoExisting).ToList());
 
-    /// <summary>
-    /// The same for several categories, with all their subcategories. Where that is what a category is by default, so are its subcategories:
-    /// insurance can be shared though other financial costs are private.
-    /// </summary>
+    /// <summary>The same for several categories, with all their subcategories.</summary>
     public UndoStep SetUsualTags(IEnumerable<(string CategoryId, string Tag)> tags) =>
-        Commit(tags.SelectMany(t => UsualTag(t.CategoryId, t.Tag, alsoExisting: true)
-            .Select(w => StarterData.UsualTags.GetValueOrDefault(t.CategoryId) == t.Tag && StarterData.UsualTags.GetValueOrDefault(w.Item1.Id) is { } own ? Set(Node, w.Item1.Id, "tag", own) : w)).ToList());
+        Commit(tags.SelectMany(t => UsualTag(t.CategoryId, t.Tag, alsoExisting: true)).ToList());
 
     // A subcategory that went along with its category until now keeps what it had. Without one it stays without.
     private IEnumerable<(Entry, string?)> UsualTag(string categoryId, string tag, bool alsoExisting) =>
