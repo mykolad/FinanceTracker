@@ -783,9 +783,11 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             return null;
         List<string> notes = [];
         if (parts.Any(p => p.Whole != p.Amount))
-            notes.Add("These are the whole payments, so they add up to more than your share.");
+            notes.Add("These are the whole payments, not only your share of them.");
         if (parts.GroupBy(p => p.Row.Id).Any(g => g.First().Row is { IsSplit: true } row && row.Split.Count > g.Count()))
             notes.Add("A split payment is listed in full, also when only a part of it counts.");
+        if (parts.Any(p => p.Converted is not null))
+            notes.Add($"Payments in other currencies are listed as the bank has them, and count in {s.Currency}.");
         if (parts.Any(p => p.Row.Added is not null))
             notes.Add($"What {SharingText.Partner} paid isn't listed, as it is in no statement.");
         var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), Note: string.Join(" ", notes));
