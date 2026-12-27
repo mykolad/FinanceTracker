@@ -1,4 +1,5 @@
 using FinanceTracker.Categorization;
+using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
 using FinanceTracker.Models;
 using FinanceTracker.Storage;
@@ -58,6 +59,84 @@ public class InvestingAccountTests
         // Marked, it can be found the same way to change it.
         w.SetInvestingAccounts(All);
         Assert.Equal(Robot, Of("ABC/1/60/Buy"));
+    }
+
+    private const string ForSavings = "To my other account, for savings";
+
+    private static Workspace WithRule(params Transaction[] rows)
+    {
+        var w = TestWorkspace.With(rows);
+        w.OwnNames = ["Your Name"];
+        w.SaveRules([TestWorkspace.Rule("for savings", Savings, 1)]);
+        return w;
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void Money_on_its_way_to_savings_is_a_transfer(bool withSender, bool isMarked)
+    {
+        using var w = WithRule([Row(67, "Second", Invest, Main, ForSavings, 1), Row(-67, "Second", Invest, Child, "To the child", 2),
+            .. withSender ? [Row(-67, "Main", Main, Invest, ForSavings, 1)] : Array.Empty<Transaction>()]);
+        if (isMarked)
+            w.SetInvestingAccounts(new Dictionary<string, string?> { [Child] = Savings });
+
+        Assert.Equal(isMarked ? -67 : 0, Sum(w, CategoryTree.Investments));
+        Assert.True(w.Row(0).IsTransfer);
+        Assert.Equal(withSender, w.Row(0).PairId is not null);
+        if (withSender)
+            Assert.Equal((true, w.Row(0).PairId), (w.Row(2).IsTransfer, w.Row(2).PairId));
+        // Accepted, it stays so.
+        w.MarkReviewed(["r0"]);
+        Assert.True(w.Row(0).IsTransfer);
+    }
+
+    [Fact]
+    public void A_payment_to_a_third_account_is_not_the_other_side()
+    {
+        using var w = WithRule(Row(-67, "Main", Main, Child, ForSavings, 1), Row(67, "Second", Invest, Main, ForSavings, 1), Row(-67, "Main", Main, Invest, ForSavings, 3));
+        Assert.Equal((false, true, true), (w.Row(0).IsTransfer, w.Row(1).IsTransfer, w.Row(2).IsTransfer));
+        Assert.Equal((-67m, w.Row(1).PairId), (Sum(w, CategoryTree.Investments), w.Row(2).PairId));
+    }
+
+    [Fact]
+    public void A_row_accepted_as_the_rule_had_it_becomes_a_transfer_once_both_sides_are_here()
+    {
+        using var w = TestWorkspace.With(Row(67, "Second", Invest, Main, ForSavings, 1));
+        w.SaveRules([TestWorkspace.Rule("for savings", Savings, 1)]);
+        w.KeepInReview(["r0"]);
+        w.AcceptReview(["r0"]);
+        w.OwnNames = ["Your Name"];
+        Assert.Equal((false, 67m), (w.Row(0).IsTransfer, Sum(w, CategoryTree.Investments)));
+
+        w.AddImport(new ImportRecord("j", "main.csv", "QUIBBLE", "", "2026-01-01", "2026-01-31", 1, 1, 0, []), [Row(-67, "Main", Main, Invest, ForSavings, 1).WithId("s0")]);
+        Assert.Equal((true, 0m), (w.Row(0).IsTransfer, Sum(w, CategoryTree.Investments)));
+        // What the user said themselves stays.
+        w.SetCategory(["r0"], Savings);
+        Assert.False(w.Row(0).IsTransfer);
+    }
+
+    [Fact]
+    public void Savings_that_only_one_side_calls_so_still_count()
+    {
+        using var w = WithRule(Row(-50, "Main", Main, Invest, ForSavings, 1), Row(50, "Second", Invest, Main, "Something else", 1));
+        Assert.Equal(-50, Sum(w, CategoryTree.Investments));
+        // The user said of one side what it is, so the other isn't changed behind their back.
+        using var other = WithRule(Row(-50, "Main", Main, Invest, ForSavings, 1), Row(50, "Second", Invest, Main, ForSavings, 1));
+        other.SetCategory(["r1"], CategoryTree.OwnAccounts);
+        Assert.Equal(-50, Sum(other, CategoryTree.Investments));
+    }
+
+    [Fact]
+    public void Money_back_from_where_it_was_saved_takes_from_savings()
+    {
+        using var w = WithRule(Row(-100, "Main", Main, Child, ForSavings, 1), Row(30, "Main", Main, Child, "Back, for savings", 20));
+        Assert.Equal(-70, Sum(w, CategoryTree.Investments));
+        // From a bank it isn't the user's own money on its way.
+        using var bank = WithRule(Row(30, "Main", Main, Child, ForSavings, 20, "EXAMPLE BANK"));
+        Assert.Equal(30, Sum(bank, CategoryTree.Investments));
     }
 
     [Fact]

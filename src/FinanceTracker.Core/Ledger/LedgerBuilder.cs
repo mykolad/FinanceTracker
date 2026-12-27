@@ -58,6 +58,7 @@ public static class LedgerBuilder
         ApplyPastChoices(rows, input, tx => Classify(tx, input with { Assignments = NoAssignments }, matcher, categoryRules, tagRules, own, repaid),
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Rule,
             (tx, categoryId) => TagFor(tx, Assignment.None, input.Tree, matcher, tagRules, categoryId, categoryId is null ? null : input.Tree.SectionOf(categoryId)).Tag);
+        FileMovesForSaving(rows, input, own);
         FileInvestmentAccount(rows, input, File);
         FileOwnName(rows, input);
         PairTransfers(rows, input, own, [.. topUps, .. Conversions(rows)]);
@@ -519,6 +520,49 @@ public static class LedgerBuilder
             rows[index[other]] = marked is not null && Invested(marked, input.Tree) is { } category
                 ? file(other, new(category, string.Create(CultureInfo.InvariantCulture, $"{leg.Account}, which you marked as being for investing, sent or got the same amount on {leg.Date:d MMM}."), true))
                 : AsTransfer(row, string.Create(CultureInfo.InvariantCulture, $"{leg.Account} sent or got the same amount on {leg.Date:d MMM}, and names this account."), input);
+        }
+    }
+
+    /// <summary>
+    /// A rule for words such as "for child savings" fits both sides of a move between the user's own accounts, and the money is only on its way.
+    /// With both sides here they cancel out as savings and as a transfer alike, so they are shown as what they are. What arrives without the
+    /// other side would take from the savings, unless it comes back from where the user saved before.
+    /// </summary>
+    private static void FileMovesForSaving(List<LedgerRow> rows, LedgerInput input, OwnAccounts own)
+    {
+        if (!HasOwnAccounts(input.Tree))
+            return;
+        var index = rows.Select((r, i) => (r.Tx, i)).ToDictionary(r => r.Tx, r => r.i);
+        // What the user said of a row, or of an account, stands.
+        var saved = rows.Where(r => r is { Source: RowSource.Rule or RowSource.Learned, SectionId: CategoryTree.Investments, IsUserCategory: false, IsLeftOpen: false, IsSplit: false, IsPayingBack: false, IsByInvestingAccount: false, RepaysCard: null }
+            && r.RuleId != "" && !input.Assignments.GetValueOrDefault(r.Id, Assignment.None).NotTransfer).ToList();
+        if (saved.Count == 0)
+            return;
+        var matcher = new TransferMatcher(own: own);
+        // One of them names the other's account, and neither names a third one: that is a payment of its own.
+        bool AreSides(Transaction a, Transaction b) => matcher.IsOtherSide(a, b) && (own.Names(a, b) || own.Names(b, a))
+            && (a.CounterpartyIban == "" || own.Names(a, b)) && (b.CounterpartyIban == "" || own.Names(b, a));
+        foreach (var alike in saved.GroupBy(r => (r.CategoryId, Amount: Math.Abs(r.Tx.Amount), r.Tx.Currency)))
+        {
+            var arrivals = alike.Where(r => r.Tx.Amount > 0).Select(r => r.Tx).OrderBy(t => t.Date).ToList();
+            foreach (var left in alike.Where(r => r.Tx.Amount < 0).Select(r => r.Tx).OrderBy(t => t.Date))
+            {
+                if (arrivals.Where(t => AreSides(left, t)).MinBy(t => Math.Abs(t.Date.DayNumber - left.Date.DayNumber)) is not { } arrived)
+                    continue;
+                arrivals.Remove(arrived);
+                rows[index[left]] = AsTransfer(rows[index[left]], $"It went to {arrived.Account}, which is your account too, and a rule files both sides alike.", input);
+                rows[index[arrived]] = AsTransfer(rows[index[arrived]], $"It came from {left.Account}, which is your account too, and a rule files both sides alike.", input);
+            }
+        }
+        var names = input.OwnNames.Select(n => new OwnName(n)).Where(n => n.IsUsable).ToList();
+        var invested = rows.Where(r => r.Parts.Any(p => p.SectionId == CategoryTree.Investments)).ToList();
+        foreach (var row in saved.Where(r => r.Tx.Amount > 0 && rows[index[r.Tx]] == r))
+        {
+            if ((own.OtherSide(row.Tx) is not null || names.Any(n => n.IsOtherSide(row.Tx)))
+                // Accepted as the rule has it, or filed so by hand before.
+                && input.Assignments.GetValueOrDefault(row.Id)?.Filed is not { IsByRule: true } && row.PastChoices.All(c => c.CategoryId == CategoryTree.OwnAccounts)
+                && !invested.Any(r => matcher.IsOtherSide(row.Tx, r.Tx) || (r.Tx.Amount < 0 && r.Tx.Date <= row.Tx.Date && r.Tx.CounterpartyIban == row.Tx.CounterpartyIban && r.CategoryId == row.CategoryId)))
+                rows[index[row.Tx]] = AsTransfer(row, "It came from an account of your own, so it isn't money back from savings.", input);
         }
     }
 
