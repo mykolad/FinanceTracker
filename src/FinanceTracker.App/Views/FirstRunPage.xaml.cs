@@ -234,6 +234,9 @@ public sealed partial class FirstRunPage : Page
                 else
                     AppServices.Workspace.DropSuggestedSharing();
                 break;
+            case 3:
+                AppServices.Workspace.ConfirmSuggestedSharing();
+                break;
             case 5:
                 Finish();
                 return;

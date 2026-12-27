@@ -19,7 +19,7 @@ public sealed partial class SharingSettings : UserControl
 
     // What says a name or a ratio. Renewed in place, so a click on a button isn't lost when leaving the name box changes the text.
     private readonly List<Action> _texts = [];
-    private string _shown = "", _nameBefore = "";
+    private string _shown = "", _nameShown = "";
     private Border? _nameCard;
 
     public SharingSettings()
@@ -27,7 +27,6 @@ public sealed partial class SharingSettings : UserControl
         IsTabStop = false;
         Content = new StackPanel { Children = { _done, _cards } };
         AutomationProperties.SetName(_partner, "Name of the person you share with");
-        _partner.GotFocus += (_, _) => _nameBefore = _partner.Text;
         _partner.LostFocus += (_, _) => SavePartner();
         _partner.KeyDown += (_, e) =>
         {
@@ -74,14 +73,13 @@ public sealed partial class SharingSettings : UserControl
     private void SavePartner()
     {
         var name = _partner.Text.Trim();
-        // Only a name that the user took out themself. One can have come from another PC while the box was empty.
-        if (name == "" && Data.StoredPartner != "" && _nameBefore == Data.StoredPartner)
-            Data.Describe(Data.SetPartner(""), "Took out the name of the person you share with");
-        else if (name == "")
-            _partner.Text = Data.StoredPartner;
-        else if (name != Data.StoredPartner)
-            Data.Describe(Data.SetPartner(name), $"Changed the name to {name}");
+        // Only what the user typed. The name can have changed on another PC while the box was in use.
+        if (name != _nameShown && name != Data.StoredPartner)
+            Data.Describe(Data.SetPartner(name), name == "" ? "Took out the name of the person you share with" : $"Changed the name to {name}");
+        ShowPartner();
     }
+
+    private void ShowPartner() => _partner.Text = _nameShown = Data.StoredPartner;
 
     private void Show()
     {
@@ -89,7 +87,7 @@ public sealed partial class SharingSettings : UserControl
         Visibility = Ui.Show(Data.SharesCosts);
         // Not under the user's hands while typing.
         if (_partner.FocusState == FocusState.Unfocused)
-            _partner.Text = Data.StoredPartner;
+            ShowPartner();
         var structure = string.Join("|", sharing.Kinds.Select(k => $"{k.Id},{k.Steps.Count},{_open.Contains(k.Id)}")) + "|" + string.Join("|", AccountsOf()) + (sharing.Start is null ? "" : "|counted");
         if (structure == _shown && _cards.Children.Count > 0)
         {

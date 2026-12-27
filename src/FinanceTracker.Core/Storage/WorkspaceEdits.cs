@@ -328,27 +328,43 @@ public sealed partial class Workspace
     public UndoStep StartSharing(string partner, Ratio mine, OweStart? start = null) => Commit([.. start is null ? [] : StartWrites(start), Set(Setting, "sharesCosts", "value", "yes"), Set(Setting, "partner", "value", partner.Trim()),
         Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, mine, Sharing.FirstKind)]);
 
+    // Half each, as the setup shows it. Nothing is stored or sent before the user has seen it.
+    private bool _isHalfSuggested;
+
+    private static readonly SharedKind Half = new(Sharing.FirstKind, Sharing.FirstName, [new RatioStep(Sharing.FirstKind, null, Ratio.Half)]);
+
     /// <summary>
     /// Half each, for the setup to show where costs are shared and no ratio is set yet. Not once there are payments: their totals would change unasked.
-    /// The name stays open. Not the user's own change, so Undo doesn't name it, and a ratio chosen on another PC wins whenever it arrives.
+    /// The name stays open.
     /// </summary>
-    public void SuggestSharing()
+    public void SuggestSharing() => Suggest(_isHalfSuggested || (SharesCosts && !Sharing.HasRatio && Imported.Count == 0 && StoredPartnerPayments().Count == 0));
+
+    /// <summary>Takes the suggestion away again, as costs aren't shared after all.</summary>
+    public void DropSuggestedSharing() => Suggest(false);
+
+    private void Suggest(bool isHalf)
     {
-        if (SharesCosts && !Sharing.HasRatio && Imported.Count == 0 && StoredPartnerPayments().Count == 0)
-            CommitSuggested([Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, Ratio.Half, Sharing.FirstKind)]);
+        if (isHalf == _isHalfSuggested)
+            return;
+        _isHalfSuggested = isHalf;
+        ForgetWorkedOut();
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Takes the suggestion away again while the user made nothing of it, or it would count once costs are shared after all.</summary>
-    public void DropSuggestedSharing()
+    /// <summary>
+    /// Stores what was suggested, once the user goes on from it or changes something about it. Not the user's own change, so Undo doesn't name it. It is as old
+    /// as a default, though it goes to the other PCs: a ratio chosen on one of them wins whenever it arrives.
+    /// </summary>
+    public void ConfirmSuggestedSharing()
     {
-        if (StoredSharing() is { Start: null, Kinds: [{ Steps: [var only] }] } && only.Id == Sharing.FirstKind
-            && _store.StampOf(new Entry(Step, only.Id, "mine"))?.StartsWith(StateStore.SeedStamp, StringComparison.Ordinal) == true)
-            CommitSuggested([Delete(Step, only.Id)]);
-    }
-
-    // As old as a default, though it goes to the other PCs: whatever the user says anywhere is newer.
-    private void CommitSuggested(IReadOnlyList<(Entry Entry, string? Value)> writes)
-    {
+        if (!_isHalfSuggested)
+            return;
+        _isHalfSuggested = false;
+        ForgetWorkedOut();
+        // One can have come from another PC meanwhile.
+        if (StoredSharing().HasRatio)
+            return;
+        List<(Entry Entry, string? Value)> writes = [Set(Kind, Sharing.FirstKind, "name", Sharing.FirstName), .. NewStep(Sharing.FirstKind, null, Ratio.Half, Sharing.FirstKind)];
         _store.Seed(writes.Select(w => (w.Entry, (string?)null)));
         Commit(writes, _ => true, isQuiet: true);
     }

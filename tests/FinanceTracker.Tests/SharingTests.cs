@@ -400,6 +400,7 @@ public class SharingTests
         Assert.False(w.Sharing.HasRatio);
         w.SuggestSharing();
         Assert.Equal((Ratio.Half, ""), (w.Sharing.Usual!.Now.Mine, w.StoredPartner));
+        // Changed before the user went on: the rest of it is stored along.
         w.CorrectRatio(w.Sharing.Usual!.Now, new Ratio(1, 3));
         w.SetPartner("Anna");
         w.SuggestSharing();
@@ -456,9 +457,25 @@ public class SharingTests
             b.SharesCosts = true;
             b.SuggestSharing();
             Assert.Equal(Ratio.Half, b.Sharing.Usual!.Now.Mine);
+            b.ConfirmSuggestedSharing();
+            Assert.Equal(Ratio.Half, b.Sharing.Usual!.Now.Mine);
             foreach (var w in suggestedFirst ? new[] { b, a, b } : [a, b, a])
                 Sync(w);
             Assert.Equal((new Ratio(1, 3), new Ratio(1, 3)), (a.Sharing.Usual!.Now.Mine, b.Sharing.Usual!.Now.Mine));
+
+            // Only seen and then taken back, it says nothing to the others, and neither does it before the user went on.
+            using var c = new Workspace(new StateStore(":memory:", () => clock));
+            c.Sync.Connect(folder);
+            c.SharesCosts = true;
+            c.SuggestSharing();
+            c.DropSuggestedSharing();
+            Assert.False(c.Sharing.HasRatio);
+            c.SuggestSharing();
+            foreach (var w in new[] { c, a, b, c })
+                Sync(w);
+            Assert.Equal((new Ratio(1, 3), new Ratio(1, 3), new Ratio(1, 3)), (a.Sharing.Usual!.Now.Mine, b.Sharing.Usual!.Now.Mine, c.Sharing.Usual!.Now.Mine));
+            c.ConfirmSuggestedSharing();
+            Assert.Equal(new Ratio(1, 3), c.Sharing.Usual!.Now.Mine);
         }
         finally
         {
