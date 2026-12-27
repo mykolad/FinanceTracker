@@ -189,6 +189,10 @@ public class InvestingAccountTests
         w.MarkReviewed(["r0"]);
         w.OwnNames = ["Your Name"];
         Assert.Equal(67, Sum(w, CategoryTree.Investments));
+        // Once the user says of its other side that it is a transfer, so is this one.
+        Import(w, Row(-67, "Main", Main, Invest, ForSavings, 1));
+        w.SetCategory(["s0"], CategoryTree.OwnAccounts);
+        Assert.Equal((0m, true), (Sum(w, CategoryTree.Investments), w.Row(0).IsTransfer));
     }
 
     [Fact]

@@ -545,8 +545,8 @@ public static class LedgerBuilder
         // One of them names the other's account, and neither names a third one: that is a payment of its own.
         bool AreSides(Transaction a, Transaction b) => matcher.IsOtherSide(a, b) && (own.Names(a, b) || own.Names(b, a))
             && (a.CounterpartyIban == "" || own.Names(a, b)) && (b.CounterpartyIban == "" || own.Names(b, a));
-        // Approved or filed as a transfer before the payment it came from was imported. That one mustn't count as saved then.
-        var settled = rows.Where(r => r is { IsUserCategory: true, IsTransfer: true, Tx.Amount: > 0 }).Select(r => byRules(r.Tx)).Where(IsSaved);
+        // One side approved or filed as a transfer by the user takes the other along, or that would count as saved.
+        var settled = rows.Where(r => r is { IsUserCategory: true, IsTransfer: true, RepaysCard: null }).Select(r => byRules(r.Tx)).Where(IsSaved);
         foreach (var alike in saved.Concat(settled).GroupBy(r => (r.CategoryId, Amount: Math.Abs(r.Tx.Amount), r.Tx.Currency)))
         {
             var arrivals = alike.Where(r => r.Tx.Amount > 0).Select(r => r.Tx).ToList();
@@ -569,7 +569,8 @@ public static class LedgerBuilder
             foreach (var (arrived, left) in used)
             {
                 moved.Add((left, arrived));
-                rows[index[left]] = AsTransfer(rows[index[left]], $"It went to {arrived.Account}, which is your account too, and a rule files both sides alike.", input);
+                if (!rows[index[left]].IsUserCategory)
+                    rows[index[left]] = AsTransfer(rows[index[left]], $"It went to {arrived.Account}, which is your account too, and a rule files both sides alike.", input);
                 if (!rows[index[arrived]].IsUserCategory)
                     rows[index[arrived]] = AsTransfer(rows[index[arrived]], $"It came from {left.Account}, which is your account too, and a rule files both sides alike.", input);
             }
