@@ -114,6 +114,17 @@ internal static class DebugCapture
                     new Microsoft.UI.Xaml.Automation.Peers.HyperlinkButtonAutomationPeer(link).Invoke();
                 await Task.Delay(300);
                 break;
+            case "file":
+                // In the details that are open.
+                Views.DetailsDialog.TryFile?.Invoke(Ledger.CategoryTree.SeedId([.. step[1].Split('/')]));
+                await Task.Delay(400);
+                break;
+            case "choose":
+                // In the first list to choose from of a dialog.
+                if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Inside<Microsoft.UI.Xaml.Controls.ComboBox>(p.Child)).FirstOrDefault() is { } list)
+                    list.SelectedIndex = int.Parse(step[1], System.Globalization.CultureInfo.InvariantCulture);
+                await Task.Delay(400);
+                break;
             case "cut":
                 // The tooltip of the first text that starts so, if it has one.
                 if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Select(p => (DependencyObject)p.Child).Append(root).SelectMany(Inside<Microsoft.UI.Xaml.Controls.TextBlock>).FirstOrDefault(t => t.Text.StartsWith(step[1], StringComparison.Ordinal) && t.ActualWidth > 0) is { } cut)

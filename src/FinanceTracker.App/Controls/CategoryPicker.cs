@@ -264,8 +264,13 @@ internal sealed partial class CategoryButton : Button
         content.Children.Add(room);
         content.Children.Add(arrow);
         Content = content;
-        Click += (_, _) => CategoryPicker.Show(this, SelectedId, Options, (id, added) =>
+        Click += (_, _) => CategoryPicker.Show(this, SelectedId, Offer?.Invoke() ?? Options, (id, added) =>
         {
+            if (Filing is { } file)
+            {
+                file(id, added);
+                return;
+            }
             // Whatever comes of the form it is chosen in, the category is there.
             if (added is not null)
                 AppServices.Workspace.Confirm(added);
@@ -276,6 +281,12 @@ internal sealed partial class CategoryButton : Button
     }
 
     public PickerOptions Options { get; set; } = new();
+
+    /// <summary>In place of <see cref="Options"/>, for what takes a while to work out and is needed only once the list opens.</summary>
+    public Func<PickerOptions>? Offer { get; set; }
+
+    /// <summary>For a category that counts as soon as it is picked: gets it, and how to take it out again when it was added just now.</summary>
+    public Action<string?, UndoStep?>? Filing { get; set; }
 
     public string EmptyText { get; set { field = value; ShowSelected(); } } = "Choose a category";
 

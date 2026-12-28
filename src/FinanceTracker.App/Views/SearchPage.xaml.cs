@@ -37,6 +37,7 @@ public sealed class SearchLine
 
     public string Spoken => Columns.Spoken((ListColumns.Date, Date), (ListColumns.Description, Description), (ListColumns.Amount, Amount + (HasWhole ? $" {Whole}" : "")), (ListColumns.Category, Category), (ListColumns.Account, AccountName.Spoken(Account, IsForInvesting))) + (Events == "" ? "" : $", {Events}") + ". Open in Transactions";
     public void Click() => _row.Click();
+    public string RowId => _row.RowId;
 }
 
 /// <summary>Finds transactions of any month by words, amount, dates and how they are filed, and keeps searches the user wants again.</summary>
@@ -541,6 +542,8 @@ public sealed partial class SearchPage : Page, IKeepsViewState
     {
         t.Out == 0 ? "" : $"{Money.Format(-t.Out, t.Currency)} out", t.In == 0 ? "" : $"{Money.Format(t.In, t.Currency)} in",
     }).Append(result.Transfers == 0 ? "" : $"{(result.Transfers == 1 ? "1 of them is a transfer" : $"{result.Transfers:N0} of them are transfers")} between your own accounts").Where(t => t != ""));
+
+    private void OnRowContextRequested(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args) => RowChanges.ShowMenu(sender, args);
 
     private void OnReview(object sender, RoutedEventArgs e) =>
         App.MainWindow.Go("review", new ReviewRequest(_hits.Where(h => h.Row.Added is null).Select(h => h.Row.Id).ToList(), Box.Text.Trim() is { Length: > 0 } text ? $"Search: {text}" : "Search", IsAnyMonth: true, WithTransfers: true));

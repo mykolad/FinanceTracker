@@ -154,6 +154,9 @@ public sealed class HistoryTransaction
     public Style AmountStyle => Ui.Style(_row.Tx.Amount > 0 ? "IncomingAmountStyle" : "AmountStyle");
     public string Spoken => Columns.Spoken((ListColumns.Date, Date), (ListColumns.Description, Description), (ListColumns.Amount, Amount), (ListColumns.Category, Category), (ListColumns.Account, AccountName.Spoken(Account, IsForInvesting)));
 
+    /// <summary>"" for what the partner paid, which isn't in Transactions.</summary>
+    public string RowId => _row.Added is null ? _row.Id : "";
+
     /// <summary>Opens it in Review, where it can be changed.</summary>
     public void Click()
     {
@@ -222,6 +225,8 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private static Workspace Data => AppServices.Workspace;
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
+
+    private void OnRowContextRequested(UIElement sender, Microsoft.UI.Xaml.Input.ContextRequestedEventArgs args) => RowChanges.ShowMenu(sender, args);
 
     private static bool MayShow(YearMonth from) => TrialAllowance.MayShowHistory(from, Data.Months[0], StoreLicense.IsPurchased);
 

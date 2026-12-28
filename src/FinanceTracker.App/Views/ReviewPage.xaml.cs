@@ -962,46 +962,21 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             _ = SplitAsync(row);
             return;
         }
-        var suggestion = row.Row.Suggestion ?? new HistorySuggester(Data.Tree, Data.Rows).Suggest(row.Row.Tx);
-        // What the user did with the merchant before comes first. It is offered here and nowhere on the row.
-        var before = row.Row.PastChoices.Where(c => !c.IsSplit && Data.Tree.Leaf(c.CategoryId) is not null).Select(c => (Id: c.CategoryId!, Confidence.Medium));
-        var guessed = suggestion is null ? [] : suggestion.Alternatives.Select(a => (Id: a, Confidence.Low)).Prepend((Id: suggestion.CategoryId, suggestion.Confidence));
-        // Money from the partner is paying back or a payment, and the partner's account isn't the user's own.
-        var isPartner = Data.Sharing.IsLikelyPartner(row.Row.Tx);
-        var options = new PickerOptions(before.Concat(guessed).Where(s => !isPartner || Data.Tree.Leaf(s.Id) is not { } leaf || Data.Tree.SectionOf(leaf.Id) != CategoryTree.Transfers).DistinctBy(s => s.Id).Take(3).ToList());
-        CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, options, (id, added) => SetCategory(row, id, added));
+        CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, RowChanges.Offered(row.Row), (id, added) => SetCategory(row, id, added));
     }
 
     private void SetCategory(ReviewRow row, string? categoryId, UndoStep? added = null)
     {
         if (categoryId is null)
             return;
-        if (row.Other is { } arrived)
+        var (undo, text, _) = RowChanges.File(row.Row, row.Other, categoryId, added);
+        if (text is null)
         {
-            SetCategoryOfBoth(row, arrived, categoryId, added);
+            Done(row, undo);
             return;
         }
-        // Also when it's the category already shown: choosing it makes it the user's own.
-        Done(row, Data.After(added, () => Data.SetCategory([row.Id], categoryId)));
-    }
-
-    // Two sides in one category that isn't a transfer would cancel out, and the payment would count nowhere. So such a category is about the side where
-    // the money left, or for income about the one where it arrived.
-    private void SetCategoryOfBoth(ReviewRow row, LedgerRow arrived, string categoryId, UndoStep? added)
-    {
-        if (IsTransferPick(categoryId))
-        {
-            Done(row, Data.After(added, () => Data.SetCategory([row.Id, arrived.Id], categoryId)));
-            return;
-        }
-        var (filed, rest) = Data.Tree.SectionOf(categoryId) == CategoryTree.Income ? (arrived, row.Row) : (row.Row, arrived);
         CloseOthers(null);
-        static string Name(LedgerRow side) => $"{Money.Signed(side.Tx.Amount, side.Tx.Currency)} in {side.Tx.Account}";
-        var undo = Data.After(added, () => Data.SetCategory([filed.Id], categoryId));
-        // It may have been a transfer only because of the side that is none any more. Then it is asked about, as it can be real income.
-        var now = Data.Rows.FirstOrDefault(r => r.Id == rest.Id) ?? rest;
-        var left = now.IsTransfer ? "stays under Transfers" : now.CategoryId is { } other ? $"is now {Data.Tree.Path(other)}" : $"has no category now and waits for yours under {TransactionsView.Content}";
-        TellAbove($"{Name(filed)} is filed as {Data.Tree.Path(categoryId)}. {Name(rest)} {left}.", undo);
+        TellAbove(text, undo);
     }
 
     // With kinds, the word means the usual one for the row's event or category, whatever was picked before.
@@ -1046,10 +1021,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var undo = Data.SetTag([row.Id], Tags.Shared, kind);
         // The row shows it.
-        Forget(row, SharedAs(Data.Rows.FirstOrDefault(r => r.Id == row.Id)?.Parts[0].KindId) + ".", undo);
+        Forget(row, RowChanges.SharedAs(Data.Rows.FirstOrDefault(r => r.Id == row.Id)?.Parts[0].KindId) + ".", undo);
     }
-
-    private static string SharedAs(string? kindId) => Data.Sharing.Find(kindId) is not { } kind ? Tags.Shared : kind.Id == Sharing.ForPartner || !Data.Sharing.HasKinds ? $"Tagged {SharingText.Label(kind)}" : $"Shared as {kind.Name}";
 
     private void SetGroupKind(ReviewRow first, string kind)
     {
@@ -1059,7 +1032,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         _picks.Remove(KeyOf(first));
         Tick(_shown.Where(r => ids.Contains(r.Id)), false);
-        TellAbove($"{Ui.Rows(ids.Count)}: {SharedAs(kind)}.", Data.SetTag(ids, Tags.Shared, kind));
+        TellAbove($"{Ui.Rows(ids.Count)}: {RowChanges.SharedAs(kind)}.", Data.SetTag(ids, Tags.Shared, kind));
     }
 
     private void OnPrivateClick(object sender, RoutedEventArgs e) => SetTag(RowOf(sender), Tags.Private);
@@ -1365,18 +1338,15 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void Done(ReviewRow row, UndoStep change, bool isTagOnly = false)
     {
         var filed = Data.Rows.FirstOrDefault(r => r.Id == row.Id) ?? row.Row;
-        var place = filed.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory;
         // It is in the other view now, as a transfer is, or no longer what was searched for. So this goes above the list.
         if (!_shown.Contains(row))
         {
             CloseOthers(null);
-            TellAbove(row.Named($"'{row.Description}' is filed as {place}."), change);
+            TellAbove(row.Named($"'{row.Description}' is filed as {(filed.CategoryId is { } id ? Data.Tree.Path(id) : Categorizer.UncategorizedCategory)}."), change);
         }
         else
-            Forget(row, isTagOnly || filed.CategoryId is null ? $"Tagged {filed.Tag}." : $"Filed as {place}{TagText(filed)}.", change);
+            Forget(row, RowChanges.FiledAs(filed, isTagOnly), change);
     }
-
-    private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts || !CategoryTree.HasTags(row.SectionId) ? "" : $", {row.Tag}";
 
     private void OnInfoClosed(InfoBar sender, object args)
     {
@@ -1439,19 +1409,20 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // The first of the two clicks has already pressed a button, such as the one with the category, which then has its own to show.
     private void OnRowDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        for (var at = e.OriginalSource as DependencyObject; at is not null && !ReferenceEquals(at, sender); at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
-        {
-            if (at is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
-                return;
-        }
+        if (Ui.IsOnButton(sender, e))
+            return;
         e.Handled = true;
         _ = DetailsAsync(RowOf(sender));
     }
 
     private async Task DetailsAsync(ReviewRow row, bool showsLine = false)
     {
-        if (await DetailsDialog.ShowAsync(row, showsLine) is { } done)
-            Tell(row, done.Text, done.Undo);
+        if (await DetailsDialog.ShowAsync(row.Row, row.Other, showsLine) is not { } done)
+            return;
+        // The row shows what was done, unless it is in no list here any more, as a payment that is a transfer now.
+        CloseOthers(null);
+        if (!_shown.Contains(row))
+            TellAbove(row.Named(done.Text), done.Undo);
     }
 
     /// <summary>What is written where the user clicked, also the part there was no room for.</summary>
