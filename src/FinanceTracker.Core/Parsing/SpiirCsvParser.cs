@@ -135,6 +135,13 @@ public sealed partial class SpiirCsvParser : IStatementParser
         }
     }
 
+    /// <summary>The fields of one row as it is stored, taken apart as <see cref="Read"/> does.</summary>
+    internal static string[] FieldsOf(string line, char delimiter)
+    {
+        string[] Fields(bool hasHeader) => Records(line, Simple with { Delimiter = delimiter, HasHeader = hasHeader }).FirstOrDefault()?.Fields ?? [];
+        return Fields(hasHeader: false) is { Length: SimpleColumns } simple && delimiter == Simple.Delimiter ? simple : Fields(hasHeader: true);
+    }
+
     private static DateOnly? Day(string text) =>
         DateOnly.TryParseExact(text.Split(' ', 'T')[0], ["dd-MM-yyyy", "yyyy-MM-dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) ? date : null;
 

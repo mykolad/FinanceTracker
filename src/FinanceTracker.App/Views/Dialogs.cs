@@ -361,21 +361,8 @@ internal static class RowDialogs
 
     public static Task ShowCsvLineAsync(LedgerRow row)
     {
-        var dialog = Ui.Dialog("As it is in the bank's file", new StackPanel
-        {
-            Spacing = 12,
-            Width = 560,
-            Children =
-            {
-                Ui.Text($"{row.Tx.SourceFile}, {(row.Tx.RawLine.StartsWith('<') ? "entry" : "line")} {row.Tx.SourceLine}", "MutedTextStyle"),
-                new Border
-                {
-                    Style = Ui.Style("MonoBoxStyle"),
-                    Child = new TextBlock { Text = row.Tx.RawLine, Style = Ui.Style("MonoStyle"), TextWrapping = TextWrapping.Wrap },
-                },
-            },
-        }, close: "Close");
-        dialog.Resources["ContentDialogMaxWidth"] = 680.0;
+        var dialog = Ui.Dialog("The bank's own line", new ScrollViewer { Content = new BankLineView(row.Tx) { Width = 600, Padding = new Thickness(0, 0, 12, 0) } }, close: "Close");
+        dialog.Resources["ContentDialogMaxWidth"] = 720.0;
         return Ui.ShowAsync(dialog);
     }
 

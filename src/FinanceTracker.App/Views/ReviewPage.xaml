@@ -57,7 +57,7 @@
                         </StackPanel>
                     </Grid>
                 </Border>
-                <Border Style="{x:Bind RowStyle, Mode=OneWay}" Padding="12,8" ContextRequested="OnRowContextRequested" Tag="{x:Bind}">
+                <Border Style="{x:Bind RowStyle, Mode=OneWay}" Padding="12,8" ContextRequested="OnRowContextRequested" DoubleTapped="OnRowDoubleTapped" Tag="{x:Bind}">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="{x:Bind Layout.TickWidth, Mode=OneWay}" />
@@ -184,7 +184,7 @@
                                 </StackPanel>
                             </Button>
 
-                            <Button controls:Columns.Key="end" Grid.Column="7" Style="{StaticResource IconButtonStyle}" Width="28" Click="OnMoreClick" Tag="{x:Bind}" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind MoreName, Mode=OneWay}" ToolTipService.ToolTip="Split, make a rule, see the bank's own line">
+                            <Button controls:Columns.Key="end" Grid.Column="7" Style="{StaticResource IconButtonStyle}" Width="28" Click="OnMoreClick" Tag="{x:Bind}" VerticalAlignment="Center" AutomationProperties.Name="{x:Bind MoreName, Mode=OneWay}" ToolTipService.ToolTip="Details, split, make a rule">
                                 <FontIcon Glyph="&#xE712;" FontSize="14" />
                             </Button>
                         </Grid>

@@ -110,6 +110,8 @@ internal static class DebugCapture
                     choice.IsChecked = true;
                 else if (Called(root, step[1]) is { } pressed)
                     new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(pressed).Invoke();
+                else if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Inside<Microsoft.UI.Xaml.Controls.HyperlinkButton>(p.Child)).FirstOrDefault(l => l.Content as string == step[1]) is { } link)
+                    new Microsoft.UI.Xaml.Automation.Peers.HyperlinkButtonAutomationPeer(link).Invoke();
                 await Task.Delay(300);
                 break;
             case "cut":

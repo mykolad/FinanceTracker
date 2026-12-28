@@ -1430,6 +1430,24 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         args.Handled = true;
     }
 
+    // The first of the two clicks has already pressed a button, such as the one with the category, which then has its own to show.
+    private void OnRowDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        for (var at = e.OriginalSource as DependencyObject; at is not null && !ReferenceEquals(at, sender); at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
+        {
+            if (at is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
+                return;
+        }
+        e.Handled = true;
+        _ = DetailsAsync(RowOf(sender));
+    }
+
+    private async Task DetailsAsync(ReviewRow row, bool showsLine = false)
+    {
+        if (await DetailsDialog.ShowAsync(row, showsLine) is { } done)
+            Tell(row, done.Text, done.Undo);
+    }
+
     /// <summary>What is written where the user clicked, also the part there was no room for.</summary>
     private static string TextAt(ReviewRow row, Grid cells, Windows.Foundation.Point at, object clicked)
     {
@@ -1466,6 +1484,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             Add($"Copy '{(line.Length > 40 ? line[..39].TrimEnd() + "…" : line)}'", "\uE8C8", () => Ui.Copy(copy));
             menu.Items.Add(new MenuFlyoutSeparator());
         }
+        Add("Details…", DetailsDialog.Glyph, () => _ = DetailsAsync(row));
+        menu.Items.Add(new MenuFlyoutSeparator());
         // What is about one side only is done there: the bank's line, a split, leaving it out, or a category when the two don't belong together.
         if (row.IsPair || (TransfersView.IsChecked == true && row.Row.OtherSide is not null))
         {
@@ -1892,8 +1912,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 var saved = new TransactionByHand(_shown.First(r => r.Row.Tx.IsByHand).Id, DateOnly.ParseExact(to[1], "yyyy-MM-dd"), to[3], decimal.Parse(to[2], System.Globalization.CultureInfo.InvariantCulture), Data.BaseCurrency);
                 TellByHand(ByHandDialogs.Change(saved), saved);
                 break;
+            case "details":
+                // "details 2 line": of the third row that has a bank's own line, with that open.
+                var which = step.Split(' ');
+                _ = DetailsAsync(_shown.Where(r => !which.Contains("line") || r.Row.Tx.RawLine != "").ElementAt(int.Parse(which.ElementAtOrDefault(1) ?? "0")), which.Contains("line"));
+                break;
             case "csv":
-                _ = RowDialogs.ShowCsvLineAsync(_shown[0].Row);
+                _ = RowDialogs.ShowCsvLineAsync(_shown.First(r => r.Row.Tx.RawLine != "").Row);
                 break;
             case "rule":
                 App.MainWindow.Go("rules", new RulesRequest(FromRow: _shown.First(r => r.Row.CategoryId is null).Row));

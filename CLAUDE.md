@@ -429,6 +429,12 @@ fund within Revolut, not for the partner, and not once the user filed or accepte
 `RowsAs`, which the totals use (`LedgerRow.Added`). It is left out of accounts, Review and the
 count of transactions.
 
+**A double click on a payment in Transactions, or "Details…" in its menu, opens all there is to know of it** (`DetailsDialog`), and there the note and the files can be changed. A double click on a
+button in the row, such as the category, doesn't. The two sides of a transfer on one line have one dialog, with each bank's own line.
+
+**The bank's own line is taken apart when it is shown** (`BankLine`), with nothing more stored than the line: the parsers only take files with the columns they know, so their names are known here too,
+also for old payments. LHV's are in English whatever language the file has. A format that the user described has its header. When a parser learns new columns, add them there. XML is indented, with colours.
+
 **What the user adds by hand, such as cash, is a record of its own** (`TransactionByHand`, kind `byHand`), always in the
 account "Cash". Its category, tag, event and split are stored as for any row, and it counts everywhere a row does. An import never
 looks at it (`_byHand`, not `_transactions`), so it is neither taken for a payment in a statement nor for a
