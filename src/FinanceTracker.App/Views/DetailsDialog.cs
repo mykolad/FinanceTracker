@@ -29,6 +29,10 @@ internal sealed class DetailsDialog
     private ContentDialog? _dialog;
     private bool _isReading;
     private string _shown = "";
+
+    // What the dialog was opened for, as the bank's lines, the note and the files are made only then, and the side that those two are kept with.
+    private string _sides = "";
+    private LedgerRow? _noted;
     private EventDone? _last;
 
     // What needs a dialog of its own, as there can be only one: this one closes for it, and comes back after it when that returns true.
@@ -70,9 +74,14 @@ internal sealed class DetailsDialog
         Grid.SetColumn(_amount, 1);
         _name = Ui.Text("", "SubtitleTextBlockStyle");
         _name.IsTextSelectionEnabled = true;
-        var noted = _row.WithNote;
+        _sides = Sides();
+        var noted = _noted = _row.WithNote;
         var editor = new NoteEditor(noted) { NoteHeight = 60 };
-        editor.Changed += () => _isReading = editor.IsReading;
+        editor.Changed += () =>
+        {
+            _isReading = editor.IsReading;
+            Turn();
+        };
         // Another one each time, as it is shown once more after a split.
         _facts = new Grid { ColumnSpacing = 16, RowSpacing = 6, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(120) }, new ColumnDefinition() } };
         Fill();
@@ -115,6 +124,7 @@ internal sealed class DetailsDialog
     {
         if (Data.Rows.FirstOrDefault(r => r.Id == _row.Id) is not { } now)
             return false;
+        _row.Layout.SharesCosts = Data.SharesCosts;
         _row.Update(now, _isPair ? now.OtherSide : null);
         return true;
     }
@@ -122,13 +132,27 @@ internal sealed class DetailsDialog
     private void OnDataChanged(object? sender, EventArgs e)
     {
         if (!Read())
+        {
             _dialog?.Hide();
+            return;
+        }
         // Not for what is about other payments, as a list that is open would close.
-        else if (Shown() != _shown)
+        if (Shown() != _shown)
             Fill();
+        Turn();
     }
 
-    private string Shown() => string.Join('\n', _row.Row.Tx.Date, _row.Row.Tx.Description, _row.Amount, _row.Row.Tx.Currency, _row.Id, _row.Other?.Id, _row.Row.CategoryId, _row.CategoryPath, _row.Row.Tag, _row.KindId, Tag(_row), _row.EventName, _row.SourceLabel, _row.Reason, _row.Row.IsPayingBack);
+    private string Sides() => $"{_row.Id} {_row.Other?.Id}";
+
+    // Opened anew once it is about one side of a transfer, or about both again. What was written so far is kept with the side it was written for. While a
+    // file is being read that waits, as the file belongs to that side too.
+    private void Turn()
+    {
+        if (_next is null && Sides() != _sides)
+            Leave(() => Task.FromResult(true));
+    }
+
+    private string Shown() => string.Join('\n', _row.Layout.SharesCosts, _row.Row.Tx.Date, _row.Row.Tx.Description, _row.Amount, _row.Row.Tx.Currency, _row.Id, _row.Other?.Id, _row.Row.CategoryId, _row.CategoryPath, _row.Row.Tag, _row.KindId, Tag(_row), _row.EventName, _row.SourceLabel, _row.Reason, _row.Row.IsPayingBack);
 
     private void Fact(string name, FrameworkElement value, bool isControl = false)
     {
@@ -184,8 +208,7 @@ internal sealed class DetailsDialog
         ShowTag();
         ShowEvent();
         // Both sides can have a note or files. Only one of them is changed here.
-        var noted = _row.WithNote;
-        if (_row.Both.FirstOrDefault(r => r != noted) is { } second)
+        if (_row.IsPair && _row.Both.FirstOrDefault(r => r.Id != _noted?.Id) is { } second)
         {
             var also = new[] { Data.NoteOf(second.Id) ?? "", string.Join(", ", Data.FilesOf(second.Id).Select(f => f.Name)) }.Where(t => t != "").ToList();
             if (also.Count > 0)
@@ -290,15 +313,12 @@ internal sealed class DetailsDialog
         Keep(text ?? RowChanges.FiledAs(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed), undo);
         if (text is not null)
         {
-            // From here on it is about the side that was filed. Opened anew, as the note, the files and the bank's line are that side's too. What was
-            // written so far is kept with the side it was written for.
+            // From here on it is about the side that was filed.
             _isPair = false;
-            Leave(() =>
-            {
-                _row.Update(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed, null);
-                return Task.FromResult(true);
-            });
-            return;
+            _row.Update(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed, null);
+            if (Shown() != _shown)
+                Fill();
+            Turn();
         }
         Back("Category");
     }
