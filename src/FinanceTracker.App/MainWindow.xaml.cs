@@ -417,7 +417,7 @@ public sealed partial class MainWindow : Window
         }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
 
     // The parts of a page that scroll, in the page's own order.
-    private static IEnumerable<ScrollViewer> Scrollers(DependencyObject under) =>
+    internal static IEnumerable<ScrollViewer> Scrollers(DependencyObject under) =>
         Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(under)).Select(i => VisualTreeHelper.GetChild(under, i))
             .SelectMany(c => c is ScrollViewer scroller ? [scroller] : Scrollers(c));
 
