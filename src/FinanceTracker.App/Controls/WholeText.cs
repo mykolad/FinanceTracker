@@ -15,6 +15,7 @@ namespace FinanceTracker.App.Controls;
 internal static class WholeText
 {
     private static FrameworkElement? _over;
+    private static string? _text;
     private static ToolTip? _tip;
     private static DispatcherQueueTimer? _soon;
 
@@ -29,7 +30,8 @@ internal static class WholeText
         var box = Above(at).OfType<ComboBox>().FirstOrDefault();
         var text = at as TextBlock ?? (box is null ? null : VisualTreeHelper.FindElementsInHostCoordinates(e.GetCurrentPoint(null).Position, box, true).OfType<TextBlock>().FirstOrDefault());
         FrameworkElement? on = box ?? (FrameworkElement?)text;
-        if (ReferenceEquals(on, _over) && on is not null)
+        // The same line can say something else by now, as after an edit.
+        if (ReferenceEquals(on, _over) && on is not null && text?.Text == _text)
             return;
         Close();
         if (text is not null && on is not null && IsCut(text) && !Above(on).Any(o => ToolTipService.GetToolTip(o) is not null))
@@ -56,7 +58,7 @@ internal static class WholeText
 
     private static void Prepare(FrameworkElement on, string text)
     {
-        _over = on;
+        (_over, _text) = (on, text);
         _tip = new ToolTip { Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, Placement = PlacementMode.Bottom };
         ToolTipService.SetToolTip(on, _tip);
         on.PointerExited += OnLeft;
