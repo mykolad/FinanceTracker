@@ -484,8 +484,8 @@ dragging only moves one to another group. Only the four sections have an order o
 **What can be clicked and doesn't look like a button, such as a line of a list, has `LineButtonStyle`** or a style made from it: under the mouse the usual button only gets a little
 lighter, which nobody sees on a light page.
 
-**Don't scroll a list with `ScrollIntoView` alone when its rows change often.** The list does it only when it is laid out next, and WinUI crashes when the rows have changed
-again by then. To go to the top, move its `ScrollViewer` (`ReviewPage.StartOver`); for one row, call `UpdateLayout` right after.
+**Call `UpdateLayout` before `ScrollIntoView` when rows may have been added**, not only after it. WinUI can crash when it scrolls to a row it hasn't made yet and one was added since the list was laid
+out. To go to the top, move the list's `ScrollViewer` (`ReviewPage.StartOver`).
 
 **A dialog opens with the cursor where typing starts, and Enter confirms.** WinUI puts the cursor in the first thing that Tab gets to, after `Opened`, so focusing a box there does nothing. What stands before
 the box and isn't chosen first gets `IsTabStop = false` until the box had the cursor, as the icon in `CategoryDialogs.AddAsync`. Only a dialog that deletes or turns something off with nothing typed has Cancel for Enter.

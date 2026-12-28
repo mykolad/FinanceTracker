@@ -852,7 +852,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         BulkBar.Close();
         EmptyBar.Close();
         Refresh();
-        // Not with ScrollIntoView: the list does that only when it is laid out next, and Windows crashes when its rows have changed again by then.
+        // Not with ScrollIntoView: Windows can crash on that when rows were added since the list was laid out.
         MainWindow.Scrollers(List).FirstOrDefault()?.ChangeView(null, 0, null, disableAnimation: true);
     }
 
@@ -1549,8 +1549,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (_shown.FirstOrDefault(r => r.Id == typed.Id) is { } shown)
         {
             shown.Say(done.Text, done.Undo);
+            // The row is new. Windows can crash when it scrolls to one before the list has made room for it (see StartOver).
+            List.UpdateLayout();
             List.ScrollIntoView(shown);
-            // At once, before the rows can change again (see StartOver).
             List.UpdateLayout();
         }
         else
