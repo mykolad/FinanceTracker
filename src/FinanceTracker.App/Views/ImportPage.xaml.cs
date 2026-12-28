@@ -493,12 +493,14 @@ public sealed partial class ImportPage : Page
         // After a whole year the quickest way is a merchant at a time, over all of it.
         var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && OwesText.IsOpen(r)).Select(r => r.Month).Distinct().ToList();
         // What is left to review can all be in an earlier month than the newest one.
-        if (months is [var only])
-            AppServices.Month = only;
+        var isOneYear = months.Select(m => m.Year).Distinct().Count() == 1;
+        AppServices.IsYear = months.Count > 1 && isOneYear;
+        if (isOneYear)
+            AppServices.Month = months.Max();
         // Otherwise the newest that came in, as the month looked at before can be any.
         else if (AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id)).Select(r => (YearMonth?)r.Month).Max() is { } newest)
             AppServices.Month = newest;
-        App.MainWindow.Go("review", months.Count > 1 ? ReviewPage.EveryMonthByMerchant : ReviewPage.WhatCameIn);
+        App.MainWindow.Go("review", months.Count <= 1 ? ReviewPage.WhatCameIn : isOneYear ? ReviewPage.ByMerchant : ReviewPage.EveryMonthByMerchant);
     }
 
 #if DEBUG
