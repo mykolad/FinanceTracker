@@ -148,7 +148,7 @@ a group leaves it alone. Income that is Shared is a group of its own, "Shared in
 **Investments are the user's own and have no tag** (`CategoryTree.HasTags`), as transfers have none. Inside they are Private whatever is stored, a rule or a category says, so that every total, list and the
 report agree. No screen offers a tag for one. Moved to a cost, a payment gets the tag of its category (`Workspace.CommitDecision`).
 
-**"Spending by category" is one control** (`SpendingTable`), on Summary for a month and on "You and" the partner for all that is counted, of every kind of shared or one (`Owed.ByCategory`).
+**"Spending by category" is one control** (`SpendingTable`), on Summary for a month and on "You and" the partner for the month shown there, of every kind of shared or one (`Owed.ByCategory`).
 
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
 payment names. The choice counts only in Transfers, where its buttons are, and See summary is then about just the rows it leaves.
@@ -380,6 +380,11 @@ and a category can get, and not in `Kinds`, which the user makes and whose numbe
 
 **Months at different ratios are compared at whole cost** in the sentences on Summary, or a new
 ratio would read as if the user spent more.
+
+**"You and" the partner shows one month, the app's own as on Summary** (`Owed.ForMonth`): what was owed when it began, what it added and what was owed at its end, so the
+months join up into the one running balance. "By month", the messages above and what settling up goes by are about the whole count. The months are only those that are counted
+(`MonthPicker.Among`), and the nearest is shown for another. An older month says "owed", and what is owed now when that differs. A new payment of the partner starts with the last day of the month shown,
+or today while that isn't over.
 
 **Who owes whom is worked out, never stored** (`Owed`): from the shared payments of the user's own
 accounts, what the user typed in that the partner paid (`PartnerPayment`), paying back and the

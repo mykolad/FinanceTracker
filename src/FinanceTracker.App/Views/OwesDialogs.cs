@@ -29,6 +29,9 @@ internal static class OwesText
     /// <summary>"Anna owes you €124.50".</summary>
     public static string Says(decimal total, string? currency = null) => total > 0 ? $"{Partner} owes you {Money.Format(total, currency ?? Currency)}" : total < 0 ? $"You owe {Partner} {Money.Format(-total, currency ?? Currency)}" : $"You and {Partner} are even";
 
+    /// <summary>"Anna owed you €124.50", of a month that is over.</summary>
+    public static string Were(decimal total) => total > 0 ? $"{Partner} owed you {Sum(total)}" : total < 0 ? $"You owed {Partner} {Sum(-total)}" : $"You and {Partner} were even";
+
     /// <summary>The same for the whole count, which can be at zero because the two settled up.</summary>
     public static string Says(Owed owed) => owed.Total == 0 && owed.Moves[0].Kind == OwedMoveKind.Settled ? $"You and {Partner} are settled" : Says(owed.Total);
 
@@ -102,12 +105,14 @@ internal static class OwesDialogs
 
     /// <summary>Something shared that the partner paid.</summary>
     /// <param name="payment">The one to change, or null for a new one.</param>
-    public static async Task<EventDone?> PaidAsync(PartnerPayment? payment = null)
+    /// <param name="month">The one being looked at. A new payment starts with its last day, or with today while it isn't over.</param>
+    public static async Task<EventDone?> PaidAsync(PartnerPayment? payment = null, YearMonth? month = null)
     {
+        var start = month is { } m && new DateOnly(m.Year, m.Month, DateTime.DaysInMonth(m.Year, m.Month)) is var last && last < Today ? last : Today;
         var sharing = Data.Sharing;
         var kinds = sharing.Kinds.ToList();
         var what = new TextBox { Text = payment?.What ?? "", PlaceholderText = "Winter shoes", MaxLength = 100 };
-        var date = SharingDialogs.Dates(payment?.Date ?? Today);
+        var date = SharingDialogs.Dates(payment?.Date ?? start);
         var amount = new TextBox { Text = payment is null ? "" : Money.ForBox(payment.Amount), PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
         var kind = new ComboBox { ItemsSource = kinds.Select(k => k.Name).ToList(), SelectedIndex = kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId)), PlaceholderText = "Private, since its kind was deleted", HorizontalAlignment = HorizontalAlignment.Stretch };
         var kindWas = kind.SelectedIndex;
@@ -145,16 +150,16 @@ internal static class OwesDialogs
                 SharingDialogs.Say(preview, "Its kind became Private, so it is in no total. Choose a kind to count it again.");
                 return;
             }
-            var month = YearMonth.Of(typed.Date);
+            var countedIn = YearMonth.Of(typed.Date);
             var others = Data.PartnerPayments.Where(p => p.Id != id).Append(typed).ToList();
             SharingDialogs.Say(preview,
                 $"Your share: {Money.Format(sharing.Mine(typed.Amount, shared.Id, typed.Date), currency)} ({SharingText.Pair(shared.On(typed.Date).Mine)}). "
                     + (typed.CategoryId is null ? "Without a category it isn't in Summary, only here."
                         // Summary is in the currency most statements are in, and the balance in the one it began with.
                         : currency != Data.BaseCurrency ? $"Summary counts {Data.BaseCurrency} only, so it isn't there."
-                        : Data.Months.Contains(month) ? $"Counts in your spending for {month.Label}." : $"It is in Summary once {month.Label} has statements."),
-                sharing.Start is not { } start ? "" : currency != start.Currency ? $"Who owes whom is counted in {start.Currency}, so it isn't in the balance."
-                    : typed.Date < start.From ? $"It is before {EventText.LongDate(start.From)}, where the count starts, so nobody owes anything for it." : OwesText.Then(Owed.For(Data, added: others)));
+                        : Data.Months.Contains(countedIn) ? $"Counts in your spending for {countedIn.Label}." : $"It is in Summary once {countedIn.Label} has statements."),
+                sharing.Start is not { } counted ? "" : currency != counted.Currency ? $"Who owes whom is counted in {counted.Currency}, so it isn't in the balance."
+                    : typed.Date < counted.From ? $"It is before {EventText.LongDate(counted.From)}, where the count starts, so nobody owes anything for it." : OwesText.Then(Owed.For(Data, added: others)));
         }
         what.TextChanged += (_, _) => Check();
         amount.TextChanged += (_, _) => Check();
