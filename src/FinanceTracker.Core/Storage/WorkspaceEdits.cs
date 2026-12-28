@@ -116,6 +116,10 @@ public sealed partial class Workspace
             var filedNow = written.TryGetValue(filed, out var other) ? Parse<FiledAs>(other) : a.Filed;
             if (Changed(a.Filed?.Split, filedNow?.Split) is { } filedLines)
                 changes[filed] = Set(Assign, id, "filed", filedNow! with { Split = filedLines }).Item2;
+            // One that was left out isn't among the rows, and would bring its tag back with it.
+            if (a is { LeftOut: not null, Category: { } category } && (a.Tag is not null || a.Kind is not null) && IsInvestment(before, category)
+                && !IsInvestment(after, written.TryGetValue(new Entry(Assign, id, "category"), out var next) ? Parse<string>(next) : category))
+                (changes[new Entry(Assign, id, "tag")], changes[new Entry(Assign, id, "kind")]) = (null, null);
         }
         return changes;
 
@@ -126,8 +130,9 @@ public sealed partial class Workspace
             return now.Select((l, i) => !HasNewTag(was[i], l) ? l : l with { Tag = after.Leaf(l.CategoryId) is { } leaf ? after.DefaultTag(leaf.Id) : null, Kind = null }).ToList();
         }
 
-        bool HasNewTag(SplitLine was, SplitLine now) => before.Leaf(was.CategoryId) is { } leaf && before.SectionOf(leaf.Id) == CategoryTree.Investments
-            && (after.Leaf(now.CategoryId) is not { } next || after.SectionOf(next.Id) != CategoryTree.Investments);
+        bool HasNewTag(SplitLine was, SplitLine now) => IsInvestment(before, was.CategoryId) && !IsInvestment(after, now.CategoryId);
+
+        static bool IsInvestment(CategoryTree tree, string? id) => tree.Leaf(id) is { } leaf && tree.SectionOf(leaf.Id) == CategoryTree.Investments;
     }
 
     private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.IsPayingBack == b.IsPayingBack && a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);

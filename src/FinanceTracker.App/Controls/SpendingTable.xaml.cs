@@ -135,6 +135,9 @@ public sealed class SummaryLine
     {
         (_click, _columns) = (click, columns);
         Name = part.Row.Tx.Description;
+        // A description such as an invoice's number says little without it.
+        if (!Name.Contains(part.Row.Tx.Counterparty, StringComparison.OrdinalIgnoreCase))
+            Who = part.Row.Tx.Counterparty;
         Date = Ui.ShortDate(part.Row.Tx.Date);
         if (part.Row.Added is not null)
             NameNote = $"{SharingText.Partner} paid · added by you";
@@ -149,7 +152,7 @@ public sealed class SummaryLine
         Total = amount;
         NameSpan = 2;
         TotalStyle = Ui.Style(part.Amount > 0 ? "RefundFigureStyle" : "MutedFigureStyle");
-        Spoken = $"{Name}, {Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}{(NameNote == "" ? "" : ", " + NameNote)}";
+        Spoken = $"{Name}, {(Who == "" ? "" : Who + ", ")}{Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}{(NameNote == "" ? "" : ", " + NameNote)}";
     }
 
     internal SummaryLine(string text, SpendingColumns columns, Action click)
@@ -183,6 +186,10 @@ public sealed class SummaryLine
     public Style NoteStyle { get; } = Ui.Style("MutedFigureStyle");
     public Visibility HasNote => Ui.Show(Note != "");
     public string Name { get; }
+
+    /// <summary>Who was paid, or who it is from, where the name doesn't say so already.</summary>
+    public string Who { get; } = "";
+    public Visibility HasWho => Ui.Show(Who != "");
     public string Date { get; } = "";
     public string Spoken { get; }
     public string Arrow { get; } = "";
