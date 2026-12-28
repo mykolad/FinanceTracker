@@ -914,6 +914,23 @@ public class OwedTests
     }
 
     [Fact]
+    public void A_payment_that_was_left_out_does_not_come_back_with_the_tag_it_had_as_an_investment()
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"));
+        var zorbles = w.AddNode(CategoryTree.Spending, "Zorbles").Id;
+        w.SetDefaultTag(zorbles, Tags.Shared);
+        w.SetCategory(["r0"], w.Tree.LeavesUnder(zorbles).Single().Id);
+        w.SetTag(["r0"], Tags.Private);
+        w.MoveNode(zorbles, CategoryTree.Investments);
+        w.SetLeftOut(["r0"], true);
+        var undo = w.MoveNode(zorbles, CategoryTree.Spending);
+        w.SetLeftOut(["r0"], false);
+        Assert.Equal((CategoryTree.Spending, Tags.Shared, false), (w.Rows.Single().SectionId, w.Rows.Single().Tag, w.Rows.Single().IsUserTag));
+        w.Undo(undo);
+        Assert.Equal((CategoryTree.Investments, Tags.Private), (w.Rows.Single().SectionId, w.Rows.Single().Tag));
+    }
+
+    [Fact]
     public void A_row_that_was_kept_as_filed_has_no_tag_once_its_category_is_an_investment()
     {
         using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"));
