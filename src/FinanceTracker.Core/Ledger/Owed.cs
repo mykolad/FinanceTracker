@@ -84,6 +84,18 @@ public sealed class Owed
     public decimal Settled => Sum(OwedMoveKind.Settled);
     public int CountOf(OwedMoveKind kind) => Moves.Count(m => m.Kind == kind);
 
+    /// <summary>One month of the count, starting with what was owed when it began. Null while nothing is counted, and for a month before the start.</summary>
+    public static Owed? ForMonth(Storage.Workspace workspace, YearMonth month)
+    {
+        var first = new DateOnly(month.Year, month.Month, 1);
+        var last = first.AddMonths(1).AddDays(-1);
+        if (workspace.Sharing.Start is not { } start || last < start.From)
+            return null;
+        if (first <= start.From)
+            return For(workspace, until: last);
+        return For(workspace, until: first.AddDays(-1)) is { } before ? For(workspace, start: new OweStart(first, before.Total, before.Currency), until: last) : null;
+    }
+
     /// <summary>Null while nothing is counted: there is no ratio, or the user doesn't want it.</summary>
     /// <param name="sharing">With other ratios or kinds, to see what a change comes to before it is made.</param>
     /// <param name="added">With other payments of the partner.</param>

@@ -6,7 +6,8 @@
     xmlns:controls="using:FinanceTracker.App.Controls"
     SizeChanged="OnSizeChanged">
     <ScrollViewer x:Name="Body">
-        <StackPanel Padding="24,20" Spacing="12">
+        <StackPanel Padding="24,12,24,20" Spacing="12">
+            <controls:MonthPicker x:Name="Months" Changed="OnMonthChanged" />
             <StackPanel Spacing="2">
                 <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />
@@ -26,6 +27,7 @@
                         </Grid.RowDefinitions>
                         <StackPanel Spacing="4" VerticalAlignment="Center">
                             <TextBlock x:Name="Headline" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
+                            <TextBlock x:Name="Now" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Basis" Style="{StaticResource MutedCaptionStyle}" />
                         </StackPanel>
                         <StackPanel x:Name="Actions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">

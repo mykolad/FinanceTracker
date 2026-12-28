@@ -37,6 +37,34 @@ public class OwedTests
     private static PartnerPayment Paid(int month, int day, decimal amount, string id = "p1", string? kind = null) => new(id, new(2026, month, day), "Shoes", amount, kind, Groceries);
 
     [Fact]
+    public void A_month_starts_with_what_the_months_before_left_and_ends_where_the_whole_count_is_then()
+    {
+        using var w = With();
+        w.SetOweStart(new OweStart(new(2026, 10, 3), 25));
+        w.SetPayingBack(["r5", "r6"], true, "FRIEND EXAMPLE");
+        w.SavePartnerPayment(Paid(10, 20, 30));
+        w.SavePartnerPayment(Paid(12, 4, 80, "p2"));
+        w.SettleUp(new(2026, 11, 15), 12.5m, false);
+        var all = Owed.For(w)!;
+        Assert.Equal(3, all.Months.Count);
+
+        var before = 25m;
+        foreach (var month in all.Months)
+        {
+            var one = Owed.ForMonth(w, month.Month)!;
+            Assert.Equal((before, month.End, month.Theirs, month.AddedMine, month.PaidBack, month.Settled), (one.Start.Owed, one.Total, one.Theirs, one.AddedMine, one.PaidBack - one.PaidPartner, one.Settled));
+            Assert.Equal(month.Month, Assert.Single(one.Months).Month);
+            Assert.All(one.Moves, m => Assert.Equal(month.Month, YearMonth.Of(m.Date)));
+            Assert.All(one.Shared, p => Assert.Equal(month.Month, p.Row.Month));
+            before = month.End;
+        }
+        Assert.Equal(all.Total, before);
+        // The first one starts where the count does, and before it there is nothing.
+        Assert.Equal(w.Sharing.Start, Owed.ForMonth(w, new(2026, 10))!.Start);
+        Assert.Null(Owed.ForMonth(w, new(2026, 9)));
+    }
+
+    [Fact]
     public void A_count_that_starts_even_before_the_first_statement_goes_by_the_currency_the_statements_bring()
     {
         using var w = TestWorkspace.With();
