@@ -92,7 +92,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             (_isEveryMonth, _groupBy) = (true, GroupBy.Merchant);
         if (e.Parameter is ByMerchant)
             _groupBy = GroupBy.Merchant;
-        OnlyReview.IsChecked = HasSomethingToReview;
+        StartReview();
         if (e.Parameter is ReviewRequest request)
         {
             _request = request;
@@ -885,6 +885,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         StartOver();
     }
 
+    // Off where there is nothing, and that isn't the user's choice either.
+    private void StartReview() => (OnlyReview.IsChecked, _isDoneHere) = HasSomethingToReview ? (true, false) : (false, true);
+
     private void ResumeReview()
     {
         if (_isDoneHere && _request is null && HasSomethingToReview)
@@ -912,7 +915,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         (_request, _filter, _groupBy) = (null, RowFilter.Everything, GroupBy.None);
         _isEveryMonth = false;
-        OnlyReview.IsChecked = HasSomethingToReview;
+        StartReview();
         StartOver();
         if (App.MainWindow.ReviewAsLeft is { } state)
         {
