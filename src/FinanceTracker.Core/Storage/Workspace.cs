@@ -109,13 +109,26 @@ public sealed partial class Workspace : IDisposable
     {
         _store = store;
         Sync = new SyncFolder(store);
-        _store.Seed(StarterData.Values());
+        foreach (var id in _store.Ids(Node))
+            Reload(Node, id);
+        _store.Seed(WithoutDoubles(StarterData.Values()));
         DateOlderData();
         foreach (var kind in _store.Kinds)
             foreach (var id in _store.Ids(kind))
                 Reload(kind, id);
         RenameDefaults();
         SettleOweCurrency();
+    }
+
+    // A subcategory that is new in this version, where the user has added one of that name themself: theirs is the one that stays.
+    private IEnumerable<(Entry Entry, string? Value)> WithoutDoubles(IEnumerable<(Entry Entry, string? Value)> values)
+    {
+        var all = values.ToList();
+        var known = _store.Ids(Node).ToHashSet();
+        string? Of(string id, string field) => all.FirstOrDefault(v => v.Entry == new Entry(Node, id, field)).Value is { } value ? Parse<string>(value) : null;
+        var doubles = all.Where(v => v.Entry.Kind == Node).Select(v => v.Entry.Id).Distinct()
+            .Where(id => !known.Contains(id) && _nodes.Values.Any(n => n.ParentId == Of(id, "parent") && n.Name.Equals(Of(id, "name"), StringComparison.OrdinalIgnoreCase))).ToHashSet();
+        return all.Where(v => v.Entry.Kind != Node || !doubles.Contains(v.Entry.Id));
     }
 
     // A count that was started before the first statement gets the currency of the statements, once, or it would become another count when

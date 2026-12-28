@@ -190,7 +190,7 @@ public sealed class RepeatPayments
     // Going to the same shop once a month isn't a bill, unless it takes the same amount each time.
     private static readonly HashSet<string> Visits = [.. new[] { "Groceries", "Eating out", "Shopping", "Travel", "Leisure", "Hobbies", "Gifts", "Cash" }.Select(c => CategoryTree.SeedId("Spending", c)),
         .. new[] { "Pharmacy", "Doctor", "Beauty" }.Select(c => CategoryTree.SeedId("Spending", "Health & Beauty", c)),
-        CategoryTree.SeedId("Spending", "Transport", "Fuel"), CategoryTree.SeedId("Spending", "Transport", "Parking"), CategoryTree.SeedId("Spending", "Transport", "Public transport")];
+        CategoryTree.SeedId("Spending", "Transport", "Fuel"), CategoryTree.SeedId("Spending", "Transport", "Parking"), CategoryTree.SeedId("Spending", "Transport", "Public transport"), CategoryTree.SeedId("Spending", "Transport", "Taxi")];
 
     private static readonly HashSet<string> Bills = [CategoryTree.SeedId("Spending", "Home loan & rent"), CategoryTree.SeedId("Spending", "Utilities"), CategoryTree.SeedId("Spending", "Home", "Security"), CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Taxes"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Transport", "Car lease"),
         CategoryTree.SeedId("Spending", "Transport", "Road tax"), CategoryTree.SeedId("Spending", "Home", "Property tax"),

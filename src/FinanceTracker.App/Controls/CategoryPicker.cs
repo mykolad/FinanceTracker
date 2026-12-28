@@ -29,6 +29,7 @@ internal static class CategoryPicker
         var flyout = new Flyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
         var (content, search) = Content(currentId, options, flyout.Hide, picked);
         flyout.Content = content;
+        WholeText.Follow(content);
         flyout.Opened += (_, _) => search.Focus(FocusState.Programmatic);
         flyout.ShowAt(anchor);
     }
@@ -70,19 +71,25 @@ internal static class CategoryPicker
         {
             var isSearching = !string.IsNullOrWhiteSpace(search.Text);
             list.Items.Clear();
+            ListViewItem? current = null;
             if (!isSearching && options.Suggested is { Count: > 0 } suggested)
             {
                 list.Items.Add(Header("Suggested"));
                 foreach (var (id, confidence) in suggested.Where(s => tree.Find(s.Id) is not null))
-                    list.Items.Add(Item(id, tree.Path(id), id == currentId, confidence, 8));
+                    list.Items.Add(Item(id, tree.Path(id), confidence, 8));
             }
             var section = "";
             foreach (var entry in CategorySearch.Find(entries, search.Text))
             {
                 if (entry.Section != section)
                     list.Items.Add(Header(section = entry.Section));
-                list.Items.Add(Item(entry.Id, entry.Label, entry.Id == currentId && currentId is not null, null, 20));
+                var item = Item(entry.Id, entry.Label, null, 20);
+                list.Items.Add(item);
+                if (entry.Id == currentId && currentId is not null)
+                    current = item;
             }
+            // Marked once it is in the list, which wouldn't know of it otherwise.
+            list.SelectedItem = current;
             var isNone = isSearching && list.Items.Count == 0;
             none.Text = $"No category called “{search.Text.Trim()}”.";
             none.Visibility = Ui.Show(isNone);
@@ -100,7 +107,7 @@ internal static class CategoryPicker
         };
         search.KeyDown += (_, e) =>
         {
-            if (e.Key == VirtualKey.Down && list.Items.OfType<ListViewItem>().FirstOrDefault(i => i.IsEnabled) is { } first)
+            if (e.Key == VirtualKey.Down && (list.SelectedItem as ListViewItem ?? list.Items.OfType<ListViewItem>().FirstOrDefault(i => i.IsEnabled)) is { } first)
             {
                 first.Focus(FocusState.Keyboard);
                 e.Handled = true;
@@ -126,6 +133,14 @@ internal static class CategoryPicker
             nameBox.Focus(FocusState.Programmatic);
         };
         Fill();
+        list.Loaded += (_, _) =>
+        {
+            // With a little of what is above it. The lines have to be laid out first (see StartOver in ReviewPage).
+            if (list.SelectedIndex < 0)
+                return;
+            list.UpdateLayout();
+            list.ScrollIntoView(list.Items[Math.Max(0, list.SelectedIndex - 3)], ScrollIntoViewAlignment.Leading);
+        };
         return (new StackPanel { Width = 340, Spacing = 4, Children = { search, none, list, form, add, edit } }, search);
     }
 
@@ -196,7 +211,7 @@ internal static class CategoryPicker
         Padding = new Thickness(8, 4, 8, 0),
     };
 
-    private static ListViewItem Item(string? id, string label, bool isCurrent, Confidence? confidence, double indent)
+    private static ListViewItem Item(string? id, string label, Confidence? confidence, double indent)
     {
         var content = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         content.Children.Add(Ui.CategoryIcon(id));
@@ -213,7 +228,6 @@ internal static class CategoryPicker
         {
             Content = content,
             Tag = id,
-            IsSelected = isCurrent,
             MinHeight = 32,
             Padding = new Thickness(indent, 0, 8, 0),
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -223,10 +237,14 @@ internal static class CategoryPicker
     }
 }
 
-/// <summary>A button that shows a category and opens the picker.</summary>
+/// <summary>
+/// A button that shows a category and opens the picker. It leaves out "Spending" as the list of transactions does. Where there still isn't room
+/// for all of it, the group in front gives way before the category does.
+/// </summary>
 internal sealed partial class CategoryButton : Button
 {
-    private readonly TextBlock _text = new() { TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _start = new() { Style = Ui.Style("MutedTextStyle"), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+    private readonly TextBlock _end = new() { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
     private readonly FontIcon _icon = Ui.CategoryIcon(null);
     private string? _selectedId;
 
@@ -236,10 +254,14 @@ internal sealed partial class CategoryButton : Button
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         var content = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } } };
         var arrow = new FontIcon { Glyph = "", FontSize = 10 };
-        Grid.SetColumn(_text, 1);
+        Grid.SetColumn(_end, 1);
+        var path = new Grid { HorizontalAlignment = HorizontalAlignment.Left, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { _start, _end } };
+        var room = new Grid { Children = { path } };
+        room.SizeChanged += (_, e) => _end.MaxWidth = e.NewSize.Width;
+        Grid.SetColumn(room, 1);
         Grid.SetColumn(arrow, 2);
         content.Children.Add(_icon);
-        content.Children.Add(_text);
+        content.Children.Add(room);
         content.Children.Add(arrow);
         Content = content;
         Click += (_, _) => CategoryPicker.Show(this, SelectedId, Options, (id, added) =>
@@ -272,8 +294,15 @@ internal sealed partial class CategoryButton : Button
     private void ShowSelected()
     {
         var tree = AppServices.Workspace.Tree;
-        _text.Text = tree.Find(SelectedId) is { } node ? tree.Path(node.Id) : EmptyText;
+        var full = tree.Find(SelectedId) is { } node ? tree.Path(node.Id) : EmptyText;
+        // A rule can be about a whole section, which has nothing but its name.
+        var shown = tree.Find(SelectedId) is { } found && !CategoryTree.IsSection(found.Id) ? ReviewRow.Short(tree, found.Id) : full;
+        var at = shown == EmptyText ? 0 : Math.Max(0, shown.LastIndexOf('›') + 2);
+        (_start.Text, _end.Text) = at > 1 ? (shown[..at].TrimEnd(), shown[at..]) : ("", shown);
+        // A space at the end of a text takes no room.
+        _start.Margin = new Thickness(0, 0, at > 1 ? 4 : 0, 0);
+        ToolTipService.SetToolTip(this, SelectedId is null ? null : full);
         _icon.SetCategory(SelectedId);
-        AutomationProperties.SetName(this, $"Category: {_text.Text}. Change");
+        AutomationProperties.SetName(this, $"Category: {full}. Change");
     }
 }

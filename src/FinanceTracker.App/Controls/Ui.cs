@@ -123,6 +123,7 @@ internal static class Ui
         if (_open is not null)
             return ContentDialogResult.None;
         _open = dialog;
+        WholeText.Follow(dialog);
         dialog.XamlRoot = App.MainWindow.Root.XamlRoot;
         dialog.RequestedTheme = App.MainWindow.Root.ActualTheme;
         var name = $"{Path.GetFileNameWithoutExtension(file)}.{member}";

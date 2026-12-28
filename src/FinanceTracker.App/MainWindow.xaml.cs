@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window
         {
             Go(AppServices.Workspace.Rows.Count > 0 ? "review" : "import");
         }
+        WholeText.Follow(RootGrid);
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler(OnPointerPressed), handledEventsToo: true);
         AddKey(Windows.System.VirtualKey.Left, GoBack);
         AddKey(Windows.System.VirtualKey.Right, GoForward);

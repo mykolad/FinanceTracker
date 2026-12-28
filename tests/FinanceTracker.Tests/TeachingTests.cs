@@ -31,6 +31,8 @@ public class TeachingTests
     [InlineData("ZORBLE AUTOPESULA", "Transport", "Car maintenance")]
     [InlineData("Quibble jalatsikauplus", "Shopping", "Clothing")]
     [InlineData("Zorble mööblimaja", "Home", "Furniture & DIY")]
+    [InlineData("QUIBBLE TAKSO 12", "Transport", "Taxi")]
+    [InlineData("Zorble Taxi", "Transport", "Taxi")]
     [InlineData("Quibble Leasing AS", "Transport", "Car lease")]
     [InlineData("Zorble kodulaen", "Home loan & rent", "Home loan")]
     [InlineData("Quibble Söökla", "Eating out", "Everyday meal")]
