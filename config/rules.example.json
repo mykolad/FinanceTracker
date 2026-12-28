@@ -162,6 +162,13 @@
     { "name": "Water", "any": [ "Veevärk", "Water" ], "category": "Utilities", "subcategory": "Water" },
     { "name": "Waste", "any": [ "Keskkonnateenused", "Waste" ], "category": "Utilities", "subcategory": "Waste" },
     { "name": "Security", "any": [ "G4S" ], "category": "Home", "subcategory": "Security" },
+    {
+      "$comment": "Above 'Home maintenance' and 'Garden', whose words can be in an association's name too.",
+      "name": "Housing association",
+      "any": [ "Korteriühistu", "Aiandusühistu", "Housing association", "Homeowners association" ],
+      "category": "Utilities",
+      "subcategory": "Housing association"
+    },
     { "name": "Home maintenance", "any": [ "Maintenance" ], "category": "Home", "subcategory": "Maintenance" },
     {
       "name": "Furniture & DIY",

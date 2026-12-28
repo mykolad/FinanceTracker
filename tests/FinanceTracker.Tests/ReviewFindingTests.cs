@@ -286,6 +286,17 @@ public sealed class ReviewFindingTests : IDisposable
         var order = w.Rules.ToDictionary(r => r.Id, r => r.Order);
         Assert.Equal(order["starter-insurance"] - 0.5, order["starter-life insurance"]);
         Assert.Equal(order["starter-car rental"] - 0.5, order["starter-travel insurance"]);
+        Assert.Equal(order["starter-home maintenance"] - 0.5, order["starter-housing association"]);
+    }
+
+    [Theory]
+    [InlineData("Quibble Aiandusühistu")]
+    [InlineData("KORTERIÜHISTU ZORBLE 12")]
+    [InlineData("Quibble Housing Association maintenance")]
+    public void An_association_is_filed_before_the_rules_for_the_garden_and_the_home(string name)
+    {
+        using var w = TestWorkspace.With(Tx(-9m, name));
+        Assert.Equal(CategoryTree.SeedId("Spending", "Utilities", "Housing association"), w.Row(0).CategoryId);
     }
 
     [Theory]
