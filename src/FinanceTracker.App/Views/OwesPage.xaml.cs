@@ -50,15 +50,15 @@ public sealed partial class OwesPage : Page, IKeepsViewState
 
     public YearMonth ShownMonth => AppServices.Month;
 
-    private sealed record ViewState(string View, string? Kind = null, List<string>? Open = null);
+    private sealed record ViewState(string View, string? Kind = null, List<string>? Open = null, bool IsYear = false);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState(_view, _kind, [.. _table.Opened]));
+    public string SaveViewState() => ViewStates.Write(new ViewState(_view, _kind, [.. _table.Opened], AppServices.IsYear));
 
     public void RestoreViewState(string state)
     {
         if (ViewStates.Read<ViewState>(state) is { View: ByCategory or ByMonth or ByKind or Between } view)
         {
-            (_view, _kind) = (view.View, view.Kind);
+            (_view, _kind, AppServices.IsYear) = (view.View, view.Kind, view.IsYear);
             _table.Opened.UnionWith(view.Open ?? []);
         }
         Refresh();
@@ -113,7 +113,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Months.Visibility = Ui.Show(all is not null);
         Months.Among = all?.Months.Select(m => m.Month).ToList();
         var month = Months.Shown;
-        var owed = all is null ? null : Owed.ForMonth(Data, month);
+        var owed = all is null ? null : Months.IsYear ? Owed.ForYear(Data, month.Year) : Owed.ForMonth(Data, month);
         Counted.Visibility = Ui.Show(owed is not null);
         Empty.Visibility = Ui.Show(owed is null);
         Title.Text = OwesText.Page;
@@ -122,8 +122,8 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         ShowKept(all);
         if (owed is null || all is null)
             return;
-        _isLatest = month == all.Months[^1].Month;
-        var end = new DateOnly(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month));
+        _isLatest = Months.IsYear ? month.Year == all.Months[^1].Month.Year : month == all.Months[^1].Month;
+        var end = Months.IsYear ? new DateOnly(month.Year, 12, 31) : new DateOnly(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month));
         var newest = Data.Rows.Take(1).Select(r => r.Tx.Date).Append(all.Moves[0].Date).Max();
         (_from, _to) = (owed.Start.From, _isLatest && newest < end ? newest : end);
         if (_to < _from)
@@ -132,7 +132,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         var until = all.Moves.Where(m => m.Date <= end).ToList();
         var settled = owed.Total == 0 ? until[0].Mark : null;
         Headline.Text = _isLatest ? settled is null ? OwesText.Says(owed.Total) : $"You and {Partner} are settled"
-            : $"{(settled is null ? OwesText.Were(owed.Total) : $"You and {Partner} were settled")} at the end of {month.Label}";
+            : $"{(settled is null ? OwesText.Were(owed.Total) : $"You and {Partner} were settled")} at the end of {Months.ShownLabel}";
         Now.Text = $"Now {OwesText.Inside(OwesText.Says(all))}.";
         Now.Visibility = Ui.Show(!_isLatest && all.Total != owed.Total);
         var added = until.Count(m => m.Added is not null);
@@ -200,7 +200,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Span.Text = $"{Ui.ShortDate(_from)} – {Ui.ShortDate(_to)}";
         Sum.Children.Clear();
         var isFirst = owed.Start == Data.Sharing.Start;
-        Line("", "", owed.Start.Owed == 0 ? "Nothing was owed at the start" : owed.Start.Owed > 0 ? $"{Partner} owed you at the start" : $"You owed {Partner} at the start", $"On {EventText.LongDate(owed.Start.From)}{(isFirst ? "" : ", from the months before")}", "", OwesText.Sum(owed.Start.Owed));
+        Line("", "", owed.Start.Owed == 0 ? "Nothing was owed at the start" : owed.Start.Owed > 0 ? $"{Partner} owed you at the start" : $"You owed {Partner} at the start", $"On {EventText.LongDate(owed.Start.From)}{(isFirst ? "" : $", from {(Months.IsYear ? "the years" : "the months")} before")}", "", OwesText.Sum(owed.Start.Owed));
         var change = new HyperlinkButton { Content = $"Change what was owed on {Ui.ShortDate(owed.Start.From)}…", Style = Ui.Style("LinkStyle"), Margin = new Thickness(30, 0, 0, 0) };
         change.Click += OnStart;
         if (isFirst)
@@ -269,7 +269,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         return rows.Count == 0 ? "No transfers" : $"{Count(rows.Count, "transfer", "transfers")} {(kind == OwedMoveKind.PaidBack ? "to" : "from")} {Listed(rows.Select(r => r.Tx.Account).Distinct().ToList())}";
     }
 
-    private string Outcome(decimal total) => total == 0 ? "Even" : _isLatest ? total > 0 ? $"{Partner} owes you" : $"You owe {Partner}" : total > 0 ? $"{Partner} owed you at month end" : $"You owed {Partner} at month end";
+    private string Outcome(decimal total) => total == 0 ? "Even" : _isLatest ? total > 0 ? $"{Partner} owes you" : $"You owe {Partner}" : total > 0 ? $"{Partner} owed you at {(Months.IsYear ? "year" : "month")} end" : $"You owed {Partner} at {(Months.IsYear ? "year" : "month")} end";
 
     private string Ratios(Owed owed)
     {
@@ -366,7 +366,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Details.Children.Add(top);
         _table.Show(spending, new SpendingColumns(false, ShowsMine: true, Shared: "Whole cost", Total: $"{Partner}'s share"));
         Details.Children.Add(_table);
-        Foot(spending.Parts.Count == 0 ? $"No shared costs in {Months.Shown.Label}." : "Shared costs you paid from your own accounts." + (owed.CountOf(OwedMoveKind.Added) == 0 ? "" : $" What {Partner} paid is under Payments between you."));
+        Foot(spending.Parts.Count == 0 ? $"No shared costs in {Months.ShownLabel}." : "Shared costs you paid from your own accounts." + (owed.CountOf(OwedMoveKind.Added) == 0 ? "" : $" What {Partner} paid is under Payments between you."));
     }
 
     private void Open(SpendingLine line)
@@ -391,7 +391,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         if (owed.CountOf(OwedMoveKind.Settled) > 0)
             Extra("Settled up", "Not by kind", owed.Settled);
         Extra(Outcome(owed.Total), "", Math.Abs(owed.Total), isTotal: true);
-        Table([new(1, GridUnitType.Star), _isNarrow ? new(0) : new(190), wide, wide, wide], ["Kind", _isLatest ? "Ratio" : "Ratio at month end", $"{Partner}'s share of yours", $"Your share of {Partner}'s", "Comes to"], rows);
+        Table([new(1, GridUnitType.Star), _isNarrow ? new(0) : new(190), wide, wide, wide], ["Kind", _isLatest ? "Ratio" : $"Ratio at {(Months.IsYear ? "year" : "month")} end", $"{Partner}'s share of yours", $"Your share of {Partner}'s", "Comes to"], rows);
         Foot("A minus sign takes away from what is owed to you.");
     }
 
@@ -402,7 +402,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         foreach (var move in moves)
             AddMove(Details, move);
         if (moves.Count == 0)
-            Foot($"No payments between you in {Months.Shown.Label}.");
+            Foot($"No payments between you in {Months.ShownLabel}.");
     }
 
     /// <param name="why">Why it isn't in the balance.</param>
@@ -480,6 +480,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         switch (step)
         {
             case "open" when Owed.ForMonth(Data, Months.Shown)!.ByCategory(Data.Tree, Data.Sharing, _kind).Children is [var first, ..]: _table.Opened.UnionWith([first.Id, first.Children[0].Id]); Refresh(); break;
+            case "year": AppServices.IsYear = true; Refresh(); break;
             case "kind": _kind = Data.Sharing.Usual!.Id; Refresh(); break;
             case ByCategory or ByMonth or ByKind or Between: _view = step; Refresh(); break;
             case "add": _ = OwesDialogs.PaidAsync(month: Months.Shown); break;

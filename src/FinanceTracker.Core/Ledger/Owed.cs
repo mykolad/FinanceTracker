@@ -85,10 +85,14 @@ public sealed class Owed
     public int CountOf(OwedMoveKind kind) => Moves.Count(m => m.Kind == kind);
 
     /// <summary>One month of the count, starting with what was owed when it began. Null while nothing is counted, and for a month before the start.</summary>
-    public static Owed? ForMonth(Storage.Workspace workspace, YearMonth month)
+    public static Owed? ForMonth(Storage.Workspace workspace, YearMonth month) =>
+        Between(workspace, new(month.Year, month.Month, 1), new(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month)));
+
+    /// <summary>The same for a year.</summary>
+    public static Owed? ForYear(Storage.Workspace workspace, int year) => Between(workspace, new(year, 1, 1), new(year, 12, 31));
+
+    private static Owed? Between(Storage.Workspace workspace, DateOnly first, DateOnly last)
     {
-        var first = new DateOnly(month.Year, month.Month, 1);
-        var last = first.AddMonths(1).AddDays(-1);
         if (workspace.Sharing.Start is not { } start || last < start.From)
             return null;
         if (first <= start.From)

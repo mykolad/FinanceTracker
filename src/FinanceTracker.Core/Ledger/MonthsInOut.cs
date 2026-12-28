@@ -43,6 +43,15 @@ public sealed class MonthsInOut
         };
     }
 
+    /// <summary>The months of a year, from the first one with data to the last. No change is told, as that is between two months.</summary>
+    public static MonthsInOut ForYear(Workspace workspace, MonthSummary year, bool mine) => new()
+    {
+        ComparesWhole = false,
+        Change = null,
+        Months = HistorySummary.MonthsBetween(year.Covers[0], year.Covers[^1]).Select(m => year.Covers.Contains(m) && MonthSummary.For(workspace, m, year.Tag, year.IsWithoutEvents, mine) is var s
+            ? new MonthInOut(m, s.Income, s.SpendingByCategory.Total, s.Invested, true) : new MonthInOut(m, 0, 0, 0, false)).ToList(),
+    };
+
     private static (string, string, decimal)? ChangeOf(SpendingLine before, SpendingLine now, MonthSentences? said)
     {
         var then = before.Children.ToDictionary(c => c.Id, c => c.Total);

@@ -16,13 +16,22 @@ public sealed record SpendingLine(string Id, string Name, decimal Shared, decima
 }
 
 /// <summary>
-/// One month's figures. Transfers are left out of everything. So are rows nobody has categorised and
+/// One month's figures, or those of a year's months together. Transfers are left out of everything. So are rows nobody has categorised and
 /// rows in another currency that there is no exchange rate for: adding either would make a total that looks
 /// right and isn't, so they are counted and shown instead.
 /// </summary>
 public sealed class MonthSummary
 {
-    public required YearMonth Month { get; init; }
+    /// <summary>The month, or the first one of a year that has data.</summary>
+    public YearMonth Month => Covers[0];
+
+    /// <summary>The months that are added up, oldest first. Those of a year without a statement aren't among them, as each alone has no summary either.</summary>
+    public required IReadOnlyList<YearMonth> Covers { get; init; }
+    public bool IsYear { get; init; }
+
+    /// <summary>"November 2026" or "2026".</summary>
+    public string Label => IsYear ? $"{Month.Year}" : Month.Label;
+    public string Name => IsYear ? Label : Month.Name;
     public required string Currency { get; init; }
     public required int Transactions { get; init; }
     public required decimal Income { get; init; }
@@ -76,14 +85,26 @@ public sealed class MonthSummary
     public required IReadOnlyList<AcceptedDifferenceIn> AcceptedDifferences { get; init; }
 
     public static MonthSummary For(Workspace workspace, YearMonth month, string? tag = null, bool leaveOutEvents = false, bool mine = false) =>
-        For(workspace.RowsAs(mine), workspace.Tree, month, workspace.BaseCurrency,
-            workspace.Imports.Where(i => string.CompareOrdinal(i.From[..7], month.ToString()) <= 0 && string.CompareOrdinal(i.To[..7], month.ToString()) >= 0)
+        Of(workspace, [month], false, tag, leaveOutEvents, mine);
+
+    /// <summary>All of a year's months that have data, or null where none has.</summary>
+    /// <param name="only">Of these months of the year only, such as to compare it with another one that isn't over.</param>
+    public static MonthSummary? ForYear(Workspace workspace, int year, string? tag = null, bool leaveOutEvents = false, bool mine = false, IReadOnlyList<int>? only = null) =>
+        workspace.Months.Where(m => m.Year == year && (only is null || only.Contains(m.Month))).Order().ToList() is { Count: > 0 } months ? Of(workspace, months, true, tag, leaveOutEvents, mine) : null;
+
+    private static MonthSummary Of(Workspace workspace, IReadOnlyList<YearMonth> months, bool isYear, string? tag, bool leaveOutEvents, bool mine) =>
+        For(workspace.RowsAs(mine), workspace.Tree, months, isYear, workspace.BaseCurrency,
+            workspace.Imports.Where(i => months.Any(month => string.CompareOrdinal(i.From[..7], month.ToString()) <= 0 && string.CompareOrdinal(i.To[..7], month.ToString()) >= 0))
                 .SelectMany(i => i.Differences.Select(d => new AcceptedDifferenceIn(i.FileName, d.Account, d.Currency, d.Amount, d.HasUnreadRows, d.IsUnclear))).ToList(), tag, leaveOutEvents, mine && workspace.Sharing.HasRatio);
 
     public static MonthSummary For(IEnumerable<LedgerRow> allRows, CategoryTree tree, YearMonth month, string currency,
-        IReadOnlyList<AcceptedDifferenceIn>? differences = null, string? tag = null, bool leaveOutEvents = false, bool mine = false)
+        IReadOnlyList<AcceptedDifferenceIn>? differences = null, string? tag = null, bool leaveOutEvents = false, bool mine = false) =>
+        For(allRows, tree, [month], false, currency, differences, tag, leaveOutEvents, mine);
+
+    private static MonthSummary For(IEnumerable<LedgerRow> allRows, CategoryTree tree, IReadOnlyList<YearMonth> months, bool isYear, string currency,
+        IReadOnlyList<AcceptedDifferenceIn>? differences, string? tag, bool leaveOutEvents, bool mine)
     {
-        var rows = allRows.Where(r => r.Month == month).ToList();
+        var rows = allRows.Where(r => months.Contains(r.Month)).ToList();
         var counted = rows.Where(r => r.Currency == currency).ToList();
         var all = counted.SelectMany(r => r.Parts).Where(p => p.Currency == currency).ToList();
         var parts = leaveOutEvents ? all.Where(p => p.EventId is null).ToList() : all;
@@ -92,7 +113,8 @@ public sealed class MonthSummary
 
         return new MonthSummary
         {
-            Month = month,
+            Covers = months,
+            IsYear = isYear,
             Currency = currency,
             Transactions = rows.Count(r => r.Added is null),
             Added = rows.Where(r => r.Added is not null).ToList(),

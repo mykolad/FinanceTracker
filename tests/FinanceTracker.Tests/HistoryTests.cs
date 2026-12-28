@@ -15,6 +15,50 @@ public class HistoryTests
     private static YearMonth M(int year, int month) => new(year, month);
 
     [Fact]
+    public void A_year_is_its_months_with_data_together()
+    {
+        using var w = TestWorkspace.With(On(2025, 1, -8m), On(2025, 3, -9m), On(2025, 5, -99m), On(2026, 1, -10m), On(2026, 1, -5m), On(2026, 3, -20m), On(2026, 3, 100m), On(2026, 3, -40m, "FUND"), On(2026, 3, -7m, "OPEN"));
+        w.SetCategoryAndTag(["r0", "r1", "r2", "r3", "r5"], TestWorkspace.Supermarket, Tags.Shared);
+        w.SetCategoryAndTag(["r4"], TestWorkspace.Takeaway, Tags.Private);
+        w.SetCategoryAndTag(["r6"], w.Tree.LeavesUnder(CategoryTree.Income).First().Id, null);
+        w.SetCategoryAndTag(["r7"], CategoryTree.SeedId("Investments", "Investments", "Pension"), null);
+        w.SharesCosts = true;
+        w.StartSharing("Anna", Ratio.Half);
+        // What the partner paid in a month without a statement waits until there is one, as in that month's own summary.
+        w.SavePartnerPayment(new PartnerPayment("p1", new(2026, 6, 1), "Shoes", 3m, null, TestWorkspace.Supermarket));
+        w.SavePartnerPayment(new PartnerPayment("p2", new(2026, 3, 1), "Shoes", 6m, null, TestWorkspace.Supermarket));
+
+        foreach (var mine in new[] { false, true })
+        {
+            var year = MonthSummary.ForYear(w, 2026, mine: mine)!;
+            var months = new[] { M(2026, 1), M(2026, 3) }.Select(m => MonthSummary.For(w, m, mine: mine)).ToList();
+            Assert.Equal([M(2026, 1), M(2026, 3)], year.Covers);
+            Assert.Equal((months.Sum(m => m.Income), months.Sum(m => m.Spending), months.Sum(m => m.Investments), months.Sum(m => m.Transactions)), (year.Income, year.Spending, year.Investments, year.Transactions));
+            Assert.Equal(months.Sum(m => m.SpendingByCategory.Total), year.SpendingByCategory.Total);
+            Assert.Equal(1, year.Uncategorized.Count);
+            Assert.Equal([(M(2026, 1), true), (M(2026, 2), false), (M(2026, 3), true)], MonthsInOut.ForYear(w, year, mine).Months.Select(m => (m.Month, m.HasData)));
+        }
+        // The year before over the same months only, so without the 99 in May.
+        Assert.Equal(-17m, MonthSummary.ForYear(w, 2025, only: [1, 3])!.Spending);
+        Assert.Null(MonthSummary.ForYear(w, 2024));
+
+        // The goal is of the income there is, or an amount for each month with data, and so is what is invested outside.
+        w.SetInvestedOutside(30m, M(2026, 2));
+        w.InvestingGoal = InvestingGoal.OfIncome(80);
+        var progress = InvestingProgress.For(w, MonthSummary.ForYear(w, 2026)!);
+        Assert.Equal((70m, 30m, 80m, 10m), (progress.Invested, progress.Outside, progress.Goal, progress.Missing));
+        w.InvestingGoal = InvestingGoal.Of(50, "EUR");
+        Assert.Equal(100m, InvestingProgress.For(w, MonthSummary.ForYear(w, 2026)!).Goal);
+    }
+
+    [Fact]
+    public void The_months_of_a_year_are_named_in_runs()
+    {
+        static string Listed(params int[] months) => YearMonth.Listed(months.Select(m => M(2026, m)));
+        Assert.Equal(("2026", "October 2026", "January–March, May 2026"), (Listed([.. Enumerable.Range(1, 12)]), Listed(10), Listed(5, 1, 2, 3)));
+    }
+
+    [Fact]
     public void Each_month_adds_up_to_what_its_own_summary_says()
     {
         using var w = TestWorkspace.With(On(2026, 1, -10m), On(2026, 1, -5m), On(2026, 3, -20m), On(2026, 3, 100m), On(2026, 3, -7m, "OPEN"), On(2026, 3, -9m, currency: "USD"));

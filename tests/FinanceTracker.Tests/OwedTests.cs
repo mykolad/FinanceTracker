@@ -65,6 +65,20 @@ public class OwedTests
     }
 
     [Fact]
+    public void A_year_starts_with_what_the_years_before_left()
+    {
+        using var w = With();
+        w.SavePartnerPayment(Paid(10, 20, 30));
+        w.SavePartnerPayment(new("p2", new(2027, 2, 3), "Shoes", 80, null, Groceries));
+        w.SettleUp(new(2027, 3, 1), 7.5m, false);
+        var (all, first, second) = (Owed.For(w)!, Owed.ForYear(w, 2026)!, Owed.ForYear(w, 2027)!);
+        Assert.Equal((w.Sharing.Start, 0m), (first.Start, first.Settled));
+        Assert.Equal((first.Total, all.Total, 80m, 0), (second.Start.Owed, second.Total, second.Added, second.Payments));
+        Assert.Equal(all.Theirs, first.Theirs);
+        Assert.Null(Owed.ForYear(w, 2025));
+    }
+
+    [Fact]
     public void A_count_that_starts_even_before_the_first_statement_goes_by_the_currency_the_statements_bring()
     {
         using var w = TestWorkspace.With();

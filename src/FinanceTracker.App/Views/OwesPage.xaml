@@ -7,7 +7,7 @@
     SizeChanged="OnSizeChanged">
     <ScrollViewer x:Name="Body">
         <StackPanel Padding="24,12,24,20" Spacing="12">
-            <controls:MonthPicker x:Name="Months" Changed="OnMonthChanged" />
+            <controls:MonthPicker x:Name="Months" HasYears="True" Changed="OnMonthChanged" />
             <StackPanel Spacing="2">
                 <TextBlock x:Name="Title" Style="{StaticResource TitleTextBlockStyle}" />
                 <TextBlock x:Name="Subtitle" Style="{StaticResource MutedTextStyle}" TextWrapping="Wrap" />

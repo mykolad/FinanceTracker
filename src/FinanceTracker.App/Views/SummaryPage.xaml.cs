@@ -1,6 +1,7 @@
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.Ledger;
+using FinanceTracker.Licensing;
 using FinanceTracker.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -86,7 +87,7 @@ public sealed class KpiEvent
         var events = month.Events.Events;
         // One more would take as much room as saying that there is one more.
         var shown = events.Count <= MostShown ? events : events.Take(MostShown);
-        return [.. shown.Select(e => Of(e.EventId, e.Amount, month.Month)), .. events.Count <= MostShown ? [] : new[] { new KpiEvent($"+{events.Count - MostShown} more", string.Join("\n", events.Skip(MostShown).Select(e => Words(e.EventId, e.Amount))), null) }];
+        return [.. shown.Select(e => Of(e.EventId, e.Amount, month)), .. events.Count <= MostShown ? [] : new[] { new KpiEvent($"+{events.Count - MostShown} more", string.Join("\n", events.Skip(MostShown).Select(e => Words(e.EventId, e.Amount))), null) }];
     }
 
     private static string Words(string eventId, decimal amount)
@@ -95,11 +96,11 @@ public sealed class KpiEvent
         return amount < 0 ? $"{Money.Spent(amount)} back for {name}" : $"{Money.Base(amount)} for {name}";
     }
 
-    private static KpiEvent Of(string eventId, decimal amount, YearMonth month)
+    private static KpiEvent Of(string eventId, decimal amount, MonthSummary month)
     {
         var summary = EventSummary.For(AppServices.Workspace, eventId)!;
         var tip = amount < 0 ? $"{Money.Base(-amount)} came back for {summary.Event.Name}, which lowers {month.Name}'s spending." : $"{Money.Base(amount)} of {month.Name}'s spending was for {summary.Event.Name}.";
-        var others = summary.Months.Where(m => m.Month != month && m.Total != 0).ToList();
+        var others = summary.Months.Where(m => !month.Covers.Contains(m.Month) && m.Total != 0).ToList();
         tip += $" The event is {EventText.Total(summary)} in all" + (others.Count switch
         {
             0 => "",
@@ -111,14 +112,14 @@ public sealed class KpiEvent
 }
 
 /// <summary>A line under "Sanity checks": a tick, or a warning with the rows behind it.</summary>
-public sealed class SanityCheck(string text, bool isGood, IReadOnlyList<string>? rowIds = null, (string Text, Action Do)? action = null)
+public sealed class SanityCheck(string text, bool isGood, IReadOnlyList<string>? rowIds = null, (string Text, Action Do)? action = null, string? year = null)
 {
     public string Text => text;
     public Visibility IsGood => Ui.Show(isGood);
     public Visibility IsBad => Ui.Show(!isGood);
     public Visibility HasLink => Ui.Show(rowIds is { Count: > 0 });
     public string LinkText => rowIds?.Count == 1 ? "Show row" : "Show rows";
-    public void Open() => App.MainWindow.Go("review", new ReviewRequest(rowIds!, text));
+    public void Open() => App.MainWindow.Go("review", new ReviewRequest(rowIds!, text, IsAnyMonth: year is not null, Period: year));
 
     /// <summary>Something that settles it, under the text.</summary>
     public Visibility HasAction => Ui.Show(action is not null);
@@ -190,9 +191,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private bool _isKeyed;
 
-    private sealed record ViewState(List<string> Open, string? Tag, bool LeaveOut, string View, int? Day, string? Part, bool Whole = false);
+    private sealed record ViewState(List<string> Open, string? Tag, bool LeaveOut, string View, int? Day, string? Part, bool Whole = false, bool IsYear = false);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState([.. Table.Opened], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen, CountChoice.IsWhole));
+    public string SaveViewState() => ViewStates.Write(new ViewState([.. Table.Opened], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen, CountChoice.IsWhole, AppServices.IsYear));
 
     public void RestoreViewState(string state)
     {
@@ -200,7 +201,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         {
             Table.Opened.UnionWith(open);
             (_tag, _leaveOut, _view, _day, _part) = (saved.Tag, saved.LeaveOut, view, saved.Day, saved.Part);
-            CountChoice.IsWhole = saved.Whole;
+            (CountChoice.IsWhole, AppServices.IsYear) = (saved.Whole, saved.IsYear);
         }
         Refresh();
     }
@@ -226,10 +227,12 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         if (owed is null)
             return;
         OwesSays.Text = OwesText.Says(owed);
-        OwesNote.Text = $"today, from {EventText.LongDate(owed.Start.From)} · not part of this month's figures";
+        OwesNote.Text = $"today, from {EventText.LongDate(owed.Start.From)} · not part of this {Unit}'s figures";
         OwesOpen.Text = $"Open {OwesText.Page} ›";
         AutomationProperties.SetName(OwesCard, $"{OwesSays.Text}, {OwesNote.Text}. Open {OwesText.Page}");
     }
+
+    private static string Unit => AppServices.IsYear ? "year" : "month";
 
     private void OnRatios(object sender, RoutedEventArgs e) => App.MainWindow.Go("settings", new SharingRequest());
 
@@ -264,19 +267,24 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private void ShowView()
     {
+        // A calendar is of one month. It is back with the next one.
+        var view = AppServices.IsYear && _view == "calendar" ? "table" : _view;
         foreach (var choice in Views.Children.OfType<RadioButton>())
-            choice.IsChecked = (string)choice.Tag == _view;
+        {
+            choice.IsChecked = (string)choice.Tag == view;
+            choice.Visibility = Ui.Show(!AppServices.IsYear || (string)choice.Tag != "calendar");
+        }
         // A month without data has nothing to show in any view.
         if (_summary is null)
             return;
-        var title = Choices.FirstOrDefault(c => c.Id == _view, Choices[0]).Title;
+        var title = Choices.FirstOrDefault(c => c.Id == view, Choices[0]).Title;
         ViewTitle.Text = !Data.Sharing.HasRatio || _tag == Tags.Private ? title : $"{title}, {(_summary.IsMine ? "your share" : "whole cost")}";
-        Calendar.Visibility = Ui.Show(_view == "calendar");
-        Flow.Visibility = Ui.Show(_view == "flow");
-        TableView.Visibility = Ui.Show(_view is not ("calendar" or "flow"));
-        if (_view == "calendar")
+        Calendar.Visibility = Ui.Show(view == "calendar");
+        Flow.Visibility = Ui.Show(view == "flow");
+        TableView.Visibility = Ui.Show(view is not ("calendar" or "flow"));
+        if (view == "calendar")
             Calendar.Show(MonthCalendar.For(Data, _summary!), _day is { } day ? Math.Min(day, DateTime.DaysInMonth(_summary!.Month.Year, _summary.Month.Month)) : null, _isKeyed);
-        else if (_view == "flow")
+        else if (view == "flow")
             Flow.Show(_summary!, _part ?? Flow.Chosen);
         else
             ShowLines();
@@ -293,10 +301,10 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Count.Show(_tag);
         Showing.Visibility = Ui.Show(Data.Sharing.HasRatio);
         ShowingText.Text = SharingText.Showing(_tag, s.IsMine, s.SpendingByCategory.Parts.Select(p => p.KindId).OfType<string>().ToHashSet(),
-            new DateOnly(s.Month.Year, s.Month.Month, 1), new DateOnly(s.Month.Year, s.Month.Month, DateTime.DaysInMonth(s.Month.Year, s.Month.Month)), s.Added.Count);
+            new DateOnly(s.Month.Year, s.Month.Month, 1), StatementCoverage.LastDay(s.Covers[^1]), s.Added.Count);
         PlaceControls();
-        ToolTipService.SetToolTip(LeaveOutHolder, !hasEvents ? "No event payments this month."
-            : _leaveOut ? $"Show the payments of {EventNames(s)} again." : $"Leave out {EventNames(s)}{(s.AllEvents.Total == 0 ? "" : $" ({Money.Spent(s.AllEvents.Total)} this month)")} to see an ordinary month.");
+        ToolTipService.SetToolTip(LeaveOutHolder, !hasEvents ? $"No event payments this {Unit}."
+            : _leaveOut ? $"Show the payments of {EventNames(s)} again." : $"Leave out {EventNames(s)}{(s.AllEvents.Total == 0 ? "" : $" ({Money.Spent(s.AllEvents.Total)} this {Unit})")} to see an ordinary {Unit}.");
         _isRefreshing = false;
     }
 
@@ -316,17 +324,32 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var months = Data.Months;
         // The month can have changed from the calendar, with the keyboard.
         Months.IsAnyMonth = false;
-        var hasData = months.Contains(month);
+        var isYear = AppServices.IsYear;
+        var ofYear = months.Where(m => m.Year == month.Year).Order().ToList();
+        // As far back as History goes in the trial. A single month is always free.
+        var isLocked = isYear && ofYear.Count > 0 && !TrialAllowance.MayShowHistory(ofYear[0], months[0], StoreLicense.IsPurchased);
+        var hasData = !isLocked && (isYear ? ofYear.Count > 0 : months.Contains(month));
         Empty.Visibility = Ui.Show(!hasData);
         Body.Visibility = Foot.Visibility = Subtitle.Visibility = Ui.Show(hasData);
+        ExportText.Text = isYear ? $"Export {month.Label}" : "Export to Excel";
+        ImportButton.Visibility = Ui.Show(!isLocked);
+        if (isLocked)
+        {
+            _summary = null;
+            EmptyTitle.Text = $"All of {month.Year} is part of the full version";
+            EmptyText.Text = "The trial shows any single month, and years that go back 12 months at most.";
+            (OtherMonthButton.Visibility, OtherMonthButton.Tag, OtherMonthButton.Content) = (Visibility.Visible, null, $"Buy – {StoreLicense.Price}");
+            return;
+        }
         if (!hasData)
         {
-            EmptyTitle.Text = $"No numbers for {month.Label} yet";
+            EmptyTitle.Text = $"No numbers for {Months.ShownLabel} yet";
+            EmptyText.Text = $"Import this {Unit}'s bank statements to see it.";
             // The month before if there is one, else the nearest there is.
             var other = months.Where(m => m.CompareTo(month) < 0).Cast<YearMonth?>().FirstOrDefault() ?? months.Cast<YearMonth?>().LastOrDefault();
             OtherMonthButton.Visibility = Ui.Show(other is not null);
             OtherMonthButton.Tag = other;
-            OtherMonthButton.Content = $"Go to {other?.Label}";
+            OtherMonthButton.Content = $"Go to {(isYear ? $"{other?.Year}" : other?.Label)}";
             return;
         }
 
@@ -334,9 +357,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         if (!Data.SharesCosts)
             _tag = null;
         var mine = CountChoice.IsMine;
-        var s = _summary = MonthSummary.For(Data, month, _tag, _leaveOut, mine);
-        var previousMonth = month.Add(-1);
-        var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth, _tag, _leaveOut, mine) : null;
+        var s = _summary = Of(mine);
+        var p = Before(s, mine);
+        var previous = !isYear ? month.Add(-1).Name : s.Covers.Count == 12 ? $"{month.Year - 1}" : $"the same months of {month.Year - 1}";
         // With Private only there is nothing to divide, and no column that says so.
         var (hasRatio, sharesCosts, showsMine, showsAdded) = (Data.Sharing.HasRatio && _tag != Tags.Private, Data.SharesCosts && _tag is null, mine && _tag != Tags.Private, Data.Sharing.HasRatio && !mine && _tag == Tags.Shared && s.Added.Count > 0);
         _columns = new(sharesCosts, showsMine, showsAdded,
@@ -346,12 +369,12 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         // With a tag the spending is only that part. The rest of the cards have no tag, and stay.
         var spending = _tag is null ? s.Spending : -s.SpendingByCategory.Total;
         var isWithout = _leaveOut && s.EventIds.Count > 0;
-        Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}" + (s.Added.Count == 0 ? "" : $" and {(s.Added.Count == 1 ? "1 payment" : $"{s.Added.Count:N0} payments")} {SharingText.Partner} made");
+        Subtitle.Text = $"{(isYear ? YearMonth.Listed(s.Covers) : month.Label)} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}" + (s.Added.Count == 0 ? "" : $" and {(s.Added.Count == 1 ? "1 payment" : $"{s.Added.Count:N0} payments")} {SharingText.Partner} made");
         var (badge, detail) = Counted(s, spending);
         // Investing and what is left over are about what is the user's, also while the page shows whole costs.
-        var own = s.IsMine || !Data.Sharing.HasRatio ? s : MonthSummary.For(Data, month, _tag, _leaveOut, mine: true);
+        var own = s.IsMine || !Data.Sharing.HasRatio ? s : Of(mine: true);
         // What the user typed in counts here as in the card about investing, but it never came into the accounts, so not in Net.
-        var outside = Data.InvestedOutsideIn(month);
+        var outside = InvestingProgress.OutsideIn(Data, s);
         var invested = s.Invested + outside;
         string[] ofInvested = [invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{invested / s.Income:P1} of income" : "", outside > 0 ? $"{Money.Base(outside)} outside your bank accounts" : ""];
         // With whole costs what went out isn't set against the income in words.
@@ -361,9 +384,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var netBadge = isOwn ? "" : "Your share";
         Kpi[] kpis =
         [
-            new Kpi("Income", s.Income, p?.Income, previousMonth.Name) { Open = Behind(s, CategoryTree.Income, "Income") },
+            new Kpi("Income", s.Income, p?.Income, previous) { Open = Behind(s, CategoryTree.Income, "Income") },
             isWithout ? new Kpi(_tag is null ? "Spending" : $"{_tag} spending", Money.Signed(spending, s.Currency), spending > 0, $"Without {EventNames(s)}") { Badge = badge, IsYours = mine, Detail = detail, Open = opensSpending }
-                : new Kpi(_tag is null ? "Spending" : $"{_tag} spending", spending, _tag is null ? p?.Spending : -p?.SpendingByCategory.Total, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s), Badge = badge, IsYours = mine, Detail = detail, Open = opensSpending },
+                : new Kpi(_tag is null ? "Spending" : $"{_tag} spending", spending, _tag is null ? p?.Spending : -p?.SpendingByCategory.Total, previous, isOutflow: true) { Events = KpiEvent.For(s), Badge = badge, IsYours = mine, Detail = detail, Open = opensSpending },
             new Kpi("Invested", Money.Base(invested), invested > 0, string.Join(" · ", ofInvested.Where(t => t != "")), isMarked: true)
                 { Open = Behind(s, CategoryTree.Investments, "Invested", outside > 0 ? $"The {Money.Base(outside)} outside your bank accounts isn't listed, as it is in no statement." : "") },
             Data.Sharing.HasRatio && _tag is not null ? new Kpi("Net (excl. transfers)", "–", false, "Shown with All, as it is about all of your money")
@@ -385,9 +408,18 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var checks = SanityChecks(s).Where(c => c.IsBad == Visibility.Visible).ToList();
         Checks.ItemsSource = checks;
         ChecksPart.Visibility = Ui.Show(checks.Count > 0);
-        var said = MonthSentences.For(Data, month, _tag, _leaveOut, mine);
-        Sentences.Show(said, month);
-        ShowInOut(MonthsInOut.For(Data, month, _tag, _leaveOut, mine, said), s, isOwn);
+        if (isYear)
+        {
+            // What is said is about one month.
+            Sentences.Visibility = Visibility.Collapsed;
+            ShowInOut(MonthsInOut.ForYear(Data, s, mine), s, isOwn);
+        }
+        else
+        {
+            var said = MonthSentences.For(Data, month, _tag, _leaveOut, mine);
+            Sentences.Show(said, month);
+            ShowInOut(MonthsInOut.For(Data, month, _tag, _leaveOut, mine, said), s, isOwn);
+        }
         ShowView();
 
         ConvertedNote.Visibility = Ui.Show(s.Converted.Count > 0);
@@ -396,6 +428,18 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         NotIncluded.Visibility = Ui.Show(s.Uncategorized.Count > 0);
         NotIncludedText.Text = $"Not included: {s.Uncategorized.Count:N0} Uncategorized {(s.Uncategorized.Count == 1 ? "row" : "rows")}, {Money.Base(s.UncategorizedAmount)} ·";
         ReviewLink.Content = s.Uncategorized.Count == 1 ? "Review it" : "Review them";
+    }
+
+    private MonthSummary Of(bool mine) => AppServices.IsYear ? MonthSummary.ForYear(Data, AppServices.Month.Year, _tag, _leaveOut, mine)! : MonthSummary.For(Data, AppServices.Month, _tag, _leaveOut, mine);
+
+    /// <summary>What a month or a year is compared with: the one before, and of a year only the months that this one has. Null unless all of that is known.</summary>
+    private MonthSummary? Before(MonthSummary s, bool mine)
+    {
+        if (!s.IsYear)
+            return Data.Months.Contains(s.Month.Add(-1)) ? MonthSummary.For(Data, s.Month.Add(-1), _tag, _leaveOut, mine) : null;
+        var months = s.Covers.Select(m => m.Add(-12)).ToList();
+        return months.All(Data.Months.Contains) && TrialAllowance.MayShowHistory(months[0], Data.Months[0], StoreLicense.IsPurchased)
+            ? MonthSummary.ForYear(Data, s.Month.Year - 1, _tag, _leaveOut, mine, months.Select(m => m.Month).ToList()) : null;
     }
 
     private static string ConvertedAt(IReadOnlyList<LedgerRow> rows) => (rows.Any(r => r.Converted!.Published is null), rows.Any(r => r.Converted!.Published is not null)) switch
@@ -415,7 +459,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var line = s.SpendingByCategory;
         if (!s.IsMine)
         {
-            var mine = MonthSummary.For(Data, s.Month, _tag, _leaveOut, mine: true);
+            var mine = Of(mine: true);
             return ("Whole cost", $"Your share alone is {Money.Spent(mine.SpendingByCategory.Total)}");
         }
         return ("Your share", _tag is not null ? $"Of {Money.Spent(line.WholeShared)} whole cost"
@@ -426,7 +470,6 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowInOut(MonthsInOut months, MonthSummary s, bool isOwn)
     {
         const double tall = 118;
-        var now = months.Months[^1];
         // A bar has no part below zero, such as when more was taken out of investments than put in.
         static decimal Part(decimal amount) => Math.Max(0, amount);
         var most = months.Months.Max(m => Math.Max(Part(m.Income), Part(m.Spent) + Part(m.Invested)));
@@ -435,21 +478,22 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         InOutMonths.ColumnDefinitions.Clear();
         foreach (var m in months.Months)
         {
-            var isShown = m.Month == s.Month;
-            var amount = Ui.Text(m.HasData ? Money.Whole(Part(m.Spent) + Part(m.Invested)) : "–", "MutedCaptionStyle");
+            var isShown = !s.IsYear && m.Month == s.Month;
+            // A year has no room for twelve amounts. They are in the tooltips.
+            var amount = Ui.Text(s.IsYear ? "" : m.HasData ? Money.Whole(Part(m.Spent) + Part(m.Invested)) : "–", "MutedCaptionStyle");
             var name = Ui.Text(m.Month.Name[..3], isShown ? "BodyStrongTextBlockStyle" : "MutedCaptionStyle");
             (amount.FontSize, name.FontSize) = (11, 11);
             (amount.HorizontalAlignment, name.HorizontalAlignment) = (HorizontalAlignment.Center, HorizontalAlignment.Center);
             var bars = new StackPanel
             {
-                VerticalAlignment = VerticalAlignment.Bottom, Width = 44,
+                VerticalAlignment = VerticalAlignment.Bottom, Width = s.IsYear ? 20 : 44,
                 Children =
                 {
                     new Microsoft.UI.Xaml.Shapes.Rectangle { Style = Ui.Style("IncomeBarStyle"), Height = Height(m.Invested) },
                     new Microsoft.UI.Xaml.Shapes.Rectangle { Style = Ui.Style("SpendBarStyle"), Height = Height(m.Spent) },
                 },
             };
-            var plot = new Grid { Height = tall + 2, Width = 60, Children = { bars } };
+            var plot = new Grid { Height = tall + 2, Width = s.IsYear ? 28 : 60, Children = { bars } };
             if (m.HasData)
                 plot.Children.Add(new Microsoft.UI.Xaml.Shapes.Rectangle { Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorPrimaryBrush"], Height = 2, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, Height(m.Income)) });
             var column = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 2, Children = { amount, plot, name } };
@@ -459,10 +503,10 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             InOutMonths.ColumnDefinitions.Add(new ColumnDefinition());
             InOutMonths.Children.Add(column);
         }
-        (SpentText.Text, InvestedText.Text, IncomeText.Text) = ($"{(_tag is null ? "Spent" : $"{_tag} spending")} {Money.Base(now.Spent)}", $"Invested {Money.Base(now.Invested)}", $"Income {Money.Base(now.Income)}");
-        var balance = !isOwn || _tag is not null || !now.HasData ? "" : s.Net < 0 ? $"{Money.Base(-s.Net)} more out than in." : s.Net > 0 ? $"{Money.Base(s.Net)} left over." : "As much out as in.";
+        (SpentText.Text, InvestedText.Text, IncomeText.Text) = ($"{(_tag is null ? "Spent" : $"{_tag} spending")} {Money.Base(s.SpendingByCategory.Total)}", $"Invested {Money.Base(s.Invested)}", $"Income {Money.Base(s.Income)}");
+        var balance = !isOwn || _tag is not null ? "" : s.Net < 0 ? $"{Money.Base(-s.Net)} more out than in." : s.Net > 0 ? $"{Money.Base(s.Net)} left over." : "As much out as in.";
         var change = months.Change is not { } c ? "" : $"Biggest change since {months.Months[^2].Month.Name}: {c.Name}, {Money.Base(Math.Abs(c.By))} {(c.By > 0 ? "more" : "less")}{(months.ComparesWhole ? " at whole cost, as your share changed" : "")}.";
-        InOutText.Text = balance + change == "" ? "" : $"{s.Month.Name}: {string.Join(" ", new[] { balance, change }.Where(t => t != ""))}";
+        InOutText.Text = balance + change == "" ? "" : $"{s.Name}: {string.Join(" ", new[] { balance, change }.Where(t => t != ""))}";
         InOutText.Visibility = Ui.Show(InOutText.Text != "");
         AutomationProperties.SetName(InOutMonths, "Money in and out per month: " + string.Join("; ", months.Months.Select(m => $"{m.Month.Name} {(m.HasData ? $"{Money.Base(m.Spent)} spent, {Money.Base(m.Invested)} invested, {Money.Base(m.Income)} income" : "no data")}")));
     }
@@ -470,14 +514,14 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowInvesting(MonthSummary s)
     {
         var progress = InvestingProgress.For(Data, s);
-        InvestingSince.Text = $"{Money.Base(progress.Total)} since {progress.Months[0].Month.Name}";
+        InvestingSince.Text = $"{Money.Base(progress.Total)} {(s.IsYear ? $"in {s.Label}" : $"since {progress.Months[0].Month.Name}")}";
         GoalPanel.Visibility = Ui.Show(progress.Set is not null);
         GoalBar.Visibility = GoalPercent.Visibility = GoalHint.Visibility = Ui.Show(progress.Goal is not null);
-        GoalText.Text = progress.Set is not { } set ? "" : $"Goal: {InvestingGoals.Text(set)}" + (set.Percent is null ? progress.Goal is null ? $". {InvestingGoals.NotCounted}" : "" : progress.Goal is { } goal ? $", {Money.Base(goal)}" : ". No income this month.");
+        GoalText.Text = progress.Set is not { } set ? "" : $"Goal: {InvestingGoals.Text(set)}" + (set.Percent is null ? progress.Goal is null ? $". {InvestingGoals.NotCounted}" : s.IsYear ? $", {Money.Base(progress.Goal.Value)}" : "" : progress.Goal is { } goal ? $", {Money.Base(goal)}" : $". No income this {Unit}.");
         // Rounded down, so it says 100% only once it is reached.
         GoalPercent.Text = $"{Math.Floor(progress.Reached * 100)}% there";
         GoalBar.Value = (double)progress.Reached * 100;
-        GoalHint.Text = progress.Missing == 0 ? "Goal reached this month."
+        GoalHint.Text = progress.Missing == 0 ? $"Goal reached this {Unit}."
             : s.Net >= progress.Missing ? $"Investing {Money.Base(progress.Missing)} of what's left over would reach it."
             : $"{Money.Base(progress.Missing)} more would reach it.";
 
@@ -504,7 +548,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         ShowGoal(progress.Set);
 
         OutsideText.Text = progress.Outside > 0 ? $"{Money.Base(progress.Invested - progress.Outside)} through your bank accounts and {Money.Base(progress.Outside)} outside them, as you entered."
-            : Data.InvestedOutsideAsTyped(s.Month) is { Amount: > 0 } typed && typed.Currency != Data.BaseCurrency ? $"Only what went through your bank accounts. You entered {Money.Format(typed.Amount, typed.Currency)} a month outside them. {InvestingGoals.NotCounted}"
+            : Data.InvestedOutsideAsTyped(s.Covers[^1]) is { Amount: > 0 } typed && typed.Currency != Data.BaseCurrency ? $"Only what went through your bank accounts. You entered {Money.Format(typed.Amount, typed.Currency)} a month outside them. {InvestingGoals.NotCounted}"
             : "Only what went through your bank accounts. Pension taken from your salary isn't here.";
         OutsideLink.Content = Data.InvestedOutside.Any(o => o.Amount > 0) ? "Change what you invest outside them…" : "Add what you invest outside them…";
 
@@ -513,9 +557,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var most = progress.Months.Max(m => m.Invested ?? 0);
         foreach (var (month, invested) in progress.Months)
         {
-            var isShown = month == s.Month;
-            var amount = Ui.Text(invested is { } i ? Money.Whole(i) : "–", "MutedCaptionStyle");
-            var name = Ui.Text(month.Name[..3], isShown ? "CaptionTextBlockStyle" : "MutedCaptionStyle");
+            var isShown = s.IsYear || month == s.Month;
+            var amount = Ui.Text(s.IsYear ? "" : invested is { } i ? Money.Whole(i) : "–", "MutedCaptionStyle");
+            var name = Ui.Text(s.IsYear ? month.Name[..1] : month.Name[..3], isShown && !s.IsYear ? "CaptionTextBlockStyle" : "MutedCaptionStyle");
             (amount.FontSize, name.FontSize) = (11, 11);
             (amount.HorizontalAlignment, name.HorizontalAlignment) = (HorizontalAlignment.Center, HorizontalAlignment.Center);
             var column = new StackPanel
@@ -529,6 +573,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
                     name,
                 },
             };
+            ToolTipService.SetToolTip(column, $"{month.Label}: {(invested is { } was ? $"{Money.Base(was)} invested" : "no data")}");
             Grid.SetColumn(column, InvestingMonths.ColumnDefinitions.Count);
             InvestingMonths.ColumnDefinitions.Add(new ColumnDefinition());
             InvestingMonths.Children.Add(column);
@@ -565,18 +610,19 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private static IEnumerable<SanityCheck> SanityChecks(MonthSummary s)
     {
         static List<string> Ids(IEnumerable<LedgerRow> rows) => rows.Select(r => r.Id).ToList();
+        var year = s.IsYear ? s.Label : null;
 
         yield return s.LostCategory.Count == 0 ? new SanityCheck("All rows in a section", true)
-            : new SanityCheck($"{Ui.Rows(s.LostCategory.Count)} in a deleted category", false, Ids(s.LostCategory));
+            : new SanityCheck($"{Ui.Rows(s.LostCategory.Count)} in a deleted category", false, Ids(s.LostCategory), year: year);
         yield return s.OtherCurrency.Count == 0 ? new SanityCheck($"All amounts in {s.Currency}", true)
-            : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency), ("Get exchange rates…", () => _ = RatesDialog.ShowAsync()));
+            : new SanityCheck($"{Ui.Rows(s.OtherCurrency.Count)} not in {s.Currency}, left out of the totals", false, Ids(s.OtherCurrency), ("Get exchange rates…", () => _ = RatesDialog.ShowAsync()), year);
         yield return s.OneSidedTransfers.Count == 0 ? new SanityCheck("No transfer is missing its other side", true)
-            : new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 transfer without its other side" : $"{s.OneSidedTransfers.Count:N0} transfers without their other side", false, Ids(s.OneSidedTransfers));
+            : new SanityCheck(s.OneSidedTransfers.Count == 1 ? "1 transfer without its other side" : $"{s.OneSidedTransfers.Count:N0} transfers without their other side", false, Ids(s.OneSidedTransfers), year: year);
         if (s.CardCountedTwice.Count > 0)
             yield return new SanityCheck(s.CardCountedTwice.Count == 1 ? "1 credit card repayment is in your spending, and so are payments made with a card it can be for"
-                : $"{s.CardCountedTwice.Count:N0} credit card repayments are in your spending, and so are payments made with cards they can be for", false, Ids(s.CardCountedTwice));
+                : $"{s.CardCountedTwice.Count:N0} credit card repayments are in your spending, and so are payments made with cards they can be for", false, Ids(s.CardCountedTwice), year: year);
         if (s.UntaggedSpending.Count > 0 && Data.SharesCosts)
-            yield return new SanityCheck($"{Ui.Rows(s.UntaggedSpending.Count)} of spending neither Shared nor Private", false, Ids(s.UntaggedSpending));
+            yield return new SanityCheck($"{Ui.Rows(s.UntaggedSpending.Count)} of spending neither Shared nor Private", false, Ids(s.UntaggedSpending), year: year);
         foreach (var d in s.AcceptedDifferences)
             yield return new SanityCheck(d is { Amount: 0, HasUnreadRows: true } ? $"{d.FileName} was imported without rows of {d.Account} that could not be read"
                 : d.IsUnclear ? $"{d.FileName} was imported without some balances of {d.Account}"
@@ -590,14 +636,14 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void Open(SpendingLine line)
     {
         if (line.Parts.Select(p => p.Row).Where(r => r.Added is null).Select(r => r.Id).Distinct().ToList() is { Count: > 0 } ids)
-            App.MainWindow.Go("review", new ReviewRequest(ids, line.Id == "" ? line.Name : "Summary", Filter: new RowFilter(line.Id == "" ? line.Parts[0].CategoryId : line.Id, line.Id == "" ? line.Parts[0].Tag : _tag),
+            App.MainWindow.Go("review", new ReviewRequest(ids, line.Id == "" ? line.Name : "Summary", IsAnyMonth: _summary!.IsYear, Period: _summary.IsYear ? _summary.Label : null, Filter: new RowFilter(line.Id == "" ? line.Parts[0].CategoryId : line.Id, line.Id == "" ? line.Parts[0].Tag : _tag),
                 Note: string.Join(" ", NotesOn(line.Parts, _summary!.Currency))));
         else
             App.MainWindow.Go("owes");
     }
 
     private void OnReviewUncategorized(object sender, RoutedEventArgs e) =>
-        App.MainWindow.Go("review", new ReviewRequest(_summary!.Uncategorized.Select(r => r.Id).ToList(), "Uncategorized"));
+        App.MainWindow.Go("review", new ReviewRequest(_summary!.Uncategorized.Select(r => r.Id).ToList(), "Uncategorized", IsAnyMonth: _summary.IsYear, Period: _summary.IsYear ? _summary.Label : null));
 
     private FrameworkElement Card(Kpi kpi)
     {
@@ -630,7 +676,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             notes.Add("A split payment is listed in full, also when only a part of it counts.");
         if (note != "")
             notes.Add(note);
-        var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), Note: string.Join(" ", notes));
+        var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), IsAnyMonth: s.IsYear, Period: s.IsYear ? s.Label : null, Note: string.Join(" ", notes));
         return () => App.MainWindow.Go("review", request);
     }
 
@@ -653,9 +699,15 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private void OnImport(object sender, RoutedEventArgs e) => App.MainWindow.Go("import");
 
-    private void OnOtherMonth(object sender, RoutedEventArgs e)
+    private async void OnOtherMonth(object sender, RoutedEventArgs e)
     {
-        AppServices.Month = (YearMonth)OtherMonthButton.Tag;
+        if (OtherMonthButton.Tag is not YearMonth other)
+        {
+            if (await ExportDialog.BuyAsync())
+                Refresh();
+            return;
+        }
+        AppServices.Month = other;
         App.MainWindow.Go("summary");
     }
 
@@ -673,6 +725,11 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         else if (step.StartsWith("tag ", StringComparison.Ordinal))
         {
             _tag = step[4..];
+            Refresh();
+        }
+        else if (step == "year")
+        {
+            AppServices.IsYear = true;
             Refresh();
         }
         else if (step is "whole" or "mine")
