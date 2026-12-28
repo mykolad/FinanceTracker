@@ -302,6 +302,39 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Contains(w.RulesUnder("mine"), r => r.Id == "starter-housing association");
     }
 
+    [Theory]
+    [InlineData("rename")]
+    [InlineData("move")]
+    [InlineData("rename the category above")]
+    public void A_new_rule_stays_with_the_users_category_that_is_renamed_or_moved(string how)
+    {
+        const string utilities = "spending/utilities", id = "starter-housing association";
+        var path = Path.Combine(_folder, "renamed.db");
+        using (var store = new StateStore(path))
+        {
+            store.Seed([(new Entry("node", utilities, "name"), "\"Utilities\""), (new Entry("node", utilities, "parent"), "\"spending\"")]);
+            store.Write([(new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\"")]);
+        }
+        using (var w = new Workspace(new StateStore(path)))
+        {
+            TestWorkspace.Add(w, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+            var rule = w.Rules.Single(r => r.Id == id);
+            // Saved as it is, it isn't a new decision.
+            w.SaveRules([rule]);
+            Assert.Equal(rule.ChangedAt, w.Rules.Single(r => r.Id == id).ChangedAt);
+
+            var undo = how switch { "rename" => w.RenameNode("mine", "Our street"), "move" => w.MoveNode("mine", "spending/home"), _ => w.RenameNode(utilities, "Bills") };
+            Assert.Equal("mine", w.Row(0).CategoryId);
+            w.Undo(undo);
+            Assert.Equal("mine", w.Row(0).CategoryId);
+            _ = how switch { "rename" => w.RenameNode("mine", "Our street"), "move" => w.MoveNode("mine", "spending/home"), _ => w.RenameNode(utilities, "Bills") };
+        }
+        using var again = new Workspace(new StateStore(path));
+        Assert.Equal("mine", again.Row(0).CategoryId);
+        // Older than any choice of the user.
+        Assert.True(string.CompareOrdinal(again.Rules.Single(r => r.Id == id).ChangedAt, "001") < 0);
+    }
+
     [Fact]
     public void A_rule_follows_when_the_users_own_category_comes_from_another_PC()
     {

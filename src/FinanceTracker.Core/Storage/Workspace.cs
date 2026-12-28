@@ -191,7 +191,10 @@ public sealed partial class Workspace : IDisposable
     /// The rules as they are stored, except that one for a default category that isn't there files into the user's own of that name (<see cref="WithoutDoubles"/>).
     /// That is worked out and not stored, so two PCs agree whichever of them had the category first.
     /// </summary>
-    public IReadOnlyCollection<AppRule> Rules => _rules.Values.Select(r => r.CategoryId is { } id && Tree.Leaf(id) is null && Suggestions.PlainWords.Find(id, Tree) is { } theirs ? r with { CategoryId = theirs.Id } : r).ToList();
+    public IReadOnlyCollection<AppRule> Rules => _rules.Values.Select(AsFiled).ToList();
+
+    private AppRule AsFiled(AppRule rule) =>
+        rule.CategoryId is { } id && Tree.Leaf(id) is null && Suggestions.PlainWords.Find(id, Tree) is { } theirs ? rule with { CategoryId = theirs.Id } : rule;
 
     public IReadOnlyCollection<ImportRecord> Imports => _imports.Values;
 
@@ -829,7 +832,8 @@ public sealed partial class Workspace : IDisposable
     /// or a choice made on another PC that hasn't arrived yet.
     /// </summary>
     /// <param name="chosen">The writes among them that are a choice, and so count from now.</param>
-    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null)
+    /// <param name="keepsPlace">What else keeps its place in time.</param>
+    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null, Func<Entry, bool>? keepsPlace = null)
     {
         var all = writes.ToList();
         chosen = [.. chosen ?? [], .. WithoutHiddenTags([.. all, .. chosen ?? []])];
@@ -837,7 +841,7 @@ public sealed partial class Workspace : IDisposable
         var lines = LinesWithoutHiddenTags(all);
         all.RemoveAll(w => lines.ContainsKey(w.Entry));
         all.AddRange(lines.Select(l => (l.Key, l.Value)));
-        return Commit(all.Concat(chosen), e => e.Kind == Assign && !fresh.Contains(e), alsoUnchanged: IsDecisionTime);
+        return Commit(all.Concat(chosen), e => e.Kind == Assign && !fresh.Contains(e) || keepsPlace?.Invoke(e) == true, alsoUnchanged: IsDecisionTime);
     }
 
     private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null)
