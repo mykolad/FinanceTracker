@@ -88,15 +88,18 @@ public static class BankLine
         return ([], new[] { ';', ',', '\t', '|' }.Select(Split).MaxBy(f => f.Length)!);
     }
 
-    /// <summary>An XML entry with a line for each element, further in the deeper it is. Null when it isn't XML.</summary>
+    /// <summary>An XML entry with a line for each element, further in the deeper it is. Null when it isn't XML, or has text beside elements, which banks don't write.</summary>
     public static IReadOnlyList<XmlPart>? Xml(string raw)
     {
         if (!raw.StartsWith('<'))
             return null;
         try
         {
+            var entry = XElement.Parse(raw);
+            if (entry.DescendantsAndSelf().Any(e => e.HasElements && e.Nodes().OfType<XText>().Any(t => !string.IsNullOrWhiteSpace(t.Value))))
+                return null;
             var parts = new List<XmlPart>();
-            Add(parts, XElement.Parse(raw), 0);
+            Add(parts, entry, 0);
             return parts;
         }
         catch (XmlException)

@@ -282,8 +282,9 @@ public sealed partial class RevolutCsvParser : IStatementParser
     internal static (decimal, string)? ValueInLine(string line, decimal amount, string currency) =>
         DelimitedReader.Parse(line, ',').FirstOrDefault() is { } row ? ValueIn(row.At(3), amount, currency) : null;
 
-    /// <summary>Whether a row's line is from a table that has what is in two currencies in two columns. Its last ones are always filled in.</summary>
-    internal static bool HasTwoAmounts(string line) => DelimitedReader.Parse(line, ',').FirstOrDefault() is { } row && row.At(8) != "";
+    /// <summary>Whether a row's line is from a table that has what is in two currencies in two columns. In the other table an amount and the balance after it say the same currency.</summary>
+    internal static bool HasTwoAmounts(string line) => DelimitedReader.Parse(line, ',').FirstOrDefault() is { } row
+        && (row.At(8) != "" || (row.At(3) != "" && row.At(4) != "" && CurrencyOf(row.At(3)) != CurrencyOf(row.At(4))));
 
     // Always in the same direction: nothing is gained in one currency and lost in another.
     private static (decimal, string)? ValueOf(string text, decimal amount, string currency) =>

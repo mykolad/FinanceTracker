@@ -114,10 +114,13 @@ internal static class DetailsDialog
             var (id, amount) = part;
             var tree = AppServices.Workspace.Tree;
             var path = !row.Row.IsSplit ? row.CategoryPath : tree.Leaf(id) is { } leaf ? tree.Path(leaf.Id) : Categorizer.UncategorizedCategory;
-            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            var line = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() } };
             if (!row.Row.IsPayingBack && tree.Leaf(id) is not null)
                 line.Children.Add(Ui.CategoryIcon(id));
-            line.Children.Add(Ui.Text(amount is { } much ? $"{path} · {Money.Format(much, row.Row.Tx.Currency)}" : path));
+            var text = Ui.Text(amount is { } much ? $"{path} · {Money.Format(much, row.Row.Tx.Currency)}" : path);
+            Grid.SetColumn(text, line.Children.Count);
+            Grid.SetColumnSpan(text, 2 - line.Children.Count);
+            line.Children.Add(text);
             lines.Children.Add(line);
         }
         return lines;

@@ -70,6 +70,19 @@ public sealed class BankLineTests
         Assert.Null(BankLine.Columns(Row("ZORBLE"), []));
     }
 
+    [Theory]
+    [InlineData("\"Jan 8, 2026\",QUIBBLE,Shopping,-€18.40,-$20.00,$30.00,,,,,,", 5)]
+    [InlineData("\"Jan 8, 2026\",QUIBBLE,Shopping,-$20.00 (-€18.40),$30.00 (€27.60),,,", 4)]
+    [InlineData("\"Jan 8, 2026\",QUIBBLE,Shopping,-€3.00,€7.00,,,", 4)]
+    public void The_balance_is_found_where_no_tax_or_fee_is_filled_in(string line, int balance)
+    {
+        var columns = Columns(new Transaction { Date = new DateOnly(2026, 1, 8), Bank = "Revolut", Account = "Personal Account (USD)", Description = "QUIBBLE", Amount = -20, Currency = "USD", RawLine = line });
+        Assert.Equal("Balance", columns[balance].Name);
+    }
+
+    [Fact]
+    public void Text_beside_elements_is_not_dropped_unseen() => Assert.Null(BankLine.Xml("<Ntry><Extra>ref <Code>123</Code> end</Extra></Ntry>"));
+
     [Fact]
     public void Columns_in_another_order_get_numbers_and_not_each_others_names()
     {
