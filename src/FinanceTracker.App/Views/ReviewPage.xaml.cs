@@ -852,8 +852,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         BulkBar.Close();
         EmptyBar.Close();
         Refresh();
-        if (_shown.Count > 0)
-            List.ScrollIntoView(_shown[0]);
+        // Not with ScrollIntoView: the list does that only when it is laid out next, and Windows crashes when its rows have changed again by then.
+        MainWindow.Scrollers(List).FirstOrDefault()?.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     private void OnFilterChanged(object sender, RoutedEventArgs e)
@@ -1550,6 +1550,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         {
             shown.Say(done.Text, done.Undo);
             List.ScrollIntoView(shown);
+            // At once, before the rows can change again (see StartOver).
+            List.UpdateLayout();
         }
         else
         {
