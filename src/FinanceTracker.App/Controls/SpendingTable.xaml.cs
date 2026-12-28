@@ -165,7 +165,8 @@ public sealed class SummaryLine
     }
 
     // Only in an event, where a friend's share takes away from what it cost.
-    private static bool IsIncome(LedgerPart part) => part.SectionId == CategoryTree.Income;
+    // Without a category nobody knows yet whether it is a refund.
+    private static bool IsIncome(LedgerPart part) => part.SectionId is CategoryTree.Income or null;
 
     private static string Or(decimal amount) => amount == 0 ? "–" : Money.Spent(amount);
 
