@@ -146,7 +146,7 @@ internal static class RegularDialogs
             foreach (var name in shown)
             {
                 var detail = $"{EventText.Payments(name.Count)}, {EventText.Span(name.First, name.Last)}" + (name.IsLikely || joined.Contains(name.Key) ? "" : " · likely something else");
-                var box = new CheckBox { IsChecked = ticked.Contains(name.Key), Content = new StackPanel { Children = { Ui.Text(name.Text), Ui.Text(detail, "MutedCaptionStyle") } } };
+                var box = new CheckBox { IsChecked = ticked.Contains(name.Key), HorizontalAlignment = HorizontalAlignment.Stretch, Content = new StackPanel { Children = { Ui.Text(name.Text), Ui.Text(detail, "MutedCaptionStyle") } } };
                 AutomationProperties.SetName(box, $"{name.Text}, {detail}");
                 box.Checked += (_, _) => { ticked.Add(name.Key); Count(); };
                 box.Unchecked += (_, _) => { ticked.Remove(name.Key); Count(); };

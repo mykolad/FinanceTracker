@@ -497,6 +497,11 @@ lighter, which nobody sees on a light page.
 **Call `UpdateLayout` before `ScrollIntoView` when rows may have been added**, not only after it. WinUI can crash when it scrolls to a row it hasn't made yet and one was added since the list was laid
 out. To go to the top, move the list's `ScrollViewer` (`ReviewPage.StartOver`).
 
+**A text that is cut off shows all of it under the mouse** (`WholeText`), wherever it is and only when it's cut off, so a new text needs nothing for that. What opens above the window by itself, such as a flyout, has to
+call `WholeText.Follow`. Never keep the text itself anywhere. Don't give a text a tooltip that only repeats it.
+
+**A click anywhere on a line that can be ticked ticks it**, as in "Find payments by date". Let the box take the line's width, or put the line in a `LineButtonStyle` button that Tab skips.
+
 **A dialog opens with the cursor where typing starts, and Enter confirms.** WinUI puts the cursor in the first thing that Tab gets to, after `Opened`, so focusing a box there does nothing. What stands before
 the box and isn't chosen first gets `IsTabStop = false` until the box had the cursor, as the icon in `CategoryDialogs.AddAsync`. Only a dialog that deletes or turns something off with nothing typed has Cancel for Enter.
 
@@ -517,7 +522,7 @@ has one before adding it. The others are drawn for this app: `tools/category-ico
 only colourful ones. The drawn ones and emoji need fonts of their own: set the icon with `Ui.IconFont` or `SetIcon`, or it shows as an empty box.
 
 **Rows refer to categories by id**, so renaming or moving one touches no row or
-rule. A default's id is made from its first name: to rename one, change the templates and add it to `CategoryTree.Renamed`, or everybody gets
+rule. A default that is new in a version isn't added where the user has one of that name themself (`Workspace.WithoutDoubles`). A default's id is made from its first name: to rename one, change the templates and add it to `CategoryTree.Renamed`, or everybody gets
 a second category. A name the user chose stays. The category "Private" was "Private debt", so its id says that still. In a question "private" is the tag and never that category (`QuestionPrompt.IsOnlyATag`). Category *names* must still be unique across sections: the Excel report and
 the JSON files name a category without its section.
 

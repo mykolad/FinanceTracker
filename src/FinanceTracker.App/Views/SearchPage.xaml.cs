@@ -269,7 +269,7 @@ public sealed partial class SearchPage : Page, IKeepsViewState
             RowSearch.None => Categorizer.UncategorizedCategory,
             // Of a question about all of it.
             var id when CategoryTree.IsSection(id) => $"All {Data.Tree.Find(id)!.Name.ToLowerInvariant()}",
-            var id => Data.Tree.Find(id) is { } node ? Data.Tree.ShortPath(node.Id) : "Deleted category",
+            var id => Data.Tree.Find(id) is { } node ? ReviewRow.Short(Data.Tree, node.Id) : "Deleted category",
         };
         var arrow = new FontIcon { Glyph = "\uE70D", FontSize = 12 };
         Grid.SetColumn(arrow, 1);

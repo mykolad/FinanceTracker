@@ -123,6 +123,46 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(tag, w.Tree.DefaultTag(CategoryTree.SeedId("Spending", category, name)));
     }
 
+    [Theory]
+    [InlineData("Taxi", 1)]
+    [InlineData("taxi", 1)]
+    [InlineData("Taxi to work", 2)]
+    public void A_new_default_isnt_added_beside_one_the_user_made(string own, int count)
+    {
+        const string transport = "spending/transport", taxi = "spending/transport/taxi";
+        // From before there was one.
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", transport, "name"), "\"Transport\""), (new Entry("node", transport, "parent"), "\"spending\"")]);
+        store.Write([(new Entry("node", "mine", "name"), $"\"{own}\""), (new Entry("node", "mine", "parent"), $"\"{transport}\"")]);
+
+        using var w = new Workspace(store);
+
+        Assert.Equal(count, w.Tree.Children(transport).Count(c => c.Name.StartsWith("taxi", StringComparison.OrdinalIgnoreCase)));
+        Assert.Equal(count == 2, w.Tree.Find(taxi) is not null);
+        Assert.NotNull(w.Tree.Find("spending/transport/fuel"));
+        Assert.Equal(count == 2 ? taxi : "mine", FinanceTracker.Suggestions.PlainWords.Suggest(Tx(-7m, "QUIBBLE TAXI"), w.Tree)?.CategoryId);
+    }
+
+    [Theory]
+    [InlineData("deleted", "true")]
+    [InlineData("name", "\"Rides\"")]
+    public void A_default_left_out_for_the_users_own_doesnt_come_later(string field, string value)
+    {
+        const string transport = "spending/transport";
+        var path = Path.Combine(_folder, "own.db");
+        using (var store = new StateStore(path))
+        {
+            store.Seed([(new Entry("node", transport, "name"), "\"Transport\""), (new Entry("node", transport, "parent"), "\"spending\"")]);
+            store.Write([(new Entry("node", "mine", "name"), "\"Taxi\""), (new Entry("node", "mine", "parent"), $"\"{transport}\"")]);
+        }
+        using (var w = new Workspace(new StateStore(path)))
+            Assert.Null(w.Tree.Find("spending/transport/taxi"));
+        using (var store = new StateStore(path))
+            store.Write([(new Entry("node", "mine", field), value)]);
+        using var again = new Workspace(new StateStore(path));
+        Assert.DoesNotContain(again.Tree.Children(transport), c => c.Name == "Taxi");
+    }
+
     [Fact]
     public void Road_and_property_tax_move_with_their_payments_and_the_card_payment_becomes_a_transfer()
     {
