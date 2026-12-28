@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Controls;
 
-/// <summary>"Your share" or "Whole cost": how Summary and History count what is shared. There is nothing to choose before a ratio is set.</summary>
+/// <summary>"Whole cost" or "Your share": how Summary and History count what is shared. There is nothing to choose before a ratio is set.</summary>
 public sealed partial class CountChoice : UserControl
 {
     private static int _made;
@@ -20,8 +20,8 @@ public sealed partial class CountChoice : UserControl
         IsTabStop = false;
         // One group for the two, so that the arrow keys go from one to the other, and not into the one of another page.
         var group = $"count{++_made}";
-        (_mine, _whole) = (Choice("Your share", "\uE77B", group), Choice("Whole cost", "\uE716", group));
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { _mine, _whole } };
+        (_whole, _mine) = (Choice("Whole cost", "\uE716", group), Choice("Your share", "\uE77B", group));
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Children = { _whole, _mine } };
         AutomationProperties.SetName(buttons, "Count shared costs as");
         // Around the buttons, as ones that are turned off have no tooltip of their own.
         _holder = new Grid { Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent), Children = { new Border { Style = Ui.Style("SegmentTrackStyle"), Child = buttons } } };
@@ -61,6 +61,6 @@ public sealed partial class CountChoice : UserControl
         (_mine.IsChecked, _whole.IsChecked) = (!IsWhole, IsWhole);
         _mine.IsEnabled = _whole.IsEnabled = tag != Tags.Private;
         ToolTipService.SetToolTip(_holder, tag == Tags.Private ? "Private payments are all yours, so there is nothing to divide."
-            : "Your share: shared costs counted at your ratio. Whole cost: the full amounts.");
+            : "Whole cost: the full amounts. Your share: shared costs counted at your ratio.");
     }
 }
