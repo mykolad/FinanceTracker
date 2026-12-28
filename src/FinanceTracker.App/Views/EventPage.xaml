@@ -53,40 +53,31 @@
                         </Border>
                     </Grid>
 
-                    <Grid x:Name="Charts" ColumnSpacing="12" RowSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="3*" />
-                            <ColumnDefinition x:Name="CategoryColumn" Width="2*" MinWidth="460" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Border x:Name="MonthCard" Style="{StaticResource CardStyle}" Padding="18,16">
-                            <StackPanel Spacing="10">
-                                <Grid>
-                                    <TextBlock Text="Month by month" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                    <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Right">
-                                        <StackPanel Orientation="Horizontal" Spacing="6">
-                                            <Rectangle Width="10" Height="10" Style="{StaticResource EventBarStyle}" />
-                                            <TextBlock Text="Busiest month" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                        <StackPanel x:Name="BackLegend" Orientation="Horizontal" Spacing="6">
-                                            <Rectangle Width="10" Height="10" Style="{StaticResource IncomeBarStyle}" />
-                                            <TextBlock Text="Money back" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
-                                        </StackPanel>
+                    <Border Style="{StaticResource CardStyle}" Padding="0,14,0,0">
+                        <StackPanel>
+                            <TextBlock Text="By category" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="16,0,16,6" />
+                            <controls:SpendingTable x:Name="Table" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border x:Name="MonthCard" Style="{StaticResource CardStyle}" Padding="18,16">
+                        <StackPanel Spacing="10">
+                            <Grid>
+                                <TextBlock Text="Month by month" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Right">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Rectangle Width="10" Height="10" Style="{StaticResource EventBarStyle}" />
+                                        <TextBlock Text="Busiest month" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
                                     </StackPanel>
-                                </Grid>
-                                <Grid x:Name="Months" />
-                            </StackPanel>
-                        </Border>
-                        <Border x:Name="CategoryCard" Grid.Column="1" Style="{StaticResource CardStyle}" Padding="0,14,0,6" VerticalAlignment="Top">
-                            <StackPanel>
-                                <TextBlock Text="By category" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="16,0,16,6" />
-                                <StackPanel x:Name="Categories" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
+                                    <StackPanel x:Name="BackLegend" Orientation="Horizontal" Spacing="6">
+                                        <Rectangle Width="10" Height="10" Style="{StaticResource IncomeBarStyle}" />
+                                        <TextBlock Text="Money back" Style="{StaticResource MutedCaptionStyle}" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Grid>
+                            <Grid x:Name="Months" />
+                        </StackPanel>
+                    </Border>
 
                     <Border Style="{StaticResource CardStyle}">
                         <StackPanel>

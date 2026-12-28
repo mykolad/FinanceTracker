@@ -20,9 +20,6 @@ public sealed record EventPayment(LedgerRow Row, IReadOnlyList<LedgerPart> Parts
 /// <param name="Total">What it cost, positive. Negative when more came back than went out.</param>
 public sealed record EventMonth(YearMonth Month, decimal Total, int Payments);
 
-/// <summary>What an event cost under one category.</summary>
-public sealed record EventCategory(string Name, SpendingSplit Split, IReadOnlyList<string> Subcategories);
-
 /// <summary>
 /// Everything about an event, worked out from its payments. Money that came in is taken off the total, be it a refund
 /// or a friend's share. Another currency can't be added to it without a rate, so those payments are counted apart.
@@ -38,7 +35,9 @@ public sealed class EventSummary
     /// <summary>Positive, as what it cost.</summary>
     public decimal Total => Split.Total;
     public required SpendingSplit Split { get; init; }
-    public required IReadOnlyList<EventCategory> Categories { get; init; }
+
+    /// <summary>What the total is made of, also money that came in, such as a friend's share.</summary>
+    public required SpendingLine ByCategory { get; init; }
 
     /// <summary>From the first payment's month to the last one's, those without any included.</summary>
     public required IReadOnlyList<EventMonth> Months { get; init; }
@@ -86,9 +85,7 @@ public sealed class EventSummary
             Currency = currency,
             Payments = payments,
             Split = SpendingSplit.Of(countedParts),
-            Categories = countedParts.GroupBy(p => tree.Leaf(p.CategoryId)?.ParentId).Select(g => new EventCategory(tree.Find(g.Key)?.Name ?? Categorization.Categorizer.UncategorizedCategory,
-                    SpendingSplit.Of(g), g.GroupBy(p => p.CategoryId).OrderBy(s => s.Sum(p => p.Amount)).Select(s => tree.Find(s.Key)?.Name).OfType<string>().ToList()))
-                .OrderByDescending(c => c.Split.Total).ThenBy(c => c.Name, StringComparer.Ordinal).ToList(),
+            ByCategory = MonthSummary.ByCategoryInEverySection(tree, countedParts),
             Months = payments.Count == 0 ? [] : HistorySummary.MonthsBetween(payments[0].Row.Month, payments[^1].Row.Month)
                 .Select(m => new EventMonth(m, -byMonth[m].Where(p => p.Currency == currency).Sum(p => p.Amount), byMonth[m].Count())).ToList(),
         };

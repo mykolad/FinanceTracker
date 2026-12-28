@@ -50,7 +50,7 @@ public class EventTests
         Assert.Equal((17, 2829.45m, 2706.95m, 122.50m), (trip.Payments.Count, trip.Total, trip.Split.Shared, trip.Split.Private));
         Assert.Equal((new DateOnly(2025, 11, 14), new DateOnly(2026, 9, 12)), (trip.First!.Value, trip.Last!.Value));
         Assert.Equal(new EventMonth(new(2026, 7), 982.15m, 11), trip.Busiest);
-        Assert.Equal([("Travel", 2320.40m), ("Eating out", 173.10m), ("Groceries", 167.85m), ("Shopping", 109.90m), ("Transport", 58.20m)], trip.Categories.Select(c => (c.Name, c.Split.Total)));
+        Assert.Equal([("Travel", 2320.40m), ("Eating out", 173.10m), ("Groceries", 167.85m), ("Shopping", 109.90m), ("Transport", 58.20m)], trip.ByCategory.Children.Select(c => (c.Name, c.Total)));
         // Every month between the first and the last, also the empty ones, and one that only got money back.
         Assert.Equal(11, trip.Months.Count);
         Assert.Equal((0m, 0), (trip.Months[1].Total, trip.Months[1].Payments));
@@ -61,6 +61,25 @@ public class EventTests
         Assert.Equal((15, new DateOnly(2026, 1, 9), new DateOnly(2026, 9, 12)), (trip.Payments.Count, trip.First!.Value, trip.Last!.Value));
         w.Undo(undo);
         Assert.Equal(2829.45m, EventSummary.For(w, id)!.Total);
+    }
+
+    [Fact]
+    public void An_events_categories_add_up_to_its_total_with_money_in_and_what_has_no_category()
+    {
+        using var w = TestWorkspace.With(Tx(-90m, "QUIBBLE A"), Tx(-60m, "QUIBBLE B"), Tx(-12m, "QUIBBLE C"), Tx(40m, "QUIBBLE D"));
+        var (hotels, rental, income) = (CategoryTree.SeedId("Spending", "Travel", "Hotels"), CategoryTree.SeedId("Spending", "Travel", "Car rental"), CategoryTree.SeedId("Income", "Income", "Other income"));
+        w.SetCategoryAndTag(["r0"], hotels, Tags.Shared);
+        w.SetCategoryAndTag(["r1"], rental, Tags.Private);
+        w.SetCategory(["r3"], income);
+        var (_, id) = w.AddEvent("Quibble trip");
+        w.SetEvent(Ids(4), id);
+        var trip = EventSummary.For(w, id)!;
+        var all = trip.ByCategory;
+        Assert.Equal(["Travel", "Income", "No category yet"], all.Children.Select(c => c.Name));
+        Assert.Equal([150m, -40m, 12m], all.Children.Select(c => c.Total));
+        Assert.Equal([(hotels, 90m, 0m), (rental, 0m, 60m)], all.Children[0].Children.Select(c => (c.Id, c.Shared, c.Private)));
+        Assert.Equal((trip.Split.Shared, trip.Split.Private, trip.Split.Untagged, trip.Total), (all.Shared, all.Private, all.Untagged, all.Total));
+        Assert.Equal(4, all.Parts.Count);
     }
 
     [Fact]

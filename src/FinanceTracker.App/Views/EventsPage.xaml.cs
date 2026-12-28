@@ -76,7 +76,7 @@ public sealed partial class EventsPage : Page, IKeepsViewState
         ColumnDefinitions =
         {
             new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) }, new ColumnDefinition { Width = new GridLength(72) }, new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) },
-            new ColumnDefinition { Width = new GridLength(hasSplit ? 140 : 0) }, new ColumnDefinition { Width = new GridLength(150) }, new ColumnDefinition { Width = new GridLength(32) },
+            new ColumnDefinition { Width = new GridLength(hasSplit ? 170 : 0) }, new ColumnDefinition { Width = new GridLength(150) }, new ColumnDefinition { Width = new GridLength(32) },
         },
     };
 
@@ -114,10 +114,13 @@ public sealed partial class EventsPage : Page, IKeepsViewState
         {
             // Of what the bar shows. Against the total, a part could be more than all of it when another only got money back.
             var (shared, own, untagged) = (Math.Max(0, summary.Split.Shared), Math.Max(0, summary.Split.Private), Math.Max(0, summary.Split.Untagged));
-            var bars = EventBars.Of(1, [(shared, "SharedBarStyle"), (own, "PrivateBarStyle"), (untagged, "UntaggedBarStyle")], 6);
+            var bars = EventBars.Of(1, [(shared, "SharedBarStyle"), (own, "PrivateBarStyle"), (untagged, "UntaggedBarStyle")], 10);
             var text = Ui.Text($"{Percent(shared)} · {Percent(own)}", "MutedCaptionStyle");
             ToolTipService.SetToolTip(text, $"Shared {Money.Spent(summary.Split.Shared)}, Private {Money.Spent(summary.Split.Private)}");
-            Add(row, 3, new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { bars, text } });
+            // Beside the bar and not under it, so that both bars of a line are at the same height.
+            (text.TextWrapping, text.VerticalAlignment, text.TextAlignment) = (TextWrapping.NoWrap, VerticalAlignment.Center, TextAlignment.Right);
+            Grid.SetColumn(text, 1);
+            Add(row, 3, new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(76) } }, Children = { bars, text } });
             string Percent(decimal part) => $"{Math.Round(part / (shared + own + untagged) * 100):0}%";
         }
         var total = new TextBlock { Text = count == 0 ? "–" : EventText.Total(summary), Style = Ui.Style(summary.Total < 0 ? "IncomingAmountStyle" : "AmountStyle"), TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };

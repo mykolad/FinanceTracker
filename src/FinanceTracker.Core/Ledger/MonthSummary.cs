@@ -145,11 +145,31 @@ public sealed class MonthSummary
     /// <summary>Costs by category, as spending is shown. What has no category yet is a line of its own, at the end.</summary>
     internal static SpendingLine ByCategory(CategoryTree tree, IReadOnlyList<LedgerPart> costs)
     {
-        var all = Line(tree, tree.Find(CategoryTree.Spending)!, costs.Where(p => p.SectionId == CategoryTree.Spending).ToList());
+        return WithOpen(Line(tree, tree.Find(CategoryTree.Spending)!, costs.Where(p => p.SectionId == CategoryTree.Spending).ToList()), costs);
+    }
+
+    /// <summary>The same with the categories of the other sections among them. What came in there takes away from the total.</summary>
+    internal static SpendingLine ByCategoryInEverySection(CategoryTree tree, IReadOnlyList<LedgerPart> parts)
+    {
+        var sections = new[] { CategoryTree.Spending, CategoryTree.Income, CategoryTree.Investments }.Select(id => Line(tree, tree.Find(id)!, parts.Where(p => p.SectionId == id).ToList())).ToList();
+        return WithOpen(sections[0] with
+        {
+            Shared = sections.Sum(s => s.Shared), Private = sections.Sum(s => s.Private), Untagged = sections.Sum(s => s.Untagged),
+            Children = sections.SelectMany(s => s.Children).OrderByDescending(c => c.Total).ToList(), Parts = sections.SelectMany(s => s.Parts).ToList(),
+        }, parts);
+    }
+
+    private static SpendingLine WithOpen(SpendingLine all, IReadOnlyList<LedgerPart> costs)
+    {
         if (costs.Where(p => p.SectionId is null).OrderByDescending(p => p.Row.Tx.Date).ToList() is not { Count: > 0 } open)
             return all;
-        var shared = -open.Sum(p => p.Amount);
-        return all with { Shared = all.Shared + shared, Parts = [.. all.Parts, .. open], Children = [.. all.Children, new SpendingLine(RowFilter.None, "No category yet", shared, 0, 0, [], open)] };
+        decimal Sum(string? tag) => -open.Where(p => p.Tag == tag).Sum(p => p.Amount);
+        var line = new SpendingLine(RowFilter.None, "No category yet", Sum(Tags.Shared), Sum(Tags.Private), Sum(null), [], open);
+        return all with
+        {
+            Shared = all.Shared + line.Shared, Private = all.Private + line.Private, Untagged = all.Untagged + line.Untagged,
+            Parts = [.. all.Parts, .. open], Children = [.. all.Children, line],
+        };
     }
 
     private static SpendingLine Line(CategoryTree tree, CategoryNode node, List<LedgerPart> parts)
