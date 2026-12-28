@@ -97,7 +97,9 @@ internal static class DebugCapture
                     search.Text = step[1];
                 break;
             case "clear":
-                // The X in the page's search box, without a click into the box first.
+                // The X in the page's search box, without a click into the box first, and after the box hid it, as it does when the mouse comes over it.
+                if (Search(root) is { } hiding)
+                    VisualStateManager.GoToState(Inside<Microsoft.UI.Xaml.Controls.TextBox>(hiding).First(), "ButtonCollapsed", false);
                 if (Search(root) is { } filled && Inside<Microsoft.UI.Xaml.Controls.Button>(filled).First(b => b.Name == "DeleteButton") is { Visibility: Visibility.Visible } x)
                     ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(x)).Invoke();
                 break;

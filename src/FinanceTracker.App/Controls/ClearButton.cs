@@ -1,4 +1,3 @@
-using FinanceTracker.App.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -36,25 +35,27 @@ public static class ClearButton
 
     public static void Keep(TextBox box)
     {
-        Button? clear = null;
-        // A moment later, as the box itself hides it on the same occasions.
-        void Show(object sender, RoutedEventArgs e) => box.DispatcherQueue.Later(() =>
+        Button? known = null;
+        void Show()
         {
-            VisualStateManager.GoToState(box, box.Text == "" ? "ButtonCollapsed" : "ButtonVisible", false);
-            if (clear is not null || (clear = Inside<Button>(box, b => b.Name == "DeleteButton")) is null)
+            if (Inside<Button>(box, b => b.Name == "DeleteButton") is not { } clear)
                 return;
+            // The box hides it again on many occasions, such as when the mouse comes over it. It does so by going back to what the button is
+            // without the box's own state, so that is what is set here.
+            clear.Visibility = box.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+            if (known == clear)
+                return;
+            known = clear;
             // Without the cursor in the box, it doesn't clear itself.
             clear.Click += (_, _) =>
             {
                 box.Text = "";
                 box.Focus(FocusState.Programmatic);
             };
-        });
-        box.TextChanged += Show;
-        box.GotFocus += Show;
-        box.LostFocus += Show;
-        box.Loaded += Show;
-        Show(box, new RoutedEventArgs());
+        }
+        box.TextChanged += (_, _) => Show();
+        box.Loaded += (_, _) => Show();
+        Show();
     }
 
     private static T? Inside<T>(DependencyObject at, Func<T, bool> isIt) where T : class => at is T found && isIt(found) ? found
