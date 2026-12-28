@@ -226,9 +226,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         EmptyBar.Close();
 
-        var (openHere, openInTransfers) = (rows.Count(r => !r.IsTransfer && OwesText.IsOpen(r)), Count(rows.Where(r => r.IsTransfer && OwesText.IsOpen(r)), isTransfers: true));
+        var openTransfers = rows.Where(r => r.IsTransfer && OwesText.IsOpen(r)).ToList();
+        var (openHere, openInTransfers) = (rows.Count(r => !r.IsTransfer && OwesText.IsOpen(r)), Count(openTransfers, isTransfers: true));
+        // See summary leaves those alone, so this says where they are settled.
+        var there = $"to {(Approvable(openTransfers).Count == openTransfers.Count ? "approve" : "check")} under Transfers";
         var needReview = openHere + openInTransfers;
-        Subtitle.Text = $"{(isAnyMonth ? _request?.Period ?? "All months" : Months.ShownLabel)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? ", under Transfers" : $", {openInTransfers:N0} of them under Transfers")}";
+        Subtitle.Text = $"{(isAnyMonth ? _request?.Period ?? "All months" : Months.ShownLabel)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? $", {there}" : $", {openInTransfers:N0} of them {there}")}";
 
         var isTransfers = TransfersView.IsChecked == true;
         var view = InTab(rows).ToList();
@@ -284,6 +287,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             FootText.Text += $" · {done:N0} done, {guesses.Count:N0} suggested, {left:N0} for you to decide";
         else if (guesses.Count > 0)
             FootText.Text += $" · {guesses.Count:N0} suggested";
+        // The button says what it confirms, or nobody would know that this settles them.
+        SummaryButton.Content = guesses.Count > 0 ? $"Confirm {guesses.Count:N0} and see summary" : "See summary";
+        FootHint.Visibility = Ui.Show(guesses.Count > 0);
         ToolTipService.SetToolTip(SummaryButton, isTransfers ? "Takes the finished transfers out of Needs review. Suggested ones stay until you approve them."
             : "The suggestions in this list count as right from now on, and the app learns from them. Rows that need an answer from you stay in the list. You can undo it.");
         // See summary settles the others.
