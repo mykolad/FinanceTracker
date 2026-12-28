@@ -153,7 +153,7 @@ report agree. No screen offers a tag for one. Moved to a cost, a payment gets th
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
 payment names. The choice counts only in Transfers, where its buttons are, and See summary is then about just the rows it leaves.
 
-**There is no button to accept a review: See summary does it** (`ReviewPage.OnSeeSummary`), without a message, and Undo takes all of it back. Finished rows stay in
+**There is no button to accept a review: See summary does it** (`ReviewPage.OnSeeSummary`), without a message, and Undo takes all of it back. While it would confirm suggestions it says how many, as in "Confirm 25 and see summary". Finished rows stay in
 "Needs review" until then (`Workspace.InReview`, kept on this PC), so the user can still change them. What is only suggested is confirmed as it is shown
 (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Leaving Review in any other way confirms nothing, as the user may not have looked at the list. Rows
 without a category, and what may be a transfer or an investment, wait for an answer of their own. A group's buttons are about the rows that are left there, and do nothing before Apply.
