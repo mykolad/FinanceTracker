@@ -313,7 +313,7 @@ public class MonthViewTests
         Assert.Equal((200m, 200m), (flow.FromSavings, flow.Nodes.Where(n => n.Column == 1).Sum(n => n.Value)));
         Assert.Contains(flow.Nodes, n => n.Kind == FlowKind.Returned);
 
-        string[] leaves = ["Salary", "Rent income", "Refunds", "Other income"];
+        string[] leaves = ["Salary", "Rent income", "Tax refund", "Other income"];
         using var tiny = With(leaves.Select((l, i) => new Paid(new(2026, 1, 2 + i), i == 0 ? 10000 : 0.5m, "IN " + (char)('A' + i), CategoryTree.SeedId("Income", "Income", l), null)), [new(new(2026, 1, 6), -100, "RENT", Cat("Home loan & rent", "Rent"))]);
         var small = Flow(tiny, new(2026, 1));
         small.Place(100, 10);

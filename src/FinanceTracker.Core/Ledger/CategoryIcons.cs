@@ -60,7 +60,7 @@ public static class CategoryIcons
     private static readonly Dictionary<string, string> Defaults = new (string Path, string Icon)[]
     {
         ("Income/Income", "Money bag"),
-        ("Income/Income/Salary", "Briefcase"), ("Income/Income/Rent income", "Key"), ("Income/Income/Refunds", "Undo"),
+        ("Income/Income/Salary", "Briefcase"), ("Income/Income/Rent income", "Key"), ("Income/Income/Tax refund", "Undo"),
         ("Spending/Home loan & rent", "Key"),
         ("Spending/Home loan & rent/Home loan", "Bank"),
         ("Spending/Utilities", "Lightning"),

@@ -34,7 +34,7 @@ internal static class ExportDialog
         var (full, shared, what) = Choice("What to export", "Full report", "Shared spending", isShared);
         var (byMonth, byYear, byDates) = (Segment("Month", "export dates"), Segment("Year", "export dates"), Segment("Dates", "export dates"));
         (byMonth.IsChecked, byYear.IsChecked) = (!isYear, isYear);
-        var (mine, whole, counted) = Choice("Shared costs count as", "Your share", "Whole cost", CountChoice.IsWhole);
+        var (whole, mine, counted) = Choice("Shared costs count as", "Whole cost", "Your share", !CountChoice.IsWhole);
         var monthBox = new ComboBox { Width = 200, ItemsSource = months.Select(m => m.Label).ToList(), SelectedIndex = months.IndexOf(month) };
         var yearBox = new ComboBox { Width = 200, ItemsSource = years.Select(y => $"{y}").ToList(), SelectedIndex = years.IndexOf(month.Year) };
         AutomationProperties.SetName(monthBox, "Month");
