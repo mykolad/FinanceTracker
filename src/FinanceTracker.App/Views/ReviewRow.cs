@@ -49,8 +49,8 @@ public sealed class GroupHeader
     public bool CanFile { get; init; } = true;
     public string ApplyTip { get; init; } = "";
 
-    /// <summary>The category that was chosen is among the transfers, which have no tag.</summary>
-    public bool IsToTransfers { get; init; }
+    /// <summary>The category that was chosen has no tag, or without one the rows have none.</summary>
+    public bool IsWithoutTag { get; init; }
     public string CategoryTip { get; init; } = "";
     public string SharedTip { get; init; } = "";
     public string PrivateTip { get; init; } = "";
@@ -66,7 +66,7 @@ public sealed class GroupHeader
     public Visibility HasActions => Ui.Show(!IsTransfer);
     public Visibility HasFileActions => Ui.Show(!IsTransfer && CanFile);
     public Visibility AsksTransfer => Ui.Show(IsTransfer);
-    public Visibility HasTagActions => Ui.Show(!IsTransfer && CanFile && !IsToTransfers && AppServices.Workspace.SharesCosts);
+    public Visibility HasTagActions => Ui.Show(!IsTransfer && CanFile && !IsWithoutTag && AppServices.Workspace.SharesCosts);
     public Visibility HasKinds => Ui.Show(AppServices.Workspace.Sharing.HasRatio);
 }
 
@@ -275,7 +275,7 @@ public sealed partial class ReviewRow : ObservableObject
             var sharing = AppServices.Workspace.Sharing;
             if (sharing.Start is not { } start || Row.Tx.Date < start.From || Row.Tx.Currency != start.Currency || sharing.IsJoint(Row.Tx) || !Row.Parts.Any(p => p.KindId is not null))
                 return "";
-            return $"{SharingText.Partner} {Money.Format(-Row.Parts.Where(p => p.KindId is not null).Sum(p => p.Amount - sharing.Mine(p.Amount, p.KindId, Row.Tx.Date)), start.Currency)}";
+            return $"{SharingText.Partner} {Money.Format(Row.Parts.Sum(sharing.Owes), start.Currency)}";
         }
     }
     public Visibility HasUnderAmount => Ui.Show(UnderAmount != "");
@@ -354,8 +354,8 @@ public sealed partial class ReviewRow : ObservableObject
     public Visibility HasCategoryIcon => Ui.Show(CategoryIcon != "");
     public Visibility IsUncategorized => Ui.Show(Row is { CategoryId: null, IsSplit: false, IsPayingBack: false, LikelyTransfer: null });
 
-    public Visibility HasTag => Ui.Show(Layout.SharesCosts && !Row.IsTransfer && !Row.IsSplit && !Row.IsPayingBack);
-    public Visibility HasNoTag => Ui.Show(Layout.SharesCosts && (Row.IsTransfer || Row.IsSplit || Row.IsPayingBack));
+    public Visibility HasTag => Ui.Show(Layout.SharesCosts && CategoryTree.HasTags(Row.SectionId) && !Row.IsSplit && !Row.IsPayingBack);
+    public Visibility HasNoTag => Ui.Show(Layout.SharesCosts && (!CategoryTree.HasTags(Row.SectionId) || Row.IsSplit || Row.IsPayingBack));
     public string NoTagText => Row.IsPayingBack ? "Neither" : Row.IsSplit ? "Per line" : "Not tagged";
     public bool IsShared => Row.Tag == Tags.Shared;
     public bool IsPrivate => Row.Tag == Tags.Private;
@@ -395,7 +395,7 @@ public sealed partial class ReviewRow : ObservableObject
     {
         get
         {
-            var tag = !Layout.SharesCosts || Row.IsTransfer || Row.IsSplit || Row.Tag is null ? ""
+            var tag = !Layout.SharesCosts || !CategoryTree.HasTags(Row.SectionId) || Row.IsSplit || Row.Tag is null ? ""
                 : Row.IsUserTag ? $" You tagged it {(IsShared ? SharedLabel : Row.Tag)}."
                 : Row.TagRuleName != "" ? $" Tagged {Row.Tag} by rule '{Row.TagRuleName}'." : "";
             var doubt = Row is { IsDoubtfulRepayment: true, RepaysCard: { } month }

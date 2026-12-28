@@ -743,4 +743,215 @@ public class OwedTests
             File.Delete(path);
         }
     }
+
+    [Fact]
+    public void What_is_behind_each_figure_adds_up_to_it()
+    {
+        // Spending, a refund, a joint account's, one split in three ways, one before the start and one in dollars.
+        var refund = On(10, 9, 12.35m, "QUIBBLE");
+        LedgerRow[] Of(Workspace w, IEnumerable<LedgerPart> parts) => parts.Select(p => p.Row).Distinct().ToArray();
+        using var w = TestWorkspace.With(On(10, 2, -285.01m, "QUIBBLE"), On(10, 3, -60.03m, "ZORBLE"), refund, On(10, 5, -100, "WIMBLE"),
+            On(9, 5, -40, "SNARK"), On(10, 6, -40, "GRONK", currency: "USD"), On(10, 7, -50, "FLUMP"));
+        w.StartSharing("Anna", new Ratio(2, 3), new OweStart(October, 0));
+        var half = w.AddKind("Half", Ratio.Half).Id;
+        w.SetCategory(["r0", "r1", "r2", "r4", "r5", "r6"], Groceries);
+        w.SetTag(["r0", "r1", "r2", "r4", "r5", "r6"], Tags.Shared);
+        w.SetTag(["r1"], Tags.Shared, half);
+        w.SetTag(["r6"], Tags.Shared, Sharing.ForPartner);
+        w.Split(w.Row(3), [new SplitLine(Groceries, Tags.Shared, -70), new SplitLine(Groceries, Tags.Shared, -20) { Kind = half }, new SplitLine(Other, Tags.Private, -10)]);
+        var owed = Owed.For(w)!;
+        var all = Of(w, owed.Shared);
+        Assert.Equal(5, all.Length);
+        Assert.Equal(owed.Paid, -all.Sum(r => new RowFilter(Tag: RowFilter.Divided).AmountOf(r, w.Tree)));
+        Assert.Equal(owed.Theirs, all.SelectMany(r => r.Parts).Sum(w.Sharing.Owes));
+        foreach (var kind in owed.Kinds)
+        {
+            var filter = new RowFilter(Tag: RowFilter.OfKind(kind.Kind.Id));
+            var rows = Of(w, owed.Shared.Where(p => p.KindId == kind.Kind.Id));
+            Assert.NotEmpty(rows);
+            Assert.All(rows, r => Assert.True(filter.Has(r, w.Tree)));
+            Assert.Equal(kind.Theirs, rows.SelectMany(r => filter.PartsOf(r, w.Tree)).Sum(w.Sharing.Owes));
+        }
+        // What comes back takes away from what is owed.
+        Assert.Equal(-4.12m, w.Row(2).Parts.Sum(w.Sharing.Owes));
+        // Nothing is owed for what was before the start, or isn't in the currency of the count.
+        Assert.Equal(0, w.Row(4).Parts.Concat(w.Row(5).Parts).Sum(w.Sharing.Owes));
+        // A category and a tag have to be true of the same line.
+        Assert.False(new RowFilter(Other, Tags.Shared).Has(w.Row(3), w.Tree));
+        Assert.Equal(-10, new RowFilter(CategoryTree.Income, Tags.Private).AmountOf(w.Row(3), w.Tree));
+    }
+
+    [Fact]
+    public void Shared_income_is_a_group_of_its_own_as_it_is_not_divided()
+    {
+        using var w = TestWorkspace.With(On(10, 2, 20, "QUIBBLE"), On(10, 3, -30, "ZORBLE"));
+        w.SetCategoryAndTag(["r0"], Other, Tags.Shared);
+        w.SetCategoryAndTag(["r1"], Groceries, Tags.Shared);
+        IEnumerable<string> Keys() => RowGroups.Of(w.Rows, GroupBy.Tag, w.Tree, w.Sharing).Select(g => g.Key);
+        Assert.Equal([Tags.Shared], Keys());
+        w.StartSharing("Anna", Ratio.Half, null);
+        Assert.Equal([Tags.Shared, RowGroups.SharedIncome], Keys());
+        var income = w.Rows.Single(r => r.Id == "r0");
+        var cost = w.Rows.Single(r => r.Id == "r1");
+        Assert.True(new RowFilter(Tag: RowGroups.SharedIncome).Has(income, w.Tree));
+        Assert.False(new RowFilter(Tag: RowGroups.SharedIncome).Has(cost, w.Tree));
+        Assert.True(new RowFilter(Tag: RowFilter.Divided).Has(cost, w.Tree));
+        Assert.True(new RowFilter(Tag: Tags.Shared).Has(income, w.Tree));
+    }
+
+    [Fact]
+    public void Investments_have_no_tag_and_one_moved_to_a_cost_gets_that_of_its_category()
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"), On(10, 3, -30, "ZORBLE"));
+        w.StartSharing("Anna", new Ratio(1, 3));
+        w.SetOweStart(new OweStart(October, 0));
+        w.SetDefaultTag(Groceries, Tags.Shared);
+        w.SetTag(["r0"], Tags.Private);
+        // What was said of the category, a tag rule and the row itself all count for nothing while it is an investment.
+        w.SetDefaultTag(CategoryTree.Securities, Tags.Shared);
+        w.SaveRules([new Rules.AppRule { Id = "t", Kind = Rules.RuleKind.Tag, Tag = Tags.Shared, Conditions = [new Categorization.RuleCondition { Field = Categorization.RuleFields.Description, Op = Categorization.RuleOps.Contains, Values = ["QUIBBLE"] }] }]);
+        w.SetCategory(["r0"], CategoryTree.Securities);
+        LedgerRow Row() => w.Rows.Single(r => r.Id == "r0");
+        Assert.Equal((Tags.Private, false, ""), (Row().Tag, Row().IsUserTag, Row().TagRuleName));
+        Assert.Equal(RowGroups.Invested, RowGroups.KeyOf(Row(), GroupBy.Tag, w.Sharing));
+        Assert.Equal(0, Owed.For(w)!.Total);
+        w.SaveRules([]);
+        w.DeleteRule("t");
+        var moved = w.SetCategory(["r0"], Groceries);
+        Assert.Equal((Tags.Shared, false), (Row().Tag, Row().IsUserTag));
+        Assert.Equal(13.33m, Owed.For(w)!.Total);
+        w.Undo(moved);
+        Assert.Equal(CategoryTree.Investments, Row().SectionId);
+        // The line of a split one too.
+        w.Split(w.Rows.Single(r => r.Id == "r1"), [new SplitLine(CategoryTree.Securities, Tags.Shared, -10), new SplitLine(Groceries, Tags.Shared, -20)]);
+        Assert.Equal([Tags.Private, Tags.Shared], w.Rows.Single(r => r.Id == "r1").Parts.Select(p => p.Tag));
+        Assert.Equal(13.33m, Owed.For(w)!.Total);
+    }
+
+    [Fact]
+    public void By_category_adds_up_to_the_partners_share_of_every_kind()
+    {
+        using var w = With();
+        var kind = w.AddKind("Half", Ratio.Half).Id;
+        var gifts = CategoryTree.SeedId("Spending", "Gifts", "Gifts");
+        w.Split(w.Rows.Single(r => r.Id == "r2"), [new SplitLine(Groceries, Tags.Shared, -21) { Kind = Sharing.ForPartner }, new SplitLine(gifts, Tags.Private, -9), new SplitLine(gifts, Tags.Shared, -30) { Kind = kind }]);
+        // Shared already, but nobody has said what it was.
+        w.SetTag(["r9"], Tags.Shared);
+        var owed = Owed.For(w)!;
+        var all = owed.ByCategory(w.Tree, w.Sharing);
+        Assert.Equal((owed.Theirs, owed.Paid), (all.Total, all.WholeShared));
+        Assert.Equal(all.Total, all.Children.Sum(c => c.Total));
+        Assert.Contains(all.Children, c => c.Id == RowFilter.None && c.Children.Count == 0 && c.WholeShared == 15);
+        foreach (var k in owed.Kinds)
+            Assert.Equal(k.Theirs, owed.ByCategory(w.Tree, w.Sharing, k.Kind.Id).Total);
+        Assert.Equal((21m, 21m), (owed.ByCategory(w.Tree, w.Sharing, Sharing.ForPartner).Total, owed.ByCategory(w.Tree, w.Sharing, Sharing.ForPartner).WholeShared));
+    }
+
+    [Theory]
+    [InlineData("choice")]
+    [InlineData("rule")]
+    [InlineData("alike")]
+    [InlineData("order")]
+    [InlineData("move")]
+    [InlineData("merge")]
+    [InlineData("delete")]
+    public void A_tag_from_before_it_was_an_investment_is_forgotten_when_it_becomes_a_cost(string how)
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"), On(10, 3, -30, "QUIBBLE"));
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetDefaultTag(Groceries, Tags.Shared);
+        w.SetTag(["r0"], Tags.Private);
+        // One of its own, to move, merge and delete.
+        var zorbles = w.AddNode(CategoryTree.Investments, "Zorbles").Id;
+        var shares = w.Tree.LeavesUnder(zorbles).Single();
+        w.SetDefaultTag(shares.Id, Tags.Shared);
+        var (above, below) = (TestWorkspace.Rule("QUIBBLE", shares.Id, 1), TestWorkspace.Rule("QUIBBLE", Groceries, 2));
+        w.SaveRules([above, below]);
+        Assert.All(w.Rows, r => Assert.Equal(CategoryTree.Investments, r.SectionId));
+        var undo = how switch
+        {
+            "choice" => w.SetCategory(["r0"], Groceries),
+            "rule" => w.SaveRules([TestWorkspace.Rule("QUIBBLE", Groceries, 0)]),
+            "order" => w.Reorder([below.Id, above.Id]),
+            "move" => w.MoveNode(shares.ParentId!, CategoryTree.Spending),
+            "merge" => w.MergeInto(shares.Id, Groceries),
+            "delete" => w.DeleteNode(shares.Id, Groceries, keepRules: false),
+            _ => w.FileAlike(w.Rows, Groceries, null, forLater: true).Undo,
+        };
+        Assert.Equal((CategoryTree.Spending, Tags.Shared, false), (w.Rows.Single(r => r.Id == "r0").SectionId, w.Rows.Single(r => r.Id == "r0").Tag, w.Rows.Single(r => r.Id == "r0").IsUserTag));
+        w.Undo(undo);
+        Assert.All(w.Rows, r => Assert.Equal(CategoryTree.Investments, r.SectionId));
+    }
+
+    [Theory]
+    [InlineData("move")]
+    [InlineData("merge")]
+    [InlineData("mergeCategory")]
+    [InlineData("delete")]
+    public void So_is_one_of_a_line_of_a_split(string how)
+    {
+        using var w = TestWorkspace.With(On(10, 2, -50, "QUIBBLE"));
+        w.StartSharing("Anna", Ratio.Half);
+        w.SetDefaultTag(Groceries, Tags.Shared);
+        var hobbies = w.AddNode(CategoryTree.Spending, "Wimbles").Id;
+        w.SetDefaultTag(hobbies, Tags.Private);
+        var place = w.Tree.LeavesUnder(hobbies).Single().Id;
+        var zorbles = w.AddNode(CategoryTree.Investments, "Zorbles").Id;
+        var shares = w.Tree.LeavesUnder(zorbles).Single();
+        w.SetDefaultTag(zorbles, Tags.Private);
+        w.Split(w.Rows.Single(), [new(shares.Id, Tags.Shared, -20) { Kind = Sharing.AsUsual }, new(place, Tags.Shared, -30)]);
+        var undo = how switch
+        {
+            "move" => w.MoveNode(zorbles, CategoryTree.Spending),
+            "merge" => w.MergeInto(shares.Id, place),
+            "mergeCategory" => w.MergeInto(zorbles, hobbies),
+            _ => w.DeleteNode(zorbles, place, keepRules: true),
+        };
+        // The line it was picked for stays shared, and the other has the tag of where it is now.
+        Assert.Equal([(CategoryTree.Spending, Tags.Private), (CategoryTree.Spending, Tags.Shared)], w.Rows.Single().Parts.Select(p => (p.SectionId, p.Tag)));
+        w.Undo(undo);
+        Assert.Equal([Tags.Shared, Tags.Shared], w.Rows.Single().Split.Select(l => l.Tag));
+    }
+
+    [Fact]
+    public void A_row_that_was_kept_as_filed_has_no_tag_once_its_category_is_an_investment()
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"));
+        w.StartSharing("Anna", Ratio.Half);
+        var zorbles = w.AddNode(CategoryTree.Spending, "Zorbles").Id;
+        w.SetDefaultTag(zorbles, Tags.Private);
+        w.SetCategory(["r0"], w.Tree.LeavesUnder(zorbles).Single().Id);
+        // Tagged while a rule filed it, and filed like the first one since the rule is gone.
+        var rule = TestWorkspace.Rule("QUIBBLE", Groceries);
+        w.SaveRules([rule]);
+        w.AddImport(new Importing.ImportRecord("j", "later.csv", "SEB", "", "2026-10-09", "2026-10-09", 1, 1, 0, []), [On(10, 9, -30, "QUIBBLE").WithId("r1")]);
+        w.SetTag(["r1"], Tags.Shared);
+        w.DeleteRule(rule.Id);
+        w.SetCategory(["r0"], Groceries);
+        LedgerRow Kept() => w.Rows.Single(r => r.Id == "r1");
+        Assert.Equal((CategoryTree.Spending, "Zorbles", Tags.Shared), (Kept().SectionId, w.Tree.Leaf(Kept().CategoryId)!.Name, Kept().Tag));
+        Assert.True(Kept().IsFromPastChoices);
+        w.MoveNode(zorbles, CategoryTree.Investments);
+        Assert.Equal((CategoryTree.Investments, Tags.Private, false), (Kept().SectionId, Kept().Tag, Kept().IsUserTag));
+        w.MoveNode(zorbles, CategoryTree.Spending);
+        Assert.Equal((CategoryTree.Spending, Tags.Private), (Kept().SectionId, Kept().Tag));
+    }
+
+    [Fact]
+    public void A_tag_rule_shows_no_investments_as_it_counts_none()
+    {
+        using var w = TestWorkspace.With(On(10, 2, -20, "QUIBBLE"));
+        w.SetCategory(["r0"], CategoryTree.Securities);
+        var rule = new Rules.AppRule { Id = "t", Kind = Rules.RuleKind.Tag, Tag = Tags.Shared, Conditions = [new Categorization.RuleCondition { Field = Categorization.RuleFields.Text, Values = ["QUIBBLE"] }] };
+        Assert.Empty(Rules.RuleAnalysis.Preview(w.Input, w.Rows, [rule], "t").Matches);
+        w.SetCategory(["r0"], Groceries);
+        Assert.Single(Rules.RuleAnalysis.Preview(w.Input, w.Rows, [rule], "t").Matches);
+    }
+
+    [Fact]
+    public void A_category_that_is_gone_has_no_usual_tag()
+    {
+        using var w = TestWorkspace.With();
+        Assert.Null(w.Tree.DefaultTag("gone"));
+    }
 }

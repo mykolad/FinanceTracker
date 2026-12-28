@@ -265,12 +265,16 @@ public sealed class ReviewFindingTests : IDisposable
 
         // The whole section can be searched for, and be what a tag rule is about, with the user's own too.
         var (_, own) = w.AddNode(id, "Zorbles");
-        TestWorkspace.Add(w, Tx(-7m, "VOLTA"), Tx(-8m, "QUIBBLE"), Tx(-9m, "SNORKEL"));
+        TestWorkspace.Add(w, Tx(-7m, "VOLTA"), Tx(-8m, "QUIBBLE"), Tx(-9m, "SNORKEL"), Tx(5m, "WIMBLE"));
         w.SetCategory(["r0"], own);
+        w.SetCategory(["r3"], CategoryTree.SeedId("Income", "Income", "Other income"));
         w.SetCategory(["r1"], CategoryTree.Securities);
-        w.SaveRules([new AppRule { Id = "t", Kind = RuleKind.Tag, Tag = Tags.Shared, Conditions = [new RuleCondition { Field = RuleFields.Category, Op = RuleOps.Is, Values = [CategoryTree.Investments] }] }]);
-        Assert.Equal((Tags.Shared, Tags.Shared), (w.Row(0).Tag, w.Row(1).Tag));
-        Assert.NotEqual(Tags.Shared, w.Row(2).Tag);
+        w.SaveRules([new AppRule { Id = "t", Kind = RuleKind.Tag, Tag = Tags.Shared, Conditions = [new RuleCondition { Field = RuleFields.Category, Op = RuleOps.Is, Values = [CategoryTree.Income, CategoryTree.Investments] }] }]);
+        string? TagOf(string id) => w.Rows.Single(r => r.Id == id).Tag;
+        Assert.Equal(Tags.Shared, TagOf("r3"));
+        Assert.NotEqual(Tags.Shared, TagOf("r2"));
+        // Investments have no tag, whatever a rule says.
+        Assert.Equal((Tags.Private, Tags.Private), (TagOf("r0"), TagOf("r1")));
         Assert.Equal(2, new RowSearch { CategoryId = CategoryTree.Investments }.Find(w).Hits.Count);
     }
 

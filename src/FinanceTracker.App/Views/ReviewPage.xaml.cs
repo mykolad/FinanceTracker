@@ -19,8 +19,11 @@ namespace FinanceTracker.App.Views;
 /// <param name="RowIds">Only these rows, as from a sanity check or a line of the Summary.</param>
 /// <param name="WithTransfers">Whether the list of transactions shows the transfers among them too.</param>
 /// <param name="IsAnyMonth">Whether they can be from any month, rather than the one being looked at.</param>
+/// <param name="Filter">What of these rows is meant, when they are behind a figure that counts only some lines of a split payment.</param>
+/// <param name="Period">The days they are from, for rows of any month. It says that they are added up.</param>
 /// <param name="Note">What there is to know of these rows, such as why they add up to something else than the figure they are behind.</param>
-internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false, bool WithTransfers = false, string Note = "");
+internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false, bool WithTransfers = false, string Note = "",
+    RowFilter? Filter = null, GroupBy GroupBy = GroupBy.None, string? Period = null);
 
 public sealed partial class ReviewPage : Page, IKeepsViewState
 #if DEBUG
@@ -83,6 +86,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         {
             _request = request;
             OnlyReview.IsChecked = false;
+            (_filter, _groupBy) = (request.Filter ?? RowFilter.Everything, request.GroupBy);
             var rows = request.RowIds.ToHashSet();
             TransfersView.IsChecked = Data.Rows.Where(r => rows.Contains(r.Id)).All(r => r.IsTransfer);
         }
@@ -106,13 +110,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked, bool ShowsHidden = false, List<string>? Apart = null);
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked, bool ShowsHidden = false, List<string>? Apart = null, RowFilter? Filter = null);
 
     // Also for a group that the search hides just now.
-    public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(Listed(RowsInView()).Where(CanFile).Select(r => RowGroups.KeyOf(r, By, Data.Sharing.HasKinds))).Any();
+    public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(Listed(RowsInView()).Where(CanFile).Select(r => RowGroups.KeyOf(r, By, Data.Sharing))).Any();
 
     public string SaveViewState() => ViewStates.Write(
-        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)], _showsHidden, [.. _apart]));
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)], _showsHidden, [.. _apart], _filter));
 
     public void RestoreViewState(string state)
     {
@@ -122,6 +126,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         (TransfersView.IsChecked, TransactionsView.IsChecked) = (view.IsTransfers, !view.IsTransfers);
         (OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked) = (view.OnlyReview, view.GroupBy, view.AllMonths);
         _showsHidden = view.ShowsHidden;
+        _filter = view.Filter ?? RowFilter.Everything;
         _open.UnionWith(view.Open);
         _apart.UnionWith(view.Apart ?? []);
         // Setting the text runs the search, which shows the list.
@@ -206,10 +211,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         LeftOutLink.Content = EmptyLeftOutLink.Content = $"{Data.LeftOut.Count:N0} left out";
         LeftOutLink.Visibility = EmptyLeftOutLink.Visibility = Ui.Show(Data.LeftOut.Count > 0);
         Months.IsAnyMonth = isAnyMonth;
-        RequestLine.Visibility = Ui.Show(_request is not null);
-        RequestNote.Text = _request?.Note ?? "";
-        RequestText.Text = _request is null ? "" : _request.IsAnyMonth ? $"{_request.Label} · All months" : _request.Label;
+        RequestText.Text = _request is null ? "" : _request.IsAnyMonth ? $"{_request.Label} · {_request.Period ?? "All months"}" : _request.Label;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RequestChip, $"Only {RequestText.Text}. Close");
+        ShowFilter([]);
         if (isEmpty)
         {
             AskPayBack(rows);
@@ -220,7 +224,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
         var (openHere, openInTransfers) = (rows.Count(r => !r.IsTransfer && OwesText.IsOpen(r)), Count(rows.Where(r => r.IsTransfer && OwesText.IsOpen(r)), isTransfers: true));
         var needReview = openHere + openInTransfers;
-        Subtitle.Text = $"{(isAnyMonth ? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? ", under Transfers" : $", {openInTransfers:N0} of them under Transfers")}";
+        Subtitle.Text = $"{(isAnyMonth ? _request?.Period ?? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? ", under Transfers" : $", {openInTransfers:N0} of them under Transfers")}";
 
         var isTransfers = TransfersView.IsChecked == true;
         var view = InTab(rows).ToList();
@@ -237,7 +241,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             wanted = [.. TransferSides.Once(wanted).OrderByDescending(r => r.Tx.Date)];
         var isGrouped = IsGrouped;
         Layout.IsGrouped = Ui.Show(isGrouped);
-        GroupButton.Visibility = Ui.Show(!isTransfers);
+        GroupButton.Visibility = FilterButton.Visibility = Ui.Show(!isTransfers);
+        ShowFilter(wanted);
         GroupButton.Content = $"Group by: {NameOf(By).ToLowerInvariant()}";
         var groups = isGrouped ? RowGroups.Of(wanted, By, Data.Tree, Data.Sharing) : [];
         _groups = groups.ToDictionary(g => g.Key, g => g.Rows);
@@ -247,15 +252,17 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TitleGroups(isGrouped);
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
-        NothingText.Text = words.Length > 0 ? "No row matches your search." : isBetween ? $"No transfers{(OnlyReview.IsChecked == true ? " that need your review" : "")} between the accounts that are ticked{(isAnyMonth ? "" : $" in {month.Label}")}." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
+        NothingText.Text = words.Length > 0 ? "No row matches your search." : !Filter.IsEverything ? $"No transactions{(OnlyReview.IsChecked == true ? " that need your review" : "")} with the category and tag you chose." : isBetween ? $"No transfers{(OnlyReview.IsChecked == true ? " that need your review" : "")} between the accounts that are ticked{(isAnyMonth ? "" : $" in {month.Label}")}." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
         // The other view can still have some, and then it isn't all done.
-        var elsewhere = words.Length > 0 || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
-        NothingMark.Visibility = Ui.Show(elsewhere == 0 && !isBetween);
+        var elsewhere = words.Length > 0 || !Filter.IsEverything || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
+        NothingMark.Visibility = Ui.Show(elsewhere == 0 && !isBetween && Filter.IsEverything);
         NothingTitle.Text = isBetween ? "No transfers" : elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? TransfersView : TransactionsView).Content}";
         NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : elsewhere == 1 ? "1 transfer" : $"{elsewhere:N0} transfers")} that need{(elsewhere == 1 ? "s" : "")} your review";
         NothingOther.Visibility = Ui.Show(elsewhere > 0);
         var transfers = Count(view, isTransfers);
         FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? transfers == 1 ? "1 transfer" : $"{transfers:N0} transfers" : Count(view.Count))}";
+        if (!isTransfers && wanted.Count > 0 && (!Filter.IsEverything || _request?.Period is not null))
+            FootText.Text += TotalOf(wanted);
         var inScope = InScope(rows);
         var isReviewing = OnlyReview.IsChecked == true;
         var guesses = Guesses(inScope);
@@ -530,8 +537,102 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private IEnumerable<LedgerRow> Listed(List<LedgerRow> rows)
     {
         var only = _request?.RowIds.ToHashSet();
-        return InTab(rows).Where(r => (only is null || Either(r, s => only.Contains(s.Id))) && (OnlyReview.IsChecked != true || Either(r, s => OwesText.IsOpen(s) || Data.InReview.Contains(s.Id))));
+        return InTab(rows).Where(r => (only is null || Either(r, s => only.Contains(s.Id))) && (OnlyReview.IsChecked != true || Either(r, s => OwesText.IsOpen(s) || Data.InReview.Contains(s.Id))) && Filter.Has(r, Data.Tree));
     }
+
+    // ------------------------------------------------------------- category and tag
+
+    private RowFilter _filter = RowFilter.Everything;
+
+    // Transfers have no tag and one category, so it waits there, as the groups do. Nobody sees tags who shares no costs.
+    private RowFilter Filter => TransfersView.IsChecked == true ? RowFilter.Everything : Data.SharesCosts ? _filter : _filter with { Tag = null };
+
+    // " · -540.20 € · Anna 180.07 €": of split payments only the lines that fit.
+    private string TotalOf(List<LedgerRow> rows)
+    {
+        if (rows.Select(r => r.Tx.Currency).Distinct().ToList() is not [var currency])
+            return "";
+        var theirs = rows.SelectMany(r => Filter.PartsOf(r, Data.Tree)).Sum(Data.Sharing.Owes);
+        return $" · {Money.Format(rows.Sum(r => Filter.AmountOf(r, Data.Tree)), currency)}{(theirs == 0 ? "" : $" · {SharingText.Partner} {Money.Format(theirs, currency)}")}";
+    }
+
+    private static string CategoryText(string id) => id == RowFilter.None ? Categorizer.UncategorizedCategory
+        : CategoryTree.IsSection(id) ? Data.Tree.Find(id)!.Name : Data.Tree.Find(id) is not null ? Data.Tree.ShortPath(id) : "A deleted category";
+
+    // As its group is called.
+    private static string TagText(string tag) => tag switch
+    {
+        RowFilter.None => "No tag",
+        RowFilter.Divided => "Shared costs",
+        RowGroups.SharedIncome => "Shared income",
+        Tags.Shared when Data.Sharing.HasRatio => "All shared",
+        _ => RowGroups.KindOf(tag) is { } kind ? Data.Sharing.Find(kind)?.Name ?? Tags.Shared : tag,
+    };
+
+    private void ShowFilter(List<LedgerRow> shown)
+    {
+        var filter = Filter;
+        RequestChip.Visibility = Ui.Show(_request is not null);
+        foreach (var (chip, text, what, value) in new[] { (CategoryChip, CategoryChipText, "Category", filter.CategoryId is { } id ? CategoryText(id) : null), (TagChip, TagChipText, "Tag", filter.Tag is { } tag ? TagText(tag) : null) })
+        {
+            chip.Visibility = Ui.Show(value is not null);
+            text.Text = $"{what}: {value}";
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chip, $"Only {what.ToLowerInvariant()} {value}. Close");
+        }
+        var isInPart = !filter.IsEverything && shown.Any(r => r.IsSplit && filter.PartsOf(r, Data.Tree).Count < r.Parts.Count);
+        RequestNote.Text = string.Join(" ", new[] { _request?.Note ?? "", isInPart ? "Of split payments, only the lines that fit are added up." : "" }.Where(t => t != ""));
+        RequestLine.Visibility = Ui.Show(_request is not null || !filter.IsEverything);
+    }
+
+    private void SetFilter(RowFilter filter)
+    {
+        if (filter == _filter)
+            return;
+        Tick(_shown, false);
+        _filter = filter;
+        StartOver();
+    }
+
+    private void OnFilterMenuOpening(object sender, object e)
+    {
+        var menu = (MenuFlyout)sender;
+        menu.Items.Clear();
+        var category = new MenuFlyoutItem { Text = "Category…" };
+        // Once the menu has closed, or it takes the list of categories with it.
+        category.Click += (_, _) => DispatcherQueue.Later(() => CategoryPicker.Show(FilterButton, _filter.CategoryId, new PickerOptions(AllowUncategorized: true, Categories: true), (id, added) =>
+        {
+            if (added is not null)
+                Data.Confirm(added);
+            SetFilter(_filter with { CategoryId = id ?? RowFilter.None });
+        }));
+        menu.Items.Add(category);
+        if (Data.SharesCosts)
+        {
+            var tags = new MenuFlyoutSubItem { Text = "Tag" };
+            string[] kinds = !Data.Sharing.HasRatio ? [] : [.. Data.Sharing.HasKinds ? Data.Sharing.Kinds.Select(k => RowFilter.OfKind(k.Id)) : [RowFilter.Divided], RowFilter.OfKind(Sharing.ForPartner), RowGroups.SharedIncome];
+            foreach (var tag in (string?[])[null, Tags.Shared, .. kinds, Tags.Private, RowFilter.None])
+            {
+                var item = new RadioMenuFlyoutItem { Text = tag is null ? "Any" : TagText(tag), GroupName = "tag", IsChecked = tag == _filter.Tag };
+                item.Click += (_, _) => SetFilter(_filter with { Tag = tag });
+                tags.Items.Add(item);
+            }
+            menu.Items.Add(tags);
+        }
+        if (_filter.IsEverything)
+            return;
+        var none = new MenuFlyoutItem { Text = "Clear filters" };
+        none.Click += (_, _) => SetFilter(RowFilter.Everything);
+        menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(none);
+    }
+
+    private void OnCloseCategory(object sender, RoutedEventArgs e) => SetFilter(_filter with { CategoryId = null });
+
+    private void OnCloseTag(object sender, RoutedEventArgs e) => SetFilter(_filter with { Tag = null });
+
+    // The search box gives way to the buttons, which get longer with what is chosen.
+    private void OnFiltersSized(object sender, SizeChangedEventArgs e) =>
+        SearchBox.Width = Math.Clamp(Filters.ActualWidth - ViewTabs.ActualWidth - FilterButtons.ActualWidth - 24, 140, 280);
 
     private List<LedgerRow> RowsInView()
     {
@@ -599,7 +700,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         : key == RowGroups.Split ? ("Split", "", "")
         : key == RowGroups.PaysBack ? ("Paying back", "", "")
         : key == RowGroups.Transfers ? ("Transfers", "have no tag", "")
-        : By == GroupBy.Tag ? (RowGroups.KindOf(key) is { } kind ? Data.Sharing.Find(kind)?.Name ?? Tags.Shared : key, "", "")
+        : key == RowGroups.Invested ? ("Investments", "yours, without a tag", "")
+        : By == GroupBy.Tag ? (key == Tags.Shared ? key : TagText(key), key == RowGroups.SharedIncome ? "not divided" : "", "")
         : Data.Tree.Find(key) is { } category ? (category.Name, category.ParentId is { } parent ? ReviewRow.Short(Data.Tree, parent) : "", CategoryIcons.Of(Data.Tree, key)) : (key, "", "");
 
     // How a sentence names some of a group's rows.
@@ -621,7 +723,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 continue;
             }
             var (name, within, icon) = TitleOf(shown.Key, first.Row);
-            var currencies = group.Select(r => r.Tx.Currency).Distinct().ToList();
             var ticked = shown.Count(r => r.IsTicked);
             var left = group.Count(OwesText.IsOpen);
             var chosen = ticked > 0 ? shown.Where(r => r.IsTicked).Select(r => r.Row).ToList() : Untouched(group);
@@ -637,11 +738,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             {
                 Title = name,
                 Icon = icon,
-                Sum = (within == "" ? "" : $"{within} · ") + Ui.Rows(group.Count) + (currencies.Count == 1 ? $" · {Money.Format(group.Sum(r => r.Tx.Amount), currencies[0])}" : "") + (left == 0 ? " · all done" : left < group.Count ? $" · {left:N0} left" : ""),
+                Sum = (within == "" ? "" : $"{within} · ") + Ui.Rows(group.Count) + TotalOf(group) + (left == 0 ? " · all done" : left < group.Count ? $" · {left:N0} left" : ""),
                 More = !IsWhole(shown.Key, group) ? $"Show all {group.Count:N0}" : "",
                 IsTicked = ticked == 0 ? false : ticked == group.Count ? true : null,
                 HasTicks = ticked > 0,
-                Scope = ticked > 0 ? $"{ticked:N0} of {group.Count:N0} ticked:" : count < group.Count ? $"The {count:N0} left:" : group.Count == 1 ? "1 row:" : $"All {group.Count:N0} rows:",
+                Scope = ticked > 0 ? $"{ticked:N0} of {group.Count:N0} ticked:" : count < group.Count ? $"The {count:N0} left:" : "",
                 IsTransfer = isTransfer,
                 Confirm = ticked > 0 ? $"Confirm {ticked:N0} as {(ticked == 1 ? "a transfer" : "transfers")}" : $"Confirm all {group.Count:N0} as transfers",
                 CategoryLabel = pick.CategoryId is null ? "Set category…" : Data.Tree.ShortPath(pick.CategoryId),
@@ -651,7 +752,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 CanFile = chosen.Any(CanFile),
                 HasPick = !pick.IsNothing,
                 CanApply = !pick.IsNothing && chosen.Any(CanFile),
-                IsToTransfers = IsTransferPick(pick.CategoryId),
+                IsWithoutTag = pick.CategoryId is { } to ? !CategoryTree.HasTags(Data.Tree.SectionOf(to)) : chosen.All(r => !CategoryTree.HasTags(r.SectionId)),
                 ApplyTip = pick.IsNothing ? "Choose a category, Shared or Private, or both first." : $"Files {which}: {goesTo}.",
                 CategoryTip = pick.CategoryId is null ? $"Choose one category for {which}." : $"{Data.Tree.Path(pick.CategoryId)}. Nothing changes until you press Apply.",
                 SharedTip = $"Mark {which} as Shared when you press Apply.",
@@ -777,7 +878,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // Back to what the user had chosen before something else opened Review.
     private void OnCloseRequest(object sender, RoutedEventArgs e)
     {
-        _request = null;
+        (_request, _filter, _groupBy) = (null, RowFilter.Everything, GroupBy.None);
         AllMonths.IsChecked = false;
         OnlyReview.IsChecked = HasSomethingToReview;
         StartOver();
@@ -938,7 +1039,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             if (added is not null)
                 Data.Confirm(added);
             if (id is not null)
-                Pick(key, p => IsTransferPick(id) ? new GroupPick(id) : p with { CategoryId = id, Kind = Data.Tree.SectionOf(id) == CategoryTree.Spending ? p.Kind : null });
+                Pick(key, p => !CategoryTree.HasTags(Data.Tree.SectionOf(id)) ? new GroupPick(id) : p with { CategoryId = id, Kind = Data.Tree.SectionOf(id) == CategoryTree.Spending ? p.Kind : null });
         });
     }
 
@@ -960,7 +1061,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // Once more takes it back.
     private void PickTag(string key, string tag) => Pick(key, p => p with { Tag = p.Tag == tag ? null : tag, Kind = null });
 
-    private string KeyOf(ReviewRow row) => RowGroups.KeyOf(row.Row, By, Data.Sharing.HasKinds);
+    private string KeyOf(ReviewRow row) => RowGroups.KeyOf(row.Row, By, Data.Sharing);
 
     private static bool IsTransferPick(string? categoryId) => categoryId is not null && Data.Tree.SectionOf(categoryId) == CategoryTree.Transfers;
 
@@ -1233,7 +1334,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             Forget(row, isTagOnly || filed.CategoryId is null ? $"Tagged {filed.Tag}." : $"Filed as {place}{TagText(filed)}.", change);
     }
 
-    private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts ? "" : $", {row.Tag}";
+    private static string TagText(LedgerRow row) => row.Tag is null || !Data.SharesCosts || !CategoryTree.HasTags(row.SectionId) ? "" : $", {row.Tag}";
 
     private void OnInfoClosed(InfoBar sender, object args)
     {
@@ -1505,7 +1606,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     {
         var only = _request?.RowIds.ToHashSet();
         var words = RowSearch.Words(SearchBox.Text);
-        return InTab(rows).Where(r => (only is null || Either(r, s => only.Contains(s.Id))) && HasWords(r, words)).ToList();
+        return InTab(rows).Where(r => (only is null || Either(r, s => only.Contains(s.Id))) && Filter.Has(r, Data.Tree) && HasWords(r, words)).ToList();
     }
 
     // The user has looked the list over, so what is suggested in it is right. Nothing says so on Summary: it can be undone at the top of the window.
@@ -1539,6 +1640,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             case "investing":
                 _ = AskInvestingAsync(Data.Rows.Where(r => r.IsTransfer).Select(r => r.Tx.CounterpartyIban).First(n => n.EndsWith(step[10..], StringComparison.Ordinal)));
                 break;
+            case "onlycategory": SetFilter(_filter with { CategoryId = CategoryTree.SeedId([.. step[13..].Split('/')]) }); break;
+            case "onlytag": SetFilter(_filter with { Tag = step.Length > 8 ? step[8..] : null }); break;
+            case "filter": FilterButton.Flyout.ShowAt(FilterButton); break;
             case "between":
                 // "between 1,3 0": what is hidden on each side, by number from 0, or - for nothing.
                 var picked = step.Split(' ').Skip(1).Select(p => p == "-" ? [] : p.Split(',').Select(int.Parse).ToList()).ToList();

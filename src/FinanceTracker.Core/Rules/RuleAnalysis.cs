@@ -30,7 +30,7 @@ public static class RuleAnalysis
         var matcher = new RuleMatcher();
         foreach (var row in rows)
         {
-            if (kind == RuleKind.Tag && row.SectionId == CategoryTree.Transfers)
+            if (kind == RuleKind.Tag && !CategoryTree.HasTags(row.SectionId))
                 continue;
             var winner = -1;
             // As when filing: money back is asked of the rules once none matches it as it is.
@@ -79,9 +79,9 @@ public static class RuleAnalysis
         {
             var row = after[i];
             // The same rows as Analyse counts: money back is asked of the rules once none matches it as it is.
-            if (rule.Matches(matcher, row.Tx, input.Tree, row.CategoryId)
+            if ((edited.Kind == RuleKind.Category || CategoryTree.HasTags(row.SectionId)) && (rule.Matches(matcher, row.Tx, input.Tree, row.CategoryId)
                 || ((edited.Kind == RuleKind.Category || row.SectionId == CategoryTree.Spending) && rule.MatchesRefund(matcher, row.Tx, input.Tree, row.CategoryId)
-                    && !all.Any(r => r.Matches(matcher, row.Tx, input.Tree, row.CategoryId))))
+                    && !all.Any(r => r.Matches(matcher, row.Tx, input.Tree, row.CategoryId)))))
                 matches.Add((before[i], after[i]));
             var isChanged = edited.Kind == RuleKind.Category ? before[i].CategoryId != after[i].CategoryId : before[i].Tag != after[i].Tag;
             isChanged |= !before[i].Split.SequenceEqual(after[i].Split);

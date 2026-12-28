@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="FinanceTracker.App.Controls.SpendingTable"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FinanceTracker.App.Controls"
+    IsTabStop="False">
+    <UserControl.Resources>
+        <DataTemplate x:Key="LineTemplate" x:DataType="controls:SummaryLine">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="44" />
+                </Grid.ColumnDefinitions>
+            <Button Click="{x:Bind Click}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{StaticResource LineButtonStyle}" CornerRadius="0" Padding="16,7,8,7"
+                    AutomationProperties.Name="{x:Bind Spoken}">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="5*" />
+                        <ColumnDefinition Width="6*" />
+                        <ColumnDefinition Width="56" />
+                        <ColumnDefinition Width="{x:Bind SharedColumn}" />
+                        <ColumnDefinition Width="{x:Bind PrivateColumn}" />
+                        <ColumnDefinition Width="100" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="{x:Bind Indent}" Grid.ColumnSpan="{x:Bind NameSpan}">
+                        <FontIcon Glyph="{x:Bind Arrow}" FontSize="10" Width="12" Visibility="{x:Bind HasArrow}" />
+                        <FontIcon Glyph="{x:Bind Icon}" FontFamily="{x:Bind controls:Ui.IconFont(Icon)}" FontSize="14" Width="18" Visibility="{x:Bind HasIcon}" />
+                        <TextBlock Text="{x:Bind Date}" Width="48" Style="{StaticResource MutedTextStyle}" Visibility="{x:Bind HasDate}" TextWrapping="NoWrap" />
+                        <TextBlock Text="{x:Bind Name}" Style="{x:Bind NameStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxWidth="460" />
+                        <TextBlock Text="{x:Bind NameNote}" Style="{StaticResource MutedCaptionStyle}" TextWrapping="NoWrap" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Grid Grid.Column="1" Height="{x:Bind BarHeight}" ColumnSpacing="2" Visibility="{x:Bind HasBar}" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{x:Bind SharedWidth}" />
+                            <ColumnDefinition Width="{x:Bind PrivateWidth}" />
+                            <ColumnDefinition Width="{x:Bind UntaggedWidth}" />
+                            <ColumnDefinition Width="{x:Bind RestWidth}" />
+                        </Grid.ColumnDefinitions>
+                        <Rectangle Style="{x:Bind FirstBarStyle}" />
+                        <Rectangle Grid.Column="1" Style="{StaticResource PrivateBarStyle}" />
+                        <Rectangle Grid.Column="2" Style="{StaticResource UntaggedBarStyle}" />
+                    </Grid>
+                    <TextBlock Grid.Column="1" Text="{x:Bind Note}" Style="{x:Bind NoteStyle}" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="12" Visibility="{x:Bind HasNote}" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind Percent}" Style="{StaticResource MutedFigureStyle}" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind Shared}" Style="{x:Bind SharedStyle}" TextWrapping="NoWrap" Visibility="{x:Bind HasShared}" />
+                    <TextBlock Grid.Column="4" Text="{x:Bind Private}" Style="{x:Bind PrivateStyle}" Visibility="{x:Bind HasPrivate}" />
+                    <Border Grid.Column="5" Margin="-4,-7,-8,-7" Background="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.08" Visibility="{x:Bind HasGround}" />
+                    <TextBlock Grid.Column="5" Text="{x:Bind Total}" Style="{x:Bind TotalStyle}" />
+                </Grid>
+            </Button>
+                <Button Grid.Column="1" Click="{x:Bind Show}" Visibility="{x:Bind CanShow}" Style="{StaticResource IconButtonStyle}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        AutomationProperties.Name="{x:Bind ShowTip}" ToolTipService.ToolTip="{x:Bind ShowTip}">
+                    <FontIcon Glyph="&#xE72A;" FontSize="12" />
+                </Button>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+    <StackPanel>
+                        <Border Style="{StaticResource RowStyle}" Padding="16,6,52,6">
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="11*" />
+                                    <ColumnDefinition Width="56" />
+                                    <ColumnDefinition x:Name="SharedHead" Width="100" />
+                                    <ColumnDefinition x:Name="PrivateHead" Width="100" />
+                                    <ColumnDefinition Width="100" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="Category" Style="{StaticResource ColumnHeadStyle}" />
+                                <TextBlock Grid.Column="1" Text="% of all" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="SharedHeadText" Grid.Column="2" Text="Shared" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="PrivateHeadText" Grid.Column="3" Text="Private" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                                <TextBlock x:Name="TotalHeadText" Grid.Column="4" Text="Spent" Style="{StaticResource ColumnHeadStyle}" HorizontalAlignment="Right" />
+                            </Grid>
+                        </Border>
+                        <ItemsControl x:Name="Lines" ItemTemplate="{StaticResource LineTemplate}" Padding="0,0,0,8" />
+    </StackPanel>
+</UserControl>

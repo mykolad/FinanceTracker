@@ -141,6 +141,15 @@ say Review. The cards on Summary open it with what each figure is made of (`Mont
 **Review can be grouped by merchant, category, tag or account** (`RowGroups`). A row is in one group, as it is filed now, so it moves when it is filed differently. What is done to a group of a category, a tag or an account is about
 just those rows, as for ticked ones: it makes no rule, though each choice teaches like any other. Such a group is always shown in full, as an action may not change rows that nobody saw; only a merchant's is cut short.
 
+**Transactions can be shown by category and by tag** (`RowFilter`). Both have to be true of the same line of a split payment, and only the lines that fit are added up, in the
+group's total and at the bottom. That is how the lines of "You and Anna" open exactly what they are made of (`Owed.Shared`, `Sharing.Owes`). A split payment is a group of its own all the same, as an action on
+a group leaves it alone. Income that is Shared is a group of its own, "Shared income", as it isn't divided.
+
+**Investments are the user's own and have no tag** (`CategoryTree.HasTags`), as transfers have none. Inside they are Private whatever is stored, a rule or a category says, so that every total, list and the
+report agree. No screen offers a tag for one. Moved to a cost, a payment gets the tag of its category (`Workspace.CommitDecision`).
+
+**"Spending by category" is one control** (`SpendingTable`), on Summary for a month and on "You and" the partner for all that is counted, of every kind of shared or one (`Owed.ByCategory`).
+
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
 payment names. The choice counts only in Transfers, where its buttons are, and See summary is then about just the rows it leaves.
 

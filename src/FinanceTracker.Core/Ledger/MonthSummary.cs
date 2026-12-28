@@ -120,6 +120,16 @@ public sealed class MonthSummary
         };
     }
 
+    /// <summary>Costs by category, as spending is shown. What has no category yet is a line of its own, at the end.</summary>
+    internal static SpendingLine ByCategory(CategoryTree tree, IReadOnlyList<LedgerPart> costs)
+    {
+        var all = Line(tree, tree.Find(CategoryTree.Spending)!, costs.Where(p => p.SectionId == CategoryTree.Spending).ToList());
+        if (costs.Where(p => p.SectionId is null).OrderByDescending(p => p.Row.Tx.Date).ToList() is not { Count: > 0 } open)
+            return all;
+        var shared = -open.Sum(p => p.Amount);
+        return all with { Shared = all.Shared + shared, Parts = [.. all.Parts, .. open], Children = [.. all.Children, new SpendingLine(RowFilter.None, "No category yet", shared, 0, 0, [], open)] };
+    }
+
     private static SpendingLine Line(CategoryTree tree, CategoryNode node, List<LedgerPart> parts)
     {
         // Spending is shown as a positive amount; a refund takes away from it.

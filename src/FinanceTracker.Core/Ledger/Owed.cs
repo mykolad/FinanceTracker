@@ -52,6 +52,14 @@ public sealed class Owed
     public required decimal Theirs { get; init; }
     public required IReadOnlyList<string> Accounts { get; init; }
 
+    /// <summary>What <see cref="Paid"/> is made of: payments, and of split ones the lines that are shared.</summary>
+    public required IReadOnlyList<LedgerPart> Shared { get; init; }
+
+    /// <summary>The partner's share of what the user paid, by category. The whole cost is in <see cref="SpendingLine.WholeShared"/>.</summary>
+    /// <param name="kind">Of one kind of shared only.</param>
+    public SpendingLine ByCategory(CategoryTree tree, Sharing sharing, string? kind = null) =>
+        MonthSummary.ByCategory(tree, Shared.Where(p => kind is null || p.KindId == kind).Select(p => p with { Amount = -sharing.Owes(p), WholeAmount = p.Whole }).ToList());
+
     /// <summary>Shared costs paid from joint accounts. Nobody owes anything for them.</summary>
     public required decimal Joint { get; init; }
 
@@ -129,6 +137,7 @@ public sealed class Owed
             Paid = own.Sum(p => p.Paid),
             Theirs = own.Sum(p => p.Theirs),
             Accounts = own.Select(p => p.Part.Row.Tx.Account).Distinct().Order(StringComparer.Ordinal).ToList(),
+            Shared = own.Select(p => p.Part).ToList(),
             Joint = -shared.Where(p => sharing.IsJoint(p.Part.Row.Tx)).Sum(p => p.Part.Whole),
             Months = months,
             Kinds = sharing.Choices.Where(k => k.Id != Sharing.ForPartner || own.Any(p => p.Kind == k.Id)).Select(k => new OwedKind(k, own.Where(p => p.Kind == k.Id).Sum(p => p.Theirs),

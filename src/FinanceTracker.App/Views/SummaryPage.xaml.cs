@@ -126,144 +126,12 @@ public sealed class SanityCheck(string text, bool isGood, IReadOnlyList<string>?
     public void Act() => action!.Value.Do();
 }
 
-/// <summary>A category, a subcategory or a transaction in the spending table.</summary>
-public sealed class SummaryLine
-{
-    private readonly Action _click;
-
-    internal SummaryLine(SpendingLine line, int level, bool isOpen, decimal widest, decimal all, Action click)
-    {
-        _click = click;
-        Name = line.Name;
-        Indent = new Thickness(level * 20, 0, 0, 0);
-        Icon = CategoryIcons.Of(AppServices.Workspace.Tree, line.Id);
-        Arrow = isOpen ? "" : "";
-        NameStyle = Ui.Style(level == 0 ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle");
-        TotalStyle = Ui.Style(line.Total < 0 ? level == 0 ? "IncomingAmountStyle" : "RefundFigureStyle" : level == 0 ? "AmountStyle" : "FigureStyle");
-        BarHeight = level == 0 ? 14 : 8;
-        Shared = ShowsAdded ? Or(-line.Parts.Where(p => p.Row.Added is not null).Sum(p => p.Whole)) : line is { Shared: 0, WholeShared: 0 } ? "–" : SharedAs(line.WholeShared, line.Shared);
-        Private = line.Private == 0 ? "–" : Money.Spent(line.Private);
-        SharedStyle = Ui.Style(line.Shared < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
-        PrivateStyle = Ui.Style(line.Private < 0 ? "RefundFigureStyle" : "MutedFigureStyle");
-        Total = Money.Spent(line.Total);
-        if (level == 0 && line.Total > 0)
-            Percent = line.Total / all < 0.005m ? "<1%" : $"{Math.Round(line.Total / all * 100, MidpointRounding.AwayFromZero)}%";
-        if (line.Total < 0)
-            (Note, NoteStyle) = ("More refunded than spent", Ui.Style("RefundFigureStyle"));
-        else if (level > 0 && line.Refunded > 0)
-            NameNote = $"includes {Money.Base(line.Refunded)} refunded";
-        // A category that came out ahead on refunds has no bar to draw.
-        static double Positive(decimal amount) => (double)Math.Max(0, amount);
-        // One bar of its own when spending isn't split into Shared and Private.
-        var (shared, own, untagged) = SharesCosts ? (Positive(line.Shared), Positive(line.Private), Positive(line.Untagged)) : (Positive(line.Total), 0, 0);
-        if (line.Total < 0)
-            (shared, own, untagged) = (0, 0, 0);
-        FirstBarStyle = Ui.Style(SharesCosts ? "SharedBarStyle" : "SpendBarStyle");
-        SharedWidth = Star(shared);
-        PrivateWidth = Star(own);
-        UntaggedWidth = Star(untagged);
-        RestWidth = Star(Math.Max(0, (double)widest - shared - own - untagged));
-        Spoken = $"{line.Name}, {Total}{(Percent == "" ? "" : $", {Percent} of the spending shown")}{(NameNote == "" ? "" : ", " + NameNote)}, {(isOpen ? "expanded" : "collapsed")}";
-        HasBar = HasArrow = Visibility.Visible;
-    }
-
-    internal SummaryLine(LedgerPart part, Action click)
-    {
-        _click = click;
-        Name = part.Row.Tx.Description;
-        Date = Ui.ShortDate(part.Row.Tx.Date);
-        if (part.Row.Added is not null)
-            NameNote = $"{SharingText.Partner} paid · added by you";
-        else if (part.Converted is not null)
-            NameNote = $"{EventText.Amount(part.Original, part.Row.Tx.Currency)}, converted";
-        HasDate = Visibility.Visible;
-        var amount = Money.Spent(-part.Amount);
-        if (part.Amount > 0)
-            SharedStyle = PrivateStyle = Ui.Style("RefundFigureStyle");
-        Shared = ShowsAdded ? part.Row.Added is null ? "" : amount : part.Tag == Tags.Shared ? SharedAs(-part.Whole, -part.Amount) : "";
-        Private = part.Tag == Tags.Private ? amount : "";
-        Total = amount;
-        NameSpan = 2;
-        TotalStyle = Ui.Style(part.Amount > 0 ? "RefundFigureStyle" : "MutedFigureStyle");
-        Spoken = $"{Name}, {Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}{(NameNote == "" ? "" : ", " + NameNote)}";
-    }
-
-    internal SummaryLine(string text, Action click)
-    {
-        _click = click;
-        Name = text;
-        NameSpan = 2;
-        Spoken = text;
-        NameStyle = Ui.Style("MutedTextStyle");
-    }
-
-    /// <summary>Whether Shared and Private have columns. Not when only one of them is shown.</summary>
-    internal static bool SharesCosts { get; set; }
-
-    /// <summary>Shared costs count for the user's share. The whole cost is in a column of its own.</summary>
-    internal static bool ShowsMine { get; set; }
-
-    /// <summary>With the whole of shared costs alone: how much of them the partner paid.</summary>
-    internal static bool ShowsAdded { get; set; }
-
-    private static string Or(decimal amount) => amount == 0 ? "–" : Money.Spent(amount);
-
-    private static string SharedAs(decimal whole, decimal mine) => !ShowsMine ? Money.Spent(mine) : SharesCosts ? $"{Money.Spent(whole)} → {Money.Spent(mine)}" : Money.Spent(whole);
-
-    internal static double SharedWide => ShowsMine && SharesCosts ? 170 : ShowsMine || SharesCosts || ShowsAdded ? 100 : 0;
-    internal static double PrivateWide => SharesCosts ? 100 : 0;
-    public GridLength SharedColumn { get; } = new(SharedWide);
-    public GridLength PrivateColumn { get; } = new(PrivateWide);
-    public Visibility HasShared { get; } = Ui.Show(SharedWide > 0);
-    public Visibility HasPrivate { get; } = Ui.Show(PrivateWide > 0);
-    public Visibility HasGround { get; } = Ui.Show(ShowsMine);
-    public Style FirstBarStyle { get; } = Ui.Style("SharedBarStyle");
-    public Style SharedStyle { get; } = Ui.Style("MutedFigureStyle");
-    public Style PrivateStyle { get; } = Ui.Style("MutedFigureStyle");
-
-    /// <summary>Of all categories together, for a top one.</summary>
-    public string Percent { get; } = "";
-
-    /// <summary>About refunds: after the name, as there is a bar, or where the bar would be.</summary>
-    public string NameNote { get; } = "";
-    public string Note { get; } = "";
-    public Style NoteStyle { get; } = Ui.Style("MutedFigureStyle");
-    public Visibility HasNote => Ui.Show(Note != "");
-    public string Name { get; }
-    public string Date { get; } = "";
-    public string Spoken { get; }
-    public string Arrow { get; } = "";
-    public string Icon { get; } = "";
-    public Visibility HasIcon => Ui.Show(Icon != "");
-    public string Shared { get; } = "";
-    public string Private { get; } = "";
-    public string Total { get; } = "";
-    public Thickness Indent { get; } = new(40, 0, 0, 0);
-    public int NameSpan { get; } = 1;
-    public double BarHeight { get; } = 8;
-    public Style NameStyle { get; } = Ui.Style("BodyTextBlockStyle");
-    public Style TotalStyle { get; } = Ui.Style("FigureStyle");
-    public GridLength SharedWidth { get; }
-    public GridLength PrivateWidth { get; }
-    public GridLength UntaggedWidth { get; }
-    public GridLength RestWidth { get; } = new(1, GridUnitType.Star);
-    public Visibility HasBar { get; } = Visibility.Collapsed;
-    public Visibility HasArrow { get; } = Visibility.Collapsed;
-    public Visibility HasDate { get; } = Visibility.Collapsed;
-    public void Click() => _click();
-
-    internal static GridLength Star(double value) => new(value, GridUnitType.Star);
-}
-
 public sealed partial class SummaryPage : Page, IKeepsViewState
 #if DEBUG
     , IDebugSteps
 #endif
 {
-    // A subcategory's transactions are listed up to this many; the rest are one click away in Review.
-    private const int TransactionsListed = 10;
-
-    private readonly HashSet<string> _open = [];
+    private SpendingColumns _columns = new(false);
     private MonthSummary? _summary;
 
     private static readonly (string Id, string Name, string Glyph, string Title)[] Choices =
@@ -288,9 +156,10 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             choice.Click += (_, _) => ShowAs(id);
             Views.Children.Add(choice);
         }
+        Table.Asked += (_, line) => Open(line);
         Sentences.CategoryAsked += id =>
         {
-            _open.Add(id);
+            Table.Opened.Add(id);
             ShowAs("table");
             ViewCard.StartBringIntoView();
         };
@@ -304,7 +173,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Calendar.MonthAsked += months =>
         {
             AppServices.Month = AppServices.Month.Add(months);
-            _open.Clear();
+            Table.Opened.Clear();
             (_day, _isKeyed) = (1, true);
             Refresh();
             _isKeyed = false;
@@ -323,13 +192,13 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private sealed record ViewState(List<string> Open, string? Tag, bool LeaveOut, string View, int? Day, string? Part, bool Whole = false);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState([.. _open], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen, CountChoice.IsWhole));
+    public string SaveViewState() => ViewStates.Write(new ViewState([.. Table.Opened], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen, CountChoice.IsWhole));
 
     public void RestoreViewState(string state)
     {
         if (ViewStates.Read<ViewState>(state) is { Open: { } open, View: { } view } saved)
         {
-            _open.UnionWith(open);
+            Table.Opened.UnionWith(open);
             (_tag, _leaveOut, _view, _day, _part) = (saved.Tag, saved.LeaveOut, view, saved.Day, saved.Part);
             CountChoice.IsWhole = saved.Whole;
         }
@@ -435,7 +304,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private void OnMonthChanged(object? sender, EventArgs e)
     {
-        _open.Clear();
+        Table.Opened.Clear();
         Refresh();
     }
 
@@ -464,14 +333,15 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         // Someone who budgets alone has no tags to choose from, whatever was chosen before.
         if (!Data.SharesCosts)
             _tag = null;
-        SummaryLine.SharesCosts = Data.SharesCosts && _tag is null;
         var mine = CountChoice.IsMine;
-        // With Private only there is nothing to divide, and no column that says so.
-        SummaryLine.ShowsMine = mine && _tag != Tags.Private;
         var s = _summary = MonthSummary.For(Data, month, _tag, _leaveOut, mine);
         var previousMonth = month.Add(-1);
         var p = months.Contains(previousMonth) ? MonthSummary.For(Data, previousMonth, _tag, _leaveOut, mine) : null;
-        SummaryLine.ShowsAdded = Data.Sharing.HasRatio && !mine && _tag == Tags.Shared && s.Added.Count > 0;
+        // With Private only there is nothing to divide, and no column that says so.
+        var (hasRatio, sharesCosts, showsMine, showsAdded) = (Data.Sharing.HasRatio && _tag != Tags.Private, Data.SharesCosts && _tag is null, mine && _tag != Tags.Private, Data.Sharing.HasRatio && !mine && _tag == Tags.Shared && s.Added.Count > 0);
+        _columns = new(sharesCosts, showsMine, showsAdded,
+            showsAdded ? $"{SharingText.Partner} paid" : !hasRatio || !showsMine ? "Shared" : sharesCosts ? "Shared, whole cost" : "Whole cost",
+            !hasRatio ? "Spent" : !showsMine ? "Whole cost" : sharesCosts ? "Yours" : "Your share");
         ShowChoices(s);
         // With a tag the spending is only that part. The rest of the cards have no tag, and stay.
         var spending = _tag is null ? s.Spending : -s.SpendingByCategory.Total;
@@ -675,16 +545,11 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowSplit(SpendingLine spending)
     {
         SplitTotal.Text = $"{Money.Base(spending.Total)} in total";
-        SplitLegend.Visibility = PrivateHeadText.Visibility = Ui.Show(SummaryLine.SharesCosts);
-        SharedHeadText.Visibility = Ui.Show(SummaryLine.SharedWide > 0);
-        (SharedHead.Width, PrivateHead.Width) = (new GridLength(SummaryLine.SharedWide), new GridLength(SummaryLine.PrivateWide));
-        var hasRatio = Data.Sharing.HasRatio && _tag != Tags.Private;
-        SharedHeadText.Text = SummaryLine.ShowsAdded ? $"{SharingText.Partner} paid" : !hasRatio || !SummaryLine.ShowsMine ? "Shared" : SummaryLine.SharesCosts ? "Shared, whole cost" : "Whole cost";
-        TotalHeadText.Text = !hasRatio ? "Spent" : !SummaryLine.ShowsMine ? "Whole cost" : SummaryLine.SharesCosts ? "Yours" : "Your share";
+        SplitLegend.Visibility = Ui.Show(_columns.SharesCosts);
         var (shared, own, untagged) = (Math.Max(0, spending.Shared), Math.Max(0, spending.Private), Math.Max(0, spending.Untagged));
         var total = shared + own + untagged;
         string Percent(decimal part) => total == 0 || part == 0 ? "" : $"{Math.Round(part / total * 100)}%";
-        (SharedText.Text, SharedPercent.Text) = ($"{(SummaryLine.ShowsMine ? "Your share of shared" : "Shared")} {Money.Spent(spending.Shared)}", Percent(shared));
+        (SharedText.Text, SharedPercent.Text) = ($"{(_columns.ShowsMine ? "Your share of shared" : "Shared")} {Money.Spent(spending.Shared)}", Percent(shared));
         (PrivateText.Text, PrivatePercent.Text) = ($"Private {Money.Spent(spending.Private)}", Percent(own));
         (UntaggedText.Text, UntaggedPercent.Text) = ($"Not tagged {Money.Spent(spending.Untagged)}", Percent(untagged));
         UntaggedLegend.Visibility = Ui.Show(spending.Untagged != 0);
@@ -712,44 +577,16 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
                 : $"{d.FileName} was imported with a {Money.Format(d.Amount, d.Currency)} difference in {d.Account}", false);
     }
 
-    private void ShowLines()
-    {
-        var lines = new List<SummaryLine>();
-        var categories = _summary!.SpendingByCategory.Children;
-        var widest = categories.Select(c => c.Total).DefaultIfEmpty(0).Max();
-        // One that got more back than it cost is no part of it, or the others would come to more than 100%.
-        var all = categories.Sum(c => Math.Max(0, c.Total));
-        foreach (var category in categories)
-        {
-            lines.Add(Expandable(category, 0));
-            if (!_open.Contains(category.Id))
-                continue;
-            foreach (var subcategory in category.Children)
-            {
-                lines.Add(Expandable(subcategory, 1));
-                if (!_open.Contains(subcategory.Id))
-                    continue;
-                lines.AddRange(subcategory.Parts.Take(TransactionsListed).Select(p => new SummaryLine(p, () => Open([p.Row], p.Row.Tx.Description))));
-                if (subcategory.Parts.Count > TransactionsListed)
-                    lines.Add(new SummaryLine($"Show all {subcategory.Parts.Count:N0} rows in Transactions", () => Open(subcategory.Parts.Select(p => p.Row), subcategory.Name)));
-            }
-        }
-        Lines.ItemsSource = lines;
+    private void ShowLines() => Table.Show(_summary!.SpendingByCategory, _columns);
 
-        SummaryLine Expandable(SpendingLine line, int level) => new(line, level, _open.Contains(line.Id), widest, all, () =>
-        {
-            if (!_open.Remove(line.Id))
-                _open.Add(line.Id);
-            ShowLines();
-        });
-        // What the partner paid isn't in Review, as it is in no statement.
-        static void Open(IEnumerable<LedgerRow> rows, string label)
-        {
-            if (rows.Where(r => r.Added is null).Select(r => r.Id).Distinct().ToList() is { Count: > 0 } ids)
-                App.MainWindow.Go("review", new ReviewRequest(ids, label));
-            else
-                App.MainWindow.Go("owes");
-        }
+    // What the partner paid isn't in Transactions, as it is in no statement.
+    private void Open(SpendingLine line)
+    {
+        if (line.Parts.Select(p => p.Row).Where(r => r.Added is null).Select(r => r.Id).Distinct().ToList() is { Count: > 0 } ids)
+            App.MainWindow.Go("review", new ReviewRequest(ids, line.Id == "" ? line.Name : "Summary", Filter: new RowFilter(line.Id == "" ? line.Parts[0].CategoryId : line.Id, line.Id == "" ? line.Parts[0].Tag : _tag),
+                Note: string.Join(" ", NotesOn(line.Parts, _summary!.Currency))));
+        else
+            App.MainWindow.Go("owes");
     }
 
     private void OnReviewUncategorized(object sender, RoutedEventArgs e) =>
@@ -781,17 +618,24 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var ids = parts.Where(p => p.Row.Added is null).Select(p => p.Row.Id).Distinct().ToList();
         if (ids.Count == 0)
             return null;
+        var notes = NotesOn(parts, s.Currency);
+        if (parts.GroupBy(p => p.Row.Id).Any(g => g.First().Row is { IsSplit: true } row && row.Split.Count > g.Count()))
+            notes.Add("A split payment is listed in full, also when only a part of it counts.");
+        var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), Note: string.Join(" ", notes));
+        return () => App.MainWindow.Go("review", request);
+    }
+
+    // Why the rows can add up to something else than the figure they are behind.
+    private static List<string> NotesOn(IReadOnlyList<LedgerPart> parts, string currency)
+    {
         List<string> notes = [];
         if (parts.Any(p => p.Whole != p.Amount))
             notes.Add("These are the whole payments, not only your share of them.");
-        if (parts.GroupBy(p => p.Row.Id).Any(g => g.First().Row is { IsSplit: true } row && row.Split.Count > g.Count()))
-            notes.Add("A split payment is listed in full, also when only a part of it counts.");
         if (parts.Any(p => p.Converted is not null))
-            notes.Add($"Payments in other currencies are listed as the bank has them, and count in {s.Currency}.");
+            notes.Add($"Payments in other currencies are listed as the bank has them, and count in {currency}.");
         if (parts.Any(p => p.Row.Added is not null))
             notes.Add($"What {SharingText.Partner} paid isn't listed, as it is in no statement.");
-        var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), Note: string.Join(" ", notes));
-        return () => App.MainWindow.Go("review", request);
+        return notes;
     }
 
     private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(AppServices.Month);
@@ -811,8 +655,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     {
         if (step == "open" && _summary is { SpendingByCategory.Children: [var first, ..] })
         {
-            _open.Add(first.Id);
-            _open.Add(first.Children[0].Id);
+            Table.Opened.Add(first.Id);
+            Table.Opened.Add(first.Children[0].Id);
             ShowLines();
         }
         else if (Choices.Any(c => c.Id == step))

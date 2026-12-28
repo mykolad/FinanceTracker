@@ -218,12 +218,14 @@ public static class LedgerBuilder
             || (row.IsUserTag && best.Split.Any(l => l.Tag != row.Tag));
         var isAsTheRuleSays = row.Source is RowSource.Rule or RowSource.Learned && !best.IsSplit && best.CategoryId == row.CategoryId && best.Tag == row.Tag;
         var keepsRow = isOnlyOffered || (isAsTheRuleSays && habit.IsCertain);
+        // One that is kept as it was can be an investment by now, where its category moved, and those have no tag.
+        var hasTags = CategoryTree.HasTags(keepsRow ? row.SectionId : section);
         var filed = new LedgerRow
         {
             Tx = row.Tx,
             CategoryId = keepsRow ? row.CategoryId : best.CategoryId,
             SectionId = keepsRow ? row.SectionId : section,
-            Tag = keepsRow || row.IsUserTag ? row.Tag : best.Tag,
+            Tag = keepsRow || (row.IsUserTag && hasTags) ? row.Tag : best.Tag,
             Source = keepsRow ? row.Source : habit.IsCertain ? RowSource.Learned : RowSource.Suggested,
             Confidence = keepsRow ? row.Confidence : habit.IsCertain ? Confidence.High : Confidence.Medium,
             Reason = keepsRow ? row.Reason : habit.Reason,
@@ -232,7 +234,7 @@ public static class LedgerBuilder
             RuleChangedAt = keepsRow ? row.RuleChangedAt : "",
             IsRefundByRule = row.IsRefundByRule,
             TagRuleName = keepsRow ? row.TagRuleName : "",
-            IsUserTag = row.IsUserTag,
+            IsUserTag = row.IsUserTag && hasTags,
             Suggestion = row.Suggestion,
             Split = keepsRow ? [] : best.Split,
             Events = row.Events,
@@ -343,7 +345,7 @@ public static class LedgerBuilder
             DecidedAt = assignment.DecidedAt,
             IsKept = assignment.KeptAt != "" && assignment.KeptAt == assignment.DecidedAt,
             IsUserCategory = userChose,
-            IsUserTag = assignment.Tag is not null && sectionId != CategoryTree.Transfers,
+            IsUserTag = assignment.Tag is not null && CategoryTree.HasTags(sectionId),
             IsReviewed = assignment.Reviewed && !hasLostSplit,
             // One that files nothing by itself is offered in the list of categories.
             Suggestion = Suggested(tx, assignment, tree) is { } hint && hint.IsOnlyAHint(tree) ? hint : assignment.Suggestion,
@@ -417,7 +419,7 @@ public static class LedgerBuilder
         var tree = input.Tree;
         var leaf = tree.Leaf(line.CategoryId)?.Id;
         var section = leaf is null ? null : tree.SectionOf(leaf);
-        return Shared(new LedgerPart(row, leaf, section, section == CategoryTree.Transfers ? null : line.Tag, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored }, line.Kind, input);
+        return Shared(new LedgerPart(row, leaf, section, section switch { CategoryTree.Transfers => null, CategoryTree.Investments => Tags.Private, _ => line.Tag }, line.Amount, EventOf(section, stored, input)) { StoredEventId = stored }, line.Kind, input);
     }
 
     /// <summary>
@@ -432,12 +434,14 @@ public static class LedgerBuilder
         return kind == Tags.Private ? part with { Tag = Tags.Private } : part with { KindId = kind };
     }
 
-    /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none.</summary>
+    /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none, and investments are the user's own whatever was said.</summary>
     private static (string? Tag, AppRule? Rule) TagFor(Transaction tx, Assignment assignment, CategoryTree tree,
         RuleMatcher matcher, List<CompiledRule> tagRules, string? categoryId, string? sectionId)
     {
         if (sectionId == CategoryTree.Transfers)
             return (null, null);
+        if (sectionId == CategoryTree.Investments)
+            return (Tags.Private, null);
         if (assignment.Tag is { } chosen)
             return (chosen, null);
         if (tagRules.FirstOrDefault(r => r.Matches(matcher, tx, tree, categoryId))?.Rule is { } rule)

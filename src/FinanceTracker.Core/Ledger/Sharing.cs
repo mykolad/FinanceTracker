@@ -157,6 +157,11 @@ public sealed class Sharing
     /// <summary>The user's share of an amount paid on a day.</summary>
     public decimal Mine(decimal amount, string? kindId, DateOnly date) => (Find(kindId) ?? Usual) is { } kind ? kind.On(date).Mine.ShareOf(amount) : amount;
 
+    /// <summary>What the partner owes for one line of a payment, as it counts in <see cref="Owed"/>: nothing before the count starts, from a joint account or in another currency.</summary>
+    public decimal Owes(LedgerPart part) =>
+        part.KindId is null || Start is not { } start || part.Row.Tx.Date < start.From || part.Row.Tx.Currency != start.Currency || IsJoint(part.Row.Tx) ? 0
+            : Mine(part.Original, part.KindId, part.Row.Tx.Date) - part.Original;
+
     /// <summary>The same with other steps for one kind, to see what a change comes to before it is made.</summary>
     public Sharing With(string kindId, IEnumerable<RatioStep> steps) =>
         Like(Kinds.Select(k => k.Id == kindId ? k with { Steps = InOrder(steps) } : k), _into);

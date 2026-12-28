@@ -68,6 +68,7 @@ public sealed partial class Workspace
     /// <param name="alsoAbout">Payments it is about that have no row now, or will have another name.</param>
     private UndoStep CommitDecision(HashSet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, params IEnumerable<Transaction> alsoAbout)
     {
+        writes = [.. writes, .. WithoutHiddenTags(writes)];
         var merchants = Rows.Where(r => ids.Contains(r.Id)).Select(r => r.Tx).Concat(alsoAbout).Where(Merchant.IsNamed).Select(Merchant.Key).ToHashSet();
         var before = Rows.Where(r => !ids.Contains(r.Id)).ToDictionary(r => r.Id);
         var rules = writes.Where(w => w.Entry.Kind == RuleEntry).Select(w => w.Entry.Id).ToHashSet();
@@ -84,6 +85,49 @@ public sealed partial class Workspace
         var step = Commit([.. writes, .. asBefore.Select(r => AsFiled(r, now))]);
         step.PutInReview = follow;
         return step;
+    }
+
+    // Investments have no tag, so one that is stored for them shows nowhere. It isn't what the user says of the category such a row goes to now,
+    // whether that is by a choice, a rule, another place for the category or an account that isn't for investing any more.
+    private List<(Entry Entry, string? Value)> WithoutHiddenTags(IReadOnlyList<(Entry Entry, string? Value)> writes)
+    {
+        var said = writes.Where(w => w is { Entry: { Kind: Assign, Field: "tag" }, Value: not null }).Select(w => w.Entry.Id).ToHashSet();
+        var hidden = Rows.Where(r => r.SectionId == CategoryTree.Investments && !said.Contains(r.Id)).Select(r => r.Id)
+            .Where(id => Current(new Entry(Assign, id, "tag")) is not null || Current(new Entry(Assign, id, "kind")) is not null).ToHashSet();
+        if (hidden.Count == 0)
+            return [];
+        var written = writes.Select(w => w.Entry).ToHashSet();
+        return RowsWith(writes).Where(r => hidden.Contains(r.Id) && r.SectionId != CategoryTree.Investments).Select(r => r.Id).ToList()
+            .SelectMany(id => new[] { Set<string>(Assign, id, "tag", null), Set<string>(Assign, id, "kind", null) }).Where(w => !written.Contains(w.Item1)).ToList();
+    }
+
+    // The same for the lines of a split, where a category that they name moves or gives way to another one. Nothing else changes a line's category
+    // without the user seeing its tag. As stored, so also for a version of a row that isn't shown. They come instead of what is written of the same row.
+    private Dictionary<Entry, string?> LinesWithoutHiddenTags(List<(Entry Entry, string? Value)> writes)
+    {
+        var (before, after) = (Tree, With(writes, () => Tree));
+        var written = writes.GroupBy(w => w.Entry).ToDictionary(g => g.Key, g => g.Last().Value);
+        var changes = new Dictionary<Entry, string?>();
+        foreach (var (id, a) in _assignments)
+        {
+            var (split, filed) = (new Entry(Assign, id, "split"), new Entry(Assign, id, "filed"));
+            if (Changed(a.Split, written.TryGetValue(split, out var lines) ? Parse<List<SplitLine>>(lines) : a.Split) is { } now)
+                changes[split] = Set(Assign, id, "split", now).Item2;
+            var filedNow = written.TryGetValue(filed, out var other) ? Parse<FiledAs>(other) : a.Filed;
+            if (Changed(a.Filed?.Split, filedNow?.Split) is { } filedLines)
+                changes[filed] = Set(Assign, id, "filed", filedNow! with { Split = filedLines }).Item2;
+        }
+        return changes;
+
+        List<SplitLine>? Changed(List<SplitLine>? was, List<SplitLine>? now)
+        {
+            if (was is null || now is null || was.Count != now.Count || !was.Where((l, i) => HasNewTag(l, now[i])).Any())
+                return null;
+            return now.Select((l, i) => !HasNewTag(was[i], l) ? l : l with { Tag = after.Leaf(l.CategoryId) is { } leaf ? after.DefaultTag(leaf.Id) : null, Kind = null }).ToList();
+        }
+
+        bool HasNewTag(SplitLine was, SplitLine now) => before.Leaf(was.CategoryId) is { } leaf && before.SectionOf(leaf.Id) == CategoryTree.Investments
+            && (after.Leaf(now.CategoryId) is not { } next || after.SectionOf(next.Id) != CategoryTree.Investments);
     }
 
     private static bool IsFiledAlike(LedgerRow a, LedgerRow b) => a.IsPayingBack == b.IsPayingBack && a.CategoryId == b.CategoryId && a.Split.SequenceEqual(b.Split);
@@ -600,6 +644,7 @@ public sealed partial class Workspace
     private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null, Func<Entry, bool>? alsoUnchanged = null)
     {
         var rules = writes.Select(w => w.Entry.Id).ToHashSet();
+        writes = [.. writes, .. WithoutHiddenTags(writes)];
         return Commit([.. writes, .. KeptAsFiled(writes, r => !rules.Contains(r.RuleId))], keepsPlace ?? (_ => false), alsoUnchanged: alsoUnchanged);
     }
 
@@ -629,8 +674,11 @@ public sealed partial class Workspace
     public double TopOrder(RuleKind kind) => _rules.Values.Where(r => r.Kind == kind).Select(r => r.Order).DefaultIfEmpty(1).Min() - 1;
 
     /// <summary>Puts a kind's rules in the given order.</summary>
-    public UndoStep Reorder(IReadOnlyList<string> ruleIds) =>
-        Commit(ruleIds.Select((id, i) => Set<double?>(RuleEntry, id, "order", i)));
+    public UndoStep Reorder(IReadOnlyList<string> ruleIds)
+    {
+        var writes = ruleIds.Select((id, i) => Set<double?>(RuleEntry, id, "order", i)).ToList();
+        return Commit([.. writes, .. WithoutHiddenTags(writes)]);
+    }
 
     // Saving a rule as it was isn't a new decision, so it leaves what was learned since alone.
     private IEnumerable<(Entry, string?)> Writes(AppRule rule) => _rules.TryGetValue(rule.Id, out var saved) && saved.SameAs(rule)
@@ -679,8 +727,13 @@ public sealed partial class Workspace
             .Append(Set(Node, categoryId, "tag", tag));
 
     /// <summary>Puts a node under another parent of the same level. Where it is shown there goes by its name.</summary>
-    public UndoStep MoveNode(string id, string parentId) => Tree.Find(id)?.ParentId == parentId ? new UndoStep()
-        : Commit([Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1)]);
+    public UndoStep MoveNode(string id, string parentId)
+    {
+        if (Tree.Find(id)?.ParentId == parentId)
+            return new UndoStep();
+        (Entry, string?)[] writes = [Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1)];
+        return CommitStored(writes);
+    }
 
     /// <summary>
     /// Merges a subcategory into another, or a category into another: its rows and rules follow.
