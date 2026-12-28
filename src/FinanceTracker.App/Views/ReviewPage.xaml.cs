@@ -41,7 +41,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private readonly Dictionary<string, GroupPick> _picks = [];
     private ReviewRequest? _request;
 
-    /// <summary>What Review is opened with after an import of several months.</summary>
+    /// <summary>What Review is opened with after an import of several months, and when they are of more than one year.</summary>
+    internal const string ByMerchant = "by merchant";
+
+    /// <inheritdoc cref="ByMerchant"/>
     internal const string EveryMonthByMerchant = "every month by merchant";
 
     /// <summary>The same for one month. Not as Review was left, which could hide what came in.</summary>
@@ -54,6 +57,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private Dictionary<string, List<LedgerRow>> _groups = [];
     private readonly HashSet<string> _open = [];
     private bool _isTicking;
+
+    // After an import of more than one year, until the user picks a month or a year.
+    private bool _isEveryMonth;
+
+    // "Needs review" went off by itself, as nothing was left. It is on again for a month or a tab that has something.
+    private bool _isDoneHere;
     private GroupBy _groupBy;
 
     public ReviewPage()
@@ -80,8 +89,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         if (e.Parameter is EveryMonthByMerchant)
-            (AllMonths.IsChecked, _groupBy) = (true, GroupBy.Merchant);
-        OnlyReview.IsChecked = HasSomethingToReview;
+            (_isEveryMonth, _groupBy) = (true, GroupBy.Merchant);
+        if (e.Parameter is ByMerchant)
+            _groupBy = GroupBy.Merchant;
+        StartReview();
         if (e.Parameter is ReviewRequest request)
         {
             _request = request;
@@ -99,24 +110,15 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // Also what is done and stays in the list until See summary.
     private bool HasSomethingToReview => InTab(RowsInView().ToList()).Any(r => OwesText.IsOpen(r) || Data.InReview.Contains(r.Id));
 
-    /// <summary>When the app starts, the filter is on only for something to review.</summary>
-    internal void ShowAllWhenDone()
-    {
-        if (_request is not null || OnlyReview.IsChecked != true || HasSomethingToReview)
-            return;
-        OnlyReview.IsChecked = false;
-        Refresh();
-    }
-
     private void OnDataChanged(object? sender, EventArgs e) => Refresh();
 
-    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool? AllMonths, string Search, List<string> Open, List<string> Ticked, bool ShowsHidden = false, List<string>? Apart = null, RowFilter? Filter = null);
+    private sealed record ViewState(ReviewRequest? Request, bool IsTransfers, bool? OnlyReview, GroupBy GroupBy, bool IsEveryMonth, string Search, List<string> Open, List<string> Ticked, bool ShowsHidden = false, List<string>? Apart = null, RowFilter? Filter = null, bool IsDoneHere = false);
 
     // Also for a group that the search hides just now.
     public bool HasUnsaved => IsGrouped && _picks.Where(p => !p.Value.IsNothing).Select(p => p.Key).Intersect(Listed(RowsInView()).Where(CanFile).Select(r => RowGroups.KeyOf(r, By, Data.Sharing))).Any();
 
     public string SaveViewState() => ViewStates.Write(
-        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)], _showsHidden, [.. _apart], _filter));
+        new ViewState(_request, TransfersView.IsChecked == true, OnlyReview.IsChecked, _groupBy, _isEveryMonth, SearchBox.Text, [.. _open], [.. _shown.Where(r => r.IsTicked).Select(r => r.Id)], _showsHidden, [.. _apart], _filter, _isDoneHere));
 
     public void RestoreViewState(string state)
     {
@@ -124,11 +126,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             return;
         _request = view.Request;
         (TransfersView.IsChecked, TransactionsView.IsChecked) = (view.IsTransfers, !view.IsTransfers);
-        (OnlyReview.IsChecked, _groupBy, AllMonths.IsChecked) = (view.OnlyReview, view.GroupBy, view.AllMonths);
+        (OnlyReview.IsChecked, _groupBy, _isEveryMonth, _isDoneHere) = (view.OnlyReview, view.GroupBy, view.IsEveryMonth, view.IsDoneHere);
         _showsHidden = view.ShowsHidden;
         _filter = view.Filter ?? RowFilter.Everything;
         _open.UnionWith(view.Open);
         _apart.UnionWith(view.Apart ?? []);
+        ResumeReview();
         // Setting the text runs the search, which shows the list.
         if (SearchBox.Text != view.Search)
             SearchBox.Text = view.Search;
@@ -202,16 +205,17 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         Empty.Visibility = Ui.Show(isEmpty);
         ListCard.Visibility = ColumnsButton.Visibility = Foot.Visibility = Filters.Visibility = Between.Visibility = Subtitle.Visibility = Ui.Show(!isEmpty);
         var isRequest = _request is { IsAnyMonth: true };
-        EmptyTitle.Text = isRequest ? "Nothing left here" : isAnyMonth ? "No transactions" : $"No transactions in {month.Label}";
-        var isAllLeftOut = isAnyMonth ? Data.Months.Count > 0 : Data.Months.Contains(month);
+        EmptyTitle.Text = isRequest ? "Nothing left here" : isAnyMonth ? "No transactions" : $"No transactions in {Months.ShownLabel}";
+        var isAllLeftOut = isAnyMonth ? Data.Months.Count > 0 : Data.Months.Any(IsShown);
         EmptyText.Text = isRequest ? "What you opened isn't in your transactions any more. Close it above to see the others."
             : !isAllLeftOut ? "Import a bank statement to start."
-            : $"You left out every payment{(isAnyMonth ? "" : " of this month")}. Open the list to bring one back.";
+            : $"You left out every payment{(isAnyMonth ? "" : Months.IsYear ? " of this year" : " of this month")}. Open the list to bring one back.";
         EmptyButtons.Visibility = Ui.Show(!isRequest && !isAllLeftOut);
         LeftOutLink.Content = EmptyLeftOutLink.Content = $"{Data.LeftOut.Count:N0} left out";
         LeftOutLink.Visibility = EmptyLeftOutLink.Visibility = Ui.Show(Data.LeftOut.Count > 0);
-        Months.IsAnyMonth = isAnyMonth;
-        RequestText.Text = _request is null ? "" : _request.IsAnyMonth ? $"{_request.Label} · {_request.Period ?? "All months"}" : _request.Label;
+        // What Summary shows of a year is of the year that is chosen here too.
+        Months.IsAnyMonth = isAnyMonth && !(Months.IsYear && _request?.Period == Months.ShownLabel);
+        RequestText.Text = _request is null ? _isEveryMonth ? "All months" : "" : _request.IsAnyMonth ? $"{_request.Label} · {_request.Period ?? "All months"}" : _request.Label;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RequestChip, $"Only {RequestText.Text}. Close");
         ShowFilter([]);
         if (isEmpty)
@@ -224,14 +228,20 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
         var (openHere, openInTransfers) = (rows.Count(r => !r.IsTransfer && OwesText.IsOpen(r)), Count(rows.Where(r => r.IsTransfer && OwesText.IsOpen(r)), isTransfers: true));
         var needReview = openHere + openInTransfers;
-        Subtitle.Text = $"{(isAnyMonth ? _request?.Period ?? "All months" : month.Label)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? ", under Transfers" : $", {openInTransfers:N0} of them under Transfers")}";
+        Subtitle.Text = $"{(isAnyMonth ? _request?.Period ?? "All months" : Months.ShownLabel)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? ", under Transfers" : $", {openInTransfers:N0} of them under Transfers")}";
 
         var isTransfers = TransfersView.IsChecked == true;
         var view = InTab(rows).ToList();
         var hidden = isTransfers && _request is null ? Sides.HiddenOf(rows, Hidden) : [];
         var isBetween = hidden.Count > 0 && !_showsHidden;
         ShowSides(isTransfers && _request is null, hidden);
-        OnlyReview.Content = $"Needs review ({Count(view.Where(OwesText.IsOpen), isTransfers):N0})";
+        // Without anything to review there is no button. What is done stays in the list until See summary, and the button says so.
+        var (toReview, reviewed) = (Count(view.Where(OwesText.IsOpen), isTransfers), Count(view.Where(r => !OwesText.IsOpen(r) && Data.InReview.Contains(r.Id)), isTransfers));
+        if (OnlyReview.IsChecked == true && toReview + reviewed == 0)
+            (OnlyReview.IsChecked, _isDoneHere) = (false, true);
+        OnlyReview.Visibility = Ui.Show(toReview > 0 || OnlyReview.IsChecked == true);
+        OnlyReview.Content = toReview > 0 ? $"Needs review ({toReview:N0})" : $"Reviewed ({reviewed:N0})";
+        ToolTipService.SetToolTip(OnlyReview, toReview > 0 ? "Show only the rows that wait for your decision" : "These are done, and stay here until See summary. Press to show all.");
         var words = RowSearch.Words(SearchBox.Text);
         Data.KeepInReview(rows.Concat(view).Where(OwesText.IsOpen).Select(r => r.Id).Distinct());
         var wanted = Listed(rows)
@@ -252,11 +262,11 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         TitleGroups(isGrouped);
 
         NothingLeft.Visibility = Ui.Show(wanted.Count == 0);
-        NothingText.Text = words.Length > 0 ? "No row matches your search." : !Filter.IsEverything ? $"No transactions{(OnlyReview.IsChecked == true ? " that need your review" : "")} with the category and tag you chose." : isBetween ? $"No transfers{(OnlyReview.IsChecked == true ? " that need your review" : "")} between the accounts that are ticked{(isAnyMonth ? "" : $" in {month.Label}")}." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
+        NothingText.Text = words.Length > 0 ? "No row matches your search." : !Filter.IsEverything ? $"No transactions{(OnlyReview.IsChecked == true ? " that need your review" : "")} with the category and tag you chose." : isBetween ? $"No transfers{(OnlyReview.IsChecked == true ? " that need your review" : "")} between the accounts that are ticked{(isAnyMonth ? "" : $" in {Months.ShownLabel}")}." : OnlyReview.IsChecked != true && _request is null ? $"There are none{(isAnyMonth ? "" : $" in {Months.ShownLabel}")}." : $"No {(isTransfers ? "transfers" : "transactions")} need your review.";
         // The other view can still have some, and then it isn't all done.
         var elsewhere = words.Length > 0 || !Filter.IsEverything || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
-        NothingMark.Visibility = Ui.Show(elsewhere == 0 && !isBetween && Filter.IsEverything);
-        NothingTitle.Text = isBetween ? "No transfers" : elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? TransfersView : TransactionsView).Content}";
+        NothingMark.Visibility = Ui.Show(elsewhere == 0 && !isBetween && Filter.IsEverything && OnlyReview.IsChecked == true);
+        NothingTitle.Text = isBetween || (OnlyReview.IsChecked != true && _request is null && words.Length == 0 && Filter.IsEverything) ? isTransfers ? "No transfers" : "No money in or out" : elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? TransfersView : TransactionsView).Content}";
         NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : elsewhere == 1 ? "1 transfer" : $"{elsewhere:N0} transfers")} that need{(elsewhere == 1 ? "s" : "")} your review";
         NothingOther.Visibility = Ui.Show(elsewhere > 0);
         var transfers = Count(view, isTransfers);
@@ -572,7 +582,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void ShowFilter(List<LedgerRow> shown)
     {
         var filter = Filter;
-        RequestChip.Visibility = Ui.Show(_request is not null);
+        RequestChip.Visibility = Ui.Show(_request is not null || _isEveryMonth);
         foreach (var (chip, text, what, value) in new[] { (CategoryChip, CategoryChipText, "Category", filter.CategoryId is { } id ? CategoryText(id) : null), (TagChip, TagChipText, "Tag", filter.Tag is { } tag ? TagText(tag) : null) })
         {
             chip.Visibility = Ui.Show(value is not null);
@@ -581,7 +591,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         }
         var isInPart = !filter.IsEverything && shown.Any(r => r.IsSplit && filter.PartsOf(r, Data.Tree).Count < r.Parts.Count);
         RequestNote.Text = string.Join(" ", new[] { _request?.Note ?? "", isInPart ? "Of split payments, only the lines that fit are added up." : "" }.Where(t => t != ""));
-        RequestLine.Visibility = Ui.Show(_request is not null || !filter.IsEverything);
+        RequestLine.Visibility = Ui.Show(_request is not null || _isEveryMonth || !filter.IsEverything);
     }
 
     private void SetFilter(RowFilter filter)
@@ -641,10 +651,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             var only = request.RowIds.ToHashSet();
             return Data.Rows.Where(r => only.Contains(r.Id)).ToList();
         }
-        return AllMonths.IsChecked == true ? Data.Rows.ToList() : Data.Rows.Where(r => r.Month == AppServices.Month).ToList();
+        return Data.Rows.Where(r => _isEveryMonth || IsShown(r.Month)).ToList();
     }
 
-    private bool IsAnyMonth => _request is { IsAnyMonth: true } || AllMonths.IsChecked == true;
+    private bool IsShown(YearMonth month) => Months.IsYear ? month.Year == AppServices.Month.Year : month == AppServices.Month;
+
+    private bool IsAnyMonth => _request is { IsAnyMonth: true } || _isEveryMonth;
 
     private static string Count(int rows) => rows == 1 ? "1 transaction" : $"{rows:N0} transactions";
 
@@ -862,8 +874,24 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         if (_request is { IsAnyMonth: false })
             _request = null;
         if (sender is RadioButton tab && (tab == TransfersView || tab == TransactionsView))
+        {
             _showsHidden = false;
+            ResumeReview();
+        }
+        else if (ReferenceEquals(sender, OnlyReview))
+        {
+            _isDoneHere = false;
+        }
         StartOver();
+    }
+
+    // Off where there is nothing, and that isn't the user's choice either.
+    private void StartReview() => (OnlyReview.IsChecked, _isDoneHere) = HasSomethingToReview ? (true, false) : (false, true);
+
+    private void ResumeReview()
+    {
+        if (_isDoneHere && _request is null && HasSomethingToReview)
+            (OnlyReview.IsChecked, _isDoneHere) = (true, false);
     }
 
     private void OnShowOther(object sender, RoutedEventArgs e)
@@ -878,9 +906,16 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     // Back to what the user had chosen before something else opened Review.
     private void OnCloseRequest(object sender, RoutedEventArgs e)
     {
+        if (_request is null)
+        {
+            _isEveryMonth = false;
+            ResumeReview();
+            StartOver();
+            return;
+        }
         (_request, _filter, _groupBy) = (null, RowFilter.Everything, GroupBy.None);
-        AllMonths.IsChecked = false;
-        OnlyReview.IsChecked = HasSomethingToReview;
+        _isEveryMonth = false;
+        StartReview();
         StartOver();
         if (App.MainWindow.ReviewAsLeft is { } state)
         {
@@ -892,7 +927,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnMonthChanged(object? sender, EventArgs e)
     {
         _request = null;
-        AllMonths.IsChecked = false;
+        _isEveryMonth = false;
+        ResumeReview();
         StartOver();
     }
 
@@ -1128,7 +1164,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         {
             var isTransfer = categoryId == CategoryTree.OwnAccounts;
             var place = categoryId is null ? "" : Data.Tree.ShortPath(categoryId) + andTag;
-            var them = $"The {RowsOf(rows.Count, KeyOf(first), first.Row, isTicked ? "ticked " : "")}{(isTicked || IsAnyMonth ? "" : $" in {AppServices.Month.Label}")}";
+            var them = $"The {RowsOf(rows.Count, KeyOf(first), first.Row, isTicked ? "ticked " : "")}{(isTicked || IsAnyMonth ? "" : $" in {Months.ShownLabel}")}";
             var what = isTransfer ? $"{them} are filed under {Data.Tree.Path(categoryId!)} and left out of spending."
                 : categoryId is null ? $"{them} become {tag}." : $"{them} go to {place}.";
             var rest = isTaught ? " Future ones are filed the same way." : "";
@@ -1643,9 +1679,6 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             CloseOthers(null);
             BulkBar.Close();
         }
-        // Of the month that was reviewed. Rows of more than one leave the choice as it was.
-        if (!IsAnyMonth)
-            AppServices.IsYear = false;
         App.MainWindow.Go("summary");
     }
 
@@ -1755,8 +1788,12 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
                 SetTag(_shown.First(r => r.Description.StartsWith(step[4..], StringComparison.Ordinal) && r.Row.Tag != Tags.Private), Tags.Private);
                 break;
             case "months":
-                AllMonths.IsChecked = true;
+                _isEveryMonth = true;
                 StartOver();
+                break;
+            case "year":
+                AppServices.IsYear = true;
+                OnMonthChanged(this, EventArgs.Empty);
                 break;
             case "pickfirst":
                 SetCategory(_shown.First(r => r.Description.StartsWith(step[10..], StringComparison.Ordinal)), CategoryTree.SeedId("Spending", "Transport", "Fuel"));
