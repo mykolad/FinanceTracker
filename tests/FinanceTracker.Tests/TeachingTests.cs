@@ -1030,7 +1030,7 @@ public class TeachingTests
         Assert.Equal(["r1"], Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, new HashSet<string> { "r0" }, w.Tree).Select(r => r.Id));
 
         // One that a rule of its own files is left to that.
-        w.SaveRules([TestWorkspace.Rule("QUIBBLE", CategoryTree.SeedId("Income", "Income", "Refunds"), -20) with { Direction = "in" }]);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE", CategoryTree.SeedId("Income", "Income", "Tax refund"), -20) with { Direction = "in" }]);
         Assert.Empty(Teaching.Others(w.Rows, w.Row(0).Tx, Fuel, new HashSet<string> { "r0" }, w.Tree));
     }
 

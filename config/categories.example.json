@@ -21,7 +21,7 @@
   ],
   "categories": {
     "Income": {
-      "Income": [ "Salary", "Rent income", "Refunds", "Other income" ]
+      "Income": [ "Salary", "Rent income", "Tax refund", "Other income" ]
     },
 
     "Spending": {

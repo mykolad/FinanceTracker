@@ -70,6 +70,25 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(Tags.Shared, w.Tree.DefaultTag(id));
     }
 
+    [Theory]
+    [InlineData(null, "Tax refund")]
+    [InlineData("Money back", "Money back")]
+    public void Refunds_became_Tax_refund_with_what_was_filed_there_unless_the_user_named_it(string? chosen, string expected)
+    {
+        const string id = "income/income/refunds";
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", id, "name"), "\"Refunds\"")]);
+        if (chosen is not null)
+            store.Write([(new Entry("node", id, "name"), $"\"{chosen}\"")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(120m, "QUIBBLE"));
+        w.SetCategory([w.Row(0).Id], id);
+
+        Assert.Equal((id, expected), (CategoryTree.SeedId("Income", "Income", "Tax refund"), w.Tree.Find(w.Row(0).CategoryId!)!.Name));
+        Assert.Equal(4, w.Tree.Children(CategoryTree.SeedId("Income", "Income")).Count());
+        Assert.NotEqual(CategoryIcons.Of(w.Tree, CategoryTree.SeedId("Income", "Income", "Salary")), CategoryIcons.Of(w.Tree, id));
+    }
+
     [Fact]
     public void A_default_keeps_its_old_name_beside_a_category_that_has_the_new_one()
     {

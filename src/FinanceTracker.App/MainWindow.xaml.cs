@@ -337,7 +337,6 @@ public sealed partial class MainWindow : Window
         foreach (var visit in forward.Where(v => pages.Contains(v.Page)).Reverse())
             _forward.Push(Opened(visit));
         Show(Opened(last));
-        (PageFrame.Content as ReviewPage)?.ShowAllWhenDone();
         if (session.IsPaneClosed)
             Nav.Loaded += (_, _) => Nav.IsPaneOpen = false;
         return true;
