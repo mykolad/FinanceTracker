@@ -25,6 +25,8 @@ public static class PlainWords
         Of("Transport", "Car lease", @"leasing|liising\p{L}*"),
         Of("Home loan & rent", "Home loan", @"mortgage|kodulaen\p{L}*|eluasemelaen\p{L}*|asuntolaina"),
         Of("Home loan & rent", "Rent", @"üürileping\p{L}*|korteriüür|vuokranantaja"),
+        // Not "ühistu" or "haldus" alone: shops and other companies are called so too. Every association of an apartment house in Estonia has KÜ in its name.
+        Of("Utilities", "Housing association", @"korteriühistu|aiandusühistu|kü|housing association|homeowners?['’]?s? association|taloyhtiö|asunto-osakeyhtiö"),
         Of("Home", "Furniture & DIY", @"mööb(?:el|li)\p{L}*|ehituspood|ehituskauplus|ehitusmaterjal\p{L}*"),
         Of("Kids", "Education", "lasteaed|lasteaia|päiväkoti"),
         Of("Kids", "Toys & clothes", @"mänguasja\p{L}*|lelut"),

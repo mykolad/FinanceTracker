@@ -162,7 +162,7 @@
     { "name": "Water", "any": [ "Veevärk", "Water" ], "category": "Utilities", "subcategory": "Water" },
     { "name": "Waste", "any": [ "Keskkonnateenused", "Waste" ], "category": "Utilities", "subcategory": "Waste" },
     { "name": "Security", "any": [ "G4S" ], "category": "Home", "subcategory": "Security" },
-    { "name": "Home maintenance", "any": [ "Haldus", "Maintenance" ], "category": "Home", "subcategory": "Maintenance" },
+    { "name": "Home maintenance", "any": [ "Maintenance" ], "category": "Home", "subcategory": "Maintenance" },
     {
       "name": "Furniture & DIY",
       "any": [ "Bauhaus", "IKEA", "K-Rauta", "Bauhof", "Depo" ],

@@ -55,11 +55,11 @@ public static class StarterData
         return values.Keys.Select(k => k.Id).Distinct().Select(id => (id, values[(id, "name")], values[(id, "parent")]));
     }
 
-    /// <summary>What was usually Shared or Private in another way in an earlier version, and the rule that has less in it now.</summary>
+    /// <summary>What was usually Shared or Private in another way in an earlier version, and the rules that have less in them now.</summary>
     internal static IEnumerable<(Entry, string?)> Changed()
     {
         string[] nodes = [CategoryTree.SeedId("Spending", "Financial"), CategoryTree.SeedId("Spending", "Taxes")];
-        return Values().Where(v => v.Item1 is { Kind: "node", Field: "tag" } node ? nodes.Contains(node.Id) : v.Item1 is { Kind: "rule", Id: "starter-insurance", Field: "doc" });
+        return Values().Where(v => v.Item1 is { Kind: "node", Field: "tag" } node ? nodes.Contains(node.Id) : v.Item1 is { Kind: "rule", Id: "starter-insurance" or "starter-home maintenance", Field: "doc" });
     }
 
     private static IEnumerable<AppRule> StarterRules(CategoriesConfig categories)

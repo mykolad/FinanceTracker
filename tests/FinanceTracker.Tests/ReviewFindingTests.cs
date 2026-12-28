@@ -288,6 +288,29 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(order["starter-car rental"] - 0.5, order["starter-travel insurance"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_associations_fee_is_no_home_maintenance_unless_the_user_changed_that_rule(bool isTheirs)
+    {
+        const string id = "starter-home maintenance";
+        AppRule before;
+        using (var now = TestWorkspace.With())
+            before = now.Rules.Single(r => r.Id == id) with { Conditions = [new RuleCondition { Values = ["Haldus", "Maintenance"] }] };
+        var store = new StateStore(":memory:");
+        (Entry, string?)[] old = [Workspace.Set("rule", id, "doc", before)];
+        if (isTheirs)
+            store.Write(old);
+        else
+            store.Seed(old);
+
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-9m, "MTÜ QUIBBLE HALDUS"));
+
+        Assert.Equal(isTheirs ? CategoryTree.SeedId("Spending", "Home", "Maintenance") : null, w.Rows.Single().CategoryId);
+        Assert.NotNull(w.Tree.Find(CategoryTree.SeedId("Spending", "Utilities", "Housing association")));
+    }
+
     [Fact]
     public void Insurance_is_filed_by_what_is_insured_and_by_the_insurer_only_suggested()
     {
