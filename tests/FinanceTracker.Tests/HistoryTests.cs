@@ -35,7 +35,7 @@ public class HistoryTests
             Assert.Equal([M(2026, 1), M(2026, 3)], year.Covers);
             Assert.Equal((months.Sum(m => m.Income), months.Sum(m => m.Spending), months.Sum(m => m.Investments), months.Sum(m => m.Transactions)), (year.Income, year.Spending, year.Investments, year.Transactions));
             Assert.Equal(months.Sum(m => m.SpendingByCategory.Total), year.SpendingByCategory.Total);
-            Assert.Equal(1, year.Uncategorized.Count);
+            Assert.Single(year.Uncategorized);
             Assert.Equal([(M(2026, 1), true), (M(2026, 2), false), (M(2026, 3), true)], MonthsInOut.ForYear(w, year, mine).Months.Select(m => (m.Month, m.HasData)));
         }
         // The year before over the same months only, so without the 99 in May.
