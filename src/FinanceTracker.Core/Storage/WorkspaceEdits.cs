@@ -669,8 +669,14 @@ public sealed partial class Workspace
     private static bool IsDecisionTime(Entry entry) => entry is { Kind: RuleEntry, Field: ChangedAt };
 
     // When it was decided is written along with what is left of a rule, so an undo on another PC takes both or neither.
-    private IEnumerable<(Entry, string?)> SameTime(string ruleId) => new Entry(RuleEntry, ruleId, ChangedAt) is var entry && _store.Get(entry) is { } at
-        && at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
+    // A rule that came with the app has no time yet and is older than anything the user did. Without saying so it would get the time of this change (DateOlderData).
+    private IEnumerable<(Entry, string?)> SameTime(string ruleId)
+    {
+        var entry = new Entry(RuleEntry, ruleId, ChangedAt);
+        if (_store.Get(entry) is not { } at)
+            return _store.StampOf(entry with { Field = Doc }) == StateStore.SeedStamp ? [Set(RuleEntry, ruleId, ChangedAt, StateStore.SeedStamp)] : [];
+        return at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
+    }
 
     public UndoStep DeleteRule(string id) => CommitRules([Delete(RuleEntry, id)]);
 
@@ -754,6 +760,7 @@ public sealed partial class Workspace
     {
         var redirect = new Dictionary<string, string?>();
         var writes = new List<(Entry, string?)>();
+        var byName = new HashSet<string>();
         if (Tree.Leaf(id) is not null)
         {
             redirect[id] = targetId;
@@ -768,12 +775,17 @@ public sealed partial class Workspace
                 if (existing.TryGetValue(child.Name, out var same))
                     redirect[child.Id] = same;
                 else
-                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order), .. RulesByName(child.Id)]);
+                {
+                    var rules = RulesByName(child.Id).ToList();
+                    byName.UnionWith(rules.Select(r => r.Item1.Id));
+                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order), .. rules]);
+                }
             }
         }
         writes.AddRange(Redirect(redirect, keepRules: true));
         writes.AddRange(redirect.Keys.Select(k => Delete(Node, k)));
-        return CommitStored(writes, keepsPlace: IsOfRule);
+        // A rule for what is merged counts from now, or a change to it that arrives late from another PC would point it at the category that is gone.
+        return CommitStored(writes, keepsPlace: e => IsOfRule(e) && byName.Contains(e.Id));
     }
 
     /// <summary>

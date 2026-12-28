@@ -338,6 +338,31 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void A_change_to_a_rule_that_arrives_after_its_category_was_merged_does_not_bring_that_back()
+    {
+        const string association = "spending/utilities/housing association", garden = "spending/home/garden", id = "starter-housing association";
+        var path = Path.Combine(_folder, "late.db");
+        var store = new StateStore(path);
+        string before;
+        using (var w = new Workspace(store))
+        {
+            before = store.NextStamp();
+            w.MergeInto(association, garden);
+        }
+        // Another PC changed the rule just before that, and was offline.
+        using (var late = new StateStore(path))
+        {
+            var doc = late.Get(new Entry("rule", id, "doc"))!.Replace(garden, association);
+            late.Apply([new Change("rule", id, "doc", doc, before)]);
+        }
+        using var again = new Workspace(new StateStore(path));
+        TestWorkspace.Add(again, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+        Assert.Equal(garden, again.Row(0).CategoryId);
+        // It still is no decision of the user.
+        Assert.True(string.CompareOrdinal(again.Rules.Single(r => r.Id == id).ChangedAt, "001") < 0);
+    }
+
+    [Fact]
     public void A_rule_follows_when_the_users_own_category_comes_from_another_PC()
     {
         const string utilities = "spending/utilities", shipped = "spending/utilities/housing association";
