@@ -162,8 +162,8 @@ without a category, and what may be a transfer or an investment, wait for an ans
 under Transfers stay there until See summary is pressed there. Suggestions under Transfers are never confirmed by it, only by Approve, which is shown there alone.
 
 **Review opens as it was left** while the app runs (`MainWindow._review`), and what another page opens it with (`ReviewRequest`) doesn't change that. Only
-"Open Review" after an import starts afresh. The month is the app's, so one picked on Summary holds here too. When the app starts, "Needs review" is on only for something to
-review. A row that the app asks something about counts as one (`OwesText.IsOpen`), and the page says when what is left is under Transfers.
+"Open Review" after an import starts afresh. The month is the app's, so one picked on Summary holds here too. "Needs review" is there only while something is left: it goes off by itself
+and comes back on with a month or a tab that has something (`ReviewPage.ResumeReview`). While only finished rows are left, it says "Reviewed" and how many. A row that the app asks something about counts as one (`OwesText.IsOpen`), and the page says when what is left is under Transfers.
 
 **A transfer whose two sides were imported is one line in Transfers** (`TransferSides.Once`, `ReviewRow.Other`): the side the money left, with the account it went to, and counted
 once. Both rows stay in the data. A transfer category is given to both sides, any other only to the one it is about, or the two would cancel out and the payment count nowhere. What is about one
@@ -386,10 +386,11 @@ months join up into the one running balance. "By month", the messages above and 
 (`MonthPicker.Among`), and the nearest is shown for another. An older month says "owed", and what is owed now when that differs. A new payment of the partner starts with the last day of the month shown,
 or today while that isn't over.
 
-**Summary and "You and" the partner can show a year** (`AppServices.IsYear`, `MonthSummary.ForYear`, `Owed.ForYear`), always the one that the app's month is in. A year is its months
+**Transactions, Summary and "You and" the partner can show a year** (`AppServices.IsYear`, `MonthSummary.ForYear`, `Owed.ForYear`), always the one that the app's month is in. A year is its months
 that have data, added up, and the page names them unless there are twelve. It is compared with the year before over the same months, and only when all of those are known. The goal for investing counts for
 each month with data. What is about one month, the calendar and the sentences, is left out. In the trial a year on Summary goes back as far as History does. The page about the two has no
-such limit, as its balance and "By month" are about the whole count anyway.
+such limit, as its balance and "By month" are about the whole count anyway. Transactions show every month together only for what another page opens, and after an import that has something
+to review in more than one year (`ReviewPage.EveryMonthByMerchant`). Otherwise that is what Search is for.
 
 **Who owes whom is worked out, never stored** (`Owed`): from the shared payments of the user's own
 accounts, what the user typed in that the partner paid (`PartnerPayment`), paying back and the
