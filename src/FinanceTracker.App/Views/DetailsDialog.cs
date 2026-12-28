@@ -128,7 +128,7 @@ internal sealed class DetailsDialog
             Fill();
     }
 
-    private string Shown() => string.Join('\n', _row.Id, _row.Other?.Id, _row.Row.CategoryId, _row.CategoryPath, _row.Row.Tag, _row.KindId, Tag(_row), _row.EventName, _row.SourceLabel, _row.Reason, _row.Row.IsPayingBack);
+    private string Shown() => string.Join('\n', _row.Row.Tx.Date, _row.Row.Tx.Description, _row.Amount, _row.Row.Tx.Currency, _row.Id, _row.Other?.Id, _row.Row.CategoryId, _row.CategoryPath, _row.Row.Tag, _row.KindId, Tag(_row), _row.EventName, _row.SourceLabel, _row.Reason, _row.Row.IsPayingBack);
 
     private void Fact(string name, FrameworkElement value, bool isControl = false)
     {
@@ -287,14 +287,19 @@ internal sealed class DetailsDialog
         if (categoryId is null)
             return;
         var (undo, text, filed) = RowChanges.File(_row.Row, _row.Other, categoryId, added);
+        Keep(text ?? RowChanges.FiledAs(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed), undo);
         if (text is not null)
         {
-            // From here on it is about the side that was filed.
+            // From here on it is about the side that was filed. Opened anew, as the note, the files and the bank's line are that side's too. What was
+            // written so far is kept with the side it was written for.
             _isPair = false;
-            _row.Update(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed, null);
-            Fill();
+            Leave(() =>
+            {
+                _row.Update(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed, null);
+                return Task.FromResult(true);
+            });
+            return;
         }
-        Keep(text ?? RowChanges.FiledAs(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed), undo);
         Back("Category");
     }
 
