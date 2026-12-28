@@ -662,21 +662,18 @@ public sealed partial class Workspace
         CommitRules(trimmed.Where(r => _rules.TryGetValue(r.Id, out var saved) && (!saved.NeedsNewerApp || r.NeedsNewerApp)).SelectMany(r => new[] { Set(RuleEntry, r.Id, Doc, r) }.Concat(SameTime(r.Id)))
             .Concat(deleted.Select(id => Delete(RuleEntry, id))).ToList(),
             // Just after the version it replaces, as the time of an older rule is worked out from that (DateOlderData).
-            IsOfRule, alsoUnchanged: IsDecisionTime);
-
-    private static bool IsOfRule(Entry entry) => entry is { Kind: RuleEntry, Field: Doc or ChangedAt };
+            e => e is { Kind: RuleEntry, Field: Doc or ChangedAt }, alsoUnchanged: IsDecisionTime);
 
     private static bool IsDecisionTime(Entry entry) => entry is { Kind: RuleEntry, Field: ChangedAt };
 
     // When it was decided is written along with what is left of a rule, so an undo on another PC takes both or neither.
-    // A rule that came with the app has no time yet and is older than anything the user did. Without saying so it would get the time of this change (DateOlderData).
-    private IEnumerable<(Entry, string?)> SameTime(string ruleId)
-    {
-        var entry = new Entry(RuleEntry, ruleId, ChangedAt);
-        if (_store.Get(entry) is not { } at)
-            return _store.StampOf(entry with { Field = Doc }) == StateStore.SeedStamp ? [Set(RuleEntry, ruleId, ChangedAt, StateStore.SeedStamp)] : [];
-        return at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
-    }
+    private IEnumerable<(Entry, string?)> SameTime(string ruleId) => new Entry(RuleEntry, ruleId, ChangedAt) is var entry && _store.Get(entry) is { } at
+        && at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
+
+    // A rule that goes along with a change of the categories. It counts from now, or an earlier change to it that arrives late from another PC would point it
+    // at a category that is gone. That is no new decision, so when it was decided stays, which for one that came with the app is before anything the user did.
+    private IEnumerable<(Entry, string?)> GoesAlong(AppRule rule) =>
+        [Set(RuleEntry, rule.Id, Doc, rule), new Entry(RuleEntry, rule.Id, ChangedAt) is var entry && _store.Get(entry) is { } at ? (entry, at) : Set(RuleEntry, rule.Id, ChangedAt, StateStore.SeedStamp)];
 
     public UndoStep DeleteRule(string id) => CommitRules([Delete(RuleEntry, id)]);
 
@@ -719,11 +716,11 @@ public sealed partial class Workspace
     /// <param name="icon">From <see cref="CategoryIcons.Library"/> or an emoji. Null for the usual one.</param>
     public UndoStep SetIcon(string id, string? icon) => Commit([Set(Node, id, "icon", icon)]);
 
-    public UndoStep RenameNode(string id, string name) => Commit([Set(Node, id, "name", name.Trim()), .. RulesByName(id)], IsOfRule, alsoUnchanged: IsDecisionTime);
+    public UndoStep RenameNode(string id, string name) => Commit([Set(Node, id, "name", name.Trim()), .. RulesByName(id)], _ => false, alsoUnchanged: IsDecisionTime);
 
-    // Rules that file here only because of the name and the place, which are about to change: from now on they say so themselves. That is no new decision.
+    // Rules that file here only because of the name and the place, which are about to change: from now on they say so themselves.
     private IEnumerable<(Entry, string?)> RulesByName(string nodeId) =>
-        RulesUnder(nodeId).Where(r => _rules[r.Id].CategoryId != r.CategoryId).SelectMany(r => SameTime(r.Id).Prepend(Set(RuleEntry, r.Id, Doc, r))).ToList();
+        RulesUnder(nodeId).Where(r => _rules[r.Id].CategoryId != r.CategoryId).SelectMany(GoesAlong).ToList();
 
     public UndoStep SetDefaultTag(string id, string? tag) => Commit([Set(Node, id, "tag", tag)]);
 
@@ -749,7 +746,7 @@ public sealed partial class Workspace
         if (Tree.Find(id)?.ParentId == parentId)
             return new UndoStep();
         (Entry, string?)[] writes = [Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1), .. RulesByName(id)];
-        return CommitStored(writes, keepsPlace: IsOfRule);
+        return CommitStored(writes);
     }
 
     /// <summary>
@@ -760,7 +757,6 @@ public sealed partial class Workspace
     {
         var redirect = new Dictionary<string, string?>();
         var writes = new List<(Entry, string?)>();
-        var byName = new HashSet<string>();
         if (Tree.Leaf(id) is not null)
         {
             redirect[id] = targetId;
@@ -775,17 +771,12 @@ public sealed partial class Workspace
                 if (existing.TryGetValue(child.Name, out var same))
                     redirect[child.Id] = same;
                 else
-                {
-                    var rules = RulesByName(child.Id).ToList();
-                    byName.UnionWith(rules.Select(r => r.Item1.Id));
-                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order), .. rules]);
-                }
+                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order), .. RulesByName(child.Id)]);
             }
         }
         writes.AddRange(Redirect(redirect, keepRules: true));
         writes.AddRange(redirect.Keys.Select(k => Delete(Node, k)));
-        // A rule for what is merged counts from now, or a change to it that arrives late from another PC would point it at the category that is gone.
-        return CommitStored(writes, keepsPlace: e => IsOfRule(e) && byName.Contains(e.Id));
+        return CommitStored(writes);
     }
 
     /// <summary>
@@ -861,9 +852,8 @@ public sealed partial class Workspace
             {
                 if (keepRules)
                 {
-                    yield return Set(RuleEntry, rule.Id, Doc, rule with { CategoryId = New(rule.CategoryId) });
-                    foreach (var time in SameTime(rule.Id))
-                        yield return time;
+                    foreach (var write in GoesAlong(rule with { CategoryId = New(rule.CategoryId) }))
+                        yield return write;
                 }
                 else
                     yield return Delete(RuleEntry, rule.Id);
@@ -877,9 +867,8 @@ public sealed partial class Workspace
                     yield return Delete(RuleEntry, rule.Id);
                     continue;
                 }
-                yield return Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
-                foreach (var time in SameTime(rule.Id))
-                    yield return time;
+                foreach (var write in GoesAlong(rule with { Conditions = conditions }))
+                    yield return write;
             }
         }
     }

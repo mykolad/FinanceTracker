@@ -832,8 +832,7 @@ public sealed partial class Workspace : IDisposable
     /// or a choice made on another PC that hasn't arrived yet.
     /// </summary>
     /// <param name="chosen">The writes among them that are a choice, and so count from now.</param>
-    /// <param name="keepsPlace">What else keeps its place in time.</param>
-    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null, Func<Entry, bool>? keepsPlace = null)
+    internal UndoStep CommitStored(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlyList<(Entry Entry, string? Value)>? chosen = null)
     {
         var all = writes.ToList();
         chosen = [.. chosen ?? [], .. WithoutHiddenTags([.. all, .. chosen ?? []])];
@@ -841,7 +840,7 @@ public sealed partial class Workspace : IDisposable
         var lines = LinesWithoutHiddenTags(all);
         all.RemoveAll(w => lines.ContainsKey(w.Entry));
         all.AddRange(lines.Select(l => (l.Key, l.Value)));
-        return Commit(all.Concat(chosen), e => e.Kind == Assign && !fresh.Contains(e) || keepsPlace?.Invoke(e) == true, alsoUnchanged: IsDecisionTime);
+        return Commit(all.Concat(chosen), e => e.Kind == Assign && !fresh.Contains(e), alsoUnchanged: IsDecisionTime);
     }
 
     private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null)

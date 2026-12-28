@@ -338,6 +338,47 @@ public sealed class ReviewFindingTests : IDisposable
     }
 
     [Fact]
+    public void A_change_to_a_rule_that_arrives_after_the_users_category_was_renamed_does_not_bring_the_default_back()
+    {
+        const string utilities = "spending/utilities", shipped = "spending/utilities/housing association", id = "starter-housing association";
+        var path = Path.Combine(_folder, "lateRename.db");
+        var store = new StateStore(path);
+        store.Seed([(new Entry("node", utilities, "name"), "\"Utilities\""), (new Entry("node", utilities, "parent"), "\"spending\"")]);
+        store.Write([(new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\"")]);
+        string before;
+        using (var w = new Workspace(store))
+        {
+            before = store.NextStamp();
+            w.RenameNode("mine", "Our street");
+        }
+        // Another PC, where the default was still there, changed the rule just before that, and was offline.
+        using (var late = new StateStore(path))
+            late.Apply([new Change("rule", id, "doc", late.Get(new Entry("rule", id, "doc"))!.Replace("\"mine\"", $"\"{shipped}\""), before)]);
+        using var again = new Workspace(new StateStore(path));
+        TestWorkspace.Add(again, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+        Assert.Equal("mine", again.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void Words_taken_out_of_a_rule_leave_the_time_of_a_change_on_another_PC()
+    {
+        const string id = "starter-housing association";
+        var path = Path.Combine(_folder, "trimmed.db");
+        var store = new StateStore(path);
+        string edited;
+        using (var w = new Workspace(store))
+        {
+            edited = store.NextStamp();
+            w.TrimRules([w.Rules.Single(r => r.Id == id) with { Name = "Trimmed" }], []);
+        }
+        using (var late = new StateStore(path))
+            late.Apply([new Change("rule", id, "changedAt", $"\"{edited}\"", edited), new Change("rule", id, "doc", late.Get(new Entry("rule", id, "doc"))!.Replace("Trimmed", "Edited"), edited)]);
+        using var again = new Workspace(new StateStore(path));
+        var rule = again.Rules.Single(r => r.Id == id);
+        Assert.Equal(("Edited", edited), (rule.Name, rule.ChangedAt));
+    }
+
+    [Fact]
     public void A_change_to_a_rule_that_arrives_after_its_category_was_merged_does_not_bring_that_back()
     {
         const string association = "spending/utilities/housing association", garden = "spending/home/garden", id = "starter-housing association";
