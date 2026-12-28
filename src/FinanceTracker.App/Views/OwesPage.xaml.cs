@@ -50,15 +50,15 @@ public sealed partial class OwesPage : Page, IKeepsViewState
 
     public YearMonth ShownMonth => AppServices.Month;
 
-    private sealed record ViewState(string View, string? Kind = null, List<string>? Open = null, bool IsYear = false);
+    private sealed record ViewState(string View, string? Kind = null, List<string>? Open = null);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState(_view, _kind, [.. _table.Opened], AppServices.IsYear));
+    public string SaveViewState() => ViewStates.Write(new ViewState(_view, _kind, [.. _table.Opened]));
 
     public void RestoreViewState(string state)
     {
         if (ViewStates.Read<ViewState>(state) is { View: ByCategory or ByMonth or ByKind or Between } view)
         {
-            (_view, _kind, AppServices.IsYear) = (view.View, view.Kind, view.IsYear);
+            (_view, _kind) = (view.View, view.Kind);
             _table.Opened.UnionWith(view.Open ?? []);
         }
         Refresh();

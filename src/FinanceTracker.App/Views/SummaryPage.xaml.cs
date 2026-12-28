@@ -191,9 +191,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private bool _isKeyed;
 
-    private sealed record ViewState(List<string> Open, string? Tag, bool LeaveOut, string View, int? Day, string? Part, bool Whole = false, bool IsYear = false);
+    private sealed record ViewState(List<string> Open, string? Tag, bool LeaveOut, string View, int? Day, string? Part, bool Whole = false);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState([.. Table.Opened], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen, CountChoice.IsWhole, AppServices.IsYear));
+    public string SaveViewState() => ViewStates.Write(new ViewState([.. Table.Opened], _tag, _leaveOut, _view, Calendar.Chosen, Flow.Chosen, CountChoice.IsWhole));
 
     public void RestoreViewState(string state)
     {
@@ -201,7 +201,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         {
             Table.Opened.UnionWith(open);
             (_tag, _leaveOut, _view, _day, _part) = (saved.Tag, saved.LeaveOut, view, saved.Day, saved.Part);
-            (CountChoice.IsWhole, AppServices.IsYear) = (saved.Whole, saved.IsYear);
+            CountChoice.IsWhole = saved.Whole;
         }
         Refresh();
     }
@@ -331,7 +331,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var hasData = !isLocked && (isYear ? ofYear.Count > 0 : months.Contains(month));
         Empty.Visibility = Ui.Show(!hasData);
         Body.Visibility = Foot.Visibility = Subtitle.Visibility = Ui.Show(hasData);
-        ExportText.Text = isYear ? $"Export {month.Label}" : "Export to Excel";
+        ExportText.Text = isYear && ofYear.Count > 0 ? $"Export {MonthToExport.Label}" : "Export to Excel";
         ImportButton.Visibility = Ui.Show(!isLocked);
         if (isLocked)
         {
@@ -412,7 +412,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         {
             // What is said is about one month.
             Sentences.Visibility = Visibility.Collapsed;
-            ShowInOut(MonthsInOut.ForYear(Data, s, mine), s, isOwn);
+            ShowInOut(MonthsInOut.ForYear(s), s, isOwn);
         }
         else
         {
@@ -693,7 +693,10 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         return notes;
     }
 
-    private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(AppServices.Month);
+    // The page of the two can have left a month of the year that has no data.
+    private static YearMonth MonthToExport => AppServices.IsYear && !Data.Months.Contains(AppServices.Month) && Data.Months.Where(m => m.Year == AppServices.Month.Year).Cast<YearMonth?>().FirstOrDefault() is { } latest ? latest : AppServices.Month;
+
+    private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(MonthToExport);
 
     private async void OnExportShared(object sender, RoutedEventArgs e) => await ExportDialog.RunSharedAsync(AppServices.Month);
 

@@ -36,7 +36,8 @@ public class HistoryTests
             Assert.Equal((months.Sum(m => m.Income), months.Sum(m => m.Spending), months.Sum(m => m.Investments), months.Sum(m => m.Transactions)), (year.Income, year.Spending, year.Investments, year.Transactions));
             Assert.Equal(months.Sum(m => m.SpendingByCategory.Total), year.SpendingByCategory.Total);
             Assert.Single(year.Uncategorized);
-            Assert.Equal([(M(2026, 1), true), (M(2026, 2), false), (M(2026, 3), true)], MonthsInOut.ForYear(w, year, mine).Months.Select(m => (m.Month, m.HasData)));
+            Assert.Equal([new(M(2026, 1), months[0].Income, months[0].SpendingByCategory.Total, months[0].Invested, true), new(M(2026, 2), 0, 0, 0, false),
+                new(M(2026, 3), months[1].Income, months[1].SpendingByCategory.Total, months[1].Invested, true)], MonthsInOut.ForYear(year).Months);
         }
         // The year before over the same months only, so without the 99 in May.
         Assert.Equal(-17m, MonthSummary.ForYear(w, 2025, only: [1, 3])!.Spending);
@@ -49,6 +50,11 @@ public class HistoryTests
         Assert.Equal((70m, 30m, 80m, 10m), (progress.Invested, progress.Outside, progress.Goal, progress.Missing));
         w.InvestingGoal = InvestingGoal.Of(50, "EUR");
         Assert.Equal(100m, InvestingProgress.For(w, MonthSummary.ForYear(w, 2026)!).Goal);
+
+        // Without events what was invested is that of the card above it, for a month too.
+        w.SetEvent(["r7"], w.AddEvent("Trip").Id);
+        foreach (var summary in new[] { MonthSummary.ForYear(w, 2026, leaveOutEvents: true)!, MonthSummary.For(w, M(2026, 3), leaveOutEvents: true) })
+            Assert.Equal((0m, 30m), (summary.Invested, InvestingProgress.For(w, summary).Invested));
     }
 
     [Fact]

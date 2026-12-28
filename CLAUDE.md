@@ -388,7 +388,8 @@ or today while that isn't over.
 
 **Summary and "You and" the partner can show a year** (`AppServices.IsYear`, `MonthSummary.ForYear`, `Owed.ForYear`), always the one that the app's month is in. A year is its months
 that have data, added up, and the page names them unless there are twelve. It is compared with the year before over the same months, and only when all of those are known. The goal for investing counts for
-each month with data. What is about one month, the calendar and the sentences, is left out, and Export to Excel stays one month's, which its button names. In the trial a year goes back as far as History does.
+each month with data. What is about one month, the calendar and the sentences, is left out, and Export to Excel stays one month's, which its button names. In the trial a year on Summary goes back as far as History does. The page about the two has no
+such limit, as its balance and "By month" are about the whole count anyway.
 
 **Who owes whom is worked out, never stored** (`Owed`): from the shared payments of the user's own
 accounts, what the user typed in that the partner paid (`PartnerPayment`), paying back and the

@@ -83,8 +83,11 @@ public sealed partial class MonthPicker : UserControl
         choice.Click += (_, _) =>
         {
             AppServices.IsYear = isYear;
-            // As stepping through years can end in a month that isn't there.
-            Pick(InYear(Shown.Year));
+            // Stepping through years can end in a month that isn't there. Otherwise nobody picked one, and the newest stays the newest after an import.
+            if (InYear(Shown.Year) is var month && month != Shown)
+                AppServices.Month = month;
+            Show();
+            Changed?.Invoke(this, EventArgs.Empty);
         };
         return choice;
     }

@@ -44,13 +44,17 @@ public sealed class MonthsInOut
     }
 
     /// <summary>The months of a year, from the first one with data to the last. No change is told, as that is between two months.</summary>
-    public static MonthsInOut ForYear(Workspace workspace, MonthSummary year, bool mine) => new()
+    public static MonthsInOut ForYear(MonthSummary year)
     {
-        ComparesWhole = false,
-        Change = null,
-        Months = HistorySummary.MonthsBetween(year.Covers[0], year.Covers[^1]).Select(m => year.Covers.Contains(m) && MonthSummary.For(workspace, m, year.Tag, year.IsWithoutEvents, mine) is var s
-            ? new MonthInOut(m, s.Income, s.SpendingByCategory.Total, s.Invested, true) : new MonthInOut(m, 0, 0, 0, false)).ToList(),
-    };
+        ILookup<YearMonth, decimal> Of(string section) => year.Behind(section).ToLookup(p => p.Row.Month, p => p.Amount);
+        var (income, spending, investments) = (Of(CategoryTree.Income), Of(CategoryTree.Spending), Of(CategoryTree.Investments));
+        return new MonthsInOut
+        {
+            ComparesWhole = false,
+            Change = null,
+            Months = HistorySummary.MonthsBetween(year.Covers[0], year.Covers[^1]).Select(m => new MonthInOut(m, income[m].Sum(), -spending[m].Sum(), -investments[m].Sum(), year.Covers.Contains(m))).ToList(),
+        };
+    }
 
     private static (string, string, decimal)? ChangeOf(SpendingLine before, SpendingLine now, MonthSentences? said)
     {
