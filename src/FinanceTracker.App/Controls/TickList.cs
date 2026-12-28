@@ -18,6 +18,7 @@ internal static class TickList
     public static Flyout Flyout<T>(Func<Lines<T>> read, Action<IReadOnlyList<T>> changed) where T : notnull
     {
         var search = new TextBox { PlaceholderText = "Search" };
+        ClearButton.Keep(search);
         AutomationProperties.SetName(search, "Search accounts");
         var list = new StackPanel();
         var flyout = new Flyout
