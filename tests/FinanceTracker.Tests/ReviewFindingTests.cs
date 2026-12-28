@@ -306,9 +306,11 @@ public sealed class ReviewFindingTests : IDisposable
     [InlineData("rename")]
     [InlineData("move")]
     [InlineData("rename the category above")]
-    public void A_new_rule_stays_with_the_users_category_that_is_renamed_or_moved(string how)
+    [InlineData("merge")]
+    [InlineData("merge the category above")]
+    public void A_new_rule_stays_with_the_users_category_that_is_renamed_moved_or_merged(string how)
     {
-        const string utilities = "spending/utilities", id = "starter-housing association";
+        const string utilities = "spending/utilities", id = "starter-housing association", garden = "spending/home/garden";
         var path = Path.Combine(_folder, "renamed.db");
         using (var store = new StateStore(path))
         {
@@ -323,14 +325,14 @@ public sealed class ReviewFindingTests : IDisposable
             w.SaveRules([rule]);
             Assert.Equal(rule.ChangedAt, w.Rules.Single(r => r.Id == id).ChangedAt);
 
-            var undo = how switch { "rename" => w.RenameNode("mine", "Our street"), "move" => w.MoveNode("mine", "spending/home"), _ => w.RenameNode(utilities, "Bills") };
-            Assert.Equal("mine", w.Row(0).CategoryId);
+            var undo = how switch { "rename" => w.RenameNode("mine", "Our street"), "move" => w.MoveNode("mine", "spending/home"), "merge" => w.MergeInto("mine", garden), "merge the category above" => w.MergeInto(utilities, "spending/home"), _ => w.RenameNode(utilities, "Bills") };
+            Assert.Equal(how == "merge" ? garden : "mine", w.Row(0).CategoryId);
             w.Undo(undo);
             Assert.Equal("mine", w.Row(0).CategoryId);
-            _ = how switch { "rename" => w.RenameNode("mine", "Our street"), "move" => w.MoveNode("mine", "spending/home"), _ => w.RenameNode(utilities, "Bills") };
+            _ = how switch { "rename" => w.RenameNode("mine", "Our street"), "move" => w.MoveNode("mine", "spending/home"), "merge" => w.MergeInto("mine", garden), "merge the category above" => w.MergeInto(utilities, "spending/home"), _ => w.RenameNode(utilities, "Bills") };
         }
         using var again = new Workspace(new StateStore(path));
-        Assert.Equal("mine", again.Row(0).CategoryId);
+        Assert.Equal(how == "merge" ? garden : "mine", again.Row(0).CategoryId);
         // Older than any choice of the user.
         Assert.True(string.CompareOrdinal(again.Rules.Single(r => r.Id == id).ChangedAt, "001") < 0);
     }

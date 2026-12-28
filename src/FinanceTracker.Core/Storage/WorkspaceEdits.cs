@@ -768,12 +768,12 @@ public sealed partial class Workspace
                 if (existing.TryGetValue(child.Name, out var same))
                     redirect[child.Id] = same;
                 else
-                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order)]);
+                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order), .. RulesByName(child.Id)]);
             }
         }
         writes.AddRange(Redirect(redirect, keepRules: true));
         writes.AddRange(redirect.Keys.Select(k => Delete(Node, k)));
-        return CommitStored(writes);
+        return CommitStored(writes, keepsPlace: IsOfRule);
     }
 
     /// <summary>
