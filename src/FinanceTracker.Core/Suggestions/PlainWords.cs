@@ -19,6 +19,8 @@ public static class PlainWords
         Of("Groceries", "Supermarket", @"toidukau\p{L}*|toidupoo?[de]\p{L}*|ruokakauppa|supermarket|hypermarket"),
         Of("Transport", "Car maintenance", @"car ?wash|autopesu\p{L}*|autoremon\p{L}*|autoteenindus\p{L}*|autohuolto|rehvi\p{L}*|car repairs?"),
         Of("Transport", "Parking", "parking|parkimi[ns]e|parklad?|pysäköinti"),
+        // Not Bolt or Uber: they bring food and rent out cars as well.
+        Of("Transport", "Taxi", "taxis?|taxit|takso|taksod|taksopark|taksi|taksit"),
         Of("Transport", "Fuel", "petrol|tanklad?|huoltoasema"),
         Of("Transport", "Car lease", @"leasing|liising\p{L}*"),
         Of("Home loan & rent", "Home loan", @"mortgage|kodulaen\p{L}*|eluasemelaen\p{L}*|asuntolaina"),

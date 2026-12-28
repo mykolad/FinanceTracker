@@ -45,7 +45,7 @@ public static class CategoryIcons
         ("Coin with arrows", "\uE14B"), ("Banknote", "\uE14C"), ("Euro banknote", "\uE14D"), ("Two banknotes", "\uE14E"), ("Stack of coins", "\uE14F"),
         ("Piggy bank", "\uE150"), ("Safe", "\uE151"), ("Coin into a box", "\uE152"), ("Jar with coins", "\uE153"),
         ("Bicycle", "\uE154"), ("Motorcycle helmet", "\uE155"), ("Rising line in a chart", "\uE156"), ("Umbrella", "\uE157"),
-        ("Tennis racket", "\uE158"), ("Tennis racket and ball", "\uE159"), ("Crossed rackets", "\uE15A"),
+        ("Tennis racket", "\uE158"), ("Tennis racket and ball", "\uE159"), ("Crossed rackets", "\uE15A"), ("Taxi", "\uE15B"),
     ];
 
     private static readonly Dictionary<string, string> Named = Library.ToDictionary(i => i.Name, i => i.Glyph);
@@ -71,7 +71,7 @@ public static class CategoryIcons
         ("Spending/Home/Garden", "Leaf"), ("Spending/Home/Home insurance", "Shield"),
         ("Spending/Transport", "Car"),
         ("Spending/Transport/Fuel", "Fuel pump"), ("Spending/Transport/Parking", "Parking sign"), ("Spending/Transport/Car lease", "Car from the side"),
-        ("Spending/Transport/Car insurance", "Shield"), ("Spending/Transport/Car maintenance", "Wrench"), ("Spending/Transport/Public transport", "Bus"),
+        ("Spending/Transport/Car insurance", "Shield"), ("Spending/Transport/Car maintenance", "Wrench"), ("Spending/Transport/Public transport", "Bus"), ("Spending/Transport/Taxi", "Taxi"),
         ("Spending/Groceries", "Shopping cart"),
         ("Spending/Groceries/Convenience", "Shop"),
         ("Spending/Eating out", "Pizza"),

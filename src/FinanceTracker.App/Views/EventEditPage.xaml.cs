@@ -60,6 +60,7 @@ public sealed partial class EventCandidate : ObservableObject
     public string ActionName => $"{ActionLabel} {Description}, {LongDate}, {Amount}";
     public string Spoken => $"{Description}, {LongDate}, {Amount}{(Badge == "" ? "" : $", {Badge}")}";
     public void Act() => _changed(this);
+    public void Toggle() => IsTicked = !IsTicked;
 }
 
 /// <summary>Makes an event, or adds payments to one: by date for the days themselves, by merchant for what was paid long before.</summary>
@@ -287,6 +288,10 @@ public sealed partial class EventEditPage : Page, IKeepsViewState
                 break;
             case "addfound":
                 ((List<EventCandidate>)FoundRows.ItemsSource)[0].Act();
+                break;
+            case "row":
+                // "row 2": a click on that line beside its box.
+                ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer((Button)((Border)InDates.GetOrCreateElement(int.Parse(words[1], System.Globalization.CultureInfo.InvariantCulture))).Child)).Invoke();
                 break;
             case "save":
                 OnSave(this, new RoutedEventArgs());

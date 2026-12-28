@@ -112,6 +112,12 @@ internal static class DebugCapture
                     new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(pressed).Invoke();
                 await Task.Delay(300);
                 break;
+            case "cut":
+                // The tooltip of the first text that starts so, if it has one.
+                if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Select(p => (DependencyObject)p.Child).Append(root).SelectMany(Inside<Microsoft.UI.Xaml.Controls.TextBlock>).FirstOrDefault(t => t.Text.StartsWith(step[1], StringComparison.Ordinal) && t.ActualWidth > 0) is { } cut)
+                    await File.AppendAllTextAsync(Path.Combine(AppServices.DataFolder, "errors.txt"), $"{step[1]}: {Controls.WholeText.Debug(cut)}{Environment.NewLine}");
+                await Task.Delay(300);
+                break;
             case "secret":
                 // In every passphrase box of the open dialog.
                 foreach (var box in VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Inside<Microsoft.UI.Xaml.Controls.PasswordBox>(p.Child)))

@@ -28,7 +28,7 @@
       "Home loan & rent": [ "Home loan", "Rent" ],
       "Utilities": [ "Electricity", "Heating", "Gas", "Water", "Waste", "Internet & TV" ],
       "Home": [ "Maintenance", "Security", "Furniture & DIY", "Garden", "Home insurance", "Property tax" ],
-      "Transport": [ "Fuel", "Parking", "Car lease", "Car insurance", "Car maintenance", "Road tax", "Public transport" ],
+      "Transport": [ "Fuel", "Parking", "Car lease", "Car insurance", "Car maintenance", "Road tax", "Public transport", "Taxi" ],
       "Groceries": [ "Supermarket", "Convenience" ],
       "Eating out": [ "Restaurant", "Everyday meal", "Takeaway" ],
       "Health & Beauty": [ "Pharmacy", "Doctor", "Beauty", "Sport" ],

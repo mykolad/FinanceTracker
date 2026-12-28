@@ -60,6 +60,23 @@ public class RepeatPaymentTests
         Assert.Equal([(9.99m, 12), (2.99m, 12)], found.Select(f => (f.Amount, f.Paid.Count)));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Taxi_rides_are_no_bill_also_in_a_category_of_the_users_own(bool isOwn)
+    {
+        decimal[] amounts = [12, 11, 9.5m, 7, 5.5m, 14, 13.8m, 14.2m, 6, 8, 10, 11.8m];
+        const string transport = "spending/transport";
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", transport, "name"), "\"Transport\""), (new Entry("node", transport, "parent"), "\"spending\"")]);
+        if (isOwn)
+            store.Write([(new Entry("node", "mine", "name"), "\"Taxi\""), (new Entry("node", "mine", "parent"), $"\"{transport}\"")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, [.. Life(12).Concat(amounts.Select((a, i) => On(Start.AddMonths(i).AddDays(i % 2 * 6), a, "QUIBBLE RIDES")))]);
+        w.SaveRules([TestWorkspace.Rule("QUIBBLE RIDES", isOwn ? "mine" : "spending/transport/taxi")]);
+        Assert.Empty(new RepeatPayments(w).All);
+    }
+
     [Fact]
     public void A_bill_that_varies_gives_an_average_but_a_monthly_haircut_or_tank_does_not_count()
     {

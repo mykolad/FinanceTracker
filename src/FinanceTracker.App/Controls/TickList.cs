@@ -25,6 +25,7 @@ internal static class TickList
             Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft,
             Content = new StackPanel { Width = 300, Spacing = 8, Children = { search, new ScrollViewer { MaxHeight = 360, Content = list } } },
         };
+        WholeText.Follow((UIElement)flyout.Content);
         Lines<T> all = new([], new HashSet<T>());
         HashSet<T> off = [];
         List<(CheckBox Box, List<T> Of)> boxes = [];
@@ -41,7 +42,7 @@ internal static class TickList
         void Add(string text, List<T> of, double indent, bool isForInvesting = false)
         {
             // The name has its own tooltip.
-            var box = new CheckBox { Content = new AccountName { Text = text, IsForInvesting = isForInvesting }, Margin = new Thickness(indent, 0, 0, 0), MinWidth = 0 };
+            var box = new CheckBox { Content = new AccountName { Text = text, IsForInvesting = isForInvesting }, Margin = new Thickness(indent, 0, 0, 0), MinWidth = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(box, AccountName.Spoken(text, isForInvesting));
             box.Click += (_, _) =>
             {

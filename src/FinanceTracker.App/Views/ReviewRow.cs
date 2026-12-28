@@ -249,8 +249,8 @@ public sealed partial class ReviewRow : ObservableObject
     private static string DateOf(LedgerRow row) => Ui.ShortDate(row.Tx.Date) + (row.Tx.Date.Year == AppServices.Month.Year ? "" : $" {row.Tx.Date.Year}");
     public string Description => Row.Tx.Description;
 
-    /// <summary>Both sides of a transfer, as each statement has it.</summary>
-    public string DescriptionTip => Other is null ? Description : $"{SideOf("Left", Row)}{Environment.NewLine}{SideOf("Arrived in", Other)}";
+    /// <summary>Both sides of a transfer, as each statement has it. Any other description is shown in full where it is cut off (<see cref="WholeText"/>).</summary>
+    public string? DescriptionTip => Other is null ? null : $"{SideOf("Left", Row)}{Environment.NewLine}{SideOf("Arrived in", Other)}";
     private static string SideOf(string way, LedgerRow side) => $"{way} {side.Tx.Account} on {DateOf(side)}: {string.Join(", ", new[] { side.Tx.Description, side.Tx.Counterparty }.Where(t => t != "").Distinct())}";
     public string Account => Row.Tx.Account;
     public bool IsForInvesting => Row.IsAccountForInvesting;
