@@ -70,6 +70,19 @@ public sealed class BankLineTests
         Assert.Null(BankLine.Columns(Row("ZORBLE"), []));
     }
 
+    [Fact]
+    public void Columns_in_another_order_get_numbers_and_not_each_others_names()
+    {
+        Transaction Row(string bank, string line) => new() { Date = new DateOnly(2026, 11, 3), Bank = bank, Account = "Everyday", Description = "QUIBBLE", Amount = -5, Currency = "EUR", RawLine = line };
+        var swapped = Row("SEB", "1;2;3;4;5;6;7;8;9;10;11;QUIBBLE;EUR;0,00;15");
+        Assert.All(Columns(swapped), c => Assert.StartsWith("Column ", c.Name));
+
+        // Two formats of one bank with as many columns: the one that the payment was read with.
+        CsvFormat Format(string header, int description) => new() { Bank = "Example Bank", Account = "Everyday", Header = header, DateFormat = "dd-MM-yyyy", DateColumn = 0, DescriptionColumn = description, AmountColumn = 3 - description, Currency = "EUR" };
+        var row = Row("Example Bank", "03-11-2026;-5,00;QUIBBLE");
+        Assert.Equal(["Day", "Sum", "Text"], Columns(row, Format("Day;Text;Sum", 1), Format("Day;Sum;Text", 2)).Select(c => c.Name));
+    }
+
     [Theory]
     [InlineData("lhv-camt053-02.xml")]
     [InlineData("wise-usd-camt053-10.xml")]

@@ -49,6 +49,9 @@ internal static class DetailsDialog
             Fact("From", Account(row.Row));
             Say("Arrived", EventText.LongDate(arrived.Date));
             Fact("To", Account(row.Other));
+            // Changed into another currency on the way, or with a fee taken off.
+            if (arrived.Amount != -tx.Amount || arrived.Currency != tx.Currency)
+                Say("Amount there", Money.Format(arrived.Amount, arrived.Currency));
             Say("Description", string.Join(Environment.NewLine, new[] { tx.Description, arrived.Description }.Where(t => t != "").Distinct()));
         }
         else
@@ -61,6 +64,14 @@ internal static class DetailsDialog
         Fact("Category", Category(row));
         Say("Tag", Tag(row));
         Say("Event", row.EventName);
+        // Both sides can have a note or files. Only one of them is changed here.
+        var noted = row.WithNote;
+        if (row.Both.FirstOrDefault(r => r != noted) is { } second)
+        {
+            var also = new[] { AppServices.Workspace.NoteOf(second.Id) ?? "", string.Join(", ", AppServices.Workspace.FilesOf(second.Id).Select(f => f.Name)) }.Where(t => t != "").ToList();
+            if (also.Count > 0)
+                Say("Also noted", $"{string.Join(Environment.NewLine, also)}{Environment.NewLine}For {second.Tx.Account}. Choose \"Show both sides\" in the menu to change it.");
+        }
         // Without a reason there is only how, such as "You".
         Say("Why", row.HasSource == Visibility.Collapsed ? "" : row.Reason == "" ? row.SourceLabel : row.Reason);
 
@@ -68,7 +79,7 @@ internal static class DetailsDialog
         Grid.SetColumn(amount, 1);
         var name = Ui.Text(tx.Description, "SubtitleTextBlockStyle");
         name.IsTextSelectionEnabled = true;
-        var editor = new NoteEditor(row.WithNote) { NoteHeight = 60 };
+        var editor = new NoteEditor(noted) { NoteHeight = 60 };
         var content = new StackPanel
         {
             Spacing = 16, Width = 600, Padding = new Thickness(0, 0, 12, 0),

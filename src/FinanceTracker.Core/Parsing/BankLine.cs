@@ -58,7 +58,8 @@ public static class BankLine
         // The user's own come first: such a format can have the name of any bank.
         foreach (var format in formats.Where(f => f.Bank == tx.Bank))
         {
-            if (DelimitedReader.Parse(format.Header.TrimStart('\uFEFF'), format.Delimiter) is [var header] && Split(format.Delimiter) is var own && own.Length == header.Length)
+            if (DelimitedReader.Parse(format.Header.TrimStart('\uFEFF'), format.Delimiter) is [var header] && Split(format.Delimiter) is var own && own.Length == header.Length
+                && own.At(format.DescriptionColumn) is var text && (text == "" || text == tx.Description))
                 return (header, own);
         }
         // Wise and Revolut leave out the last columns where there is nothing for them. Any other line has all of its bank's columns, or isn't what is known here.
@@ -78,7 +79,9 @@ public static class BankLine
             foreach (var delimiter in delimiters)
             {
                 var fields = Split(delimiter);
-                if (least is null ? fields.Length == header.Length : fields.Length >= least)
+                // The currency tells columns in another order, which would get each other's names. Numbers are better than those.
+                if ((least is null ? fields.Length == header.Length : fields.Length >= least)
+                    && (Array.IndexOf(header, "Currency") is var currency && (currency < 0 || fields.At(currency) == tx.Currency)))
                     return (header[..Math.Min(header.Length, fields.Length)], fields);
             }
         }
