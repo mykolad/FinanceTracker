@@ -491,7 +491,9 @@ lighter, which nobody sees on a light page.
 out. To go to the top, move the list's `ScrollViewer` (`ReviewPage.StartOver`).
 
 **A text that is cut off shows all of it under the mouse** (`WholeText`), wherever it is and only when it's cut off, so a new text needs nothing for that. What opens above the window by itself, such as a flyout, has to
-call `WholeText.Follow`. Don't give a text a tooltip that only repeats it.
+call `WholeText.Follow`. Never keep the text itself anywhere. Don't give a text a tooltip that only repeats it.
+
+**A click anywhere on a line that can be ticked ticks it**, as in "Find payments by date". Let the box take the line's width, or put the line in a `LineButtonStyle` button that Tab skips.
 
 **A dialog opens with the cursor where typing starts, and Enter confirms.** WinUI puts the cursor in the first thing that Tab gets to, after `Opened`, so focusing a box there does nothing. What stands before
 the box and isn't chosen first gets `IsTabStop = false` until the box had the cursor, as the icon in `CategoryDialogs.AddAsync`. Only a dialog that deletes or turns something off with nothing typed has Cancel for Enter.

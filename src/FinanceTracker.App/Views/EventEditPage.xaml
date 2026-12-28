@@ -6,7 +6,10 @@
     xmlns:views="using:FinanceTracker.App.Views">
     <Page.Resources>
         <DataTemplate x:Key="TickTemplate" x:DataType="views:EventCandidate">
-            <Border Style="{StaticResource RowStyle}" Padding="16,6" MinHeight="48">
+            <Border Style="{StaticResource RowStyle}">
+                <!-- A click anywhere ticks it. The keyboard and a screen reader have the box for that. -->
+                <Button Click="{x:Bind Toggle}" Style="{StaticResource LineButtonStyle}" CornerRadius="0" Padding="16,6" MinHeight="48" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"
+                        IsTabStop="False" AutomationProperties.AccessibilityView="Raw">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="20" />
@@ -33,6 +36,7 @@
                     <TextBlock Grid.Column="3" Text="{x:Bind Category}" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind Category}" />
                     <TextBlock Grid.Column="4" Text="{x:Bind Amount}" Style="{x:Bind AmountStyle}" VerticalAlignment="Center" />
                 </Grid>
+                </Button>
             </Border>
         </DataTemplate>
 

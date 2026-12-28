@@ -91,7 +91,9 @@ internal static class WholeText
         _over.Unloaded -= OnGone;
         if (_tip is not null)
             _tip.IsOpen = false;
-        ToolTipService.SetToolTip(_over, null);
+        // Not one that the line got of its own since, as when it shows another payment now.
+        if (ReferenceEquals(ToolTipService.GetToolTip(_over), _tip))
+            ToolTipService.SetToolTip(_over, null);
         (_over, _tip) = (null, null);
     }
 

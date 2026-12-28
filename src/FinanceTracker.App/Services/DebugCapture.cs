@@ -115,7 +115,7 @@ internal static class DebugCapture
             case "cut":
                 // The tooltip of the first text that starts so, if it has one.
                 if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).Select(p => (DependencyObject)p.Child).Append(root).SelectMany(Inside<Microsoft.UI.Xaml.Controls.TextBlock>).FirstOrDefault(t => t.Text.StartsWith(step[1], StringComparison.Ordinal) && t.ActualWidth > 0) is { } cut)
-                    await File.AppendAllTextAsync(Path.Combine(AppServices.DataFolder, "errors.txt"), $"{cut.Text}: {Controls.WholeText.Debug(cut)}{Environment.NewLine}");
+                    await File.AppendAllTextAsync(Path.Combine(AppServices.DataFolder, "errors.txt"), $"{step[1]}: {Controls.WholeText.Debug(cut)}{Environment.NewLine}");
                 await Task.Delay(300);
                 break;
             case "secret":

@@ -23,6 +23,7 @@ internal static class EventPicker
         var flyout = new Flyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         var (content, search) = Content(rows, choices, flyout.Hide);
         flyout.Content = content;
+        WholeText.Follow(content);
         flyout.Opened += (_, _) => search.Focus(FocusState.Programmatic);
         flyout.ShowAt(anchor);
     }

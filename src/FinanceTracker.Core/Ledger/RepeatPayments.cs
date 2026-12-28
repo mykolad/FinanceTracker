@@ -190,7 +190,9 @@ public sealed class RepeatPayments
     // Going to the same shop once a month isn't a bill, unless it takes the same amount each time.
     private static readonly HashSet<string> Visits = [.. new[] { "Groceries", "Eating out", "Shopping", "Travel", "Leisure", "Hobbies", "Gifts", "Cash" }.Select(c => CategoryTree.SeedId("Spending", c)),
         .. new[] { "Pharmacy", "Doctor", "Beauty" }.Select(c => CategoryTree.SeedId("Spending", "Health & Beauty", c)),
-        CategoryTree.SeedId("Spending", "Transport", "Fuel"), CategoryTree.SeedId("Spending", "Transport", "Parking"), CategoryTree.SeedId("Spending", "Transport", "Public transport"), CategoryTree.SeedId("Spending", "Transport", "Taxi")];
+        CategoryTree.SeedId("Spending", "Transport", "Fuel"), CategoryTree.SeedId("Spending", "Transport", "Parking"), CategoryTree.SeedId("Spending", "Transport", "Public transport")];
+
+    private static readonly string Taxi = CategoryTree.SeedId("Spending", "Transport", "Taxi");
 
     private static readonly HashSet<string> Bills = [CategoryTree.SeedId("Spending", "Home loan & rent"), CategoryTree.SeedId("Spending", "Utilities"), CategoryTree.SeedId("Spending", "Home", "Security"), CategoryTree.SeedId("Spending", "Subscriptions"), CategoryTree.SeedId("Spending", "Taxes"), CategoryTree.SeedId("Spending", "Transport", "Car insurance"), CategoryTree.SeedId("Spending", "Transport", "Car lease"),
         CategoryTree.SeedId("Spending", "Transport", "Road tax"), CategoryTree.SeedId("Spending", "Home", "Property tax"),
@@ -598,7 +600,10 @@ public sealed class RepeatPayments
     }
 
     // Travel insurance is a bill, unlike the rest of Travel.
-    private bool IsVisit(RepeatDay day) => IsUnder(day, Visits) && !IsBill(day);
+    private bool IsVisit(RepeatDay day) => IsUnder(day, _visits ??= [.. Visits, PlainWords.Find(Taxi, _tree)?.Id ?? Taxi]) && !IsBill(day);
+
+    // With a "Taxi" that the user made themself, which has another id.
+    private HashSet<string>? _visits;
 
     private bool IsBill(RepeatDay day) => IsUnder(day, Bills);
 
