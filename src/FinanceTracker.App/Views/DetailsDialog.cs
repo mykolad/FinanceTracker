@@ -346,7 +346,12 @@ internal sealed class DetailsDialog
             if (tags.SelectedIndex < 0)
                 return;
             var isPrivate = tags.SelectedIndex == kinds.Count;
-            var undo = isPrivate ? Data.SetTag([_row.Id], Tags.Private) : Data.SetTag([_row.Id], Tags.Shared, kinds[tags.SelectedIndex]?.Id);
+            var picked = isPrivate ? null : kinds[tags.SelectedIndex]?.Id;
+            // As in a split: with one kind Shared names none, unless the event or category goes another way, so it goes along when those change.
+            var usual = Data.Sharing.Resolve(Data.Events.Find(row.Events.Of(0, 1))?.Kind ?? (row.CategoryId is { } category ? Data.Tree.DefaultKind(category) : null));
+            if (!Data.Sharing.HasKinds && picked == Data.Sharing.Usual?.Id && picked == usual)
+                picked = null;
+            var undo = Data.SetTag([_row.Id], isPrivate ? Tags.Private : Tags.Shared, picked);
             var now = Data.Rows.FirstOrDefault(r => r.Id == _row.Id) ?? _row.Row;
             Keep(isPrivate || kinds[0] is null ? RowChanges.FiledAs(now, isTagOnly: true) : $"{RowChanges.SharedAs(now.Parts[0].KindId)}.", undo);
             Back("Tag");
