@@ -289,7 +289,21 @@ public sealed class ReviewFindingTests : IDisposable
         Assert.Equal(order["starter-home maintenance"] - 0.5, order["starter-housing association"]);
     }
 
+    [Fact]
+    public void A_new_rule_files_into_the_category_that_the_user_has_of_that_name()
+    {
+        const string utilities = "spending/utilities";
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", utilities, "name"), "\"Utilities\""), (new Entry("node", utilities, "parent"), "\"spending\"")]);
+        store.Write([(new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\"")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+        Assert.Equal("mine", w.Row(0).CategoryId);
+    }
+
     [Theory]
+    [InlineData("Quibble Homeowners' Association maintenance")]
+    [InlineData("Quibble Homeowners’ Association maintenance")]
     [InlineData("Quibble Aiandusühistu")]
     [InlineData("KORTERIÜHISTU ZORBLE 12")]
     [InlineData("Quibble Housing Association maintenance")]

@@ -165,7 +165,7 @@
     {
       "$comment": "Above 'Home maintenance' and 'Garden', whose words can be in an association's name too.",
       "name": "Housing association",
-      "any": [ "Korteriühistu", "Aiandusühistu", "Housing association", "Homeowners association" ],
+      "any": [ "Korteriühistu", "Aiandusühistu", "Housing association", "Homeowners association", "Homeowners' association", "Homeowners’ association" ],
       "category": "Utilities",
       "subcategory": "Housing association"
     },
