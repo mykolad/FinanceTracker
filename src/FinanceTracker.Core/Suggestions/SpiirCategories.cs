@@ -16,7 +16,7 @@ public static class SpiirCategories
         [Of("Vis ikke", "Kontooverførsel")] = CategoryTree.OwnAccounts,
 
         [Of("Indkomst", "Løn")] = Income("Salary"),
-        [Of("Indkomst", "Overskydende skat")] = Income("Refunds"),
+        [Of("Indkomst", "Overskydende skat")] = Income("Tax refund"),
         [Of("Indkomst", "Pensionsudbetaling")] = Income("Other income"),
         [Of("Indkomst", "Dagpenge/overførselsindkomst")] = Income("Other income"),
         [Of("Indkomst", "Børnepenge")] = Income("Other income"),

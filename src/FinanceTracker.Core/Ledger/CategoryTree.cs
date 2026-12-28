@@ -43,6 +43,7 @@ public sealed class CategoryTree
     /// </summary>
     internal static readonly IReadOnlyDictionary<string, string> Renamed = new Dictionary<string, string>
     {
+        ["income/income/tax refund"] = "income/income/refunds",
         ["spending/eating out/everyday meal"] = "spending/eating out/canteen",
         ["spending/home/property tax"] = "spending/taxes/property tax",
         ["spending/transport/road tax"] = "spending/taxes/road tax",
