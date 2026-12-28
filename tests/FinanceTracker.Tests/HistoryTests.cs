@@ -15,6 +15,18 @@ public class HistoryTests
     private static YearMonth M(int year, int month) => new(year, month);
 
     [Fact]
+    public void The_investing_goal_of_a_year_counts_only_the_months_its_summary_has()
+    {
+        using var w = TestWorkspace.With(On(2026, 1, -10m, "FUND"), On(2026, 2, -500m, "FUND"), On(2026, 3, -20m, "FUND"));
+        w.SetCategoryAndTag(["r0", "r1", "r2"], CategoryTree.SeedId("Investments", "Investments", "Pension"), null);
+        w.InvestingGoal = InvestingGoal.Of(50, "EUR");
+        var some = MonthSummary.ForYear(w, 2026, only: [1, 3])!;
+        var progress = InvestingProgress.For(w, some);
+        Assert.Equal((some.Invested, 30m, 100m, 70m), (progress.Invested, progress.Invested, progress.Goal, progress.Missing));
+        Assert.Equal([10m, null, 20m], progress.Months.Select(m => m.Invested));
+    }
+
+    [Fact]
     public void A_year_is_its_months_with_data_together()
     {
         using var w = TestWorkspace.With(On(2025, 1, -8m), On(2025, 3, -9m), On(2025, 5, -99m), On(2026, 1, -10m), On(2026, 1, -5m), On(2026, 3, -20m), On(2026, 3, 100m), On(2026, 3, -40m, "FUND"), On(2026, 3, -7m, "OPEN"));
