@@ -58,7 +58,8 @@ public sealed record InvestingProgress(IReadOnlyList<(YearMonth Month, decimal? 
     {
         var invested = workspace.CountedRows.Where(r => r.Currency == month.Currency).SelectMany(r => r.Parts)
             .Where(p => p.SectionId == CategoryTree.Investments && !(month.IsWithoutEvents && p.EventId is not null)).ToLookup(p => p.Row.Month, p => -p.Amount);
-        var known = workspace.Months.ToHashSet();
+        // Of a year only what its summary adds up, or the goal could look reached with a month that isn't in it.
+        var known = (month.IsYear ? month.Covers : workspace.Months).ToHashSet();
         var months = (month.IsYear ? HistorySummary.MonthsBetween(month.Covers[0], month.Covers[^1]) : Enumerable.Range(1 - MonthsShown, MonthsShown).Select(i => month.Month.Add(i)))
             .Select(m => (m, known.Contains(m) ? invested[m].Sum() + workspace.InvestedOutsideIn(m) : (decimal?)null)).ToList();
         var set = workspace.InvestingGoal;
