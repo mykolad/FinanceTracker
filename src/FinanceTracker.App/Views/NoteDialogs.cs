@@ -14,134 +14,157 @@ namespace FinanceTracker.App.Views;
 internal static class NoteDialogs
 {
     public const string Glyph = "\uE70B", FileGlyph = "\uE723";
-    private const int LongestNote = 1000;
 
     /// <param name="added">Files to begin with, for tests of the dialog.</param>
     public static async Task<EventDone?> EditAsync(LedgerRow row, IReadOnlyList<string>? added = null)
     {
-        var data = AppServices.Workspace;
-        var stored = data.NoteOf(row.Id) ?? "";
-        var note = new TextBox { Text = stored, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 88, MaxHeight = 180, MaxLength = LongestNote, PlaceholderText = "Such as who came along, or when the warranty ends" };
-        AutomationProperties.SetName(note, "Note");
-        var list = new StackPanel { Spacing = 4 };
-        var files = Ui.Labelled("Files", list);
-        var problem = Ui.Text("", "BadTextStyle");
-        AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Assertive);
-        var fresh = new List<(string Name, byte[] Content)>();
-        var removed = new HashSet<string>();
-        ContentDialog? dialog = null;
-        // Save waits for them, or they would be left out.
-        var isReading = false;
-        var add = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new FontIcon { Glyph = FileGlyph, FontSize = 14 }, new TextBlock { Text = "Add a receipt or another file…" } } } };
-
-        void Line(string name, long size, Action? open, Action remove)
-        {
-            var line = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition { Width = GridLength.Auto } } };
-            var label = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
-            FrameworkElement what = label;
-            if (open is not null)
-            {
-                var link = new HyperlinkButton { Content = label, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left };
-                AutomationProperties.SetName(link, $"Open {name}");
-                link.Click += (_, _) => open();
-                what = link;
-            }
-            what.VerticalAlignment = VerticalAlignment.Center;
-            ToolTipService.SetToolTip(what, name);
-            var much = Ui.Text(Size(size), "MutedCaptionStyle");
-            much.VerticalAlignment = VerticalAlignment.Center;
-            var out_ = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = "\uE74D", FontSize = 12 } };
-            AutomationProperties.SetName(out_, $"Remove {name}");
-            ToolTipService.SetToolTip(out_, "Remove");
-            out_.Click += (_, _) =>
-            {
-                remove();
-                Show();
-                // The button that had the focus is gone.
-                add.Focus(FocusState.Programmatic);
-            };
-            Grid.SetColumn(much, 1);
-            Grid.SetColumn(out_, 2);
-            line.Children.Add(what);
-            line.Children.Add(much);
-            line.Children.Add(out_);
-            list.Children.Add(line);
-        }
-
-        void Show()
-        {
-            list.Children.Clear();
-            foreach (var file in data.FilesOf(row.Id).Where(f => !removed.Contains(f.Id)))
-                Line(file.Name, file.Size, async () => SharingDialogs.Say(problem, await FileCopies.OpenAsync(file) ?? ""), () => removed.Add(file.Id));
-            foreach (var file in fresh.ToList())
-                Line(file.Name, file.Content.LongLength, null, () => fresh.Remove(file));
-            files.Visibility = Ui.Show(list.Children.Count > 0);
-        }
-
-        void Reading(bool isNow)
-        {
-            (isReading, add.IsEnabled) = (isNow, !isNow);
-            if (dialog is not null)
-                dialog.IsPrimaryButtonEnabled = !isNow;
-        }
-
-        async Task AddAsync(IReadOnlyList<string> paths)
-        {
-            var problems = new List<string>();
-            Reading(true);
-            foreach (var path in paths)
-            {
-                var name = Path.GetFileName(path);
-                try
-                {
-                    if (!RowFile.IsKind(name))
-                        problems.Add($"{name} isn't a picture, a PDF or a document.");
-                    else if (new FileInfo(path).Length > RowFile.MaxSize)
-                        problems.Add($"{name} is larger than {Size(RowFile.MaxSize)}.");
-                    else
-                        fresh.Add((name, await File.ReadAllBytesAsync(path)));
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    problems.Add($"{name} couldn't be read.");
-                }
-            }
-            Reading(false);
-            SharingDialogs.Say(problem, string.Join(" ", problems));
-            Show();
-        }
-
-        add.Click += async (_, _) => await AddAsync(await Pickers.OpenFilesAsync([.. RowFile.Kinds]));
-        Show();
+        var editor = new NoteEditor(row) { Width = 440, Padding = new Thickness(0, 0, 12, 0) };
+        editor.Children.Insert(0, Ui.Text($"{row.Tx.Description} · {Money.Signed(row.Tx.Amount, row.Tx.Currency)} · {EventText.LongDate(row.Tx.Date)}", "MutedTextStyle"));
         if (added is not null)
-            await AddAsync(added);
-        var where = data.Sync.Path is null ? "The app keeps a copy with your data on this PC." : "The app keeps a copy with your data, and in your sync folder for your other PCs.";
-        dialog = Ui.Dialog("Note and files", new ScrollViewer
+            await editor.AddAsync(added);
+        var dialog = Ui.Dialog("Note and files", new ScrollViewer { Content = editor }, "Save");
+        editor.Changed += () => dialog.IsPrimaryButtonEnabled = !editor.IsReading;
+        dialog.PrimaryButtonClick += (_, e) => e.Cancel = editor.IsReading;
+        return await Ui.ShowAsync(dialog) == ContentDialogResult.Primary ? editor.Save() : null;
+    }
+}
+
+/// <summary>Where the note is written and files are added. Nothing is stored before <see cref="Save"/>.</summary>
+internal sealed partial class NoteEditor : StackPanel
+{
+    private const int LongestNote = 1000;
+
+    private static Workspace Data => AppServices.Workspace;
+
+    private readonly LedgerRow _row;
+    private readonly string _stored;
+    private readonly TextBox _note;
+    private readonly StackPanel _list = new() { Spacing = 4 };
+    private readonly StackPanel _files;
+    private readonly TextBlock _problem = Ui.Text("", "BadTextStyle");
+    private readonly Button _add = new() { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new FontIcon { Glyph = NoteDialogs.FileGlyph, FontSize = 14 }, new TextBlock { Text = "Add a receipt or another file…" } } } };
+    private readonly List<(string Name, byte[] Content)> _fresh = [];
+    private readonly HashSet<string> _removed = [];
+
+    public NoteEditor(LedgerRow row)
+    {
+        _row = row;
+        _stored = Data.NoteOf(row.Id) ?? "";
+        _note = new TextBox { Text = _stored, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 88, MaxHeight = 180, MaxLength = LongestNote, PlaceholderText = "Such as who came along, or when the warranty ends" };
+        _note.TextChanged += (_, _) => Changed?.Invoke();
+        AutomationProperties.SetLiveSetting(_problem, AutomationLiveSetting.Assertive);
+        _files = Ui.Labelled("Files", _list);
+        _add.Click += async (_, _) => await AddAsync(await Pickers.OpenFilesAsync([.. RowFile.Kinds]));
+        var where = Data.Sync.Path is null ? "The app keeps a copy with your data on this PC." : "The app keeps a copy with your data, and in your sync folder for your other PCs.";
+        Spacing = 12;
+        foreach (var part in new FrameworkElement[] { Ui.Labelled("Note", _note), _files, _add, _problem, Ui.Text($"{where} The file you add stays where it is. Up to {Size(RowFile.MaxSize)} each.", "MutedCaptionStyle") })
+            Children.Add(part);
+        ShowFiles();
+    }
+
+    /// <summary>Files are being read. Save waits for them, or they would be left out.</summary>
+    public bool IsReading { get; private set; }
+
+    /// <summary>There is something to save.</summary>
+    public bool HasChanges => Text != _stored || _fresh.Count > 0 || _removed.Count > 0;
+
+    public event Action? Changed;
+
+    private string Text => _note.Text.ReplaceLineEndings("\n").Trim();
+
+    /// <summary>For the box of the note, in a dialog with less room.</summary>
+    public double NoteHeight { set => _note.MinHeight = value; }
+
+    private void Line(string name, long size, Action? open, Action remove)
+    {
+        var line = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition { Width = GridLength.Auto } } };
+        var label = new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        FrameworkElement what = label;
+        if (open is not null)
         {
-            Content = new StackPanel
+            var link = new HyperlinkButton { Content = label, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left };
+            AutomationProperties.SetName(link, $"Open {name}");
+            link.Click += (_, _) => open();
+            what = link;
+        }
+        what.VerticalAlignment = VerticalAlignment.Center;
+        ToolTipService.SetToolTip(what, name);
+        var much = Ui.Text(Size(size), "MutedCaptionStyle");
+        much.VerticalAlignment = VerticalAlignment.Center;
+        var out_ = new Button { Style = Ui.Style("IconButtonStyle"), Content = new FontIcon { Glyph = "\uE74D", FontSize = 12 } };
+        AutomationProperties.SetName(out_, $"Remove {name}");
+        ToolTipService.SetToolTip(out_, "Remove");
+        out_.Click += (_, _) =>
+        {
+            remove();
+            ShowFiles();
+            // The button that had the focus is gone.
+            _add.Focus(FocusState.Programmatic);
+        };
+        Grid.SetColumn(much, 1);
+        Grid.SetColumn(out_, 2);
+        line.Children.Add(what);
+        line.Children.Add(much);
+        line.Children.Add(out_);
+        _list.Children.Add(line);
+    }
+
+    private void ShowFiles()
+    {
+        _list.Children.Clear();
+        foreach (var file in Data.FilesOf(_row.Id).Where(f => !_removed.Contains(f.Id)))
+            Line(file.Name, file.Size, async () => SharingDialogs.Say(_problem, await FileCopies.OpenAsync(file) ?? ""), () => _removed.Add(file.Id));
+        foreach (var file in _fresh.ToList())
+            Line(file.Name, file.Content.LongLength, null, () => _fresh.Remove(file));
+        _files.Visibility = Ui.Show(_list.Children.Count > 0);
+        Changed?.Invoke();
+    }
+
+    private void Reading(bool isNow)
+    {
+        (IsReading, _add.IsEnabled) = (isNow, !isNow);
+        Changed?.Invoke();
+    }
+
+    public async Task AddAsync(IReadOnlyList<string> paths)
+    {
+        var problems = new List<string>();
+        Reading(true);
+        foreach (var path in paths)
+        {
+            var name = Path.GetFileName(path);
+            try
             {
-                Spacing = 12, Width = 440, Padding = new Thickness(0, 0, 12, 0),
-                Children =
-                {
-                    Ui.Text($"{row.Tx.Description} · {Money.Signed(row.Tx.Amount, row.Tx.Currency)} · {EventText.LongDate(row.Tx.Date)}", "MutedTextStyle"),
-                    Ui.Labelled("Note", note), files, add, problem,
-                    Ui.Text($"{where} The file you add stays where it is. Up to {Size(RowFile.MaxSize)} each.", "MutedCaptionStyle"),
-                },
-            },
-        }, "Save");
-        dialog.PrimaryButtonClick += (_, e) => e.Cancel = isReading;
-        if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)
-            return null;
-        var text = note.Text.ReplaceLineEndings("\n").Trim();
+                if (!RowFile.IsKind(name))
+                    problems.Add($"{name} isn't a picture, a PDF or a document.");
+                else if (new FileInfo(path).Length > RowFile.MaxSize)
+                    problems.Add($"{name} is larger than {Size(RowFile.MaxSize)}.");
+                else
+                    _fresh.Add((name, await File.ReadAllBytesAsync(path)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                problems.Add($"{name} couldn't be read.");
+            }
+        }
+        Reading(false);
+        SharingDialogs.Say(_problem, string.Join(" ", problems));
+        ShowFiles();
+    }
+
+    /// <returns>What was done, or null when nothing changed.</returns>
+    public EventDone? Save()
+    {
+        var text = Text;
         // One from another PC meanwhile stays, unless the user changed the note here.
-        var step = data.SetNoteAndFiles(row.Id, text == stored ? data.NoteOf(row.Id) : text, fresh, removed, DateOnly.FromDateTime(DateTime.Today));
+        var step = Data.SetNoteAndFiles(_row.Id, text == _stored ? Data.NoteOf(_row.Id) : text, _fresh, _removed, DateOnly.FromDateTime(DateTime.Today));
         if (step.IsEmpty)
             return null;
         var did = new[]
         {
-            text == stored ? "" : text == "" ? "Note removed" : stored == "" ? "Note added" : "Note changed",
-            fresh.Count == 0 ? "" : fresh.Count == 1 ? "1 file added" : $"{fresh.Count} files added",
-            removed.Count == 0 ? "" : removed.Count == 1 ? "1 file removed" : $"{removed.Count} files removed",
+            text == _stored ? "" : text == "" ? "Note removed" : _stored == "" ? "Note added" : "Note changed",
+            _fresh.Count == 0 ? "" : _fresh.Count == 1 ? "1 file added" : $"{_fresh.Count} files added",
+            _removed.Count == 0 ? "" : _removed.Count == 1 ? "1 file removed" : $"{_removed.Count} files removed",
         }.Where(t => t != "");
         return new EventDone(string.Join(", ", did) + ".", step);
     }
