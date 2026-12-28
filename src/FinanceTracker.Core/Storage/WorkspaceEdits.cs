@@ -801,7 +801,7 @@ public sealed partial class Workspace
     public IEnumerable<AppRule> RulesUnder(string nodeId)
     {
         var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
-        return _rules.Values.Where(r => r.Kind == RuleKind.Category && r.CategoryId is not null && leaves.Contains(r.CategoryId));
+        return Rules.Where(r => r.Kind == RuleKind.Category && r.CategoryId is not null && leaves.Contains(r.CategoryId));
     }
 
     // Everything that names a category on its way out, pointed at its replacement.
@@ -837,7 +837,7 @@ public sealed partial class Workspace
         foreach (var saved in SavedSearches.Where(s => Goes(s.Search.CategoryId)))
             yield return Set(Setting, saved.Id, "value", Read<StoredSearch>(Setting, saved.Id, "value")! with { Search = saved.Search with { CategoryId = New(saved.Search.CategoryId) ?? RowSearch.None } });
 
-        foreach (var rule in _rules.Values)
+        foreach (var rule in Rules)
         {
             if (rule.Kind == RuleKind.Category && Goes(rule.CategoryId))
             {

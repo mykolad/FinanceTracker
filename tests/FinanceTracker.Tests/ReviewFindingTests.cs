@@ -299,6 +299,25 @@ public sealed class ReviewFindingTests : IDisposable
         using var w = new Workspace(store);
         TestWorkspace.Add(w, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
         Assert.Equal("mine", w.Row(0).CategoryId);
+        Assert.Contains(w.RulesUnder("mine"), r => r.Id == "starter-housing association");
+    }
+
+    [Fact]
+    public void A_rule_follows_when_the_users_own_category_comes_from_another_PC()
+    {
+        const string utilities = "spending/utilities", shipped = "spending/utilities/housing association";
+        var path = Path.Combine(_folder, "other.db");
+        using (var w = new Workspace(new StateStore(path)))
+            Assert.NotNull(w.Tree.Find(shipped));
+        // That PC had one of its own when the default came, so it says that the default is gone.
+        using (var store = new StateStore(path))
+            store.Write([(new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\""), (new Entry("node", shipped, "deleted"), "true")]);
+        using var again = new Workspace(new StateStore(path));
+        TestWorkspace.Add(again, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+        Assert.Equal("mine", again.Row(0).CategoryId);
+        // Deleted with its rules, the rule goes too.
+        again.DeleteNode("mine", targetLeafId: null, keepRules: false);
+        Assert.DoesNotContain(again.Rules, r => r.Id == "starter-housing association");
     }
 
     [Theory]

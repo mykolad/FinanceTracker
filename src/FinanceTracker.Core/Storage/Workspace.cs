@@ -127,12 +127,9 @@ public sealed partial class Workspace : IDisposable
         var all = values.ToList();
         var known = _store.Ids(Node).ToHashSet();
         string? Of(string id, string field) => all.FirstOrDefault(v => v.Entry == new Entry(Node, id, field)).Value is { } value ? Parse<string>(value) : null;
-        var doubles = all.Where(v => v.Entry.Kind == Node).Select(v => v.Entry.Id).Distinct().Where(id => !known.Contains(id))
-            .Select(id => (Id: id, Theirs: _nodes.Values.FirstOrDefault(n => n.ParentId == Of(id, "parent") && n.Name.Equals(Of(id, "name"), StringComparison.OrdinalIgnoreCase))?.Id))
-            .Where(d => d.Theirs is not null).ToDictionary(d => d.Id, d => d.Theirs!);
-        // A rule that is new along with it files there too, or its payments would have no category.
-        return [.. all.Select(v => v is { Entry: { Kind: "rule", Field: "doc" } entry, Value: { } doc } && Parse<AppRule>(doc) is { CategoryId: { } target } rule && doubles.TryGetValue(target, out var theirs)
-            ? Set(entry.Kind, entry.Id, entry.Field, rule with { CategoryId = theirs }) : v), .. doubles.Keys.Select(id => (Set(Node, id, Deleted, true)))];
+        var doubles = all.Where(v => v.Entry.Kind == Node).Select(v => v.Entry.Id).Distinct()
+            .Where(id => !known.Contains(id) && _nodes.Values.Any(n => n.ParentId == Of(id, "parent") && n.Name.Equals(Of(id, "name"), StringComparison.OrdinalIgnoreCase))).ToHashSet();
+        return [.. all, .. doubles.Select(id => (Set(Node, id, Deleted, true)))];
     }
 
     // A count that was started before the first statement gets the currency of the statements, once, or it would become another count when
@@ -190,7 +187,11 @@ public sealed partial class Workspace : IDisposable
 
     public EventBook Events => _book ??= new EventBook(_events.Values);
 
-    public IReadOnlyCollection<AppRule> Rules => _rules.Values;
+    /// <summary>
+    /// The rules as they are stored, except that one for a default category that isn't there files into the user's own of that name (<see cref="WithoutDoubles"/>).
+    /// That is worked out and not stored, so two PCs agree whichever of them had the category first.
+    /// </summary>
+    public IReadOnlyCollection<AppRule> Rules => _rules.Values.Select(r => r.CategoryId is { } id && Tree.Leaf(id) is null && Suggestions.PlainWords.Find(id, Tree) is { } theirs ? r with { CategoryId = theirs.Id } : r).ToList();
 
     public IReadOnlyCollection<ImportRecord> Imports => _imports.Values;
 
@@ -201,7 +202,7 @@ public sealed partial class Workspace : IDisposable
     private LedgerInput BuildInput()
     {
         // What the user left out gets no row at all, so nothing that goes over the rows has to know about it.
-        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, Investing = InvestingAccounts, LeftOut = LeftOut };
+        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, [.. Rules], Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, Investing = InvestingAccounts, LeftOut = LeftOut };
     }
 
     /// <summary>What the user left out of everything, newest first.</summary>
