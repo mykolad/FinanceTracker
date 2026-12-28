@@ -91,7 +91,9 @@ internal static class InvestingGoals
         List<YearMonth?> months = [null];
         for (var month = first; month.CompareTo(thisMonth) <= 0; month = month.Add(1))
             months.Insert(0, month);
-        var from = new ComboBox { ItemsSource = months.Select(m => m?.Label ?? "Every month").ToList(), SelectedIndex = hasOne ? 0 : months.Count - 1, HorizontalAlignment = HorizontalAlignment.Stretch };
+        // As it is set, so that it can be seen and corrected.
+        var at = hasOne ? Math.Max(0, months.IndexOf(known[^1].From)) : months.Count - 1;
+        var from = new ComboBox { ItemsSource = months.Select(m => m?.Label ?? "Every month").ToList(), SelectedIndex = at, HorizontalAlignment = HorizontalAlignment.Stretch };
         var problem = Ui.Text("", "MutedCaptionStyle");
         AutomationProperties.SetLiveSetting(problem, AutomationLiveSetting.Polite);
         FrameworkElement when = currencies.Count == 0 ? SharingDialogs.Side(Ui.Labelled($"Each month, in {currency}", amount), Ui.Labelled("Counts from", from))
@@ -104,14 +106,15 @@ internal static class InvestingGoals
             {
                 Ui.Text("A fixed amount you invest every month that your statements don't show, such as pension taken from your salary."),
                 when, problem,
-                Ui.Text("It counts toward your goal and in the Investing card on Summary. Income, spending and what is left over stay as your statements have them, and so do History and the Excel report.", "MutedCaptionStyle"),
+                Ui.Text("It counts toward your goal and in what you invested on Summary. Income, spending and what is left over stay as your statements have them, and so do History and the Excel report.", "MutedCaptionStyle"),
             },
         }, "Save");
         decimal? Read() => amount.Text.Trim() == "" ? 0 : Money.TryParse(amount.Text, out var value) && decimal.Round(value, 2) is >= 0 and <= Most and var rounded ? rounded : null;
         void Check()
         {
             dialog.IsPrimaryButtonEnabled = Read() is { } value && (value > 0 || hasOne);
-            SharingDialogs.Say(problem, Read() is null ? "Type an amount, such as 200." : from.SelectedIndex == months.Count - 1 ? hasOne ? "Replaces what you entered before, for every month." : ""
+            SharingDialogs.Say(problem, Read() is null ? "Type an amount, such as 200." : from.SelectedIndex == months.Count - 1 ? hasOne ? "Replaces what you entered before, for every month. If the amount changed, choose the month it did." : ""
+                : hasOne && from.SelectedIndex >= at ? $"Replaces what you entered before, from {months[from.SelectedIndex]!.Value.Label} on. If the amount changed later, choose that month."
                 : hasOne ? "Months before that keep what you entered before." : "Months before that count nothing.");
         }
         amount.TextChanged += (_, _) => Check();

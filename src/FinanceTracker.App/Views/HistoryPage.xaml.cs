@@ -188,6 +188,9 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
     private IReadOnlyList<HistoryRange> _ranges = [];
     private HistorySummary? _history;
 
+    // The same with the user's share of what is shared, for what is left over.
+    private HistorySummary? _own;
+
     /// <summary>The category the chart shows, or null for everything.</summary>
     private string? _selected;
 
@@ -269,6 +272,8 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         BuyButton.Content = $"Buy – {StoreLicense.Price}";
 
         var history = _history = HistorySummary.For(Data, range.From, range.To, _tag, compare: MayShow(range.From.Add(-12)), leaveOutEvents: _isWithoutEvents, mine: CountChoice.IsMine);
+        _own = !HasNet || !Data.Sharing.HasRatio || CountChoice.IsMine ? history
+            : HistorySummary.For(Data, range.From, range.To, _tag, compare: MayShow(range.From.Add(-12)), leaveOutEvents: _isWithoutEvents, mine: true);
         ShowingText.Text = SharingText.Showing(_tag, CountChoice.IsMine, history.Rows.SelectMany(r => r.Parts).Select(p => p.KindId).OfType<string>().ToHashSet(),
             new DateOnly(range.From.Year, range.From.Month, 1), new DateOnly(range.To.Year, range.To.Month, DateTime.DaysInMonth(range.To.Year, range.To.Month)), history.Rows.Count(r => r.Added is not null));
         ShowEvents(history);
@@ -376,9 +381,10 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         }
     }
 
-    // With whole costs, or only a part of them, what is left over isn't the user's.
-    private static bool HasNet => !Data.Sharing.HasRatio || (_tag is null && CountChoice.IsMine);
-    private const string WhyNoNet = "Shown with Everything and Your share, where every amount is yours";
+    // With only a part of the costs, what is left over isn't the user's. With whole costs it is worked out from the user's share.
+    private static bool HasNet => !Data.Sharing.HasRatio || _tag is null;
+    private const string WhyNoNet = "Shown with Everything, as it is about all of your money";
+    private static string Net => !Data.Sharing.HasRatio || CountChoice.IsMine ? "Net" : "Net, your share";
     private static string Spending => !Data.Sharing.HasRatio ? "Spending" : CountChoice.IsMine ? "Spending, your share" : "Spending, whole cost";
 
     private void ShowFigures()
@@ -396,7 +402,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
                 One("Income", picked.Income, history.Income),
                 One(_isWithoutEvents ? $"{Spending} without events" : Spending, picked.Spending, history.Spending, isOutflow: true, picked.InEvents.Events.Count == 0 ? "" : $"Includes {Money.Spent(picked.InEvents.Total)} for events"),
                 One("Invested", -picked.Investments, -history.Investments),
-                HasNet ? One("Net", picked.Net, history.Net) : new HistoryKpi($"Net in {NameOf(picked)}", WhyNoNet),
+                HasNet ? One(Net, _own!.Periods[PickedIndex!.Value].Net, _own.Net) : new HistoryKpi($"Net in {NameOf(picked)}", WhyNoNet),
             });
             return;
         }
@@ -415,7 +421,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             Kpi("Income", history.Income, before?.Income),
             Kpi(_isWithoutEvents ? $"{Spending} without events" : Spending, history.Spending, before?.Spending, isOutflow: true, others),
             Kpi("Invested", -history.Investments, -before?.Investments),
-            HasNet ? Kpi("Net (excl. transfers)", history.Net, before?.Net) : new HistoryKpi("Net (excl. transfers)", WhyNoNet),
+            HasNet ? Kpi($"{Net} (excl. transfers)", _own!.Net, _own.Before?.Net) : new HistoryKpi("Net (excl. transfers)", WhyNoNet),
         });
     }
 
@@ -521,7 +527,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             var year = $"{p.From.Year}";
             var figures = p.MonthsWithData == 0 ? "no data"
                 : line is not null ? Spent(split[i])
-                : $"{Money.Base(p.Income)} in, {Spent(split[i])}, {(HasNet ? $"{Money.Base(p.Net)} net" : "")}".TrimEnd(',', ' ');
+                : $"{Money.Base(p.Income)} in, {Spent(split[i])}, {(HasNet ? $"{Money.Base(_own!.Periods[i].Net)} {(Net == "Net" ? "net" : "net with your share")}" : "")}".TrimEnd(',', ' ');
             return new ChartColumn(history.IsByYear ? year : p.From.Name[..3], !history.IsByYear && (i == 0 || p.From.Month == 1) ? year : "",
                 $"{(history.IsByYear ? year : p.From.Label)}: {figures}{(events[i].Events.Count == 0 ? "" : $"\nIn events: {HistoryRow.EventWords([events[i]]).Replace("\n", ", ")}")}", line is null ? p.Income : null, drawn[i].Ordinary, drawn[i].Events, p.MonthsWithData > 0, () => Pick(p.From));
         }).ToList());

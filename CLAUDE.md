@@ -358,8 +358,8 @@ with a date they apply from, and nothing before that date may change, so a corre
 first one is its own action. The user's share is rounded to the cent and the partner gets the
 rest. No share is stored: `Workspace.RowsAs(mine)` gives rows whose parts hold only the user's
 share, with `LedgerPart.Whole` for all of it, so every total counts one way or the other without
-knowing about ratios. Only spending is divided. Net is shown only where every amount is the
-user's own. The report says which it is in `Counted as` and adds the columns `Ratio` and
+knowing about ratios. Only spending is divided. Summary and History open with whole costs (`CountChoice.IsWhole`),
+and the report goes by the same choice. Net is always worked out from the user's share, and says so. The report says which it is in `Counted as` and adds the columns `Ratio` and
 `Whole amount` only when a ratio is set.
 
 **"Change…" opens the latest ratio as it is set, with its date** (`SharingDialogs.ChangeAsync`), so what was saved can be seen, and the date alone can be corrected. A new share
@@ -450,8 +450,8 @@ most of the others came out as another category. The other models weren't measur
 before changing the prompt or the checks, as those used for tuning come out better (38 of 40).
 
 **What the user invests outside the imported accounts is what they typed in** (`Workspace.InvestedOutside`, an amount a month
-from a month on). It counts only in the Investing card and toward the goal (`InvestingProgress`), never in Income, Invested, Net,
-History or the report: it never came into the accounts, so those would no longer add up. The goal is a share of income or an
+from a month on). It counts only on Summary, in the cards Invested and Investing, and toward the goal (`InvestingProgress`), never in Income, Net,
+"Money in and out", History or the report: it never came into the accounts, so those would no longer add up. The goal is a share of income or an
 amount (`InvestingGoal`), in one setting, so two PCs can't each set another half of it. Both
 keep the currency they were typed in (`Typed`) and count only while the totals are in it.
 
