@@ -388,7 +388,7 @@ or today while that isn't over.
 
 **Summary and "You and" the partner can show a year** (`AppServices.IsYear`, `MonthSummary.ForYear`, `Owed.ForYear`), always the one that the app's month is in. A year is its months
 that have data, added up, and the page names them unless there are twelve. It is compared with the year before over the same months, and only when all of those are known. The goal for investing counts for
-each month with data. What is about one month, the calendar and the sentences, is left out, and Export to Excel stays one month's, which its button names. In the trial a year on Summary goes back as far as History does. The page about the two has no
+each month with data. What is about one month, the calendar and the sentences, is left out. In the trial a year on Summary goes back as far as History does. The page about the two has no
 such limit, as its balance and "By month" are about the whole count anyway.
 
 **Who owes whom is worked out, never stored** (`Owed`): from the shared payments of the user's own
@@ -437,6 +437,9 @@ lines wouldn't add up. Undo keeps the two together as well (`KeepWhatWouldNotFit
 where two PCs changed one each, the row waits for review (`LedgerRow.HasLostSplit`). A suggestion for one counts only while it says what
 it said then (`Suggestion.For`). Cash from an ATM that is spent and typed in counts twice unless the withdrawal is a transfer, and
 the dialog says so.
+
+**One button and one dialog export to Excel** (`ExportDialog`): the full report or shared spending, of a month, a year or any dates (`Period`), starting with what the page shows. The report is
+the same for each, as its Summary has a column for every month. In the trial the dialog says what is free before anything is chosen, and `TrialAllowance.MayExport` decides.
 
 **The export of shared spending is for two people to put together in Excel** (`SharedExport`): both export the same
 workbook, and one pastes the other's payments into its empty sheet. The app never reads the partner's file. What the user
