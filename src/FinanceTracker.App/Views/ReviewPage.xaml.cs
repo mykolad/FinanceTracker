@@ -21,9 +21,10 @@ namespace FinanceTracker.App.Views;
 /// <param name="IsAnyMonth">Whether they can be from any month, rather than the one being looked at.</param>
 /// <param name="Filter">What of these rows is meant, when they are behind a figure that counts only some lines of a split payment.</param>
 /// <param name="Period">The days they are from, for rows of any month. It says that they are added up.</param>
+/// <param name="EventId">The event they are of, when only their lines in it are meant.</param>
 /// <param name="Note">What there is to know of these rows, such as why they add up to something else than the figure they are behind.</param>
 internal sealed record ReviewRequest(IReadOnlyList<string> RowIds, string Label, bool IsAnyMonth = false, bool WithTransfers = false, string Note = "",
-    RowFilter? Filter = null, GroupBy GroupBy = GroupBy.None, string? Period = null);
+    RowFilter? Filter = null, GroupBy GroupBy = GroupBy.None, string? Period = null, string? EventId = null);
 
 public sealed partial class ReviewPage : Page, IKeepsViewState
 #if DEBUG
@@ -561,7 +562,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private RowFilter _filter = RowFilter.Everything;
 
     // Transfers have no tag and one category, so it waits there, as the groups do. Nobody sees tags who shares no costs.
-    private RowFilter Filter => TransfersView.IsChecked == true ? RowFilter.Everything : Data.SharesCosts ? _filter : _filter with { Tag = null };
+    // The event goes with the rows that another page opened the list with, not with the filters that the user chooses here.
+    private RowFilter Filter => TransfersView.IsChecked == true ? RowFilter.Everything
+        : _filter with { Tag = Data.SharesCosts ? _filter.Tag : null, EventId = _request?.EventId is { } id ? Data.Events.Resolve(id) ?? id : null };
 
     // " · -540.20 € · Anna 180.07 €": of split payments only the lines that fit.
     private string TotalOf(List<LedgerRow> rows)

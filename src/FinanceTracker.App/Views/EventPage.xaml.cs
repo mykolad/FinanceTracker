@@ -278,7 +278,7 @@ public sealed partial class EventPage : Page, IKeepsViewState
 
     private void Open(SpendingLine line) =>
         App.MainWindow.Go("review", new ReviewRequest(line.Parts.Select(p => p.Row.Id).Distinct().ToList(), line.Id == "" ? line.Name : _event!.Event.Name, IsAnyMonth: true,
-            Filter: line.Id == "" ? new RowFilter(line.Parts[0].CategoryId ?? RowFilter.None, line.Parts[0].Tag) : new RowFilter(line.Id), Period: EventText.Span(_event!)));
+            Filter: line.Id == "" ? new RowFilter(line.Parts[0].CategoryId ?? RowFilter.None, line.Parts[0].Tag) : new RowFilter(line.Id), Period: EventText.Span(_event!), EventId: _event!.Event.Id));
 
     private static void Cell(Grid row, int column, FrameworkElement cell)
     {

@@ -64,6 +64,20 @@ public class EventTests
     }
 
     [Fact]
+    public void Only_the_lines_of_a_split_that_are_in_the_event_are_added_up_for_it()
+    {
+        using var w = TestWorkspace.With(Tx(-100m, "QUIBBLE A"));
+        var hotels = CategoryTree.SeedId("Spending", "Travel", "Hotels");
+        var (_, trip) = w.AddEvent("Quibble trip");
+        var (_, other) = w.AddEvent("Zorble trip");
+        w.Split(w.Row(0), [new SplitLine(hotels, Tags.Shared, -70), new SplitLine(hotels, Tags.Shared, -30)], [trip, other]);
+        Assert.Equal(-100, new RowFilter(hotels, Tags.Shared).AmountOf(w.Row(0), w.Tree));
+        Assert.Equal(-70, new RowFilter(hotels, Tags.Shared, trip).AmountOf(w.Row(0), w.Tree));
+        Assert.Equal(-30, new RowFilter(EventId: other).AmountOf(w.Row(0), w.Tree));
+        Assert.Equal(EventSummary.For(w, trip)!.Total, -new RowFilter(hotels, EventId: trip).AmountOf(w.Row(0), w.Tree));
+    }
+
+    [Fact]
     public void An_events_categories_add_up_to_its_total_with_money_in_and_what_has_no_category()
     {
         using var w = TestWorkspace.With(Tx(-90m, "QUIBBLE A"), Tx(-60m, "QUIBBLE B"), Tx(-12m, "QUIBBLE C"), Tx(40m, "QUIBBLE D"));
