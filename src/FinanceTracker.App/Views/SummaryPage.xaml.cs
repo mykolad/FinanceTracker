@@ -348,19 +348,28 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var isWithout = _leaveOut && s.EventIds.Count > 0;
         Subtitle.Text = $"{month.Label} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}" + (s.Added.Count == 0 ? "" : $" and {(s.Added.Count == 1 ? "1 payment" : $"{s.Added.Count:N0} payments")} {SharingText.Partner} made");
         var (badge, detail) = Counted(s, spending);
-        // What is left over is only the user's where every amount is.
+        // Investing and what is left over are about what is the user's, also while the page shows whole costs.
+        var own = s.IsMine || !Data.Sharing.HasRatio ? s : MonthSummary.For(Data, month, _tag, _leaveOut, mine: true);
+        // What the user typed in counts here as in the card about investing, but it never came into the accounts, so not in Net.
+        var outside = Data.InvestedOutsideIn(month);
+        var invested = s.Invested + outside;
+        string[] ofInvested = [invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{invested / s.Income:P1} of income" : "", outside > 0 ? $"{Money.Base(outside)} outside your bank accounts" : ""];
+        // With whole costs what went out isn't set against the income in words.
         var isOwn = !Data.Sharing.HasRatio || (mine && _tag is null);
         var opensSpending = Behind(s, CategoryTree.Spending, _tag is null ? "Spending" : $"{_tag} spending");
+        // Of whole costs a part is the partner's, so nothing would be left over of them.
+        var netBadge = isOwn ? "" : "Your share";
         Kpi[] kpis =
         [
             new Kpi("Income", s.Income, p?.Income, previousMonth.Name) { Open = Behind(s, CategoryTree.Income, "Income") },
             isWithout ? new Kpi(_tag is null ? "Spending" : $"{_tag} spending", Money.Signed(spending, s.Currency), spending > 0, $"Without {EventNames(s)}") { Badge = badge, IsYours = mine, Detail = detail, Open = opensSpending }
                 : new Kpi(_tag is null ? "Spending" : $"{_tag} spending", spending, _tag is null ? p?.Spending : -p?.SpendingByCategory.Total, previousMonth.Name, isOutflow: true) { Events = KpiEvent.For(s), Badge = badge, IsYours = mine, Detail = detail, Open = opensSpending },
-            new Kpi("Invested", Money.Base(s.Invested), s.Invested > 0, s.Invested < 0 ? "More taken out than put in" : s.Income > 0 ? $"{s.Invested / s.Income:P1} of income" : "", isMarked: true) { Open = Behind(s, CategoryTree.Investments, "Invested") },
-            !isOwn ? new Kpi("Net (excl. transfers)", "–", false, "Shown with All and Your share, where every amount is yours")
-                : s.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(s.Net), s.Net > 0, "Left over after spending and investing")
-                : new Kpi("Net (excl. transfers)", Money.Base(s.Net), false,
-                    $"{Money.Base(-s.Net)} more out than in." + (s.Invested > 0 ? $" That includes {Money.Base(s.Invested)} you invested." : ""), isCaution: true),
+            new Kpi("Invested", Money.Base(invested), invested > 0, string.Join(" · ", ofInvested.Where(t => t != "")), isMarked: true)
+                { Open = Behind(s, CategoryTree.Investments, "Invested", outside > 0 ? $"The {Money.Base(outside)} outside your bank accounts isn't listed, as it is in no statement." : "") },
+            Data.Sharing.HasRatio && _tag is not null ? new Kpi("Net (excl. transfers)", "–", false, "Shown with All, as it is about all of your money")
+                : own.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(own.Net), own.Net > 0, "Left over after spending and investing") { Badge = netBadge, IsYours = netBadge != "" }
+                : new Kpi("Net (excl. transfers)", Money.Base(own.Net), false,
+                    $"{Money.Base(-own.Net)} more out than in." + (own.Invested > 0 ? $" That includes {Money.Base(own.Invested)} you invested{(outside > 0 ? " from your bank accounts" : "")}." : ""), isCaution: true) { Badge = netBadge, IsYours = netBadge != "" },
         ];
         Kpis.Children.Clear();
         foreach (var kpi in kpis)
@@ -369,8 +378,6 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             Grid.SetColumn(card, Kpis.Children.Count);
             Kpis.Children.Add(card);
         }
-        // Investing is about what is the user's, also while the page shows whole costs.
-        var own = s.IsMine || !Data.Sharing.HasRatio ? s : MonthSummary.For(Data, month, _tag, _leaveOut, mine: true);
         ShowOwes();
         ShowInvesting(own);
         ShowSplit(s.SpendingByCategory);
@@ -611,7 +618,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     }
 
     /// <summary>Opens the rows a card's figure is made of, or null where there are none.</summary>
-    private Action? Behind(MonthSummary s, string section, string label)
+    private Action? Behind(MonthSummary s, string section, string label, string note = "")
     {
         var parts = s.Behind(section);
         // What the partner paid isn't in the list, as it is in no statement.
@@ -621,6 +628,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var notes = NotesOn(parts, s.Currency);
         if (parts.GroupBy(p => p.Row.Id).Any(g => g.First().Row is { IsSplit: true } row && row.Split.Count > g.Count()))
             notes.Add("A split payment is listed in full, also when only a part of it counts.");
+        if (note != "")
+            notes.Add(note);
         var request = new ReviewRequest(ids, label + (s.IsWithoutEvents && s.EventIds.Count > 0 ? ", without events" : ""), Note: string.Join(" ", notes));
         return () => App.MainWindow.Go("review", request);
     }

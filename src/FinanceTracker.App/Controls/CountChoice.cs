@@ -30,8 +30,8 @@ public sealed partial class CountChoice : UserControl
         _whole.Click += (_, _) => Choose(true);
     }
 
-    /// <summary>The same on both pages, until the app is closed.</summary>
-    internal static bool IsWhole { get; set; }
+    /// <summary>The same on both pages, until the app is closed. Whole costs to begin with, as those are what the statements say.</summary>
+    internal static bool IsWhole { get; set; } = true;
 
     /// <summary>Only the user's share of shared costs counts.</summary>
     internal static bool IsMine => !IsWhole && AppServices.Workspace.Sharing.HasRatio;
