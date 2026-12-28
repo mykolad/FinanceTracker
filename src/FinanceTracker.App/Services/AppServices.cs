@@ -62,6 +62,9 @@ internal static class AppServices
         set => _month = value;
     }
 
+    /// <summary>Summary and the page about the two show the whole year that <see cref="Month"/> is in. The same on both, until the app is closed.</summary>
+    public static bool IsYear { get; set; }
+
     /// <summary>Documents\Offworld Budget, where exports go.</summary>
     public static string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Name);
 }

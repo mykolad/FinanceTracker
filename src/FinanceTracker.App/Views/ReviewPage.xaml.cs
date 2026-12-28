@@ -1620,6 +1620,9 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             CloseOthers(null);
             BulkBar.Close();
         }
+        // Of the month that was reviewed. Rows of more than one leave the choice as it was.
+        if (!IsAnyMonth)
+            AppServices.IsYear = false;
         App.MainWindow.Go("summary");
     }
 

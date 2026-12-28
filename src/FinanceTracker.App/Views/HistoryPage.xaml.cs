@@ -562,7 +562,8 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
             Refresh();
             return;
         }
-        AppServices.Month = picked.From;
+        // That month, also when Summary showed a year before.
+        (AppServices.Month, AppServices.IsYear) = (picked.From, false);
         App.MainWindow.Go("summary");
     }
 

@@ -61,7 +61,7 @@ public sealed partial class FlowChart : UserControl
         var width = _canvas.ActualWidth;
         var isLarge = Ui.IsLargeText;
         var hasColumn = width >= 820 && !isLarge;
-        var income = AppServices.Workspace.CountedRows.Where(r => r.Month == month.Month && r.Currency == month.Currency).SelectMany(r => r.Parts)
+        var income = AppServices.Workspace.CountedRows.Where(r => month.Covers.Contains(r.Month) && r.Currency == month.Currency).SelectMany(r => r.Parts)
             .Where(p => p.SectionId == CategoryTree.Income && (!month.IsWithoutEvents || p.EventId is null));
         var flow = MoneyFlow.For(month, AppServices.Workspace.Tree, income, Chosen, hasColumn);
         _note.Text = flow.IsEmpty ? "Nothing was spent or came in." : month.Tag is { } tag ? $"Income and investing aren't Shared or Private, so this flow starts at {tag.ToLowerInvariant()} spending."
@@ -113,7 +113,7 @@ public sealed partial class FlowChart : UserControl
             label.MaxWidth = Math.Max(40, end - X(node.Column) - BlockWidth - 10);
             Place(label, X(node.Column) + BlockWidth + 4, node.Top + node.Height / 2 - (line + 4) / 2.0);
         }
-        AutomationProperties.SetName(_canvas, $"Money flow for {month.Month.Label}. " + string.Join("; ", _list.Children.OfType<TextBlock>().Select(t => t.Text)));
+        AutomationProperties.SetName(_canvas, $"Money flow for {month.Label}. " + string.Join("; ", _list.Children.OfType<TextBlock>().Select(t => t.Text)));
         AutomationProperties.SetAccessibilityView(_canvas, AccessibilityView.Content);
 
         void Place(UIElement element, double x, double y)

@@ -349,6 +349,23 @@ public readonly record struct YearMonth(int Year, int Month) : IComparable<YearM
 
     public string Name => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(Month);
 
+    /// <summary>"January–March, May 2026" for some months of one year, or "2026" for all of them.</summary>
+    public static string Listed(IEnumerable<YearMonth> monthsOfYear)
+    {
+        var months = monthsOfYear.Distinct().Order().ToList();
+        if (months.Count is 0 or 12)
+            return months.Count == 0 ? "" : $"{months[0].Year}";
+        List<(YearMonth From, YearMonth To)> runs = [];
+        foreach (var month in months)
+        {
+            if (runs is [.., var last] && last.To.Add(1) == month)
+                runs[^1] = (last.From, month);
+            else
+                runs.Add((month, month));
+        }
+        return $"{string.Join(", ", runs.Select(r => r.From == r.To ? r.From.Name : $"{r.From.Name}–{r.To.Name}"))} {months[0].Year}";
+    }
+
     public int CompareTo(YearMonth other) => (Year * 12 + Month).CompareTo(other.Year * 12 + other.Month);
 
     public override string ToString() => $"{Year:D4}-{Month:D2}";

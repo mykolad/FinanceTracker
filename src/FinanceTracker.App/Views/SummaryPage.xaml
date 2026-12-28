@@ -76,7 +76,7 @@
         </Grid.RowDefinitions>
 
         <StackPanel Padding="24,12,24,12" Spacing="10">
-            <controls:MonthPicker x:Name="Months" Changed="OnMonthChanged" />
+            <controls:MonthPicker x:Name="Months" HasYears="True" Changed="OnMonthChanged" />
             <Grid ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -209,7 +209,7 @@
                         <Grid Padding="16,12,16,10">
                             <TextBlock x:Name="ViewTitle" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level2" />
                             <Border Style="{StaticResource SegmentTrackStyle}" HorizontalAlignment="Right">
-                                <StackPanel x:Name="Views" Orientation="Horizontal" AutomationProperties.Name="How to show the month" />
+                                <StackPanel x:Name="Views" Orientation="Horizontal" AutomationProperties.Name="How to show the spending" />
                             </Border>
                         </Grid>
                         <controls:MonthGrid x:Name="Calendar" Margin="16,4,16,16" />
@@ -258,7 +258,7 @@
                     <Button Style="{StaticResource AccentButtonStyle}" Click="OnExport">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon Glyph="&#xEDE1;" FontSize="14" />
-                            <TextBlock Text="Export to Excel" />
+                            <TextBlock x:Name="ExportText" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
@@ -267,9 +267,9 @@
 
         <StackPanel x:Name="Empty" Grid.Row="1" Grid.RowSpan="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14" Margin="0,0,0,80">
             <TextBlock x:Name="EmptyTitle" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
-            <TextBlock Text="Import this month's bank statements to see it." Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Center" />
+            <TextBlock x:Name="EmptyText" Style="{StaticResource MutedTextStyle}" HorizontalAlignment="Center" />
             <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
-                <Button Content="Import bank files" Style="{StaticResource AccentButtonStyle}" Click="OnImport" />
+                <Button x:Name="ImportButton" Content="Import bank files" Style="{StaticResource AccentButtonStyle}" Click="OnImport" />
                 <Button x:Name="OtherMonthButton" Click="OnOtherMonth" />
             </StackPanel>
         </StackPanel>
