@@ -16,6 +16,10 @@ public static class TrialAllowance
     public static bool MayExport(YearMonth month, YearMonth? freeMonth, bool isFullVersion) =>
         isFullVersion || freeMonth is null || freeMonth == month;
 
+    /// <summary>Also some days of the free month, but nothing that goes beyond one month.</summary>
+    public static bool MayExport(Period period, YearMonth? freeMonth, bool isFullVersion) =>
+        isFullVersion || (period.Month is { } month && MayExport(month, freeMonth, isFullVersion));
+
     /// <summary>The workbook for two people holds any number of months, so it isn't among what the trial may export.</summary>
     public static bool MayExportShared(bool isFullVersion) => isFullVersion;
 

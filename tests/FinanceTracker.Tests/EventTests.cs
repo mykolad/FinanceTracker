@@ -450,7 +450,7 @@ public class EventTests
         var path = Path.Combine(Path.GetTempPath(), $"ft-event-{Guid.NewGuid():N}.xlsx");
         try
         {
-            Excel.MonthExport.Write(path, w.Rows, w.Tree, new(2026, 1), w.Events);
+            Excel.MonthExport.Write(path, w.Rows, w.Tree, Period.Of(new(2026, 1)), w.Events);
             using var book = new ClosedXML.Excel.XLWorkbook(path);
             foreach (var table in new[] { book.Worksheet("Transactions").Table("TxTable"), book.Worksheet("Transfers").Table("TfTable") })
                 Assert.Equal(("Notes", "Event"), (table.Fields.ElementAt(table.Fields.Count() - 2).Name, table.Fields.Last().Name));

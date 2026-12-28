@@ -294,7 +294,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
     private void ShowChoices(MonthSummary s)
     {
         _isRefreshing = true;
-        TagChoice.Visibility = SharedExportButton.Visibility = Ui.Show(Data.SharesCosts);
+        TagChoice.Visibility = Ui.Show(Data.SharesCosts);
         (AllTags.IsChecked, SharedTag.IsChecked, PrivateTag.IsChecked) = (_tag is null, _tag == Tags.Shared, _tag == Tags.Private);
         var hasEvents = s.EventIds.Count > 0;
         (LeaveOut.IsOn, LeaveOut.IsEnabled) = (_leaveOut && hasEvents, hasEvents);
@@ -331,7 +331,6 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var hasData = !isLocked && (isYear ? ofYear.Count > 0 : months.Contains(month));
         Empty.Visibility = Ui.Show(!hasData);
         Body.Visibility = Foot.Visibility = Subtitle.Visibility = Ui.Show(hasData);
-        ExportText.Text = isYear && ofYear.Count > 0 ? $"Export {MonthToExport.Label}" : "Export to Excel";
         ImportButton.Visibility = Ui.Show(!isLocked);
         if (isLocked)
         {
@@ -693,12 +692,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         return notes;
     }
 
-    // The page of the two can have left a month of the year that has no data.
-    private static YearMonth MonthToExport => AppServices.IsYear && !Data.Months.Contains(AppServices.Month) && Data.Months.Where(m => m.Year == AppServices.Month.Year).Cast<YearMonth?>().FirstOrDefault() is { } latest ? latest : AppServices.Month;
-
-    private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(MonthToExport);
-
-    private async void OnExportShared(object sender, RoutedEventArgs e) => await ExportDialog.RunSharedAsync(AppServices.Month);
+    private async void OnExport(object sender, RoutedEventArgs e) => await ExportDialog.RunAsync(AppServices.Month, AppServices.IsYear);
 
     private void OnImport(object sender, RoutedEventArgs e) => App.MainWindow.Go("import");
 
@@ -770,14 +764,14 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             Body.ChangeView(null, 10000, null, true);
         }
         else if (step == "exportshared")
-            _ = ExportDialog.RunSharedAsync(AppServices.Month);
+            _ = ExportDialog.RunAsync(AppServices.Month, AppServices.IsYear, isShared: true);
         else if (step.StartsWith("writeshared ", StringComparison.Ordinal))
             _ = ExportDialog.WriteSharedAsync(FinanceTracker.Excel.SharedExport.For(Data, new(2026, 1, 1), new(2026, 12, 31)), step[12..]);
         else if (step.StartsWith("write ", StringComparison.Ordinal))
-            FinanceTracker.Excel.MonthExport.Write(step[6..], Data.RowsAs(CountChoice.IsMine), Data.Tree, AppServices.Month, Data.Events, Data.Sharing, CountChoice.IsMine, Data.BaseCurrency);
+            FinanceTracker.Excel.MonthExport.Write(step[6..], Data.RowsAs(CountChoice.IsMine), Data.Tree, AppServices.IsYear ? Period.OfYear(AppServices.Month.Year) : Period.Of(AppServices.Month), Data.Events, Data.Sharing, CountChoice.IsMine, Data.BaseCurrency);
         else if (step == "export")
         {
-            _ = ExportDialog.RunAsync(AppServices.Month);
+            _ = ExportDialog.RunAsync(AppServices.Month, AppServices.IsYear);
         }
         else if (step.StartsWith("free ", StringComparison.Ordinal))
         {

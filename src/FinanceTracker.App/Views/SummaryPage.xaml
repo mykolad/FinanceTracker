@@ -254,11 +254,10 @@
                     <HyperlinkButton x:Name="ReviewLink" Content="Review it" Style="{StaticResource LinkStyle}" Click="OnReviewUncategorized" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-                    <Button x:Name="SharedExportButton" Content="Export shared spending…" Click="OnExportShared" />
                     <Button Style="{StaticResource AccentButtonStyle}" Click="OnExport">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon Glyph="&#xEDE1;" FontSize="14" />
-                            <TextBlock x:Name="ExportText" />
+                            <TextBlock Text="Export…" />
                         </StackPanel>
                     </Button>
                 </StackPanel>

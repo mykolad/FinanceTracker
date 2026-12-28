@@ -437,7 +437,7 @@ public sealed class NoteTests : IDisposable
         var rows = MonthExport.ToTransactions(_workspace.Rows, _workspace.Tree, notes: _workspace.NotesOf(_workspace.Rows));
         Assert.Equal(["", "=1+1 for the lamp"], rows.Select(t => t.Notes).Order(StringComparer.Ordinal));
         var path = Path.Combine(_folder, "report.xlsx");
-        MonthExport.Write(path, _workspace.Rows, _workspace.Tree, new YearMonth(2026, 1), notes: _workspace.NotesOf(_workspace.Rows));
+        MonthExport.Write(path, _workspace.Rows, _workspace.Tree, Period.Of(new YearMonth(2026, 1)), notes: _workspace.NotesOf(_workspace.Rows));
         using var workbook = new ClosedXML.Excel.XLWorkbook(path);
         var cell = workbook.Worksheet("Transactions").Column(17).CellsUsed().Single(c => c.GetString().Contains("lamp", StringComparison.Ordinal));
         Assert.False(cell.HasFormula);

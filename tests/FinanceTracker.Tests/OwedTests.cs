@@ -776,7 +776,7 @@ public class OwedTests
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
         try
         {
-            Excel.MonthExport.Write(path, w.Rows, w.Tree, new(2026, 11), w.Events, w.Sharing);
+            Excel.MonthExport.Write(path, w.Rows, w.Tree, Period.Of(new(2026, 11)), w.Events, w.Sharing);
             using var book = new ClosedXML.Excel.XLWorkbook(path);
             Assert.Contains("Transfers > Paying back > Paying back", book.Worksheet("Transfers").Table("TfTable").DataRange.Rows().Select(r => r.Cell(9).GetString()));
         }

@@ -278,17 +278,17 @@ public class SharingTests
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
         try
         {
-            Excel.MonthExport.Write(path, w.RowsAs(true), w.Tree, November, w.Events, w.Sharing, mine: true);
+            Excel.MonthExport.Write(path, w.RowsAs(true), w.Tree, Period.Of(November), w.Events, w.Sharing, mine: true);
             using var book = new ClosedXML.Excel.XLWorkbook(path);
             Assert.Equal("Counted as: your share", book.Worksheet("Summary").Cell(3, 1).GetString());
             Assert.Equal(["Event", "Ratio", "Whole amount"], book.Worksheet("Transactions").Table("TxTable").Fields.TakeLast(3).Select(f => f.Name));
             string NetOf(ClosedXML.Excel.XLWorkbook report) => report.Worksheet("Summary").RowsUsed().Single(r => r.Cell(1).GetString() == "Net (excl. Transfers)").Cell(3).FormulaA1;
             Assert.NotEqual("", NetOf(book));
             // With both partners' spending there is no net to speak of.
-            Excel.MonthExport.Write(path, w.Rows, w.Tree, November, w.Events, w.Sharing);
+            Excel.MonthExport.Write(path, w.Rows, w.Tree, Period.Of(November), w.Events, w.Sharing);
             using (var whole = new ClosedXML.Excel.XLWorkbook(path))
                 Assert.Equal(("Counted as: whole cost", ""), (whole.Worksheet("Summary").Cell(3, 1).GetString(), NetOf(whole)));
-            Excel.MonthExport.Write(path, w.Rows, w.Tree, November, w.Events);
+            Excel.MonthExport.Write(path, w.Rows, w.Tree, Period.Of(November), w.Events);
             using var plain = new ClosedXML.Excel.XLWorkbook(path);
             Assert.Equal("Event", plain.Worksheet("Transactions").Table("TxTable").Fields.Last().Name);
         }
@@ -320,7 +320,7 @@ public class SharingTests
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
         try
         {
-            Excel.MonthExport.Write(path, w.RowsAs(true), w.Tree, November, w.Events, w.Sharing, mine: true);
+            Excel.MonthExport.Write(path, w.RowsAs(true), w.Tree, Period.Of(November), w.Events, w.Sharing, mine: true);
             using var book = new ClosedXML.Excel.XLWorkbook(path);
             var sheet = book.Worksheet("Transactions");
             // The first is 100 at 1/3. Only Excel works the formula out.

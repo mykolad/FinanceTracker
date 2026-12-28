@@ -388,7 +388,7 @@ public class CurrencyTests
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.xlsx");
         List<string> Headers()
         {
-            MonthExport.Write(path, w.RowsAs(false), w.Tree, January, w.Events, w.Sharing);
+            MonthExport.Write(path, w.RowsAs(false), w.Tree, Period.Of(January), w.Events, w.Sharing);
             using var book = new XLWorkbook(path);
             return book.Worksheet("Transactions").Row(1).CellsUsed().Select(c => c.GetString()).ToList();
         }

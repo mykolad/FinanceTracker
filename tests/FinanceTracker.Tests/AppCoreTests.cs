@@ -823,6 +823,16 @@ public class TrialAndJsonTests
         Assert.False(TrialAllowance.MayExport(november, free, false));
         Assert.True(TrialAllowance.MayExport(november, free, true));
 
+        // Days of the free month are fine, and nothing that goes beyond it, also before there is a free month.
+        var days = new Period(new(2026, 10, 5), new(2026, 10, 20));
+        Assert.True(TrialAllowance.MayExport(Period.Of(october), free, false));
+        Assert.True(TrialAllowance.MayExport(days, free, false));
+        Assert.True(TrialAllowance.MayExport(days, null, false));
+        Assert.False(TrialAllowance.MayExport(Period.Of(november), free, false));
+        Assert.False(TrialAllowance.MayExport(new Period(new(2026, 10, 5), new(2026, 11, 1)), free, false));
+        Assert.False(TrialAllowance.MayExport(Period.OfYear(2026), null, false));
+        Assert.True(TrialAllowance.MayExport(Period.OfYear(2026), free, true));
+
         using var w = TestWorkspace.With();
         w.RecordFirstExport(october);
         w.RecordFirstExport(november);
@@ -864,10 +874,45 @@ public class TrialAndJsonTests
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
         using var w = TestWorkspace.With(Tx(-10m, "LIDL"), Tx(-500m, "Transfer to own account"));
-        Excel.MonthExport.Write(path, w.Rows, w.Tree, new(2026, 1));
+        Excel.MonthExport.Write(path, w.Rows, w.Tree, Period.Of(new(2026, 1)));
         using var book = new ClosedXML.Excel.XLWorkbook(path);
         Assert.Equal("Spending > Groceries > Supermarket", book.Worksheet("Transactions").Cell(2, 9).GetString());
         Assert.Equal("unmatched", book.Worksheet("Transfers").Cell(2, 14).GetString());
         File.Delete(path);
+    }
+
+    [Fact]
+    public void Any_period_exports_to_one_workbook_with_a_column_for_each_month()
+    {
+        static Transaction On(int month, int day, decimal amount) => new() { Date = new(2026, month, day), Amount = amount, Bank = "SEB", Account = "Everyday", Description = "LIDL", Currency = "EUR" };
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.xlsx");
+        using var w = TestWorkspace.With(On(1, 31, -1m), On(2, 10, -2m), On(2, 11, -4m), On(4, 5, -8m), On(4, 6, -16m));
+        (List<double> Amounts, List<string> Months) Export(Period period)
+        {
+            Excel.MonthExport.Write(path, w.Rows, w.Tree, period);
+            using var book = new ClosedXML.Excel.XLWorkbook(path);
+            var header = book.Worksheet("Summary").Row(10);
+            return (book.Worksheet("Transactions").RowsUsed().Skip(1).Select(r => r.Cell(7).GetDouble()).ToList(), header.CellsUsed().Select(c => c.GetString()).Skip(2).TakeWhile(t => t != "Total").ToList());
+        }
+        var (amounts, months) = Export(Period.OfYear(2026));
+        Assert.Equal([-1, -2, -4, -8, -16], amounts);
+        Assert.Equal(["2026-01", "2026-02", "2026-04"], months);
+        // Both days count.
+        (amounts, months) = Export(new Period(new(2026, 2, 11), new(2026, 4, 5)));
+        Assert.Equal([-4, -8], amounts);
+        Assert.Equal(["2026-02", "2026-04"], months);
+        File.Delete(path);
+    }
+
+    [Fact]
+    public void A_period_is_named_as_short_as_it_can_be()
+    {
+        static string Label(string first, string last) => new Period(DateOnly.Parse(first, System.Globalization.CultureInfo.InvariantCulture), DateOnly.Parse(last, System.Globalization.CultureInfo.InvariantCulture)).Label;
+        Assert.Equal("February 2026", Label("2026-02-01", "2026-02-28"));
+        Assert.Equal("2026", Label("2026-01-01", "2026-12-31"));
+        Assert.Equal("December 2025 to February 2026", Label("2025-12-01", "2026-02-28"));
+        Assert.Equal("1 Feb 2026 to 27 Feb 2026", Label("2026-02-01", "2026-02-27"));
+        Assert.Equal("5 Feb 2026", Label("2026-02-05", "2026-02-05"));
+        Assert.Equal("Offworld Budget 2026.xlsx", Excel.MonthExport.FileName(Period.OfYear(2026)));
     }
 }

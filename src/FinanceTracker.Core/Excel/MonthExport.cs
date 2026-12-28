@@ -5,15 +5,15 @@ using FinanceTracker.Models;
 
 namespace FinanceTracker.Excel;
 
-/// <summary>Writes a month to Excel in the console app's report format.</summary>
+/// <summary>Writes a month, or any other period, to Excel in the console app's report format. Its Summary has a column for each month.</summary>
 public static class MonthExport
 {
-    public static string FileName(YearMonth month) => $"Offworld Budget {month.Label}.xlsx";
+    public static string FileName(Period period) => $"Offworld Budget {period.Label}.xlsx";
 
     /// <param name="currency">What the totals are in. Payments in another one that have no rate are then in the workbook, but not in its totals.</param>
-    public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, YearMonth month, EventBook? events = null, Sharing? sharing = null, bool mine = false, string? currency = null, IReadOnlyDictionary<string, string>? notes = null) =>
+    public static void Write(string path, IEnumerable<LedgerRow> rows, CategoryTree tree, Period period, EventBook? events = null, Sharing? sharing = null, bool mine = false, string? currency = null, IReadOnlyDictionary<string, string>? notes = null) =>
         new ReportWriter(WithPayingBack(tree), [Tags.Shared, Tags.Private, Tagger.Untagged], isFromApp: true, sharing is not { HasRatio: true } ? null : mine ? ReportWriter.YourShare : ReportWriter.WholeCost) { BaseCurrency = currency }
-            .Write(path, ToTransactions(rows.Where(r => r.Month == month).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing, currency, notes));
+            .Write(path, ToTransactions(rows.Where(r => period.Contains(r.Tx.Date)).OrderBy(r => r.Tx.Date).ToList(), tree, events, sharing, currency, notes));
 
     // As the app would share it: at the kind of its event, else of its category, else the usual one.
     private static string RatioIfShared(LedgerPart part, CategoryTree tree, EventBook? events, Sharing? sharing)
