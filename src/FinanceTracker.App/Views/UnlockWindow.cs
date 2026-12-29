@@ -206,7 +206,7 @@ internal sealed partial class UnlockWindow : Window
             // Trying again doesn't help when Windows Hello has another key by now.
             if (answer.Signature is not null || answer.Problem is not null)
                 Show(false);
-            Say(answer.Signature is null ? answer.Problem ?? "" : "Windows Hello was set up anew since, so it can't open the data any more. Enter the passphrase, and choose Windows Hello again in Settings.");
+            Say(answer.Signature is null ? answer.Problem ?? "" : WindowsHello.HasAnotherKey);
             Focus();
             return;
         }
