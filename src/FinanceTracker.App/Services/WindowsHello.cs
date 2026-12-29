@@ -17,6 +17,10 @@ internal sealed record HelloAnswer(byte[]? Signature, string? Problem = null);
 /// </summary>
 internal static class WindowsHello
 {
+    /// <summary>After a new PIN, or once it was chosen for other data in the same folder. The passphrase comes first in Settings, as Windows Hello is still
+    /// what is chosen there, and choosing it again does nothing.</summary>
+    public const string HasAnotherKey = "Windows Hello can't open this data any more. Enter the passphrase. To use Windows Hello again, choose Passphrase in Settings, then Windows Hello.";
+
     private static string KeyName => $"{AppServices.Name} {AppServices.FolderKey}";
 
 #if DEBUG
@@ -124,7 +128,7 @@ internal static class WindowsHello
     private static string? Problem(KeyCredentialStatus status) => status switch
     {
         KeyCredentialStatus.UserCanceled or KeyCredentialStatus.UserPrefersPassword => null,
-        KeyCredentialStatus.NotFound => "Windows Hello was set up anew since, so it can't open the data any more. Enter the passphrase. To use Windows Hello again, choose the passphrase in Settings first and then Windows Hello.",
+        KeyCredentialStatus.NotFound => HasAnotherKey,
         KeyCredentialStatus.SecurityDeviceLocked => "Windows Hello is locked after too many tries. Enter the passphrase.",
         _ => "Windows Hello didn't work just now. Try again, or enter the passphrase.",
     };
