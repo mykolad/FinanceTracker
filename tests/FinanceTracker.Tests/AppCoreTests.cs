@@ -975,10 +975,14 @@ public class OfferedCategoryTests
     [Fact]
     public void A_person_is_offered_what_payments_to_several_others_were_for()
     {
-        using var w = TestWorkspace.With(To("SAM WILLOW"), To("KIM ASPEN"), To("ROBIN MOSS"), To("ALEX BIRCH"), To("JO LINDEN"), To("NOA HAZEL"), To("SAM WILLOW", 20m), To("IDA ROWAN", 5m));
+        using var w = TestWorkspace.With(To("SAM WILLOW"), To("KIM ASPEN"), To("ROBIN MOSS"), To("ALEX BIRCH"), To("JO LINDEN"), To("NOA HAZEL"), To("SAM WILLOW", 20m), To("IDA ROWAN", 5m), To("To Sam Willow"));
         w.SetCategory(["r0", "r1", "r2"], Gifts);
         w.SetCategory(["r3", "r4"], TestWorkspace.Restaurant);
         Assert.Equal([Gifts, TestWorkspace.Restaurant], Offered(w, 5));
+        // The same person as a bank writes it the other way is no second one.
+        w.SetCategory(["r1", "r2"], TestWorkspace.Restaurant);
+        w.SetCategory(["r8"], Gifts);
+        Assert.Equal([TestWorkspace.Restaurant], Offered(w, 5));
         // Money that comes in is something else.
         Assert.Empty(Offered(w, 7));
         // A shop isn't a person.
