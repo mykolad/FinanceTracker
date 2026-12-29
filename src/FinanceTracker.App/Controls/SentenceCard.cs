@@ -140,7 +140,7 @@ public sealed partial class SentenceCard : UserControl
                 return (RegularText.Glyph, $"{(payments.Count == 1 ? "1 regular payment is" : $"{payments.Count:N0} regular payments are")} still expected this month: {string.Join(" and ", sums)}.", () => DayAsked?.Invoke(payments[0].Date));
             case AverageSentence a:
                 var isAbove = a.Spent > a.Average;
-                return (isAbove ? up : down, $"{a.Name}: {Math.Round(Math.Abs(a.Spent - a.Average) / a.Average * 100)}% {(isAbove ? "above" : "below")} your 6-month average, {Money.Spent(a.Spent)} against {Money.Base(a.Average)}.", () => CategoryAsked?.Invoke(a.CategoryId));
+                return (isAbove ? up : down, $"{a.Name}: {Money.Base(Math.Abs(a.Spent - a.Average))} {(isAbove ? "above" : "below")} your 6-month average, {Money.Spent(a.Spent)} against {Money.Base(a.Average)}.", () => CategoryAsked?.Invoke(a.CategoryId));
             case ExtremeSentence x:
                 var when = x.Since is { } since ? $"since {(since.Year == _month.Year ? since.Name : since.Label)}" : $"in {x.Months} months";
                 return (x.IsLowest ? down : up, $"{(x.IsLowest ? "Lowest" : "Highest")} spending on {x.Name} {when}: {Money.Spent(x.Spent)}.", () => CategoryAsked?.Invoke(x.CategoryId));
