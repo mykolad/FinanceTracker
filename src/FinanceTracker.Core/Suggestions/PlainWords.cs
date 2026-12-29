@@ -62,6 +62,8 @@ public static class PlainWords
 
     // By name as well, for one the user added themself or that came under another name.
     internal static CategoryNode? Find(string id, CategoryTree tree) => tree.Leaf(id)
+        // The category above keeps its id when the user renames it.
+        ?? tree.Leaves.FirstOrDefault(l => $"{l.ParentId}/{l.Name}".Equals(id, StringComparison.OrdinalIgnoreCase))
         ?? tree.Leaves.FirstOrDefault(l => CategoryTree.SeedId([.. tree.SelfAndAncestors(l.Id).Reverse().Select(n => n.Name)]) == id);
 
     private static (string, Regex) Of(string category, string subcategory, string words) =>

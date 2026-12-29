@@ -286,16 +286,18 @@ public sealed class ReviewFindingTests : IDisposable
         var order = w.Rules.ToDictionary(r => r.Id, r => r.Order);
         Assert.Equal(order["starter-insurance"] - 0.5, order["starter-life insurance"]);
         Assert.Equal(order["starter-car rental"] - 0.5, order["starter-travel insurance"]);
-        Assert.Equal(order["starter-home maintenance"] - 0.5, order["starter-housing association"]);
+        Assert.Equal(order["starter-electricity"] - 0.5, order["starter-housing association"]);
     }
 
-    [Fact]
-    public void A_new_rule_files_into_the_category_that_the_user_has_of_that_name()
+    [Theory]
+    [InlineData("Utilities")]
+    [InlineData("Bills")]
+    public void A_new_rule_files_into_the_category_that_the_user_has_of_that_name(string above)
     {
         const string utilities = "spending/utilities";
         var store = new StateStore(":memory:");
         store.Seed([(new Entry("node", utilities, "name"), "\"Utilities\""), (new Entry("node", utilities, "parent"), "\"spending\"")]);
-        store.Write([(new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\"")]);
+        store.Write([(new Entry("node", utilities, "name"), $"\"{above}\""), (new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\"")]);
         using var w = new Workspace(store);
         TestWorkspace.Add(w, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
         Assert.Equal("mine", w.Row(0).CategoryId);
@@ -423,6 +425,7 @@ public sealed class ReviewFindingTests : IDisposable
 
     [Theory]
     [InlineData("Quibble Homeowners' Association maintenance")]
+    [InlineData("Quibble Waterfront Housing Association")]
     [InlineData("Quibble Homeowners’ Association maintenance")]
     [InlineData("Quibble Aiandusühistu")]
     [InlineData("KORTERIÜHISTU ZORBLE 12")]
