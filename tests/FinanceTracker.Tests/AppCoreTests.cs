@@ -467,6 +467,27 @@ public class SuggestionTests
         Assert.Null(ModelPrompt.Parse("no idea", tx, w.Tree));
         Assert.Equal(Confidence.Low, ModelPrompt.Parse("{\"category\": \"Income > Salary\"}", tx, w.Tree)!.Confidence);
     }
+
+    [Fact]
+    public void An_answer_without_JSON_counts_only_when_it_is_one_whole_category()
+    {
+        using var w = TestWorkspace.With(Tx(-1m, "X"), Tx(1m, "Y"));
+        var (tx, moneyIn) = (w.Row(0).Tx, w.Row(1).Tx);
+
+        var plain = ModelPrompt.Parse(" Groceries > Supermarket\n", tx, w.Tree)!;
+        Assert.Equal((TestWorkspace.Supermarket, Confidence.Medium, "Looks like Groceries › Supermarket."), (plain.CategoryId, plain.Confidence, plain.Reason));
+        Assert.True(ModelPrompt.IsGuess(plain));
+        // Money going the wrong way is as doubtful as in an answer with JSON.
+        Assert.Equal(Confidence.Low, ModelPrompt.Parse("Income > Salary", tx, w.Tree)!.Confidence);
+        Assert.Equal(Confidence.Low, ModelPrompt.Parse("Groceries > Supermarket", moneyIn, w.Tree)!.Confidence);
+
+        foreach (var answer in new[]
+        {
+            "", "Unknown", "Supermarket", "Takeaway", "Groceries", "groceries > supermarket", "Groceries > Supermarkets", "Leisure > Camping",
+            "Groceries > Supermarket.", "\"Groceries > Supermarket\"", "It is Groceries > Supermarket", "Groceries > Supermarket\nIncome > Salary",
+        })
+            Assert.Null(ModelPrompt.Parse(answer, tx, w.Tree));
+    }
 }
 
 public class SyncTests : IDisposable
