@@ -252,12 +252,18 @@
                         <InfoBar x:Name="SlowBar" IsClosable="False" Severity="Warning" />
                         <StackPanel x:Name="ModelChoice" Spacing="10">
                             <Border Style="{StaticResource CardStyle}" Padding="12,8">
-                                <RadioButton x:Name="DownloadNow" GroupName="model" HorizontalAlignment="Stretch" IsChecked="True">
-                                    <StackPanel>
-                                        <TextBlock Text="Download in the background" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                        <TextBlock Text="Start using the app right away. Import shows how far the download is." Style="{StaticResource MutedCaptionStyle}" />
+                                <StackPanel>
+                                    <RadioButton x:Name="DownloadNow" GroupName="model" HorizontalAlignment="Stretch" IsChecked="True">
+                                        <StackPanel>
+                                            <TextBlock Text="Download in the background" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                            <TextBlock Text="Start using the app right away. Import shows how far the download is." Style="{StaticResource MutedCaptionStyle}" />
+                                        </StackPanel>
+                                    </RadioButton>
+                                    <StackPanel Spacing="4" Margin="28,4,0,4">
+                                        <ComboBox x:Name="ModelBox" MinWidth="280" SelectionChanged="OnModelPicked" AutomationProperties.Name="Model" />
+                                        <TextBlock x:Name="ModelNote" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                                     </StackPanel>
-                                </RadioButton>
+                                </StackPanel>
                             </Border>
                             <Border Style="{StaticResource CardStyle}" Padding="12,8">
                                 <RadioButton x:Name="DownloadLater" GroupName="model" HorizontalAlignment="Stretch">

@@ -327,7 +327,7 @@ and big chains only. Measure on real rows again before changing the prompt or th
 model. It runs through Foundry Local with the WebGPU provider: 27 MB and any
 maker's graphics card, against 2.3 GB for NVIDIA's own.
 
-Settings offers only models that were measured with the current prompt
+Settings and the setup offer only models that were measured with the current prompt
 (`ModelService.Choices`): Phi-3.5-mini 71, Qwen2.5-7B 70, Phi-4-mini 66 of 122.
 Mistral-7B fails on it and Qwen3-8B never gets to an answer, so measure a model
 before adding it, and all of them again when the prompt changes.
