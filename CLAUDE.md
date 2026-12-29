@@ -503,6 +503,8 @@ call `WholeText.Follow`. Never keep the text itself anywhere. Don't give a text 
 
 **A click anywhere on a line that can be ticked ticks it**, as in "Find payments by date". Let the box take the line's width, or put the line in a `LineButtonStyle` button that Tab skips.
 
+**A search box shows its X while something is typed in**, also without the cursor (`ClearButton`). An `AutoSuggestBox` with a search icon has it by itself. For a `TextBox` call `ClearButton.Keep`.
+
 **A dialog opens with the cursor where typing starts, and Enter confirms.** WinUI puts the cursor in the first thing that Tab gets to, after `Opened`, so focusing a box there does nothing. What stands before
 the box and isn't chosen first gets `IsTabStop = false` until the box had the cursor, as the icon in `CategoryDialogs.AddAsync`. Only a dialog that deletes or turns something off with nothing typed has Cancel for Enter.
 
