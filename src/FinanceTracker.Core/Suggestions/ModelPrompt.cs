@@ -72,8 +72,11 @@ public static partial class ModelPrompt
     /// <summary>The model's answer as a suggestion, or null when it isn't one of the user's categories.</summary>
     public static Suggestion? Parse(string? answer, Transaction tx, CategoryTree tree)
     {
-        if (answer is null || JsonObject().Match(answer) is not { Success: true } match)
+        if (answer is null)
             return null;
+        // On some PCs the same model leaves the JSON out and answers with the category alone.
+        if (JsonObject().Match(answer) is not { Success: true } match)
+            return FindWhole(tree, answer.Trim()) is { } plain ? Suggest(plain, "", tx, tree) : null;
         try
         {
             using var json = JsonDocument.Parse(match.Value);
@@ -82,20 +85,25 @@ public static partial class ModelPrompt
 
             if (Find(tree, Text("category")) is not { } id)
                 return null;
-            // Money going out filed as income, or coming in filed as spending, is a misread unless
-            // it's a refund.
-            var section = tree.SectionOf(id);
-            var isOdd = (section == CategoryTree.Income && tx.Amount < 0) || (section == CategoryTree.Spending && tx.Amount > 0);
-            var about = Text("about").ReplaceLineEndings(" ");
-            if (about.Length > 80)
-                about = about[..79] + "…";
-            return new Suggestion(id, isOdd ? Confidence.Low : Confidence.Medium,
-                about == "" ? $"{LooksLike} {tree.ShortPath(id)}." : $"{LooksLike}: {about}", []);
+            return Suggest(id, Text("about"), tx, tree);
         }
         catch (JsonException)
         {
             return null;
         }
+    }
+
+    private static Suggestion Suggest(string id, string about, Transaction tx, CategoryTree tree)
+    {
+        // Money going out filed as income, or coming in filed as spending, is a misread unless
+        // it's a refund.
+        var section = tree.SectionOf(id);
+        var isOdd = (section == CategoryTree.Income && tx.Amount < 0) || (section == CategoryTree.Spending && tx.Amount > 0);
+        about = about.ReplaceLineEndings(" ");
+        if (about.Length > 80)
+            about = about[..79] + "…";
+        return new Suggestion(id, isOdd ? Confidence.Low : Confidence.Medium,
+            about == "" ? $"{LooksLike} {tree.ShortPath(id)}." : $"{LooksLike}: {about}", []);
     }
 
     /// <summary>Whether a suggestion is the model's, and not from the user's own rows.</summary>
@@ -104,6 +112,10 @@ public static partial class ModelPrompt
     private const string LooksLike = "Looks like";
 
     private static string Name(CategoryTree tree, string leafId) => tree.ShortPath(leafId).Replace('›', '>');
+
+    // Nothing but one whole name, letter for letter as the prompt lists it.
+    private static string? FindWhole(CategoryTree tree, string answer) =>
+        tree.Leaves.Where(l => Name(tree, l.Id) == answer).ToList() is [var only] ? only.Id : null;
 
     // The exact name, or only its last part when just one category ends that way.
     private static string? Find(CategoryTree tree, string name)
