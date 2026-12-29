@@ -42,15 +42,43 @@ public static class Merchant
 
     /// <summary>
     /// The text without what changes from purchase to purchase: everything from the first digit on,
-    /// as in "CITYFUEL 112" or "RIDE.EU/O/2411". Kept whole when too little would be left.
+    /// as in "CITYFUEL 112" or "RIDE.EU/O/2411". Kept whole when too little would be left. A digit in a
+    /// name, as in "AS G4S", isn't such a one, or that would be the same merchant as every other "AS G".
     /// </summary>
     public static string Stem(string text)
     {
-        var digit = text.AsSpan().IndexOfAnyInRange('0', '9');
-        if (digit < 0)
-            return text;
-        var stem = text[..digit].TrimEnd(' ', '*', '#', '-', '/', '.', ',', ':', '(', '_');
-        return stem.Length >= 4 ? stem : text;
+        for (var digit = 0; digit < text.Length; digit++)
+        {
+            if (!char.IsAsciiDigit(text[digit]))
+                continue;
+            var start = digit;
+            while (start > 0 && !char.IsWhiteSpace(text[start - 1]))
+                start--;
+            var end = digit;
+            while (end < text.Length && !char.IsWhiteSpace(text[end]))
+                end++;
+            if (IsNameWithDigit(text[start..digit], text[digit..end], text[..start]))
+            {
+                digit = end;
+                continue;
+            }
+            var stem = text[..digit].TrimEnd(' ', '*', '#', '-', '/', '.', ',', ':', '(', '_');
+            return stem.Length >= 4 ? stem : text;
+        }
+        return text;
+    }
+
+    /// <summary>
+    /// Whether a word with a digit is a name: one digit between a letter or two on each side, as in "G4S", or one that starts with up to three
+    /// letters after nothing but a company's form, as in "OÜ T1", where those letters alone would name nobody.
+    /// </summary>
+    private static bool IsNameWithDigit(string letters, string rest, string before)
+    {
+        if (letters.Length is 0 or > 3 || !letters.All(char.IsLetter))
+            return false;
+        var after = rest[1..].TrimEnd('.', ',', ':', ')');
+        return (letters.Length <= 2 && after.Length is 1 or 2 && after.All(char.IsLetter))
+            || (before.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } words && words.All(w => CompanyWords.Contains(w.Replace(".", ""))));
     }
 
     public static string Key(Transaction tx) => Stem(Text(tx)).ToUpperInvariant();
