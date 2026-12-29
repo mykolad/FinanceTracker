@@ -8,7 +8,8 @@ namespace FinanceTracker.Ledger;
 /// </summary>
 /// <param name="CategoryId">A section, a category with its subcategories, a subcategory, or <see cref="None"/> for no category yet.</param>
 /// <param name="Tag">Shared of any kind, Private, a group of tags as in <see cref="RowGroups"/>, <see cref="Divided"/>, or <see cref="None"/> for spending that has none yet.</param>
-public sealed record RowFilter(string? CategoryId = null, string? Tag = null)
+/// <param name="EventId">Only what belongs to this event, as the lines of a split payment can each be in another one.</param>
+public sealed record RowFilter(string? CategoryId = null, string? Tag = null, string? EventId = null)
 {
     public const string None = RowSearch.None;
 
@@ -19,10 +20,10 @@ public sealed record RowFilter(string? CategoryId = null, string? Tag = null)
 
     public static string OfKind(string kindId) => RowGroups.KindPrefix + kindId;
 
-    public bool IsEverything => CategoryId is null && Tag is null;
+    public bool IsEverything => CategoryId is null && Tag is null && EventId is null;
 
     /// <summary>What of a row fits: all of its lines, some or none. Paying back has none.</summary>
-    public IReadOnlyList<LedgerPart> PartsOf(LedgerRow row, CategoryTree tree) => IsEverything ? row.Parts : row.Parts.Where(p => IsInCategory(p, tree) && HasTag(p)).ToList();
+    public IReadOnlyList<LedgerPart> PartsOf(LedgerRow row, CategoryTree tree) => IsEverything ? row.Parts : row.Parts.Where(p => (EventId is null || p.EventId == EventId) && IsInCategory(p, tree) && HasTag(p)).ToList();
 
     public bool Has(LedgerRow row, CategoryTree tree) => IsEverything || PartsOf(row, tree).Count > 0;
 

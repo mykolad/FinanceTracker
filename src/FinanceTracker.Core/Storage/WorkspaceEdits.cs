@@ -670,6 +670,11 @@ public sealed partial class Workspace
     private IEnumerable<(Entry, string?)> SameTime(string ruleId) => new Entry(RuleEntry, ruleId, ChangedAt) is var entry && _store.Get(entry) is { } at
         && at != System.Text.Json.JsonSerializer.Serialize(_store.StampOf(entry), Json) ? [(entry, at)] : [];
 
+    // A rule that goes along with a change of the categories. It counts from now, or an earlier change to it that arrives late from another PC would point it
+    // at a category that is gone. That is no new decision, so when it was decided stays, which for one that came with the app is before anything the user did.
+    private IEnumerable<(Entry, string?)> GoesAlong(AppRule rule) =>
+        [Set(RuleEntry, rule.Id, Doc, rule), new Entry(RuleEntry, rule.Id, ChangedAt) is var entry && _store.Get(entry) is { } at ? (entry, at) : Set(RuleEntry, rule.Id, ChangedAt, StateStore.SeedStamp)];
+
     public UndoStep DeleteRule(string id) => CommitRules([Delete(RuleEntry, id)]);
 
     public UndoStep ReplaceRules(RuleKind kind, IEnumerable<AppRule> rules) =>
@@ -686,7 +691,7 @@ public sealed partial class Workspace
     }
 
     // Saving a rule as it was isn't a new decision, so it leaves what was learned since alone.
-    private IEnumerable<(Entry, string?)> Writes(AppRule rule) => _rules.TryGetValue(rule.Id, out var saved) && saved.SameAs(rule)
+    private IEnumerable<(Entry, string?)> Writes(AppRule rule) => _rules.TryGetValue(rule.Id, out var saved) && AsFiled(saved).SameAs(rule)
         || saved is { NeedsNewerApp: true } && !rule.NeedsNewerApp // Arrived while an older version of it was being edited here.
         ? [Set<bool?>(RuleEntry, rule.Id, Deleted, null)] :
         [Set(RuleEntry, rule.Id, Doc, rule), Set(RuleEntry, rule.Id, ChangedAt, _store.NextStamp()), Set<double?>(RuleEntry, rule.Id, "order", rule.Order), Set<bool?>(RuleEntry, rule.Id, Deleted, null)];
@@ -711,7 +716,11 @@ public sealed partial class Workspace
     /// <param name="icon">From <see cref="CategoryIcons.Library"/> or an emoji. Null for the usual one.</param>
     public UndoStep SetIcon(string id, string? icon) => Commit([Set(Node, id, "icon", icon)]);
 
-    public UndoStep RenameNode(string id, string name) => Commit([Set(Node, id, "name", name.Trim())]);
+    public UndoStep RenameNode(string id, string name) => Commit([Set(Node, id, "name", name.Trim()), .. RulesByName(id)], _ => false, alsoUnchanged: IsDecisionTime);
+
+    // Rules that file here only because of the name and the place, which are about to change: from now on they say so themselves.
+    private IEnumerable<(Entry, string?)> RulesByName(string nodeId) =>
+        RulesUnder(nodeId).Where(r => _rules[r.Id].CategoryId != r.CategoryId).SelectMany(GoesAlong).ToList();
 
     public UndoStep SetDefaultTag(string id, string? tag) => Commit([Set(Node, id, "tag", tag)]);
 
@@ -736,7 +745,7 @@ public sealed partial class Workspace
     {
         if (Tree.Find(id)?.ParentId == parentId)
             return new UndoStep();
-        (Entry, string?)[] writes = [Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1)];
+        (Entry, string?)[] writes = [Set(Node, id, "parent", parentId), Set<double?>(Node, id, "order", Tree.Children(parentId).Select(c => c.Order).DefaultIfEmpty(-1).Max() + 1), .. RulesByName(id)];
         return CommitStored(writes);
     }
 
@@ -762,7 +771,7 @@ public sealed partial class Workspace
                 if (existing.TryGetValue(child.Name, out var same))
                     redirect[child.Id] = same;
                 else
-                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order)]);
+                    writes.AddRange([Set(Node, child.Id, "parent", targetId), Set<double?>(Node, child.Id, "order", ++order), .. RulesByName(child.Id)]);
             }
         }
         writes.AddRange(Redirect(redirect, keepRules: true));
@@ -801,7 +810,7 @@ public sealed partial class Workspace
     public IEnumerable<AppRule> RulesUnder(string nodeId)
     {
         var leaves = Tree.LeavesUnder(nodeId).Select(l => l.Id).ToHashSet();
-        return _rules.Values.Where(r => r.Kind == RuleKind.Category && r.CategoryId is not null && leaves.Contains(r.CategoryId));
+        return Rules.Where(r => r.Kind == RuleKind.Category && r.CategoryId is not null && leaves.Contains(r.CategoryId));
     }
 
     // Everything that names a category on its way out, pointed at its replacement.
@@ -837,15 +846,14 @@ public sealed partial class Workspace
         foreach (var saved in SavedSearches.Where(s => Goes(s.Search.CategoryId)))
             yield return Set(Setting, saved.Id, "value", Read<StoredSearch>(Setting, saved.Id, "value")! with { Search = saved.Search with { CategoryId = New(saved.Search.CategoryId) ?? RowSearch.None } });
 
-        foreach (var rule in _rules.Values)
+        foreach (var rule in Rules)
         {
             if (rule.Kind == RuleKind.Category && Goes(rule.CategoryId))
             {
                 if (keepRules)
                 {
-                    yield return Set(RuleEntry, rule.Id, Doc, rule with { CategoryId = New(rule.CategoryId) });
-                    foreach (var time in SameTime(rule.Id))
-                        yield return time;
+                    foreach (var write in GoesAlong(rule with { CategoryId = New(rule.CategoryId) }))
+                        yield return write;
                 }
                 else
                     yield return Delete(RuleEntry, rule.Id);
@@ -859,9 +867,8 @@ public sealed partial class Workspace
                     yield return Delete(RuleEntry, rule.Id);
                     continue;
                 }
-                yield return Set(RuleEntry, rule.Id, Doc, rule with { Conditions = conditions });
-                foreach (var time in SameTime(rule.Id))
-                    yield return time;
+                foreach (var write in GoesAlong(rule with { Conditions = conditions }))
+                    yield return write;
             }
         }
     }

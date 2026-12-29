@@ -28,6 +28,7 @@ public sealed partial class EventPage : Page, IKeepsViewState
     public EventPage()
     {
         InitializeComponent();
+        Table.Asked += (_, line) => Open(line);
         Data.Changed += OnDataChanged;
         Unloaded += (_, _) => Data.Changed -= OnDataChanged;
     }
@@ -36,13 +37,17 @@ public sealed partial class EventPage : Page, IKeepsViewState
 
     public YearMonth ShownMonth => AppServices.Month;
 
-    private sealed record ViewState(string? EventId);
+    private sealed record ViewState(string? EventId, List<string>? Open = null);
 
-    public string SaveViewState() => ViewStates.Write(new ViewState(_eventId));
+    public string SaveViewState() => ViewStates.Write(new ViewState(_eventId, [.. Table.Opened]));
 
     public void RestoreViewState(string state)
     {
-        _eventId = ViewStates.Read<ViewState>(state)?.EventId ?? _eventId;
+        if (ViewStates.Read<ViewState>(state) is { } view)
+        {
+            _eventId = view.EventId ?? _eventId;
+            Table.Opened.UnionWith(view.Open ?? []);
+        }
         Refresh();
     }
 
@@ -140,15 +145,11 @@ public sealed partial class EventPage : Page, IKeepsViewState
             return;
         ShowTotal(summary);
         ShowDates(summary);
+        // A single month has nothing to be compared with.
+        MonthCard.Visibility = Ui.Show(summary.Months.Count > 1);
         ShowMonths(summary);
         ShowCategories(summary);
         ShowPayments(summary);
-        // Side by side only where there is room for both.
-        CategoryColumn.Width = new GridLength(_isNarrow ? 0 : 2, GridUnitType.Star);
-        CategoryColumn.MinWidth = _isNarrow ? 0 : 460;
-        Grid.SetRow(CategoryCard, _isNarrow ? 1 : 0);
-        Grid.SetColumn(CategoryCard, _isNarrow ? 0 : 1);
-        Charts.ColumnSpacing = _isNarrow ? 0 : 12;
     }
 
     private void ShowTotal(EventSummary summary)
@@ -221,7 +222,8 @@ public sealed partial class EventPage : Page, IKeepsViewState
         {
             var month = months[i];
             var bar = most == 0 ? 0 : (double)Math.Abs(month.Total) / most * Tallest;
-            Months.ColumnDefinitions.Add(new ColumnDefinition());
+            // A few months stand together, and don't spread over the whole page.
+            Months.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 90 });
             var hasFigures = months.Count <= 14;
             var up = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 4 };
             if (hasFigures)
@@ -272,50 +274,11 @@ public sealed partial class EventPage : Page, IKeepsViewState
         };
     }
 
-    private void ShowCategories(EventSummary summary)
-    {
-        Categories.Children.Clear();
-        var most = summary.Categories.Select(c => c.Split.Total).Append(0).Max();
-        var isSplit = Data.SharesCosts;
-        if (isSplit)
-        {
-            var head = Columns();
-            foreach (var (text, i) in new[] { "", "", "Shared", "Private", "Total" }.Select((t, i) => (t, i)))
-                Cell(head, i, new TextBlock { Text = text, Style = Ui.Style("ColumnHeadStyle"), HorizontalAlignment = HorizontalAlignment.Right });
-            Categories.Children.Add(new Border { Padding = new Thickness(16, 0, 16, 4), Child = head });
-        }
-        foreach (var category in summary.Categories)
-        {
-            var row = Columns();
-            var name = Ui.Text(category.Name, "BodyStrongTextBlockStyle");
-            var under = Ui.Text(string.Join(" · ", category.Subcategories), "MutedCaptionStyle");
-            (name.TextWrapping, name.TextTrimming, under.TextWrapping, under.TextTrimming) = (TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, TextWrapping.NoWrap, TextTrimming.CharacterEllipsis);
-            under.Visibility = Ui.Show(under.Text != "");
-            ToolTipService.SetToolTip(under, under.Text);
-            Cell(row, 0, new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, under } });
-            var split = category.Split;
-            Cell(row, 1, EventBars.Of(most == 0 ? 0 : split.Total / most, isSplit ? [(split.Shared, "SharedBarStyle"), (split.Private, "PrivateBarStyle"), (split.Untagged, "UntaggedBarStyle")] : [(1, "SpendBarStyle")], 10));
-            if (isSplit)
-            {
-                Cell(row, 2, Figure(split.Shared, "MutedFigureStyle"));
-                Cell(row, 3, Figure(split.Private, "MutedFigureStyle"));
-            }
-            Cell(row, 4, Figure(split.Total, split.Total < 0 ? "IncomingAmountStyle" : "AmountStyle"));
-            Categories.Children.Add(new Border { Style = Ui.Style("RowStyle"), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(16, 6, 16, 6), MinHeight = 42, Child = row });
-        }
+    private void ShowCategories(EventSummary summary) => Table.Show(summary.ByCategory, new SpendingColumns(Data.SharesCosts, Shared: Tags.Shared, Total: "Total"));
 
-        static TextBlock Figure(decimal amount, string style) => new() { Text = amount == 0 ? "–" : Money.Spent(amount), Style = Ui.Style(style), FontSize = style == "MutedFigureStyle" ? 12 : 14, VerticalAlignment = VerticalAlignment.Center };
-
-        Grid Columns() => new()
-        {
-            ColumnSpacing = 10,
-            ColumnDefinitions =
-            {
-                new ColumnDefinition { Width = new GridLength(120) }, new ColumnDefinition(), new ColumnDefinition { Width = new GridLength(isSplit ? 76 : 0) },
-                new ColumnDefinition { Width = new GridLength(isSplit ? 66 : 0) }, new ColumnDefinition { Width = new GridLength(84) },
-            },
-        };
-    }
+    private void Open(SpendingLine line) =>
+        App.MainWindow.Go("review", new ReviewRequest(line.Parts.Select(p => p.Row.Id).Distinct().ToList(), line.Id == "" ? line.Name : _event!.Event.Name, IsAnyMonth: true,
+            Filter: line.Id == "" ? new RowFilter(line.Parts[0].CategoryId ?? RowFilter.None, line.Parts[0].Tag) : new RowFilter(line.Id), Period: EventText.Span(_event!), EventId: _event!.Event.Id));
 
     private static void Cell(Grid row, int column, FrameworkElement cell)
     {
@@ -419,6 +382,11 @@ public sealed partial class EventPage : Page, IKeepsViewState
             _ = DetailsDialog.OpenAsync(_event!.Payments[int.Parse(step[8..])].Row.Id);
         else if (step == "add")
             OnAdd(this, new RoutedEventArgs());
+        else if (step == "open" && _event!.ByCategory.Children is [var top, ..])
+        {
+            Table.Opened.UnionWith([top.Id, top.Children[0].Id]);
+            Refresh();
+        }
         else if (step == "bottom")
             Body.ChangeView(null, 10000, null, true);
         return Task.CompletedTask;

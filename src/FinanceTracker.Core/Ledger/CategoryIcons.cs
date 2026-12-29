@@ -45,7 +45,7 @@ public static class CategoryIcons
         ("Coin with arrows", "\uE14B"), ("Banknote", "\uE14C"), ("Euro banknote", "\uE14D"), ("Two banknotes", "\uE14E"), ("Stack of coins", "\uE14F"),
         ("Piggy bank", "\uE150"), ("Safe", "\uE151"), ("Coin into a box", "\uE152"), ("Jar with coins", "\uE153"),
         ("Bicycle", "\uE154"), ("Motorcycle helmet", "\uE155"), ("Rising line in a chart", "\uE156"), ("Umbrella", "\uE157"),
-        ("Tennis racket", "\uE158"), ("Tennis racket and ball", "\uE159"), ("Crossed rackets", "\uE15A"), ("Taxi", "\uE15B"),
+        ("Tennis racket", "\uE158"), ("Tennis racket and ball", "\uE159"), ("Crossed rackets", "\uE15A"), ("Taxi", "\uE15B"), ("Row of houses", "\uE15C"),
     ];
 
     private static readonly Dictionary<string, string> Named = Library.ToDictionary(i => i.Name, i => i.Glyph);
@@ -65,7 +65,7 @@ public static class CategoryIcons
         ("Spending/Home loan & rent/Home loan", "Bank"),
         ("Spending/Utilities", "Lightning"),
         ("Spending/Utilities/Heating", "Thermometer"), ("Spending/Utilities/Gas", "Flame"), ("Spending/Utilities/Water", "Drop"),
-        ("Spending/Utilities/Waste", "Bin"), ("Spending/Utilities/Internet & TV", "Wi-Fi"),
+        ("Spending/Utilities/Waste", "Bin"), ("Spending/Utilities/Internet & TV", "Wi-Fi"), ("Spending/Utilities/Housing association", "Row of houses"),
         ("Spending/Home", "Home"),
         ("Spending/Home/Maintenance", "Tools"), ("Spending/Home/Security", "Lock"), ("Spending/Home/Furniture & DIY", "Ruler"),
         ("Spending/Home/Garden", "Leaf"), ("Spending/Home/Home insurance", "Shield"),

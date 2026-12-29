@@ -37,12 +37,25 @@ public class TeachingTests
     [InlineData("Zorble kodulaen", "Home loan & rent", "Home loan")]
     [InlineData("Quibble Söökla", "Eating out", "Everyday meal")]
     [InlineData("Quibble Kindlustus AS", "Financial", "Other insurance")]
+    [InlineData("KÜ Quibble 12", "Utilities", "Housing association")]
+    [InlineData("Zorble Korteriühistu", "Utilities", "Housing association")]
+    [InlineData("QUIBBLE HOMEOWNERS' ASSOCIATION", "Utilities", "Housing association")]
     [InlineData("ZORBLE FERRIES", "Travel", "Flights & ferries")]
     public void A_known_chain_or_word_is_suggested_without_the_model(string name, string category, string subcategory)
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, name));
         Assert.Equal(CategoryTree.SeedId("Spending", category, subcategory), PlainWords.Suggest(w.Row(0).Tx, w.Tree)?.CategoryId);
         Assert.Null(PlainWords.Suggest(On(1, 2, 5m, name), w.Tree));
+    }
+
+    [Theory]
+    [InlineData("MTÜ Quibble Haldus")]
+    [InlineData("Zorble Tarbijate Ühistu")]
+    public void A_word_that_many_kinds_of_companies_have_files_nothing(string name)
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, name));
+        Assert.Null(w.Row(0).CategoryId);
+        Assert.False(Merchant.IsPerson(w.Row(0).Tx));
     }
 
     [Fact]

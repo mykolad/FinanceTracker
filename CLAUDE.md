@@ -148,7 +148,8 @@ a group leaves it alone. Income that is Shared is a group of its own, "Shared in
 **Investments are the user's own and have no tag** (`CategoryTree.HasTags`), as transfers have none. Inside they are Private whatever is stored, a rule or a category says, so that every total, list and the
 report agree. No screen offers a tag for one. Moved to a cost, a payment gets the tag of its category (`Workspace.CommitDecision`).
 
-**"Spending by category" is one control** (`SpendingTable`), on Summary for a month and on "You and" the partner for the month shown there, of every kind of shared or one (`Owed.ByCategory`).
+**"Spending by category" is one control** (`SpendingTable`), on Summary for a month and on "You and" the partner for the month shown there, of every kind of shared or one (`Owed.ByCategory`), and on an event's page (`EventSummary.ByCategory`), where money that came in, such as a friend's share, is among the categories and
+takes away from the total.
 
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
 payment names. The choice counts only in Transfers, where its buttons are, and See summary is then about just the rows it leaves.

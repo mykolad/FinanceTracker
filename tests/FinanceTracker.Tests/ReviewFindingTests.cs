@@ -286,6 +286,177 @@ public sealed class ReviewFindingTests : IDisposable
         var order = w.Rules.ToDictionary(r => r.Id, r => r.Order);
         Assert.Equal(order["starter-insurance"] - 0.5, order["starter-life insurance"]);
         Assert.Equal(order["starter-car rental"] - 0.5, order["starter-travel insurance"]);
+        Assert.Equal(order["starter-electricity"] - 0.5, order["starter-housing association"]);
+    }
+
+    [Theory]
+    [InlineData("Utilities")]
+    [InlineData("Bills")]
+    public void A_new_rule_files_into_the_category_that_the_user_has_of_that_name(string above)
+    {
+        const string utilities = "spending/utilities";
+        var store = new StateStore(":memory:");
+        store.Seed([(new Entry("node", utilities, "name"), "\"Utilities\""), (new Entry("node", utilities, "parent"), "\"spending\"")]);
+        store.Write([(new Entry("node", utilities, "name"), $"\"{above}\""), (new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\"")]);
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+        Assert.Equal("mine", w.Row(0).CategoryId);
+        Assert.Contains(w.RulesUnder("mine"), r => r.Id == "starter-housing association");
+    }
+
+    [Theory]
+    [InlineData("rename")]
+    [InlineData("move")]
+    [InlineData("rename the category above")]
+    [InlineData("merge")]
+    [InlineData("merge the category above")]
+    public void A_new_rule_stays_with_the_users_category_that_is_renamed_moved_or_merged(string how)
+    {
+        const string utilities = "spending/utilities", id = "starter-housing association", garden = "spending/home/garden";
+        var path = Path.Combine(_folder, "renamed.db");
+        using (var store = new StateStore(path))
+        {
+            store.Seed([(new Entry("node", utilities, "name"), "\"Utilities\""), (new Entry("node", utilities, "parent"), "\"spending\"")]);
+            store.Write([(new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\"")]);
+        }
+        using (var w = new Workspace(new StateStore(path)))
+        {
+            TestWorkspace.Add(w, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+            var rule = w.Rules.Single(r => r.Id == id);
+            // Saved as it is, it isn't a new decision.
+            w.SaveRules([rule]);
+            Assert.Equal(rule.ChangedAt, w.Rules.Single(r => r.Id == id).ChangedAt);
+
+            var undo = how switch { "rename" => w.RenameNode("mine", "Our street"), "move" => w.MoveNode("mine", "spending/home"), "merge" => w.MergeInto("mine", garden), "merge the category above" => w.MergeInto(utilities, "spending/home"), _ => w.RenameNode(utilities, "Bills") };
+            Assert.Equal(how == "merge" ? garden : "mine", w.Row(0).CategoryId);
+            w.Undo(undo);
+            Assert.Equal("mine", w.Row(0).CategoryId);
+            _ = how switch { "rename" => w.RenameNode("mine", "Our street"), "move" => w.MoveNode("mine", "spending/home"), "merge" => w.MergeInto("mine", garden), "merge the category above" => w.MergeInto(utilities, "spending/home"), _ => w.RenameNode(utilities, "Bills") };
+        }
+        using var again = new Workspace(new StateStore(path));
+        Assert.Equal(how == "merge" ? garden : "mine", again.Row(0).CategoryId);
+        // Older than any choice of the user.
+        Assert.True(string.CompareOrdinal(again.Rules.Single(r => r.Id == id).ChangedAt, "001") < 0);
+    }
+
+    [Fact]
+    public void A_change_to_a_rule_that_arrives_after_the_users_category_was_renamed_does_not_bring_the_default_back()
+    {
+        const string utilities = "spending/utilities", shipped = "spending/utilities/housing association", id = "starter-housing association";
+        var path = Path.Combine(_folder, "lateRename.db");
+        var store = new StateStore(path);
+        store.Seed([(new Entry("node", utilities, "name"), "\"Utilities\""), (new Entry("node", utilities, "parent"), "\"spending\"")]);
+        store.Write([(new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\"")]);
+        string before;
+        using (var w = new Workspace(store))
+        {
+            before = store.NextStamp();
+            w.RenameNode("mine", "Our street");
+        }
+        // Another PC, where the default was still there, changed the rule just before that, and was offline.
+        using (var late = new StateStore(path))
+            late.Apply([new Change("rule", id, "doc", late.Get(new Entry("rule", id, "doc"))!.Replace("\"mine\"", $"\"{shipped}\""), before)]);
+        using var again = new Workspace(new StateStore(path));
+        TestWorkspace.Add(again, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+        Assert.Equal("mine", again.Row(0).CategoryId);
+    }
+
+    [Fact]
+    public void Words_taken_out_of_a_rule_leave_the_time_of_a_change_on_another_PC()
+    {
+        const string id = "starter-housing association";
+        var path = Path.Combine(_folder, "trimmed.db");
+        var store = new StateStore(path);
+        string edited;
+        using (var w = new Workspace(store))
+        {
+            edited = store.NextStamp();
+            w.TrimRules([w.Rules.Single(r => r.Id == id) with { Name = "Trimmed" }], []);
+        }
+        using (var late = new StateStore(path))
+            late.Apply([new Change("rule", id, "changedAt", $"\"{edited}\"", edited), new Change("rule", id, "doc", late.Get(new Entry("rule", id, "doc"))!.Replace("Trimmed", "Edited"), edited)]);
+        using var again = new Workspace(new StateStore(path));
+        var rule = again.Rules.Single(r => r.Id == id);
+        Assert.Equal(("Edited", edited), (rule.Name, rule.ChangedAt));
+    }
+
+    [Fact]
+    public void A_change_to_a_rule_that_arrives_after_its_category_was_merged_does_not_bring_that_back()
+    {
+        const string association = "spending/utilities/housing association", garden = "spending/home/garden", id = "starter-housing association";
+        var path = Path.Combine(_folder, "late.db");
+        var store = new StateStore(path);
+        string before;
+        using (var w = new Workspace(store))
+        {
+            before = store.NextStamp();
+            w.MergeInto(association, garden);
+        }
+        // Another PC changed the rule just before that, and was offline.
+        using (var late = new StateStore(path))
+        {
+            var doc = late.Get(new Entry("rule", id, "doc"))!.Replace(garden, association);
+            late.Apply([new Change("rule", id, "doc", doc, before)]);
+        }
+        using var again = new Workspace(new StateStore(path));
+        TestWorkspace.Add(again, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+        Assert.Equal(garden, again.Row(0).CategoryId);
+        // It still is no decision of the user.
+        Assert.True(string.CompareOrdinal(again.Rules.Single(r => r.Id == id).ChangedAt, "001") < 0);
+    }
+
+    [Fact]
+    public void A_rule_follows_when_the_users_own_category_comes_from_another_PC()
+    {
+        const string utilities = "spending/utilities", shipped = "spending/utilities/housing association";
+        var path = Path.Combine(_folder, "other.db");
+        using (var w = new Workspace(new StateStore(path)))
+            Assert.NotNull(w.Tree.Find(shipped));
+        // That PC had one of its own when the default came, so it says that the default is gone.
+        using (var store = new StateStore(path))
+            store.Write([(new Entry("node", "mine", "name"), "\"Housing association\""), (new Entry("node", "mine", "parent"), $"\"{utilities}\""), (new Entry("node", shipped, "deleted"), "true")]);
+        using var again = new Workspace(new StateStore(path));
+        TestWorkspace.Add(again, [Tx(-30m, "QUIBBLE KORTERIÜHISTU")]);
+        Assert.Equal("mine", again.Row(0).CategoryId);
+        // Deleted with its rules, the rule goes too.
+        again.DeleteNode("mine", targetLeafId: null, keepRules: false);
+        Assert.DoesNotContain(again.Rules, r => r.Id == "starter-housing association");
+    }
+
+    [Theory]
+    [InlineData("Quibble Homeowners' Association maintenance")]
+    [InlineData("Quibble Waterfront Housing Association")]
+    [InlineData("Quibble Homeowners’ Association maintenance")]
+    [InlineData("Quibble Aiandusühistu")]
+    [InlineData("KORTERIÜHISTU ZORBLE 12")]
+    [InlineData("Quibble Housing Association maintenance")]
+    public void An_association_is_filed_before_the_rules_for_the_garden_and_the_home(string name)
+    {
+        using var w = TestWorkspace.With(Tx(-9m, name));
+        Assert.Equal(CategoryTree.SeedId("Spending", "Utilities", "Housing association"), w.Row(0).CategoryId);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_associations_fee_is_no_home_maintenance_unless_the_user_changed_that_rule(bool isTheirs)
+    {
+        const string id = "starter-home maintenance";
+        AppRule before;
+        using (var now = TestWorkspace.With())
+            before = now.Rules.Single(r => r.Id == id) with { Conditions = [new RuleCondition { Values = ["Haldus", "Maintenance"] }] };
+        var store = new StateStore(":memory:");
+        (Entry, string?)[] old = [Workspace.Set("rule", id, "doc", before)];
+        if (isTheirs)
+            store.Write(old);
+        else
+            store.Seed(old);
+
+        using var w = new Workspace(store);
+        TestWorkspace.Add(w, Tx(-9m, "MTÜ QUIBBLE HALDUS"));
+
+        Assert.Equal(isTheirs ? CategoryTree.SeedId("Spending", "Home", "Maintenance") : null, w.Rows.Single().CategoryId);
+        Assert.NotNull(w.Tree.Find(CategoryTree.SeedId("Spending", "Utilities", "Housing association")));
     }
 
     [Fact]

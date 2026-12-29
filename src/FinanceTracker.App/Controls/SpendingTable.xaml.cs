@@ -19,7 +19,7 @@ public sealed record SpendingColumns(bool SharesCosts, bool ShowsMine = false, b
     public double PrivateWide => SharesCosts ? 100 : 0;
 }
 
-/// <summary>Spending by category, which opens down to the payments. Summary has it for a month, and the partner's page for what is shared.</summary>
+/// <summary>Spending by category, which opens down to the payments. Summary has it for a month, the partner's page for what is shared, and an event for its payments.</summary>
 public sealed partial class SpendingTable : UserControl
 {
     // A subcategory's transactions are listed up to this many; the rest are one click away in Transactions.
@@ -111,8 +111,8 @@ public sealed class SummaryLine
         if (level == 0 && line.Total > 0)
             Percent = line.Total / all < 0.005m ? "<1%" : $"{Math.Round(line.Total / all * 100, MidpointRounding.AwayFromZero)}%";
         if (line.Total < 0)
-            (Note, NoteStyle) = ("More refunded than spent", Ui.Style("RefundFigureStyle"));
-        else if (level > 0 && line.Refunded > 0)
+            (Note, NoteStyle) = (IsIncome(line.Parts[0]) ? "Money in" : "More refunded than spent", Ui.Style("RefundFigureStyle"));
+        else if (level > 0 && line.Refunded > 0 && !IsIncome(line.Parts[0]))
             NameNote = $"includes {Money.Base(line.Refunded)} refunded";
         // A category that came out ahead on refunds has no bar to draw.
         static double Positive(decimal amount) => (double)Math.Max(0, amount);
@@ -152,7 +152,7 @@ public sealed class SummaryLine
         Total = amount;
         NameSpan = 2;
         TotalStyle = Ui.Style(part.Amount > 0 ? "RefundFigureStyle" : "MutedFigureStyle");
-        Spoken = $"{Name}, {(Who == "" ? "" : Who + ", ")}{Date}, {(part.Amount > 0 ? "refund of " : "")}{Total}{(NameNote == "" ? "" : ", " + NameNote)}";
+        Spoken = $"{Name}, {(Who == "" ? "" : Who + ", ")}{Date}, {(part.Amount <= 0 ? "" : IsIncome(part) ? "money in, " : "refund of ")}{Total}{(NameNote == "" ? "" : ", " + NameNote)}";
     }
 
     internal SummaryLine(string text, SpendingColumns columns, Action click)
@@ -163,6 +163,10 @@ public sealed class SummaryLine
         Spoken = text;
         NameStyle = Ui.Style("MutedTextStyle");
     }
+
+    // Only in an event, where a friend's share takes away from what it cost.
+    // Without a category nobody knows yet whether it is a refund.
+    private static bool IsIncome(LedgerPart part) => part.SectionId is CategoryTree.Income or null;
 
     private static string Or(decimal amount) => amount == 0 ? "–" : Money.Spent(amount);
 
