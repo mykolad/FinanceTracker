@@ -229,7 +229,7 @@ public sealed partial class SettingsPage : Page
         HardwareBar.Message = model.Warning ?? "";
         HardwareBar.IsOpen = model.Warning is not null;
         HardwareBar.Visibility = Ui.Show(HardwareBar.IsOpen);
-        ModelBox.ItemsSource = ModelService.Choices.Select(c => $"{c.Name} · {model.SizeOf(c)}").ToList();
+        ModelBox.ItemsSource = model.Names;
         ModelBox.SelectedIndex = ModelService.Choices.ToList().IndexOf(model.Chosen);
         ModelProgress.Visibility = Ui.Show(model.IsDownloading);
         _ = ShowSpaceAsync();
@@ -245,7 +245,7 @@ public sealed partial class SettingsPage : Page
             return;
         }
         ModelText.Text = model.DownloadProblem is { } problem && !model.IsInstalled ? problem
-            : model.HasOnlyGraphicsVersion ? $"The version on this PC is for a graphics card. The one for the processor is another download, {model.SizeOf(model.Chosen)}."
+            : model.HasOnlyGraphicsVersion ? $"The version on this PC is for a GPU. The one for the CPU is another download, {model.SizeOf(model.Chosen)}."
             : model.Chosen.Note + (model.IsInstalled ? "" : " Not downloaded yet.");
         DownloadButton.Content = "Download";
         DownloadButton.Visibility = Ui.Show(!model.IsInstalled);

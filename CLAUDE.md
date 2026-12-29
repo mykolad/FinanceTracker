@@ -307,7 +307,7 @@ moved one. Try changes on years of random
 shopping too: with enough purchases some equal amounts are a month or a year apart by chance.
 
 **A graphics card is looked at before anything is downloaded** (`GraphicsCheck`): the graphics versions of the models calculate with 16-bit numbers, which cards such as a
-GeForce 1050 Ti can't, and those fail only at the first question. So one short question follows each download too (`ModelService.TryOutAsync`). Where the card can't, or there is none, the
+GeForce 1050 Ti can't, and those fail only at the first question. The fastest card is the one that counts, as WebGPU takes that. So one short question follows each download too (`ModelService.TryOutAsync`). Where the card can't, or there is none, the
 app uses the version for the processor, a download of its own, and says beforehand that it is slow. Only an error that says the device can't is remembered, until the card, its driver
 or the app is another one; any other error can pass. AI is disabled only where the processor can't run it either, and only until the app is closed.
 
@@ -327,7 +327,7 @@ and big chains only. Measure on real rows again before changing the prompt or th
 model. It runs through Foundry Local with the WebGPU provider: 27 MB and any
 maker's graphics card, against 2.3 GB for NVIDIA's own.
 
-Settings offers only models that were measured with the current prompt
+Settings and the setup offer only models that were measured with the current prompt
 (`ModelService.Choices`): Phi-3.5-mini 71, Qwen2.5-7B 70, Phi-4-mini 66 of 122.
 Mistral-7B fails on it and Qwen3-8B never gets to an answer, so measure a model
 before adding it, and all of them again when the prompt changes.

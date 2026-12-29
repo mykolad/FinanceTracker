@@ -20,7 +20,7 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>The models that did well enough on a real month, the recommended one first (see ModelPrompt).</summary>
     public static readonly IReadOnlyList<ModelChoice> Choices =
     [
-        new("phi-3.5-mini", "Phi-3.5-mini", "2.2 GB", "2.6 GB", "Recommended: as good as the larger ones in our tests, with the smallest download."),
+        new("phi-3.5-mini", "Phi-3.5-mini", "2.2 GB", "2.6 GB", "As good as the larger ones in our tests, with the smallest download."),
         new("phi-4-mini", "Phi-4-mini", "3.8 GB", "4.9 GB", "Answers for almost every merchant, so more of its suggestions are wrong."),
         new("qwen2.5-7b", "Qwen2.5-7B", "5.3 GB", "6.3 GB", "As good as Phi-3.5-mini in our tests, but slower and larger."),
     ];
@@ -55,7 +55,7 @@ internal sealed class ModelService : ITransactionClassifier
 
     // What Windows says of the graphics cards, and which ones they are. Asked once, as that takes a moment.
     private readonly Lazy<Task<(GraphicsSupport Support, string Cards)>> _graphics = new(() => Task.Run(() =>
-        (GraphicsCheck.Look(), $"{typeof(ModelService).Assembly.GetName().Version}; {string.Join("; ", Problems.GraphicsCards())}")));
+        (GraphicsCheck.Look(Problems.Log.Note), $"{typeof(ModelService).Assembly.GetName().Version}; {string.Join("; ", Problems.GraphicsCards())}")));
 
     /// <summary>Asks Windows about the graphics cards in the background, so that no page has to wait for it.</summary>
     public void LookAtGraphics() => _ = _graphics.Value;
@@ -74,14 +74,17 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>What the user has to know before a download and in Settings, or null.</summary>
     public string? Warning => CannotRun ? CannotRunText
         : !UsesProcessor ? null
-        : (_graphics.Value.Result.Support == GraphicsSupport.None ? "This PC has no graphics card that can run the AI model" : "This PC's graphics card can't run the AI model")
-            + ", so the processor is used instead. That is slow: 20 seconds or more for each merchant. It works in the background.";
+        : (_graphics.Value.Result.Support == GraphicsSupport.None ? "This PC has no GPU that can run the AI model" : "This PC's GPU can't run the AI model")
+            + ", so it runs on the CPU. That's slow, often up to a minute per merchant, but it works in the background.";
 
     /// <summary>The one for the graphics card was downloaded, and turned out not to run here.</summary>
     public bool HasOnlyGraphicsVersion => UsesProcessor && !CannotRun && !IsInstalled && Installed.Contains(Chosen);
 
     /// <summary>What downloading it takes on this PC.</summary>
     public string SizeOf(ModelChoice choice) => UsesProcessor ? choice.ProcessorSize : choice.GraphicsSize;
+
+    /// <summary>The models as a list offers them, in the order of <see cref="Choices"/>.</summary>
+    public IReadOnlyList<string> Names => Choices.Select(c => $"{c.Name}{(c == Choices[0] ? " (recommended)" : "")} · {SizeOf(c)}").ToList();
 
     /// <summary>A model as it is downloaded: for a graphics card, or for the processor.</summary>
     private sealed record ModelVersion(ModelChoice Model, bool OnProcessor)
@@ -534,7 +537,7 @@ internal sealed class ModelService : ITransactionClassifier
             Problems.Log.Note(wasOnProcessor ? "AI model can't run on the processor" : "AI model can't run on the graphics card");
             await UnloadNowAsync();
             ModelsChanged?.Invoke(this, EventArgs.Empty);
-            throw new ModelFailedException(wasOnProcessor ? "this PC can't run it" : "the graphics card can't run it, but Settings has a slower version for the processor", ex.Cause);
+            throw new ModelFailedException(wasOnProcessor ? "this PC can't run it" : "the GPU can't run it, but Settings has a slower version for the CPU", ex.Cause);
         }
     }
 

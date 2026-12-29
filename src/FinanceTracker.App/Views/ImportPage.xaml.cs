@@ -263,7 +263,7 @@ public sealed partial class ImportPage : Page
         var problem = model is not { IsDownloading: false, IsWanted: true } ? null
             : model.CannotRun ? ModelService.CannotRunText
             : model.IsInstalled ? null
-            : model.DownloadProblem ?? (model.HasOnlyGraphicsVersion ? $"{model.Warning} That takes another download, {model.SizeOf(model.Chosen)}." : null);
+            : model.DownloadProblem ?? (model.HasOnlyGraphicsVersion ? $"{model.Warning} It needs another download, {model.SizeOf(model.Chosen)}." : null);
         DownloadCard.Visibility = Ui.Show(model.IsDownloading || problem is not null);
         DownloadBar.Visibility = Ui.Show(model.IsDownloading);
         // Cancel always works. Trying again has to wait until models are deleted.

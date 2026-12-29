@@ -60,6 +60,8 @@ public sealed partial class FirstRunPage : Page
         // With no OneDrive on this PC, the choice that works is the one that's made.
         (_folder is null ? UseThisPc : UseOneDrive).IsChecked = true;
         SharePanel.Visibility = AloneText.Visibility = Visibility.Collapsed;
+        DownloadNow.Checked += (_, _) => ModelBox.IsEnabled = true;
+        DownloadNow.Unchecked += (_, _) => ModelBox.IsEnabled = false;
         ShowStep();
     }
 
@@ -67,13 +69,28 @@ public sealed partial class FirstRunPage : Page
     private void ShowModel()
     {
         var model = AppServices.Model;
-        SizeText.Text = $"About {model.SizeOf(model.Chosen)}, downloaded once.";
+        // What was picked stays when the user goes back a step and returns.
+        if (ModelBox.SelectedIndex < 0)
+        {
+            ModelBox.ItemsSource = model.Names;
+            ModelBox.SelectedIndex = ModelService.Choices.ToList().IndexOf(model.Chosen);
+        }
         ModelBar.IsOpen = model.IsInstalled;
         ModelBar.Visibility = Ui.Show(model.IsInstalled);
         ModelChoice.Visibility = Ui.Show(!model.IsInstalled && !model.CannotRun);
         SlowBar.Message = model.Warning ?? "";
         SlowBar.IsOpen = model.Warning is not null;
         SlowBar.Visibility = Ui.Show(SlowBar.IsOpen);
+    }
+
+    // Only picked here: it counts from Finish on, and only when it is to be downloaded.
+    private void OnModelPicked(object sender, SelectionChangedEventArgs e)
+    {
+        if (ModelBox.SelectedIndex < 0)
+            return;
+        var picked = ModelService.Choices[ModelBox.SelectedIndex];
+        SizeText.Text = $"About {AppServices.Model.SizeOf(picked)}, downloaded once.";
+        ModelNote.Text = picked.Note;
     }
 
     private void ShowStep()
@@ -92,6 +109,8 @@ public sealed partial class FirstRunPage : Page
         NextButton.Content = _step switch { 0 => "Get started", 5 => "Finish", _ => "Next" };
         // Once it is encrypted, Settings is where that is changed.
         EncryptBox.IsEnabled = !AppServices.DataFile.IsEncrypted;
+        if (AppServices.DataFile.IsEncrypted)
+            EncryptText.Text = "Your data is encrypted already. You can change that later in Settings.";
         NextButton.IsEnabled = _step != 2 || ShareYes.IsChecked == true || ShareNo.IsChecked == true;
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)
@@ -314,8 +333,24 @@ public sealed partial class FirstRunPage : Page
     {
         // It carries on while the app is used; Import and Settings show how far it is.
         if (!AppServices.Model.IsInstalled && DownloadNow.IsChecked == true)
-            _ = AppServices.Model.DownloadAsync();
+            _ = DownloadPickedAsync(ModelBox.SelectedIndex);
         App.MainWindow.FinishFirstRun();
+    }
+
+    private static async Task DownloadPickedAsync(int picked)
+    {
+        try
+        {
+            if (picked >= 0)
+                await AppServices.Model.ChooseAsync(ModelService.Choices[picked]);
+        }
+        catch (Exception ex)
+        {
+            // Not a model that the user didn't pick: Import and Settings offer the download.
+            Problems.Log.Note(ex);
+            return;
+        }
+        await AppServices.Model.DownloadAsync();
     }
 
 #if DEBUG
@@ -351,6 +386,8 @@ public sealed partial class FirstRunPage : Page
             Investing.DebugOutside();
         else if (step == "later")
             DownloadLater.IsChecked = true;
+        else if (step.StartsWith("model ", StringComparison.Ordinal))
+            ModelBox.SelectedIndex = int.Parse(step[6..]);
         await Task.Delay(300);
     }
 #endif

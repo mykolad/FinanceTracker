@@ -2,10 +2,10 @@ using System.Runtime.InteropServices;
 
 namespace FinanceTracker.App.Services;
 
-/// <summary>What Windows says about this PC's graphics cards.</summary>
+/// <summary>What Windows says about the graphics card that the AI model would run on.</summary>
 internal enum GraphicsSupport
 {
-    /// <summary>One of them can calculate with 16-bit numbers, which the graphics version of every model does.</summary>
+    /// <summary>It can calculate with 16-bit numbers, which the graphics version of every model does.</summary>
     Able,
 
     /// <summary>There is one, such as a GeForce of the 10 series, but it can't.</summary>
@@ -28,16 +28,22 @@ internal static unsafe class GraphicsCheck
     private const int NotFound = unchecked((int)0x887A0002), Unsupported = unchecked((int)0x887A0004);
     // Windows' own adapter, which draws with the processor. It isn't always marked as software, such as in a virtual machine.
     private const uint IsSoftware = 2, Microsoft = 0x1414;
+    // DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE
+    private const int HighPerformance = 2;
     private const int FeatureLevel11 = 0xB000, ShaderModel62 = 0x62;
 
     // D3D12_FEATURE_SHADER_MODEL and D3D12_FEATURE_D3D12_OPTIONS4.
     private const int ShaderModelFeature = 7, Options4Feature = 23;
 
-    // Where the methods are in the tables of IUnknown, IDXGIFactory1, IDXGIAdapter1 and ID3D12Device.
-    private const int Release = 2, EnumAdapters1 = 12, GetDesc1 = 10, CheckFeatureSupport = 13;
+    // Where the methods are in the tables of IUnknown, IDXGIFactory6, IDXGIAdapter1 and ID3D12Device.
+    private const int Release = 2, EnumAdapterByGpuPreference = 29, GetDesc1 = 10, CheckFeatureSupport = 13;
 
-    /// <summary>With more than one card, one that can is enough: which one is used is only known once the model runs.</summary>
-    public static GraphicsSupport Look()
+    /// <summary>
+    /// With more than one card, it is the fastest that counts: WebGPU takes that one, and Foundry Local offers no other choice. One that is built into
+    /// the processor can often do what an older card next to it can't, and that helps nobody.
+    /// </summary>
+    /// <param name="note">Told what each card can, for the problem report.</param>
+    public static GraphicsSupport Look(Action<string> note)
     {
 #if DEBUG
         // For screenshots, and to try both ways on any PC.
@@ -46,7 +52,7 @@ internal static unsafe class GraphicsCheck
 #endif
         try
         {
-            return LookAtCards();
+            return LookAtCards(note);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
@@ -54,30 +60,29 @@ internal static unsafe class GraphicsCheck
         }
     }
 
-    private static GraphicsSupport LookAtCards()
+    private static GraphicsSupport LookAtCards(Action<string> note)
     {
-        var factoryId = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+        var factoryId = new Guid("c1b6694f-ff09-44a9-b03c-77900a0a1d17");
         if (CreateDXGIFactory1(in factoryId, out var factory) < 0)
             return GraphicsSupport.Unknown;
         try
         {
-            var found = GraphicsSupport.None;
+            GraphicsSupport? fastest = null;
+            var adapterId = new Guid("29038f61-3839-4626-91fd-086879011a05");
             for (var i = 0u; ; i++)
             {
                 nint adapter;
-                var result = ((delegate* unmanaged[Stdcall]<nint, uint, nint*, int>)Method(factory, EnumAdapters1))(factory, i, &adapter);
+                var result = ((delegate* unmanaged[Stdcall]<nint, uint, int, Guid*, nint*, int>)Method(factory, EnumAdapterByGpuPreference))(factory, i, HighPerformance, &adapterId, &adapter);
                 if (result == NotFound)
-                    return found;
+                    return fastest ?? GraphicsSupport.None;
                 if (result < 0)
-                    return GraphicsSupport.Unknown;
+                    return fastest ?? GraphicsSupport.Unknown;
                 try
                 {
-                    var card = LookAt(adapter);
-                    if (card == GraphicsSupport.Able)
-                        return card;
-                    // One that gave no answer may be the one that can.
-                    if (card == GraphicsSupport.Unknown || found == GraphicsSupport.None)
-                        found = card;
+                    var card = LookAt(adapter, out var name);
+                    note($"Graphics card {i + 1} for AI: {name}, {card}");
+                    if (card != GraphicsSupport.None)
+                        fastest ??= card;
                 }
                 finally
                 {
@@ -91,11 +96,13 @@ internal static unsafe class GraphicsCheck
         }
     }
 
-    private static GraphicsSupport LookAt(nint adapter)
+    private static GraphicsSupport LookAt(nint adapter, out string name)
     {
+        name = "";
         AdapterDescription about;
         if (((delegate* unmanaged[Stdcall]<nint, AdapterDescription*, int>)Method(adapter, GetDesc1))(adapter, &about) < 0)
             return GraphicsSupport.Unknown;
+        name = new string(about.Name);
         if ((about.Flags & IsSoftware) != 0 || about.Vendor == Microsoft)
             return GraphicsSupport.None;
         var deviceId = new Guid("189819f1-1db6-4b57-be54-1821339b85f7");
