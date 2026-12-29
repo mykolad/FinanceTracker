@@ -92,6 +92,18 @@ public sealed partial class Workspace
         Expired?.Invoke(oldest);
     }
 
+    /// <summary>Nothing done until now can be taken back any more, such as once the setup is finished.</summary>
+    public void ForgetChanges()
+    {
+        if (_changes.Count == 0)
+            return;
+        var forgotten = _changes.ToList();
+        _changes.Clear();
+        LastChangeChanged?.Invoke(this, EventArgs.Empty);
+        foreach (var step in forgotten)
+            Expired?.Invoke(step);
+    }
+
     private void Forget(UndoStep step)
     {
         if (_changes.Remove(step))

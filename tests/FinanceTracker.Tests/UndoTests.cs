@@ -40,6 +40,22 @@ public class UndoTests
     }
 
     [Fact]
+    public void After_the_setup_nothing_of_it_can_be_taken_back()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"));
+        var step = w.RenameNode(Supermarket, "Food shops");
+        List<UndoStep> expired = [];
+        w.Expired += expired.Add;
+        w.ForgetChanges();
+        Assert.Null(w.LastChange);
+        Assert.Equal([step], expired);
+        Assert.Equal(UndoResult.Nothing, w.TakeBack(step));
+        Assert.Equal("Food shops", w.Tree.Leaf(Supermarket)!.Name);
+        w.RenameNode(Supermarket, "Shops");
+        Assert.Single(w.Changes);
+    }
+
+    [Fact]
     public void Only_so_many_are_kept_and_only_what_the_user_did()
     {
         using var w = With(Tx(-10, "QUIBBLE"));
