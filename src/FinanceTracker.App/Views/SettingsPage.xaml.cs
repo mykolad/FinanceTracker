@@ -224,9 +224,12 @@ public sealed partial class SettingsPage : Page
     private void ShowModel()
     {
         var model = AppServices.Model;
-        ModelSwitch.IsOn = model.IsWanted;
-        ModelCard.Visibility = Ui.Show(model.IsWanted);
-        ModelBox.ItemsSource = ModelService.Choices.Select(c => c.Label).ToList();
+        ModelSwitch.IsOn = model.IsWanted && !model.CannotRun;
+        ModelCard.Visibility = Ui.Show(ModelSwitch.IsOn);
+        HardwareBar.Message = model.Warning ?? "";
+        HardwareBar.IsOpen = model.Warning is not null;
+        HardwareBar.Visibility = Ui.Show(HardwareBar.IsOpen);
+        ModelBox.ItemsSource = ModelService.Choices.Select(c => $"{c.Name} · {model.SizeOf(c)}").ToList();
         ModelBox.SelectedIndex = ModelService.Choices.ToList().IndexOf(model.Chosen);
         ModelProgress.Visibility = Ui.Show(model.IsDownloading);
         _ = ShowSpaceAsync();
@@ -234,7 +237,7 @@ public sealed partial class SettingsPage : Page
         {
             // Started here or on the first start: either way it can be followed and stopped here.
             ModelProgress.Value = model.DownloadPercent;
-            ModelText.Text = $"Downloading… {model.DownloadPercent:0}% of {model.Chosen.DownloadSize}";
+            ModelText.Text = model.IsTryingOut ? "Downloaded. Trying it out on this PC…" : $"Downloading… {model.DownloadPercent:0}% of {model.SizeOf(model.Chosen)}";
             DownloadButton.Content = "Cancel";
             DownloadButton.Visibility = Visibility.Visible;
             DownloadButton.IsEnabled = true;
@@ -242,11 +245,13 @@ public sealed partial class SettingsPage : Page
             return;
         }
         ModelText.Text = model.DownloadProblem is { } problem && !model.IsInstalled ? problem
+            : model.HasOnlyGraphicsVersion ? $"The version on this PC is for a graphics card. The one for the processor is another download, {model.SizeOf(model.Chosen)}."
             : model.Chosen.Note + (model.IsInstalled ? "" : " Not downloaded yet.");
         DownloadButton.Content = "Download";
         DownloadButton.Visibility = Ui.Show(!model.IsInstalled);
         // Until a download or a delete is over, the choice and the switch stay as they are.
-        ModelBox.IsEnabled = ModelSwitch.IsEnabled = RemoveModelButton.IsEnabled = DownloadButton.IsEnabled = !model.IsBusy;
+        ModelBox.IsEnabled = RemoveModelButton.IsEnabled = DownloadButton.IsEnabled = !model.IsBusy;
+        ModelSwitch.IsEnabled = !model.IsBusy && !model.CannotRun;
     }
 
     private async Task ShowSpaceAsync()

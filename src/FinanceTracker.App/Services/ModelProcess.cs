@@ -27,7 +27,7 @@ internal static class ModelProcess
         {
             requests.Dispose();
             replies.Dispose();
-            throw new ModelStoppedException(ex.Message);
+            throw new ModelStoppedException(ex.Message) { HasStarted = false };
         }
         // This side's copies of the other ends: with them open, nothing would tell that the process is gone.
         requests.DisposeLocalCopyOfClientHandle();

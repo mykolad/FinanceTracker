@@ -306,6 +306,11 @@ or Review. Subscriptions are told from bills and commitments by category, unless
 moved one. Try changes on years of random
 shopping too: with enough purchases some equal amounts are a month or a year apart by chance.
 
+**A graphics card is looked at before anything is downloaded** (`GraphicsCheck`): the graphics versions of the models calculate with 16-bit numbers, which cards such as a
+GeForce 1050 Ti can't, and those fail only at the first question. So one short question follows each download too (`ModelService.TryOutAsync`). Where the card can't, or there is none, the
+app uses the version for the processor, a download of its own, and says beforehand that it is slow. Only an error that says the device can't is remembered, until the card, its driver
+or the app is another one; any other error can pass. AI is disabled only where the processor can't run it either, and only until the app is closed.
+
 **A plain word in a merchant's name beats the model's guess** (`PlainWords`): it filed a "Carwash" as event tickets and Estonian "Toidukaubad" (groceries) as clothing, though that word is in the prompt. Worked out by the
 builder and not stored, so it also puts right what the model said earlier, works without the model, and the model isn't asked about
 those rows. Only words that mean one thing and big chains that sell one, and only as a suggestion below every rule and choice. They are not in the
@@ -320,7 +325,7 @@ merchants and a list of shop words took Phi to 71, level with Qwen (70). The exa
 user's database at the time of asking; the list in the repo holds general words
 and big chains only. Measure on real rows again before changing the prompt or the
 model. It runs through Foundry Local with the WebGPU provider: 27 MB and any
-graphics card, against 2.3 GB for NVIDIA's own.
+maker's graphics card, against 2.3 GB for NVIDIA's own.
 
 Settings offers only models that were measured with the current prompt
 (`ModelService.Choices`): Phi-3.5-mini 71, Qwen2.5-7B 70, Phi-4-mini 66 of 122.
@@ -576,7 +581,7 @@ Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
 (use it whenever you try something out), `FINANCETRACKER_SIMULATE_TRIAL=1` acts
 as an unbought copy, and in Debug builds `FINANCETRACKER_CAPTURE` runs a list of
 steps and saves screenshots (`Services/DebugCapture.cs`), `FINANCETRACKER_CAPTURE_UNLOCK` does so on the unlock screen,
-`FINANCETRACKER_CAPTURE_THEN` in the process after a lock, and `FINANCETRACKER_SIMULATE_HELLO` (`1` or `cancel`) stands in for Windows Hello.
+`FINANCETRACKER_CAPTURE_THEN` in the process after a lock, `FINANCETRACKER_SIMULATE_GRAPHICS` (`able`, `tooOld` or `none`) stands in for the graphics card, and `FINANCETRACKER_SIMULATE_HELLO` (`1` or `cancel`) stands in for Windows Hello.
 
 ## Non-obvious constraints
 

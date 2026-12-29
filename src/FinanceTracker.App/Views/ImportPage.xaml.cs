@@ -260,21 +260,26 @@ public sealed partial class ImportPage : Page
     private void ShowDownload()
     {
         var model = AppServices.Model;
-        var problem = model is { IsDownloading: false, IsWanted: true, IsInstalled: false } ? model.DownloadProblem : null;
+        var problem = model is not { IsDownloading: false, IsWanted: true } ? null
+            : model.CannotRun ? ModelService.CannotRunText
+            : model.IsInstalled ? null
+            : model.DownloadProblem ?? (model.HasOnlyGraphicsVersion ? $"{model.Warning} That takes another download, {model.SizeOf(model.Chosen)}." : null);
         DownloadCard.Visibility = Ui.Show(model.IsDownloading || problem is not null);
         DownloadBar.Visibility = Ui.Show(model.IsDownloading);
         // Cancel always works. Trying again has to wait until models are deleted.
         DownloadButton.IsEnabled = model.IsDownloading || !model.IsBusy;
+        DownloadButton.Visibility = Ui.Show(!model.CannotRun);
         if (!model.IsDownloading)
         {
-            (DownloadTitle.Text, DownloadButton.Content) = ("The AI model isn't downloaded", "Try again");
+            (DownloadTitle.Text, DownloadButton.Content) = model.CannotRun ? ("AI suggestions are off", "")
+                : model.DownloadProblem is null ? ("The AI model needs its slower version", "Download") : ("The AI model isn't downloaded", "Try again");
             SharingDialogs.Say(DownloadText, problem ?? "");
             return;
         }
         // Nothing has come in yet while the version for this PC is looked up.
-        DownloadBar.IsIndeterminate = model.DownloadPercent <= 0;
+        DownloadBar.IsIndeterminate = model.DownloadPercent <= 0 || model.IsTryingOut;
         DownloadBar.Value = model.DownloadPercent;
-        DownloadTitle.Text = model.DownloadPercent <= 0 ? "Starting the AI model download…" : $"Downloading the AI model: {model.DownloadPercent:0}% of {model.Chosen.DownloadSize}";
+        DownloadTitle.Text = model.IsTryingOut ? "Trying out the AI model on this PC…" : model.DownloadPercent <= 0 ? "Starting the AI model download…" : $"Downloading the AI model: {model.DownloadPercent:0}% of {model.SizeOf(model.Chosen)}";
         SharingDialogs.Say(DownloadText, "You can import and keep working. Your rules sort payments already, and the AI looks at the rest once it is here.");
         DownloadButton.Content = "Cancel";
     }

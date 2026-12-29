@@ -6,11 +6,9 @@ namespace FinanceTracker.App.Services;
 
 /// <summary>A model the user can choose.</summary>
 /// <param name="Alias">Its name in Foundry Local's catalog.</param>
-/// <param name="DownloadSize">For a graphics card, as the catalog has it.</param>
-internal sealed record ModelChoice(string Alias, string Name, string DownloadSize, string Note)
-{
-    public string Label => $"{Name} · {DownloadSize}";
-}
+/// <param name="GraphicsSize">The download for a graphics card, as the catalog has it.</param>
+/// <param name="ProcessorSize">The download for the processor.</param>
+internal sealed record ModelChoice(string Alias, string Name, string GraphicsSize, string ProcessorSize, string Note);
 
 /// <summary>
 /// The AI model, run on this PC by Foundry Local in a process of its own (<see cref="ModelProcess"/>): native code that
@@ -22,15 +20,15 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>The models that did well enough on a real month, the recommended one first (see ModelPrompt).</summary>
     public static readonly IReadOnlyList<ModelChoice> Choices =
     [
-        new("phi-3.5-mini", "Phi-3.5-mini", "2.2 GB", "Recommended: as good as the larger ones in our tests, with the smallest download."),
-        new("phi-4-mini", "Phi-4-mini", "3.8 GB", "Answers for almost every merchant, so more of its suggestions are wrong."),
-        new("qwen2.5-7b", "Qwen2.5-7B", "5.3 GB", "As good as Phi-3.5-mini in our tests, but slower and larger."),
+        new("phi-3.5-mini", "Phi-3.5-mini", "2.2 GB", "2.6 GB", "Recommended: as good as the larger ones in our tests, with the smallest download."),
+        new("phi-4-mini", "Phi-4-mini", "3.8 GB", "4.9 GB", "Answers for almost every merchant, so more of its suggestions are wrong."),
+        new("qwen2.5-7b", "Qwen2.5-7B", "5.3 GB", "6.3 GB", "As good as Phi-3.5-mini in our tests, but slower and larger."),
     ];
 
     // Loading, unloading and everything else that touches the fields below goes one at a time.
     private readonly SemaphoreSlim _gate = new(1);
     private ModelClient? _process;
-    private ModelChoice? _loaded;
+    private ModelVersion? _loaded;
     private readonly ModelRetry _retry = new();
     private (CategoryTree Tree, string Text)? _prompt;
 
@@ -55,28 +53,72 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>The model to use, downloaded or not.</summary>
     public ModelChoice Chosen => Choices.FirstOrDefault(c => c.Alias == AppServices.Workspace.GetLocal("model")) ?? Choices[0];
 
-    /// <summary>Downloaded on this PC. Remembered, so finding out doesn't start anything.</summary>
-    public IReadOnlyList<ModelChoice> Installed
+    // What Windows says of the graphics cards, and which ones they are. Asked once, as that takes a moment.
+    private readonly Lazy<Task<(GraphicsSupport Support, string Cards)>> _graphics = new(() => Task.Run(() =>
+        (GraphicsCheck.Look(), $"{typeof(ModelService).Assembly.GetName().Version}; {string.Join("; ", Problems.GraphicsCards())}")));
+
+    /// <summary>Asks Windows about the graphics cards in the background, so that no page has to wait for it.</summary>
+    public void LookAtGraphics() => _ = _graphics.Value;
+
+    // A card can also fail at the first question, whatever Windows said. That holds until the card, its driver or the app is another one.
+    private bool HasFailedOnGraphics => AppServices.Workspace.GetLocal("graphicsFailed") == _graphics.Value.Result.Cards;
+
+    /// <summary>The graphics card can't run a model, or there is none, so it is the slow version for the processor here.</summary>
+    public bool UsesProcessor => _graphics.Value.Result.Support is GraphicsSupport.TooOld or GraphicsSupport.None || HasFailedOnGraphics;
+
+    /// <summary>Not even the processor can run it. Only until the app is closed: why it stopped can have passed by then.</summary>
+    public bool CannotRun { get; private set; }
+
+    public const string CannotRunText = "The AI model can't run on this PC. Your rules and past choices still sort payments.";
+
+    /// <summary>What the user has to know before a download and in Settings, or null.</summary>
+    public string? Warning => CannotRun ? CannotRunText
+        : !UsesProcessor ? null
+        : (_graphics.Value.Result.Support == GraphicsSupport.None ? "This PC has no graphics card that can run the AI model" : "This PC's graphics card can't run the AI model")
+            + ", so the processor is used instead. That is slow: 20 seconds or more for each merchant. It works in the background.";
+
+    /// <summary>The one for the graphics card was downloaded, and turned out not to run here.</summary>
+    public bool HasOnlyGraphicsVersion => UsesProcessor && !CannotRun && !IsInstalled && Installed.Contains(Chosen);
+
+    /// <summary>What downloading it takes on this PC.</summary>
+    public string SizeOf(ModelChoice choice) => UsesProcessor ? choice.ProcessorSize : choice.GraphicsSize;
+
+    /// <summary>A model as it is downloaded: for a graphics card, or for the processor.</summary>
+    private sealed record ModelVersion(ModelChoice Model, bool OnProcessor)
+    {
+        public string Key => Model.Alias + (OnProcessor ? "@cpu" : "");
+
+        // Foundry's folders begin with the model's name, and say which hardware the version is for.
+        public bool IsIn(string folder) => folder.StartsWith(Model.Alias, StringComparison.OrdinalIgnoreCase)
+            && folder.Contains(OnProcessor ? "cpu" : "gpu", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The one that runs on this PC.
+    private ModelVersion Version => new(Chosen, UsesProcessor);
+
+    /// <summary>Downloaded on this PC, whether or not that version runs here.</summary>
+    public IReadOnlyList<ModelChoice> Installed => InstalledVersions.Select(v => v.Model).Distinct().ToList();
+
+    // Remembered, so finding out doesn't start anything.
+    private List<ModelVersion> InstalledVersions
     {
         get
         {
             // Before there was a choice, the one model being downloaded was remembered as the model.
-            var aliases = (AppServices.Workspace.GetLocal("models") ?? AppServices.Workspace.GetLocal("model") ?? "").Split(',');
-            var marked = Choices.Where(c => aliases.Contains(c.Alias)).ToList();
+            var keys = (AppServices.Workspace.GetLocal("models") ?? AppServices.Workspace.GetLocal("model") ?? "").Split(',');
+            var marked = Choices.SelectMany(c => new ModelVersion[] { new(c, false), new(c, true) }).Where(v => keys.Contains(v.Key)).ToList();
             // The app can have been closed half-way through deleting one, or its files deleted by hand.
-            return marked.Count == 0 ? marked : marked.Where(c => IsOnDisk(c.Alias)).ToList();
+            return marked.Count == 0 ? marked : marked.Where(IsOnDisk).ToList();
         }
     }
 
-    public bool IsInstalled => Installed.Contains(Chosen);
+    public bool IsInstalled => InstalledVersions.Contains(Version);
 
-    // Foundry's folders begin with the model's name, and say which hardware the version is for.
-    internal static bool IsOnDisk(string alias, string hardware = "")
+    private static bool IsOnDisk(ModelVersion version)
     {
         try
         {
-            return MakerFolders().SelectMany(Directory.GetDirectories).Select(f => Path.GetFileName(f)!)
-                .Any(f => f.StartsWith(alias, StringComparison.OrdinalIgnoreCase) && f.Contains(hardware, StringComparison.OrdinalIgnoreCase));
+            return MakerFolders().SelectMany(Directory.GetDirectories).Any(f => version.IsIn(Path.GetFileName(f)));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -89,7 +131,7 @@ internal sealed class ModelService : ITransactionClassifier
     public bool IsWanted => AppServices.Workspace.GetLocal("suggestions") != "off";
 
     /// <summary>Whether new work for a model can start: not while the models are being deleted.</summary>
-    public bool IsOn => IsWanted && !_isDeleting && IsInstalled;
+    public bool IsOn => IsWanted && !_isDeleting && !CannotRun && IsInstalled;
 
     private bool _isDeleting;
 
@@ -110,7 +152,7 @@ internal sealed class ModelService : ITransactionClassifier
                 return;
             await UnloadNowAsync();
             // Written down first: until now the choice itself could be the only record of what is downloaded.
-            SetInstalled(Installed);
+            SetInstalled(InstalledVersions);
             AppServices.Workspace.SetLocal("model", choice.Alias);
             // With one that's there, the sorting goes on. Not waited for here, as it can be waiting for the gate.
             if (!IsInstalled)
@@ -130,6 +172,9 @@ internal sealed class ModelService : ITransactionClassifier
 
     public bool IsDownloading => _download is not null;
 
+    /// <summary>Everything has come in, and the model gets its first question.</summary>
+    public bool IsTryingOut { get; private set; }
+
     /// <summary>How far the download is, 0 to 100.</summary>
     public double DownloadPercent { get; private set; }
 
@@ -148,6 +193,8 @@ internal sealed class ModelService : ITransactionClassifier
         if (ClickTest.IsRunning)
             return Task.CompletedTask;
 #endif
+        if (CannotRun)
+            return Task.CompletedTask;
         if (_download is { } running)
             return running;
         _downloading = new CancellationTokenSource();
@@ -188,7 +235,7 @@ internal sealed class ModelService : ITransactionClassifier
     /// <param name="progress">Percent, 0 to 100.</param>
     private Task DownloadFilesAsync(IProgress<double> progress, CancellationToken cancellation) => ChangeFilesAsync(async () =>
     {
-        var choice = Chosen;
+        var version = Version;
         ModelClient process;
         await _gate.WaitAsync(cancellation);
         try
@@ -201,7 +248,7 @@ internal sealed class ModelService : ITransactionClassifier
         }
         try
         {
-            await process.DownloadAsync(choice.Alias, progress.Report, cancellation);
+            await process.DownloadAsync(version.Model.Alias, version.OnProcessor, progress.Report, cancellation);
         }
         finally
         {
@@ -211,9 +258,48 @@ internal sealed class ModelService : ITransactionClassifier
                 await EndProcessAsync();
             _gate.Release();
         }
-        SetInstalled([.. Installed, choice]);
+        SetInstalled([.. InstalledVersions, version]);
         SetOn(true);
+        await TryOutAsync(cancellation);
     });
+
+    // One short question right after the download, so that the user hears at once when this PC can't run it.
+    private async Task TryOutAsync(CancellationToken cancellation)
+    {
+        await _gate.WaitAsync(cancellation);
+        try
+        {
+            IsTryingOut = true;
+            DownloadChanged?.Invoke(this, EventArgs.Empty);
+            try
+            {
+                await AskNowAsync("Answer in one word.", "Say yes.", cancellation);
+            }
+            catch (ModelStoppedException ex) when (!ex.IsHang)
+            {
+                // Once can be anything.
+                await AskNowAsync("Answer in one word.", "Say yes.", cancellation);
+            }
+        }
+        catch (ModelStoppedException ex) when (ex is { IsHang: false, HasStarted: true } && UsesProcessor)
+        {
+            // Such as a processor without the instructions it needs, which takes the process down.
+            Problems.Log.Note(ex);
+            CannotRun = true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // What can pass is no reason to turn anything off: it is told when there is something to suggest.
+            Problems.Log.Note(ex);
+        }
+        finally
+        {
+            _loaded = null;
+            await EndProcessAsync();
+            IsTryingOut = false;
+            _gate.Release();
+        }
+    }
 
     /// <summary>Deletes every downloaded model, and what is left of a download that was stopped. Starts nothing for it.</summary>
     public Task RemoveAllAsync() => ChangeFilesAsync(async () =>
@@ -237,7 +323,7 @@ internal sealed class ModelService : ITransactionClassifier
         {
             await UnloadNowAsync();
             var (kept, problem) = await Task.Run(SetAside);
-            SetInstalled(Installed.Where(c => kept.Any(k => k.StartsWith(c.Alias, StringComparison.OrdinalIgnoreCase))));
+            SetInstalled(InstalledVersions.Where(v => kept.Any(v.IsIn)));
             await Task.Run(() =>
             {
                 if (Directory.Exists(DeletedFolder))
@@ -335,8 +421,8 @@ internal sealed class ModelService : ITransactionClassifier
         return MakerFolders().Append(DeletedFolder).Where(Directory.Exists).Sum(f => new DirectoryInfo(f).EnumerateFiles("*", options).Sum(file => file.Length));
     });
 
-    private static void SetInstalled(IEnumerable<ModelChoice> choices) =>
-        AppServices.Workspace.SetLocal("models", string.Join(',', choices.Select(c => c.Alias).Distinct()));
+    private static void SetInstalled(IEnumerable<ModelVersion> versions) =>
+        AppServices.Workspace.SetLocal("models", string.Join(',', versions.Select(v => v.Key).Distinct()));
 
     /// <summary>Loads the chosen model into memory. Takes some seconds.</summary>
     public async Task LoadAsync(CancellationToken cancellation)
@@ -367,26 +453,26 @@ internal sealed class ModelService : ITransactionClassifier
         // It can have been switched, deleted or turned off while this waited. Read here, as the database
         // isn't for other threads.
         const string cannotRun = "AI is off, or the model isn't downloaded.";
-        if (!IsWanted || _isDeleting)
+        if (!IsWanted || _isDeleting || CannotRun)
             throw new InvalidOperationException(cannotRun);
-        var choice = Chosen;
+        var version = Version;
         var process = Process();
-        if (_loaded == choice)
+        if (_loaded == version)
             return process;
         // Looks at the disk, so not for every question.
         if (!IsInstalled)
             throw new InvalidOperationException(cannotRun);
-        Problems.Log.Note($"AI model loading: {choice.Alias}");
+        Problems.Log.Note($"AI model loading: {version.Key}, graphics card: {_graphics.Value.Result.Support}");
         // Until it is known, as loading that stops half-way can leave it in memory.
         _loaded = null;
-        if (!await process.LoadAsync(choice.Alias, LoadTime, cancellation))
+        if (!await process.LoadAsync(version.Model.Alias, version.OnProcessor, LoadTime, cancellation))
         {
-            // So that Settings offers the download again, which then takes the version that does work.
-            SetInstalled(Installed.Where(c => c != choice));
+            // So that Settings offers the download again.
+            SetInstalled(InstalledVersions.Where(v => v != version));
             ModelsChanged?.Invoke(this, EventArgs.Empty);
-            throw new InvalidOperationException("The downloaded version can't run on this PC. Download the model again in Settings to get one that can.");
+            throw new InvalidOperationException("The model isn't complete on this PC. Download it again in Settings.");
         }
-        _loaded = choice;
+        _loaded = version;
         Problems.Log.Note("AI model ready");
         return process;
     }
@@ -428,8 +514,29 @@ internal sealed class ModelService : ITransactionClassifier
         _process = null;
     }
 
-    // Generous: without a graphics card an answer takes some 20 seconds, and the first load can download the support for one.
-    private static readonly TimeSpan LoadTime = TimeSpan.FromMinutes(5), AnswerTime = TimeSpan.FromMinutes(3);
+    // Generous: the first load can download the support for a graphics card. On the processor an answer takes some 20 seconds, and on an old one minutes.
+    private static readonly TimeSpan LoadTime = TimeSpan.FromMinutes(5), AnswerTime = TimeSpan.FromMinutes(3), ProcessorAnswerTime = TimeSpan.FromMinutes(10);
+
+    // Only while this has the gate.
+    private async Task<string?> AskNowAsync(string system, string user, CancellationToken cancellation)
+    {
+        try
+        {
+            return await (await LoadNowAsync(cancellation)).AskAsync(system, user, UsesProcessor ? ProcessorAnswerTime : AnswerTime, cancellation);
+        }
+        catch (ModelFailedException ex) when (ex.IsUnsupported)
+        {
+            var wasOnProcessor = UsesProcessor;
+            if (wasOnProcessor)
+                CannotRun = true;
+            else
+                AppServices.Workspace.SetLocal("graphicsFailed", _graphics.Value.Result.Cards);
+            Problems.Log.Note(wasOnProcessor ? "AI model can't run on the processor" : "AI model can't run on the graphics card");
+            await UnloadNowAsync();
+            ModelsChanged?.Invoke(this, EventArgs.Empty);
+            throw new ModelFailedException(wasOnProcessor ? "this PC can't run it" : "the graphics card can't run it, but Settings has a slower version for the processor", ex.Cause);
+        }
+    }
 
     /// <summary>
     /// Asks the chosen model, loading it first if it isn't. A switch in Settings waits until the answer is there. Null
@@ -443,7 +550,7 @@ internal sealed class ModelService : ITransactionClassifier
             if (_prompt?.Tree != tree)
                 _prompt = (tree, ModelPrompt.System(tree));
             var (system, user) = (_prompt!.Value.Text, ModelPrompt.User(tx, tree, examples));
-            var answer = await _retry.AskAsync(async () => await (await LoadNowAsync(cancellation)).AskAsync(system, user, AnswerTime, cancellation),
+            var answer = await _retry.AskAsync(() => AskNowAsync(system, user, cancellation),
                 stop => Problems.Log.Note($"AI model gave no answer: {(stop.IsHang ? "it hung" : "its process ended")}"));
             return answer is null ? null : ModelPrompt.Parse(answer, tx, tree);
         }
@@ -460,7 +567,7 @@ internal sealed class ModelService : ITransactionClassifier
         try
         {
             var (system, user) = (QuestionPrompt.System(tree, events), QuestionPrompt.User(question));
-            return await _retry.AskAsync(async () => await (await LoadNowAsync(cancellation)).AskAsync(system, user, AnswerTime, cancellation),
+            return await _retry.AskAsync(() => AskNowAsync(system, user, cancellation),
                 stop => Problems.Log.Note($"AI model gave no answer: {(stop.IsHang ? "it hung" : "its process ended")}"));
         }
         finally

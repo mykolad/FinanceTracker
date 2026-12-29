@@ -249,6 +249,7 @@
                                 <Hyperlink NavigateUri="https://privacy.microsoft.com/privacystatement">Microsoft Privacy Statement</Hyperlink>
                             </TextBlock>
                         </Grid>
+                        <InfoBar x:Name="SlowBar" IsClosable="False" Severity="Warning" />
                         <StackPanel x:Name="ModelChoice" Spacing="10">
                             <Border Style="{StaticResource CardStyle}" Padding="12,8">
                                 <RadioButton x:Name="DownloadNow" GroupName="model" HorizontalAlignment="Stretch" IsChecked="True">

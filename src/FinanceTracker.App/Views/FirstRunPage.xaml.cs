@@ -60,11 +60,20 @@ public sealed partial class FirstRunPage : Page
         // With no OneDrive on this PC, the choice that works is the one that's made.
         (_folder is null ? UseThisPc : UseOneDrive).IsChecked = true;
         SharePanel.Visibility = AloneText.Visibility = Visibility.Collapsed;
-        SizeText.Text = $"About {AppServices.Model.Chosen.DownloadSize}, downloaded once.";
-        ModelBar.IsOpen = AppServices.Model.IsInstalled;
-        ModelBar.Visibility = Ui.Show(AppServices.Model.IsInstalled);
-        ModelChoice.Visibility = Ui.Show(!AppServices.Model.IsInstalled);
         ShowStep();
+    }
+
+    // Not before its step: Windows is still being asked about the graphics card when the setup opens.
+    private void ShowModel()
+    {
+        var model = AppServices.Model;
+        SizeText.Text = $"About {model.SizeOf(model.Chosen)}, downloaded once.";
+        ModelBar.IsOpen = model.IsInstalled;
+        ModelBar.Visibility = Ui.Show(model.IsInstalled);
+        ModelChoice.Visibility = Ui.Show(!model.IsInstalled && !model.CannotRun);
+        SlowBar.Message = model.Warning ?? "";
+        SlowBar.IsOpen = model.Warning is not null;
+        SlowBar.Visibility = Ui.Show(SlowBar.IsOpen);
     }
 
     private void ShowStep()
@@ -76,6 +85,8 @@ public sealed partial class FirstRunPage : Page
             DrawCategories();
         else if (_step == 3)
             Ratios.AskName();
+        else if (_step == 5)
+            ShowModel();
         Steps.Visibility = BackButton.Visibility = Ui.Show(_step > 0);
         ShortText.Visibility = Ui.Show(_step == 0);
         NextButton.Content = _step switch { 0 => "Get started", 5 => "Finish", _ => "Next" };
