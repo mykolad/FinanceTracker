@@ -3,6 +3,8 @@ using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -49,20 +51,82 @@ public sealed partial class FirstRunPage : Page
     private int _step;
     private string? _folder = SyncService.SuggestedFolder();
 
+    // What is in the folder already. Null while that isn't known, which is never said to be "nothing".
+    private SyncFolderLook? _found;
+    private string? _lookingAt;
+    private readonly DispatcherQueueTimer _lookAgain;
+
+    // The user's own tick for encryption, while the folder's passphrase takes its place.
+    private bool? _ownTick;
+
     public FirstRunPage()
     {
         InitializeComponent();
+        // OneDrive can still be bringing the files while the step is open.
+        _lookAgain = DispatcherQueue.CreateTimer();
+        _lookAgain.Interval = TimeSpan.FromSeconds(3);
+        _lookAgain.Tick += (_, _) => Problems.Guard(LookAtFolder);
         // The box tells of its text a moment later. On a page that was left by then, that fails.
-        Unloaded += (_, _) => BankSearch.TextChanged -= OnBankSearch;
+        Unloaded += (_, _) =>
+        {
+            BankSearch.TextChanged -= OnBankSearch;
+            _lookAgain.Stop();
+        };
         Banks.ItemsSource = _banks;
         BankSearch.Visibility = Ui.Show(_banks.Count > BanksInView);
         FolderText.Text = _folder ?? "No folder picked";
         // With no OneDrive on this PC, the choice that works is the one that's made.
         (_folder is null ? UseThisPc : UseOneDrive).IsChecked = true;
+        UseOneDrive.Checked += (_, _) => ShowFound();
+        UseThisPc.Checked += (_, _) => ShowFound();
         SharePanel.Visibility = AloneText.Visibility = Visibility.Collapsed;
         DownloadNow.Checked += (_, _) => ModelBox.IsEnabled = true;
         DownloadNow.Unchecked += (_, _) => ModelBox.IsEnabled = false;
         ShowStep();
+    }
+
+    private static Task<SyncFolderLook?> LookAsync(string folder)
+    {
+        var own = AppServices.Workspace.Sync.OwnName;
+        return Task.Run(() => SyncFolder.Look(folder, own));
+    }
+
+    // In the background, as a cloud folder can take its time. The step can be used meanwhile.
+    private async void LookAtFolder()
+    {
+        if (_isBusy || _folder is not { } folder || _lookingAt == folder)
+            return;
+        _lookingAt = folder;
+        var found = await LookAsync(folder);
+        // Another folder was picked meanwhile, and that one is being looked at.
+        if (_lookingAt != folder)
+            return;
+        _lookingAt = null;
+        if (_isBusy || _folder != folder || !this.IsStillShown())
+            return;
+        // What was seen stays when the folder can't be read for a moment.
+        _found = found ?? _found;
+        ShowFound();
+    }
+
+    private void ShowFound()
+    {
+        var (data, sync) = (AppServices.DataFile, AppServices.Workspace.Sync);
+        var found = UseOneDrive.IsChecked == true ? _found : null;
+        // Not where it was entered already, before the user came back to this step.
+        var needsPassphrase = found?.IsEncrypted == true && !(sync.Path == _folder && sync.IsEncrypted);
+        FoundBar.Message = "Your data is already in this folder. Press Next to use it.";
+        FoundBar.IsOpen = found?.HasData == true && FolderProblem.Text == "";
+        FoundBar.Visibility = Ui.Show(FoundBar.IsOpen);
+        // Once it is encrypted, Settings is where that is changed.
+        EncryptBox.IsEnabled = !_isBusy && !data.IsEncrypted && !needsPassphrase;
+        if (needsPassphrase && _ownTick is null)
+            (_ownTick, EncryptBox.IsChecked) = (EncryptBox.IsChecked == true, true);
+        else if (!needsPassphrase && _ownTick is { } own)
+            (_ownTick, EncryptBox.IsChecked) = (null, own || data.IsEncrypted);
+        EncryptText.Text = needsPassphrase ? "This folder is encrypted. You enter its passphrase next."
+            : data.IsEncrypted ? "Your data is encrypted already. You can change that later in Settings."
+            : "You choose a passphrase next. It protects the data on this PC and in the cloud folder.";
     }
 
     // Not before its step: Windows is still being asked about the graphics card when the setup opens.
@@ -107,10 +171,16 @@ public sealed partial class FirstRunPage : Page
         Steps.Visibility = BackButton.Visibility = Ui.Show(_step > 0);
         ShortText.Visibility = Ui.Show(_step == 0);
         NextButton.Content = _step switch { 0 => "Get started", 5 => "Finish", _ => "Next" };
-        // Once it is encrypted, Settings is where that is changed.
-        EncryptBox.IsEnabled = !AppServices.DataFile.IsEncrypted;
-        if (AppServices.DataFile.IsEncrypted)
-            EncryptText.Text = "Your data is encrypted already. You can change that later in Settings.";
+        ShowFound();
+        if (_step == 1)
+        {
+            LookAtFolder();
+            _lookAgain.Start();
+        }
+        else
+        {
+            _lookAgain.Stop();
+        }
         NextButton.IsEnabled = _step != 2 || ShareYes.IsChecked == true || ShareNo.IsChecked == true;
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)
@@ -209,12 +279,20 @@ public sealed partial class FirstRunPage : Page
 
     private async void OnPickFolder(object sender, RoutedEventArgs e)
     {
-        if (await Pickers.FolderAsync() is not { } folder)
+        // Next can have been pressed while Windows' dialog was opening.
+        if (_isBusy || await Pickers.FolderAsync() is not { } folder || _isBusy)
             return;
-        _folder = folder;
+        UseFolder(folder);
+        UseOneDrive.IsChecked = true;
+    }
+
+    private void UseFolder(string folder)
+    {
+        (_folder, _found) = (folder, null);
         FolderText.Text = folder;
         FolderProblem.Text = "";
-        UseOneDrive.IsChecked = true;
+        ShowFound();
+        LookAtFolder();
     }
 
     private void OnBack(object sender, RoutedEventArgs e)
@@ -237,8 +315,7 @@ public sealed partial class FirstRunPage : Page
         switch (_step)
         {
             case 1:
-                _isBusy = true;
-                (NextButton.IsEnabled, BackButton.IsEnabled) = (false, false);
+                SetBusy(true);
                 try
                 {
                     if (!await SaveFolderAsync())
@@ -246,8 +323,7 @@ public sealed partial class FirstRunPage : Page
                 }
                 finally
                 {
-                    _isBusy = false;
-                    (NextButton.IsEnabled, BackButton.IsEnabled) = (true, true);
+                    SetBusy(false);
                 }
                 // What another PC said about sharing isn't here yet, and an answer given now would replace it. Settings has the question too.
                 // A folder that another PC encrypted has its data for certain, and its files can arrive in any order.
@@ -277,6 +353,14 @@ public sealed partial class FirstRunPage : Page
         ShowStep();
     }
 
+    // What is being saved can't be chosen anew meanwhile.
+    private void SetBusy(bool isBusy)
+    {
+        _isBusy = isBusy;
+        NextButton.IsEnabled = BackButton.IsEnabled = PickButton.IsEnabled = UseOneDrive.IsEnabled = UseThisPc.IsEnabled = !isBusy;
+        ShowFound();
+    }
+
     private async Task<bool> SaveFolderAsync()
     {
         var sync = AppServices.Workspace.Sync;
@@ -288,16 +372,16 @@ public sealed partial class FirstRunPage : Page
             AppServices.Sync.FolderChanged();
             return EncryptBox.IsChecked != true || AppServices.DataFile.IsEncrypted || await DataEncryptionDialogs.TurnOnAsync();
         }
-        if (_folder is null)
+        if (_folder is not { } folder)
         {
             FolderProblem.Text = "Pick a folder that your cloud service syncs first.";
             return false;
         }
         try
         {
-            if (sync.Path != _folder)
+            if (sync.Path != folder)
             {
-                sync.Connect(_folder, asks: true);
+                sync.Connect(folder, asks: true);
                 _encryptedHere = false;
             }
         }
@@ -307,6 +391,14 @@ public sealed partial class FirstRunPage : Page
             return false;
         }
         await AppServices.Sync.SyncNowAsync();
+        // The files, or the name of the note about the encryption, can be there before the note itself. Without this the user would be asked to choose a new passphrase.
+        if (sync.IsKeyMissing || (sync is { Locked: null, IsEncrypted: false } && await LookAsync(folder) is { IsEncrypted: true }))
+        {
+            FolderProblem.Text = "This folder is encrypted, but its files aren't all here yet. Wait for your cloud service, then press Next again.";
+            ShowFound();
+            return false;
+        }
+        FolderProblem.Text = "";
         // Later is fine as well: Settings asks for it too.
         var isAsked = sync is { IsHeld: true, Locked: null };
         // One that another PC encrypted asks for that passphrase, which is for the data here too.
@@ -359,7 +451,7 @@ public sealed partial class FirstRunPage : Page
         if (step == "local")
             UseThisPc.IsChecked = true;
         else if (step.StartsWith("folder ", StringComparison.Ordinal))
-            _folder = step[7..];
+            UseFolder(step[7..]);
         else if (step == "plain")
             EncryptBox.IsChecked = false;
         else if (step.StartsWith("name ", StringComparison.Ordinal))
