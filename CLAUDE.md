@@ -104,7 +104,7 @@ and environment variables keep the name FinanceTracker, as does the console app.
 user chose another folder, and exports in `Documents\Offworld Budget`.
 
 WinUI 3 for Windows 11 only, unpackaged for development; `-p:FinanceTrackerPackage=true` builds the
-Store package (`docs/STORE.md`). CI builds it on Windows in its own job, and the
+Store package (`docs/STORE.md`). What the Store page says is in `docs/store-listing.md`: change it along with what it describes. CI builds it on Windows in its own job, and the
 Linux job uses `FinanceTracker.CrossPlatform.slnf`.
 
 **Nothing the rules decide is stored.** `Workspace` holds the bank rows, the

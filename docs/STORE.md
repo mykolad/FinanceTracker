@@ -14,8 +14,10 @@ keeps working; a Store build adds `-p:FinanceTrackerPackage=true`.
    `src/FinanceTracker.App/Package.appxmanifest`. The package family name is
    `53119mykolad.OffworldBudget_brc5zbkqaxtwe`.
 3. **Price and trial:** a paid app (about €9.99) with an unlimited free trial.
-4. **Privacy policy page.** The Store listing needs one.
-5. **Test the AI model in the installed package.** Foundry Local has only been run unpackaged.
+4. **Privacy policy page:** https://mykolad.github.io/FinanceTracker/privacy.html
+5. **The text for every field of Partner Center** is in [store-listing.md](store-listing.md), with the pictures next to it.
+6. **Try the installed package** on an Intel PC and on an ARM one (below). GitHub's machines have no GPU, so the AI model on one
+   has to be tried by hand.
 
 ## Paid, with a free trial
 
@@ -46,3 +48,41 @@ dotnet build src/FinanceTracker.App -c Release -p:Platform=x64 -p:FinanceTracker
 ```
 
 The package lands in `artifacts/store/`. It isn't signed: the Store signs what is uploaded.
+
+## Get both packages from GitHub
+
+The workflow **Store package** (Actions › Store package › Run workflow) builds both and tries each one installed, on an Intel and on
+an ARM machine: it opens, keeps its data in its own place, opens again after a crash, closes, and leaves nothing when it is
+removed. It has two downloads:
+
+- `for-partner-center`: the two files to upload.
+- `for-testing`: the same two, signed with a certificate made for that one run, and `install.ps1`.
+
+To try one, unzip `for-testing` and run this in its folder. Windows asks for an administrator once, to trust the certificate:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1            # installs the one for this PC
+powershell -ExecutionPolicy Bypass -File install.ps1 -Remove    # takes the app, its data and the certificate off again
+```
+
+**On a PC where the app has run from source, rename `%LOCALAPPDATA%\Offworld Budget` first.** Windows gives an installed app a
+place of its own for new files (`%LOCALAPPDATA%\Packages\53119mykolad.OffworldBudget_brc5zbkqaxtwe\LocalCache\Local\Offworld Budget`),
+but lets it change files that are in the usual one already. The database would then be in one and what belongs to it in the other. The script stops when that
+folder is there. With a sync folder the data comes back by itself.
+
+Remove the test version before installing the one from the Store: both have the same identity and another signature.
+
+Raise `Version` in `Package.appxmanifest` for each upload. The fourth number has to stay 0.
+
+## Pictures
+
+`tools/demo-data` makes an invented household, and every picture for the Store and the website is taken with it. Never use real data.
+
+```powershell
+dotnet run --project tools/demo-data -- C:\tmp\demo
+$env:FINANCETRACKER_DATA_FOLDER = 'C:\tmp\demo'
+$env:FINANCETRACKER_CAPTURE = 'wait 2000;size 1280x800;month 2026-11;go summary;wait 1500;png C:\tmp\1-summary.png;quit'
+dotnet run --project src/FinanceTracker.App
+```
+
+The Store wants at least 1366 × 768 pixels, so Windows has to be scaled to 125% or more.
