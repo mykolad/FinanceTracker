@@ -92,6 +92,8 @@ public sealed partial class FirstRunPage : Page
         NextButton.Content = _step switch { 0 => "Get started", 5 => "Finish", _ => "Next" };
         // Once it is encrypted, Settings is where that is changed.
         EncryptBox.IsEnabled = !AppServices.DataFile.IsEncrypted;
+        if (AppServices.DataFile.IsEncrypted)
+            EncryptText.Text = "Your data is encrypted already. You can change that later in Settings.";
         NextButton.IsEnabled = _step != 2 || ShareYes.IsChecked == true || ShareNo.IsChecked == true;
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)

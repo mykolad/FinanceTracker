@@ -307,7 +307,7 @@ moved one. Try changes on years of random
 shopping too: with enough purchases some equal amounts are a month or a year apart by chance.
 
 **A graphics card is looked at before anything is downloaded** (`GraphicsCheck`): the graphics versions of the models calculate with 16-bit numbers, which cards such as a
-GeForce 1050 Ti can't, and those fail only at the first question. So one short question follows each download too (`ModelService.TryOutAsync`). Where the card can't, or there is none, the
+GeForce 1050 Ti can't, and those fail only at the first question. The fastest card is the one that counts, as WebGPU takes that. So one short question follows each download too (`ModelService.TryOutAsync`). Where the card can't, or there is none, the
 app uses the version for the processor, a download of its own, and says beforehand that it is slow. Only an error that says the device can't is remembered, until the card, its driver
 or the app is another one; any other error can pass. AI is disabled only where the processor can't run it either, and only until the app is closed.
 

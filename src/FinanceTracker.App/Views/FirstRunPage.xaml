@@ -152,7 +152,7 @@
                         <CheckBox x:Name="EncryptBox" IsChecked="True" Margin="0,4,0,0">
                             <StackPanel>
                                 <TextBlock Text="Encrypt my data" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBlock Text="You choose a passphrase next. It protects the data on this PC and in the cloud folder." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="EncryptText" Text="You choose a passphrase next. It protects the data on this PC and in the cloud folder." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                             </StackPanel>
                         </CheckBox>
                     </StackPanel>

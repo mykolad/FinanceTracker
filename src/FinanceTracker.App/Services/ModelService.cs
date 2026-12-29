@@ -55,7 +55,7 @@ internal sealed class ModelService : ITransactionClassifier
 
     // What Windows says of the graphics cards, and which ones they are. Asked once, as that takes a moment.
     private readonly Lazy<Task<(GraphicsSupport Support, string Cards)>> _graphics = new(() => Task.Run(() =>
-        (GraphicsCheck.Look(), $"{typeof(ModelService).Assembly.GetName().Version}; {string.Join("; ", Problems.GraphicsCards())}")));
+        (GraphicsCheck.Look(Problems.Log.Note), $"{typeof(ModelService).Assembly.GetName().Version}; {string.Join("; ", Problems.GraphicsCards())}")));
 
     /// <summary>Asks Windows about the graphics cards in the background, so that no page has to wait for it.</summary>
     public void LookAtGraphics() => _ = _graphics.Value;
