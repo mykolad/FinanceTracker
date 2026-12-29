@@ -53,6 +53,9 @@ public sealed class SyncFolder(StateStore store)
     /// <summary>Whether what this PC writes to the folder is encrypted.</summary>
     public bool IsEncrypted => Seal?.Key is not null;
 
+    /// <summary>Another PC encrypted the folder, as the last sync saw, but what the passphrase opens isn't here yet.</summary>
+    public bool IsKeyMissing => Locked is null && !IsEncrypted && Ahead?.Key is not null;
+
     /// <summary>Files from before the folder was encrypted, or from before it no longer was, are still there.</summary>
     public bool HasOldFiles => store.GetMeta(CleanupMeta) is not null;
 
@@ -107,10 +110,13 @@ public sealed class SyncFolder(StateStore store)
     {
         try
         {
-            if (!Directory.Exists(folder))
-                return new SyncFolderLook(false, false);
             var last = SyncSeal.Last(Directory.EnumerateFiles(folder, SyncSeal.Pattern).Select(SyncSeal.Expected));
             return new SyncFolderLook(SyncJob.DataFiles(folder).Any(f => !SyncJob.NameOf(folder, f).StartsWith(ownName + "/", StringComparison.Ordinal)), last?.Key is not null);
+        }
+        // Not asked with Exists, which says no as well where the folder can't be read.
+        catch (DirectoryNotFoundException)
+        {
+            return new SyncFolderLook(false, false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

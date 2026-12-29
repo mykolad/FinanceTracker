@@ -107,6 +107,30 @@ public sealed class SyncEncryptionTests : IDisposable
         Sync(fresh);
         Assert.Null(fresh.Sync.Locked);
         Assert.False(fresh.Sync.IsEncrypted);
+        Assert.True(fresh.Sync.IsKeyMissing);
+    }
+
+    [Fact]
+    public void A_key_is_missing_when_the_files_come_before_the_note()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        Assert.False(a.Sync.IsKeyMissing);
+        var note = Assert.Single(Directory.GetFiles(_folder, "encryption-*.json"));
+        var text = File.ReadAllText(note);
+        File.Delete(note);
+        using var fresh = Pc();
+        Assert.Equal(new SyncFolderLook(true, false), Look(fresh));
+        Sync(fresh);
+        Assert.True(fresh.Sync.IsKeyMissing);
+
+        File.WriteAllText(note, text);
+        Sync(fresh);
+        Assert.NotNull(fresh.Sync.Locked);
+        Assert.False(fresh.Sync.IsKeyMissing);
+        Assert.True(Unlock(fresh));
+        Assert.False(fresh.Sync.IsKeyMissing);
     }
 
     [Fact]
