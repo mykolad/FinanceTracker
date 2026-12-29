@@ -88,7 +88,7 @@ for (var month = first; FirstDay(month) <= lastDay; month = month.Add(1))
         Add(Any(), "ROADSIDE FUEL", Between(38, 64), Leaf("Transport/Fuel"));
     Add(Any(), "CITY TRAMS", -25m, Leaf("Transport/Public transport"));
     Add(Any(), "OLD TOWN PHARMACY", Between(6, 24), Leaf("Health & Beauty/Pharmacy"));
-    // She pays most of her share back at the end of the month.
+    // Maya pays most of their share back at the end of the month.
     if (month.CompareTo(new YearMonth(2026, 6)) >= 0)
         Add(Day(28), "MAYA EXAMPLE", 520 + 10 * random.Next(0, 8), text: "Our costs", otherSide: "EE000000000000000003");
     if (random.Next(3) > 0)
