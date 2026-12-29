@@ -15,19 +15,26 @@ function Invoke-AsAdministrator([string]$command) {
 
 if ($Remove) {
     # What the app kept goes with it, unless it was there before in %LOCALAPPDATA%\Offworld Budget.
-    Get-AppxPackage $name | Remove-AppxPackage
+    # The version from the Store has the same name, and its data is the user's own: it stays.
+    Get-AppxPackage $name | Where-Object { $_.SignatureKind -ne 'Store' } | Remove-AppxPackage
     if (Test-Path "$store\$thumbprint") { Invoke-AsAdministrator "Remove-Item '$store\$thumbprint'" }
-    'Removed the test version and its certificate.'
+    if (Get-AppxPackage $name) { 'The version from the Store is installed and was left alone. The test certificate is removed.' }
+    else { 'Removed the test version and its certificate.' }
     return
 }
 
 $architecture = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'ARM64' } else { 'x64' }
 $package = "$PSScriptRoot\OffworldBudget-test-$architecture.msix"
+if (Get-AppxPackage $name | Where-Object { $_.SignatureKind -eq 'Store' }) {
+    throw 'The version from the Store is installed on this PC. The test version would take its place, so it was not installed.'
+}
 if (Test-Path "$env:LOCALAPPDATA\Offworld Budget") {
     throw "There is data of the app on this PC already, in $env:LOCALAPPDATA\Offworld Budget. Close the app and rename that folder first, so that the test can't touch it."
 }
 if (-not (Test-Path "$store\$thumbprint")) {
-    Invoke-AsAdministrator "Import-Certificate -FilePath '$certificate' -CertStoreLocation '$store'"
+    # A folder can have an apostrophe in its name, as in O'Neil.
+    $quoted = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($certificate)
+    Invoke-AsAdministrator "Import-Certificate -FilePath '$quoted' -CertStoreLocation '$store'"
 }
 Add-AppxPackage $package
 "Installed for $architecture. Open Offworld Budget from the Start menu."
