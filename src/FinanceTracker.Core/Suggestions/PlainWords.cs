@@ -45,6 +45,8 @@ public static class PlainWords
         // Not every "raamatu...": bookkeeping starts the same.
         Of("Leisure", "Books & games", "raamatupood|raamatukauplus|rahva raamat"),
         Of("Leisure", "Concerts & cinema", "cinema|kino"),
+        // A charity shop sells clothes and books. "Giving" and "foundation" alone say too little.
+        Of("Gifts", "Charity", @"charity(?! ?shop)|charities|charitable|donations?|(?:online|charitable) giving|giving foundation|annetus\p{L}*|heategev\p{L}*|lahjoitu\p{L}*|hyväntekeväisyy\p{L}*"),
         Of("Travel", "Hotels", "hotel|hotell|hotelli|hostel|majutus|külalistemaja"),
         Of("Travel", "Flights & ferries", "ferry|ferries|airlines?|airways"),
     ];

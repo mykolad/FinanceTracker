@@ -41,6 +41,12 @@ public class TeachingTests
     [InlineData("Zorble Korteriühistu", "Utilities", "Housing association")]
     [InlineData("QUIBBLE HOMEOWNERS' ASSOCIATION", "Utilities", "Housing association")]
     [InlineData("ZORBLE FERRIES", "Travel", "Flights & ferries")]
+    [InlineData("Quibble Online Giving Foundation", "Gifts", "Charity")]
+    [InlineData("ZORBLE CHARITY", "Gifts", "Charity")]
+    [InlineData("Donation to Quibble", "Gifts", "Charity")]
+    [InlineData("Quibble Heategevusfond", "Gifts", "Charity")]
+    [InlineData("Zorble annetused", "Gifts", "Charity")]
+    [InlineData("Quibble lahjoitukset", "Gifts", "Charity")]
     public void A_known_chain_or_word_is_suggested_without_the_model(string name, string category, string subcategory)
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, name));
@@ -51,6 +57,9 @@ public class TeachingTests
     [Theory]
     [InlineData("MTÜ Quibble Haldus")]
     [InlineData("Zorble Tarbijate Ühistu")]
+    [InlineData("Quibble Charity Shop")]
+    [InlineData("Zorble Foundation")]
+    [InlineData("The Giving Zorble")]
     public void A_word_that_many_kinds_of_companies_have_files_nothing(string name)
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, name));
