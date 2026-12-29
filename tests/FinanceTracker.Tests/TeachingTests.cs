@@ -47,6 +47,36 @@ public class TeachingTests
     [InlineData("Quibble Heategevusfond", "Gifts", "Charity")]
     [InlineData("Zorble annetused", "Gifts", "Charity")]
     [InlineData("Quibble lahjoitukset", "Gifts", "Charity")]
+    [InlineData("Selver ABC", "Groceries", "Supermarket")]
+    [InlineData("QUIBBLE K-MARKET", "Groceries", "Supermarket")]
+    [InlineData("Coop Eesti Zorble", "Groceries", "Supermarket")]
+    [InlineData("R-KIOSKI ZORBLE", "Groceries", "Convenience")]
+    [InlineData("CIRCLE K QUIBBLE", "Transport", "Fuel")]
+    [InlineData("Zorble bensiinijaam", "Transport", "Fuel")]
+    [InlineData("Quibble Tehnoülevaatus", "Transport", "Car maintenance")]
+    [InlineData("ZORBLE ÜHISTRANSPORDIKAART", "Transport", "Public transport")]
+    [InlineData("Quibble elektriarve", "Utilities", "Electricity")]
+    [InlineData("Zorble Kaugküte", "Utilities", "Heating")]
+    [InlineData("Quibble maagaas", "Utilities", "Gas")]
+    [InlineData("Zorble Veevärk", "Utilities", "Water")]
+    [InlineData("PRÜGIVEDU QUIBBLE", "Utilities", "Waste")]
+    [InlineData("PRÜGIVEDU JÄÄTMED", "Utilities", "Waste")]
+    [InlineData("Zorble Olmejäätmed", "Utilities", "Waste")]
+    [InlineData("Quibble Waste Management", "Utilities", "Waste")]
+    [InlineData("Zorble Plumbing", "Home", "Maintenance")]
+    [InlineData("Quibble Valveteenused", "Home", "Security")]
+    [InlineData("Zorble Aianduskeskus", "Home", "Garden")]
+    [InlineData("Quibble Huonekalut", "Home", "Furniture & DIY")]
+    [InlineData("Zorble Eelkool", "Kids", "Education")]
+    [InlineData("Quibble Silmaarstid", "Health & Beauty", "Doctor")]
+    [InlineData("ZORBLE NAIL SALON", "Health & Beauty", "Beauty")]
+    [InlineData("SPORDIKLUBI KUUKAART", "Health & Beauty", "Sport")]
+    [InlineData("Quibble MyFitness", "Health & Beauty", "Sport")]
+    [InlineData("ZORBLE CAFÉ", "Eating out", "Restaurant")]
+    [InlineData("Quibble Pizzeria", "Eating out", "Restaurant")]
+    [InlineData("Zorble Kirjakauppa", "Leisure", "Books & games")]
+    [InlineData("QUIBBLE GUESTHOUSE", "Travel", "Hotels")]
+    [InlineData("Zorble autorent", "Travel", "Car rental")]
     public void A_known_chain_or_word_is_suggested_without_the_model(string name, string category, string subcategory)
     {
         using var w = TestWorkspace.With(On(1, 1, -5m, name));
@@ -67,6 +97,30 @@ public class TeachingTests
         using var w = TestWorkspace.With(On(1, 1, -5m, name));
         Assert.Null(w.Row(0).CategoryId);
         Assert.False(Merchant.IsPerson(w.Row(0).Tx));
+    }
+
+    // Asked directly, as some of the built-in rules know these.
+    [Theory]
+    [InlineData("QUIBBLE ABC")]
+    [InlineData("Joe's Market")]
+    [InlineData("Coop Pank")]
+    [InlineData("Coop Kindlustusmaakler")]
+    [InlineData("Alexela")]
+    [InlineData("Olerex Energia")]
+    [InlineData("Quibble Elekter OÜ")]
+    [InlineData("Quibble Water Park")]
+    [InlineData("Zorble Loomakliinik")]
+    [InlineData("Quibble Telefonide Remont")]
+    [InlineData("Zero Waste Zorble")]
+    [InlineData("Quibble jäätis")]
+    [InlineData("Zorble Grill")]
+    [InlineData("Quibble Pizza")]
+    [InlineData("Zorble Huvikool")]
+    [InlineData("Quibble Line")]
+    public void A_word_that_can_mean_something_else_suggests_nothing(string name)
+    {
+        using var w = TestWorkspace.With(On(1, 1, -5m, name));
+        Assert.Null(PlainWords.Suggest(w.Row(0).Tx, w.Tree));
     }
 
     [Fact]
