@@ -494,7 +494,7 @@ public sealed partial class MainWindow : Window
     }
 
     // The card of the setup with a margin around it, and as high as its longest step.
-    private const int SetupWidth = 784, SetupHeight = 780;
+    private const int SetupWidth = 784, SetupHeight = 790;
 
     // The pages need more room than the setup had.
     private void SizeAfterSetup()
