@@ -38,6 +38,7 @@ internal static class CategoryPicker
     {
         var tree = AppServices.Workspace.Tree;
         var search = new TextBox { PlaceholderText = "Search or add a category", Margin = new Thickness(0, 0, 0, 4) };
+        ClearButton.Keep(search);
         AutomationProperties.SetName(search, "Search or add a category");
         var list = new ListView
         {
