@@ -120,13 +120,20 @@ internal static class Money
 }
 
 /// <summary>Keeps the sync folder and this PC in step: after edits, when OneDrive brings files, and every few minutes.</summary>
+/// <remarks>Windows doesn't tell of every file that OneDrive brings, so the folder is looked at too, and one that can't be read yet is tried again soon.</remarks>
 internal sealed class SyncService
 {
     private DispatcherQueueTimer? _soon;
     private DispatcherQueueTimer? _regular;
+    private DispatcherQueueTimer? _look;
+    private DispatcherQueueTimer? _again;
     private FileSystemWatcher? _watcher;
     private bool _isRunning;
     private bool _hasFinished;
+    private bool _isLooking;
+    private int _tries;
+    // The files that the last sync saw. Null until there was one with this folder.
+    private IReadOnlySet<string>? _seen;
     private Task _running = Task.CompletedTask;
 
     /// <summary>Why changes aren't getting across, or null when all is well.</summary>
@@ -150,6 +157,13 @@ internal sealed class SyncService
         _regular.Interval = TimeSpan.FromMinutes(5);
         _regular.Tick += async (_, _) => await SyncAsync();
         _regular.Start();
+        _look = queue.CreateTimer();
+        _look.Interval = TimeSpan.FromSeconds(15);
+        _look.Tick += async (_, _) => await LookAsync();
+        _look.Start();
+        _again = queue.CreateTimer();
+        _again.IsRepeating = false;
+        _again.Tick += async (_, _) => await SyncAsync();
         AppServices.Workspace.Changed += (_, _) => Soon();
         FolderChanged();
     }
@@ -165,6 +179,8 @@ internal sealed class SyncService
         _watcher?.Dispose();
         _watcher = null;
         Waiting = null;
+        _seen = null;
+        _tries = 0;
         if (AppServices.Workspace.Sync.Path is { } folder && Directory.Exists(folder))
         {
             var queue = DispatcherQueue.GetForCurrentThread();
@@ -175,6 +191,42 @@ internal sealed class SyncService
             _watcher.EnableRaisingEvents = true;
         }
         _ = SyncAsync();
+    }
+
+    // For files that the watcher said nothing about.
+    private async Task LookAsync()
+    {
+        if (_hasFinished || _isRunning || _isLooking || _seen is not { } seen || AppServices.Workspace.Sync.Path is not { } folder)
+            return;
+        _isLooking = true;
+        try
+        {
+            // Another folder can have been chosen, or a sync have begun, while it looked.
+            if (!await Task.Run(() => SyncFolder.HasNews(folder, seen)) || _hasFinished || _isRunning || _seen != seen)
+                return;
+        }
+        finally
+        {
+            _isLooking = false;
+        }
+        Problems.Log.Note("Sync: new files found by looking");
+        await SyncAsync();
+    }
+
+    // A file can be in the folder before OneDrive can hand it over, and nothing says when it can. Less and less often, as one can stay
+    // unreadable, and then the regular round is enough.
+    private void TryAgainSoon()
+    {
+        if (Waiting is null)
+        {
+            _tries = 0;
+            _again?.Stop();
+        }
+        else if (_again is not null && _tries < 5)
+        {
+            _again.Interval = TimeSpan.FromSeconds(10 << _tries++);
+            _again.Start();
+        }
     }
 
     /// <summary>While the folder is about to be encrypted, nothing goes there the old way.</summary>
@@ -240,6 +292,7 @@ internal sealed class SyncService
             return;
         }
         _isRunning = true;
+        var before = Waiting;
         try
         {
             job.IsReadOnly = IsReadOnly;
@@ -250,6 +303,10 @@ internal sealed class SyncService
                 // The app was closed meanwhile, and what shows the result is gone. It is taken in at the next start.
                 if (_hasFinished)
                     return;
+                // One that is new gets all its tries, also when an older one has used them up.
+                if (_seen is not { } seen || !job.Names.IsSubsetOf(seen))
+                    _tries = 0;
+                _seen = job.Names;
                 (Waiting, isMore) = AppServices.Workspace.FinishSync(job) is var result ? (result.Waiting, result.IsMore) : default;
                 if (isMore && AppServices.Workspace.Sync.Prepare() is { } next)
                     (job = next).IsReadOnly = IsReadOnly;
@@ -263,6 +320,10 @@ internal sealed class SyncService
         {
             _isRunning = false;
         }
+        // The app's own words, with nothing of the user's.
+        if (Waiting != before)
+            Problems.Log.Note($"Sync: {Waiting ?? "no longer waiting"}");
+        TryAgainSoon();
         StatusChanged?.Invoke(this, EventArgs.Empty);
     }
 

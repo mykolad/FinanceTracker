@@ -67,6 +67,41 @@ public sealed class SyncEncryptionTests : IDisposable
     private SyncFolderLook? Look(Workspace w) => SyncFolder.Look(_folder, w.Sync.OwnName);
 
     [Fact]
+    public void Only_a_file_that_the_last_sync_did_not_see_is_news()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        IReadOnlySet<string> SyncAndSee(Workspace w)
+        {
+            _now = _now.AddSeconds(1);
+            var job = w.Sync.Prepare()!;
+            job.Run();
+            w.FinishSync(job);
+            return job.Names;
+        }
+
+        // What it wrote itself is none.
+        var seen = SyncAndSee(a);
+        Assert.False(SyncFolder.HasNews(_folder, seen));
+        SyncAndSee(b);
+        seen = SyncAndSee(b);
+        Assert.False(SyncFolder.HasNews(_folder, seen));
+
+        a.SetTag([a.Rows[0].Id], Tags.Private);
+        Assert.False(SyncFolder.HasNews(_folder, seen));
+        SyncAndSee(a);
+        Assert.True(SyncFolder.HasNews(_folder, seen));
+        seen = SyncAndSee(b);
+        Assert.False(SyncFolder.HasNews(_folder, seen));
+        Assert.Equal(Tags.Private, b.Rows[0].Tag);
+
+        // A note about encryption counts too.
+        Encrypt(a);
+        Assert.True(SyncFolder.HasNews(_folder, seen));
+        Assert.False(SyncFolder.HasNews(Path.Combine(_folder, "not there"), seen));
+    }
+
+    [Fact]
     public void A_look_at_a_folder_finds_the_data_of_another_pc_and_changes_nothing()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));

@@ -213,6 +213,9 @@ changes back one by one; add new kinds of change there.
 files into its own subfolder and never touches them again (`SyncFolder`), so no
 file has two writers.
 
+**Windows doesn't tell of every file that OneDrive brings**, so `SyncService` doesn't rely on the watcher alone: it looks every 15 seconds for names that the
+last sync didn't see (`SyncFolder.HasNews`), which downloads nothing. A file that is there but can't be read yet is tried again after 10 seconds, then less and less often.
+
 **The sync folder can be encrypted** (`SyncEncryption`, AES-256-GCM, the key wrapped with one made from a passphrase). A note in
 the folder, `encryption-*.json`, says with which key, and the one with the highest number counts. Rules that keep it safe: a PC that can't open the
 folder, or finds encrypted files without the note, writes nothing there. Files that are readable again need proof from somebody
