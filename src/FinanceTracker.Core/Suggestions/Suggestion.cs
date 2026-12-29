@@ -55,7 +55,7 @@ public static class Merchant
             while (start > 0 && !char.IsWhiteSpace(text[start - 1]))
                 start--;
             var end = digit;
-            while (end < text.Length && !char.IsWhiteSpace(text[end]))
+            while (end < text.Length && char.IsLetterOrDigit(text[end]))
                 end++;
             if (IsNameWithDigit(text[start..digit], text[digit..end], text[..start]))
             {
@@ -76,7 +76,7 @@ public static class Merchant
     {
         if (letters.Length is 0 or > 3 || !letters.All(char.IsLetter))
             return false;
-        var after = rest[1..].TrimEnd('.', ',', ':', ')');
+        var after = rest[1..];
         return (letters.Length <= 2 && after.Length is 1 or 2 && after.All(char.IsLetter))
             || (before.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 } words && words.All(w => CompanyWords.Contains(w.Replace(".", ""))));
     }
