@@ -37,7 +37,7 @@ internal static class ProblemDialogs
             Width = 480,
             Children =
             {
-                Ui.Labelled("What were you doing? (optional)", what),
+                Ui.Labelled("What went wrong? A bad AI suggestion counts too. (optional)", what),
                 Ui.Labelled("What goes with it", details),
                 Ui.Text("That is all of it, and you can change it. It has the versions, your graphics card, the pages and buttons used and where in the app an error was. It has no transactions, names or amounts.", "MutedCaptionStyle"),
                 Ui.Text(next, "MutedCaptionStyle"),

@@ -1,0 +1,80 @@
+name: Store package
+
+# Makes the packages for Partner Center, and tries each one installed on a PC of its kind (docs/STORE.md).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/store-package.yml
+      - tools/store-package/**
+      - src/FinanceTracker.App/Package.appxmanifest
+      - src/FinanceTracker.App/FinanceTracker.App.csproj
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build
+        shell: pwsh
+        run: |
+          foreach ($platform in 'x64', 'ARM64') {
+            dotnet build src/FinanceTracker.App --configuration Release "-p:Platform=$platform" -p:FinanceTrackerPackage=true
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Sign copies for testing
+        shell: pwsh
+        run: tools/store-package/collect.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: for-partner-center
+          path: artifacts/upload
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: for-testing
+          path: artifacts/test
+          compression-level: 0
+          if-no-files-found: error
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: for-testing
+          path: package
+
+      - name: Install it, use it and take it off again
+        shell: powershell
+        run: tools/store-package/try.ps1 -Folder package
