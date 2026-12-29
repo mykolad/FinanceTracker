@@ -9,6 +9,10 @@ namespace FinanceTracker.Storage;
 /// <param name="IsMore">There was too much for one go, to send or to take in. Sync again right away for the rest.</param>
 public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting, bool IsMore = false);
 
+/// <param name="HasData">Files are there that this PC didn't write.</param>
+/// <param name="IsEncrypted">Its passphrase is needed to open them.</param>
+public sealed record SyncFolderLook(bool HasData, bool IsEncrypted);
+
 /// <summary>
 /// Shares data between the user's PCs through a folder OneDrive keeps in step.
 ///
@@ -89,6 +93,30 @@ public sealed class SyncFolder(StateStore store)
     private void Save(string name, SyncSeal? seal) => store.SetMeta(name, seal is null ? null : JsonSerializer.Serialize(seal, Json));
 
     private SyncSeal? Saved(string name) => store.GetMeta(name) is { } saved ? JsonSerializer.Deserialize<SyncSeal>(saved, Json) : null;
+
+    /// <summary>What this PC's own subfolder is called.</summary>
+    public string OwnName => DevicePrefix + store.DeviceId;
+
+    /// <summary>
+    /// What is in a folder that isn't connected yet. It goes by the files' names alone, so nothing is written and OneDrive needn't download anything.
+    /// It can still take a while, so run it in the background. A folder that OneDrive shows only in part can hold more than this says.
+    /// </summary>
+    /// <param name="ownName">The <see cref="OwnName"/> of this PC, whose files aren't news.</param>
+    /// <returns>Null when the folder can't be read.</returns>
+    public static SyncFolderLook? Look(string folder, string ownName)
+    {
+        try
+        {
+            if (!Directory.Exists(folder))
+                return new SyncFolderLook(false, false);
+            var last = SyncSeal.Last(Directory.EnumerateFiles(folder, SyncSeal.Pattern).Select(SyncSeal.Expected));
+            return new SyncFolderLook(SyncJob.DataFiles(folder).Any(f => !SyncJob.NameOf(folder, f).StartsWith(ownName + "/", StringComparison.Ordinal)), last?.Key is not null);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Starts syncing with a folder: everything here goes there, and the other way round.</summary>
     /// <param name="asks">Nothing goes unasked to a folder that says nothing about encryption. Empty or with readable files, OneDrive can be about to show
@@ -352,7 +380,7 @@ public sealed class SyncFolder(StateStore store)
             return null;
         var (last, changes) = store.ReadOutbox(FileLimit);
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
-        return new SyncJob(folder, DevicePrefix + store.DeviceId, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, Limit = FileLimit };
+        return new SyncJob(folder, OwnName, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, Limit = FileLimit };
     }
 
     /// <summary>Takes in what the job read, once it has run.</summary>

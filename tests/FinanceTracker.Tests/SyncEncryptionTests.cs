@@ -64,6 +64,51 @@ public sealed class SyncEncryptionTests : IDisposable
         }
     }
 
+    private SyncFolderLook? Look(Workspace w) => SyncFolder.Look(_folder, w.Sync.OwnName);
+
+    [Fact]
+    public void A_look_at_a_folder_finds_the_data_of_another_pc_and_changes_nothing()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var fresh = new Workspace(new StateStore(":memory:", () => _now));
+        Assert.Equal(new SyncFolderLook(false, false), Look(fresh));
+        Assert.Equal(new SyncFolderLook(false, false), SyncFolder.Look(Path.Combine(_folder, "not there"), fresh.Sync.OwnName));
+
+        Sync(a);
+        var before = AllText;
+        Assert.Equal(new SyncFolderLook(true, false), Look(fresh));
+        // Its own files are no news.
+        Assert.Equal(new SyncFolderLook(false, false), Look(a));
+
+        Encrypt(a);
+        Sync(a);
+        Assert.Equal(new SyncFolderLook(true, true), Look(fresh));
+        a.Sync.StopEncrypting();
+        Sync(a);
+        Assert.Equal(new SyncFolderLook(true, false), Look(fresh));
+        Assert.NotEqual(before, AllText);
+        before = AllText;
+        Look(fresh);
+        Assert.Equal(before, AllText);
+        Assert.Null(fresh.Sync.Path);
+    }
+
+    [Fact]
+    public void A_look_goes_by_names_alone_while_the_files_are_still_on_their_way()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a);
+        foreach (var file in Directory.GetFiles(_folder, "*", SearchOption.AllDirectories))
+            File.WriteAllText(file, "");
+        using var fresh = Pc();
+        Assert.Equal(new SyncFolderLook(true, true), Look(fresh));
+        // The sync can't ask for the passphrase yet, which the setup goes by.
+        Sync(fresh);
+        Assert.Null(fresh.Sync.Locked);
+        Assert.False(fresh.Sync.IsEncrypted);
+    }
+
     [Fact]
     public void Old_files_are_only_mentioned_where_there_were_some()
     {
