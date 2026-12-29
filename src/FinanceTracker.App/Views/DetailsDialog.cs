@@ -357,11 +357,12 @@ internal sealed class DetailsDialog
             Back("Tag");
         };
         _controls["Tag"] = tags;
-        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { tags } };
+        var line = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { tags } };
         if (Tag(_row) is { Length: > 0 } parts)
         {
             var says = Ui.Text(parts, "MutedCaptionStyle");
             says.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(says, 1);
             line.Children.Add(says);
         }
         Fact("Tag", line, isControl: true);

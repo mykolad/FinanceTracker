@@ -54,7 +54,20 @@ internal sealed partial class NoteEditor : StackPanel
         _note.TextChanged += (_, _) => Changed?.Invoke();
         AutomationProperties.SetLiveSetting(_problem, AutomationLiveSetting.Assertive);
         _files = Ui.Labelled("Files", _list);
-        _add.Click += async (_, _) => await AddAsync(await Pickers.OpenFilesAsync([.. RowFile.Kinds]));
+        _add.Click += async (_, _) =>
+        {
+            // From here on, so that nothing closes the editor while the user is choosing.
+            Reading(true);
+            try
+            {
+                await AddAsync(await Pickers.OpenFilesAsync([.. RowFile.Kinds]));
+            }
+            finally
+            {
+                if (IsReading)
+                    Reading(false);
+            }
+        };
         var where = Data.Sync.Path is null ? "The app keeps a copy with your data on this PC." : "The app keeps a copy with your data, and in your sync folder for your other PCs.";
         Spacing = 12;
         foreach (var part in new FrameworkElement[] { Ui.Labelled("Note", _note), _files, _add, _problem, Ui.Text($"{where} The file you add stays where it is. Up to {Size(RowFile.MaxSize)} each.", "MutedCaptionStyle") })
@@ -62,7 +75,7 @@ internal sealed partial class NoteEditor : StackPanel
         ShowFiles();
     }
 
-    /// <summary>Files are being read. Save waits for them, or they would be left out.</summary>
+    /// <summary>Files are being chosen or read. Save waits for them, or they would be left out.</summary>
     public bool IsReading { get; private set; }
 
     /// <summary>There is something to save.</summary>
