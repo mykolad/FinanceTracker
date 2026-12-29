@@ -48,7 +48,17 @@ internal static class Measure
         }
     }
 
-    public static void Failed(string way, string why) => Console.WriteLine($"{Result}{way}|failed: {why.ReplaceLineEndings(" ").Replace('|', '/')}");
+    /// <summary>Added to a way's name when the graphics card can't run the model.</summary>
+    public const string OnProcessor = " (on the processor)";
+
+    public static void Failed(string way, string why) => Console.WriteLine($"{Result}{way}|failed: {Short(why).Replace('|', '/')}");
+
+    /// <summary>Without the pages of code that native errors come with.</summary>
+    public static string Short(string message)
+    {
+        var line = message.ReplaceLineEndings(" ");
+        return line.Length > 400 ? line[..400] + "…" : line;
+    }
 
     /// <summary>Shows how far a download is, on one line.</summary>
     public static Action<double> Progress(string what)

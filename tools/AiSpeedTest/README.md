@@ -14,6 +14,7 @@ dotnet run -c Release -r win-arm64 --project tools\AiSpeedTest
 ```
 
 It uses none of the app's data, and downloads everything to `%LOCALAPPDATA%\Offworld Budget speed test`, 4 to 7 GB. Delete that folder
-afterwards. A way that doesn't work is reported as failed, and the others go on.
+afterwards. A way that doesn't work is reported as failed, and the others go on. Where the graphics
+card can't run the model, the first three use the processor's version, which is slow and another download.
 
 "Right" is only a rough check on easy payments. Before the app is changed, the suggestions have to be measured on a real month.

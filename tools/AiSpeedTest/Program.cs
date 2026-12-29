@@ -28,9 +28,9 @@ static async Task<int> AllAsync()
     await StartAsync("5. NPU, fixed part read once", Environment.ProcessPath!, ["--way", "npu-kept"]);
 
     Console.WriteLine();
-    Console.WriteLine($"{"",-38} {"Per payment",-12} {"First word",-11} {"Right",-8} Same answer again");
+    Console.WriteLine($"{"",-50} {"Per payment",-12} {"First word",-11} {"Right",-8} Same answer again");
     foreach (var cells in results.Select(r => r[Measure.Result.Length..].Split('|')))
-        Console.WriteLine(cells.Length < 5 ? $"{cells[0],-38} {cells[1]}" : $"{cells[0],-38} {cells[1],-12} {cells[2],-11} {cells[3],-8} {cells[4]}");
+        Console.WriteLine(cells.Length < 5 ? $"{cells[0],-50} {cells[1]}" : $"{cells[0],-50} {cells[1],-12} {cells[2],-11} {cells[3],-8} {cells[4]}");
     Console.WriteLine();
     Console.WriteLine($"To free the space afterwards, delete {Measure.Folder}");
     return 0;
@@ -101,30 +101,32 @@ static async Task<int> WayAsync(string chosen)
         var model = await (await manager.GetCatalogAsync()).GetModelAsync("phi-3.5-mini") ?? throw new InvalidOperationException("the model isn't in the catalog");
         var variant = model.Variants.FirstOrDefault(v => isNpu ? v.Info.Runtime?.DeviceType == DeviceType.NPU : v.Id.Contains("generic-gpu", StringComparison.OrdinalIgnoreCase))
             ?? throw new InvalidOperationException($"no version for {provider}, only {string.Join(", ", model.Variants.Select(v => v.Id))}");
-        Console.WriteLine($"  {variant.Id}, {variant.Info.FileSizeMb} MB, context {variant.Info.ContextLength}");
-        var progress = Measure.Progress("Download");
-        await variant.DownloadAsync(p => progress(p));
-        await variant.LoadAsync();
+        await LoadAsync(variant);
+        if (!isNpu)
+        {
+            try
+            {
+                await Conversation.AskAnewAsync(variant, "Answer in one word.", "Say yes.");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"  The graphics card can't run it, so this goes on with the processor: {Measure.Short(ex.Message)}");
+                await variant.UnloadAsync();
+                variant = model.Variants.First(v => v.Id.Contains("generic-cpu", StringComparison.OrdinalIgnoreCase));
+                way += Measure.OnProcessor;
+                await LoadAsync(variant);
+            }
+        }
 
         if (isKept)
         {
-            // The first question and its answer stay, as undoing every turn throws away what was read.
-            using var session = NewSession(variant);
-            await Measure.RunAsync(way, questions, () => AskAsync(session, questions.System, questions.WarmUp), async prompt =>
-            {
-                var answer = await AskAsync(session, null, prompt);
-                session.UndoTurns(1);
-                return answer;
-            });
+            using var session = Conversation.Start(variant);
+            await Measure.RunAsync(way, questions, () => Conversation.AskAsync(session, questions.System, questions.WarmUp), prompt => Conversation.AskAndUndoAsync(session, prompt));
         }
         else
         {
-            async Task<Answer> Ask(string prompt)
-            {
-                using var session = NewSession(variant);
-                return await AskAsync(session, questions.System, prompt);
-            }
-            await Measure.RunAsync(way, questions, () => Ask(questions.WarmUp), Ask);
+            await Measure.RunAsync(way, questions, () => Conversation.AskAnewAsync(variant, questions.System, questions.WarmUp),
+                prompt => Conversation.AskAnewAsync(variant, questions.System, prompt));
         }
         return 0;
     }
@@ -133,35 +135,14 @@ static async Task<int> WayAsync(string chosen)
         Measure.Failed(way, ex.Message);
         return 1;
     }
-}
 
-static ChatSession NewSession(IModel model)
-{
-    var session = new ChatSession(model);
-    session.SetOptions(new RequestOptions { Search = new SearchOptions { Temperature = 0, DoSample = false, MaxOutputTokens = 80 } });
-    return session;
-}
-
-static async Task<Answer> AskAsync(ChatSession session, string? system, string prompt)
-{
-    using var request = new Request();
-    if (system is not null)
-        request.AddItem(MessageItem.System(system));
-    request.AddItem(MessageItem.User(prompt));
-    var clock = Stopwatch.StartNew();
-    TimeSpan? first = null;
-    var text = new StringBuilder();
-    await using var stream = session.ProcessStreamingRequestAsync(request);
-    await foreach (var item in stream)
+    static async Task LoadAsync(IModel model)
     {
-        if (item is not TextItem { Text.Length: > 0 } word)
-            continue;
-        first ??= clock.Elapsed;
-        text.Append(word.Text);
+        Console.WriteLine($"  {model.Id}, {model.Info.FileSizeMb} MB, context {model.Info.ContextLength}");
+        var progress = Measure.Progress("Download");
+        await model.DownloadAsync(p => progress(p));
+        await model.LoadAsync();
     }
-    using var response = await stream.FinalResponse;
-    var usage = response.GetUsage();
-    return new Answer(text.ToString(), first ?? clock.Elapsed, $"  [{usage.PromptTokens} + {usage.CompletionTokens} tokens]");
 }
 
 static string ProjectFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
