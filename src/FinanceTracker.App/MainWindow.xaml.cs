@@ -135,6 +135,9 @@ public sealed partial class MainWindow : Window
         FirstRunFrame.Visibility = Visibility.Collapsed;
         FirstRunFrame.Content = null;
         Nav.Visibility = Visibility.Visible;
+        // The answers of the setup are changed where they are shown, and not from a page that knows nothing of them.
+        AppServices.Workspace.ForgetChanges();
+        SizeAfterSetup();
         ShowUndo();
         Go("import");
     }
@@ -317,7 +320,9 @@ public sealed partial class MainWindow : Window
     internal void SaveSession()
     {
         var data = AppServices.Workspace;
-        data.SetLocal("window", WindowPlacement.Save(Handle));
+        // The setup's window has a size of its own, which isn't the one to open the app with.
+        if (Nav.Visibility == Visibility.Visible)
+            data.SetLocal("window", WindowPlacement.Save(Handle));
         if (Nav.Visibility != Visibility.Visible || _current is null)
             return;
         Remember();
@@ -473,19 +478,58 @@ public sealed partial class MainWindow : Window
     // AppWindow sizes are physical pixels, so the design's 1280×800 is scaled by the monitor's DPI.
     private void Size()
     {
-        var scale = GetDpiForWindow(Handle) / 96.0;
+        if (AppServices.Workspace.GetLocal("setupDone") is null)
+        {
+            SetMinimum(SetupWidth, 560);
+            Center(SetupWidth, SetupHeight);
+            return;
+        }
         var wasMaximized = WindowPlacement.Restore(Handle, AppServices.Workspace.GetLocal("window"));
         // The window can be on another monitor now.
-        scale = GetDpiForWindow(Handle) / 96.0;
+        SetMinimum(1024, 700);
         if (wasMaximized is null)
-            AppWindow.Resize(new SizeInt32((int)(1280 * scale), (int)(800 * scale)));
+            AppWindow.Resize(new SizeInt32((int)(1280 * Scale), (int)(800 * Scale)));
+        if (wasMaximized == true && AppWindow.Presenter is OverlappedPresenter presenter)
+            presenter.Maximize();
+    }
+
+    // The card of the setup with a margin around it, and as high as its longest step.
+    private const int SetupWidth = 784, SetupHeight = 790;
+
+    // The pages need more room than the setup had.
+    private void SizeAfterSetup()
+    {
+        var presenter = AppWindow.Presenter as OverlappedPresenter;
+        var wasMaximized = presenter?.State == OverlappedPresenterState.Maximized;
+        // Also then, or the window would have the setup's size once it is no longer maximized.
+        if (wasMaximized)
+            presenter!.Restore();
+        SetMinimum(1024, 700);
+        Center(1280, 800);
+        if (wasMaximized)
+            presenter!.Maximize();
+    }
+
+    private double Scale => GetDpiForWindow(Handle) / 96.0;
+
+    private RectInt32 WorkArea => DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+
+    // No more than the monitor has room for, or the buttons at the bottom would be off a small screen.
+    private SizeInt32 Fitting(int width, int height, RectInt32 area) => new(Math.Min((int)(width * Scale), area.Width), Math.Min((int)(height * Scale), area.Height));
+
+    private void SetMinimum(int width, int height)
+    {
+        var size = Fitting(width, height, WorkArea);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
-        {
-            presenter.PreferredMinimumWidth = (int)(1024 * scale);
-            presenter.PreferredMinimumHeight = (int)(700 * scale);
-            if (wasMaximized == true)
-                presenter.Maximize();
-        }
+            (presenter.PreferredMinimumWidth, presenter.PreferredMinimumHeight) = (size.Width, size.Height);
+    }
+
+    // In the middle of the monitor the window is on.
+    private void Center(int width, int height)
+    {
+        var area = WorkArea;
+        var size = Fitting(width, height, area);
+        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height));
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]

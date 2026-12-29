@@ -378,8 +378,8 @@ and the report goes by the same choice. Net is always worked out from the user's
 from a date on is a choice of its own there. The first setup asks for no date.
 It opens with half each (`Workspace.SuggestSharing`) and an empty box for the partner's name, which may stay empty.
 
-**The setup and Import fit a window of the usual size (1280×800) without scrolling**, Import also while the model is downloaded and with any number of banks (`BankTable`
-shows five and "Show all"). Look at both in that size after a change. A setup step is about one thing: a new question gets a step of its own.
+**The setup has a window of its own size** (`MainWindow.SetupHeight`), the same for every step so that its buttons stay in one place, and high enough for the longest without scrolling. Finishing it gives the window the usual size and empties Undo. Import fits the usual size (1280×800) without scrolling, also while the model is downloaded and with any number of banks (`BankTable`
+shows five and "Show all"). Look at both after a change. A setup step is about one thing: a new question gets a step of its own.
 
 **A payment's kind of shared is what the user picked, else its event's, else its category's,
 else the usual one** (`LedgerBuilder.Shared`). Rules don't know kinds. A deleted kind says what
