@@ -7,6 +7,7 @@ using FinanceTracker.Suggestions;
 using FinanceTracker.Models;
 using FinanceTracker.Parsing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -179,6 +180,7 @@ public sealed partial class ImportCard : ObservableObject
 
     public void ImportAnyway()
     {
+        ImportPage.RemoveReviewed();
         new StatementImporter(AppServices.Workspace).ImportAnyway(_file);
         _page.Sort();
     }
@@ -221,9 +223,6 @@ public sealed partial class ImportPage : Page
 
     // Merchants of this import the AI had to look at when it began, for the progress.
     private int _merchants;
-
-    // The same for all the payments it looks at, for when none of them are of this import.
-    private int _allMerchants;
 
     public ImportPage()
     {
@@ -356,8 +355,17 @@ public sealed partial class ImportPage : Page
         ShowProgress();
     }
 
+    // Before anything else comes in, or "Clear list" could take out payments that were reviewed long ago along with the new ones.
+    internal static void RemoveReviewed()
+    {
+        if (AppServices.IsImportReviewed)
+            AppServices.ImportSession.RemoveAll(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
+        AppServices.IsImportReviewed = false;
+    }
+
     internal void ReadAgain(ImportedFile file, string account)
     {
+        RemoveReviewed();
         var index = AppServices.ImportSession.IndexOf(file);
         AppServices.ImportSession[index] = new StatementImporter(AppServices.Workspace).Import(file.Path, account);
         ShowNewestMonth();
@@ -369,6 +377,7 @@ public sealed partial class ImportPage : Page
         // Cancelled: nothing came in, and an AI that was stopped stays stopped.
         if (chosen.ToList() is not { Count: > 0 } paths)
             return;
+        RemoveReviewed();
         var importer = new StatementImporter(AppServices.Workspace);
         foreach (var path in paths)
         {
@@ -495,14 +504,17 @@ public sealed partial class ImportPage : Page
     private void ShowOtherSorting()
     {
         var left = AppServices.Sorting.LeftOfAll;
-        _allMerchants = left == 0 ? 0 : Math.Max(_allMerchants, left);
-        ShowSorting("Sorting your payments.", " AI is looking at those that your rules and past choices don't cover.", _allMerchants, left);
+        ShowSorting("Sorting your payments.", " AI is looking at those that your rules and past choices don't cover.", AppServices.Sorting.Done + left, left);
     }
 
     private void ShowSorting(string title, string text, int merchants, int left)
     {
+        var isNew = left > 0 && SortingCard.Visibility == Visibility.Collapsed;
         SortingCard.Visibility = Ui.Show(left > 0);
         (SortingTitle.Text, SortingText.Text) = (title, text);
+        // Read out as it appears, and not again after every merchant.
+        if (isNew)
+            FrameworkElementAutomationPeer.FromElement(SortingStatus)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         SortingBar.Maximum = Math.Max(1, merchants);
         SortingBar.Value = merchants - left;
         SortingCount.Text = $"{merchants - left:N0} of {(merchants == 1 ? "1 merchant" : $"{merchants:N0} merchants")} · you can keep working";
@@ -516,8 +528,9 @@ public sealed partial class ImportPage : Page
     {
         // This import is done with; the next one starts with an empty list. Not while the AI model is still on its way to
         // look at these payments: the user comes back to see how that goes.
+        AppServices.IsImportReviewed = true;
         if (!AppServices.Model.IsDownloading || Sorter.Open(_ids).Count == 0)
-            AppServices.ImportSession.RemoveAll(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
+            RemoveReviewed();
         // After a whole year the quickest way is a merchant at a time, over all of it.
         var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && OwesText.IsOpen(r)).Select(r => r.Month).Distinct().ToList();
         // What is left to review can all be in an earlier month than the newest one.

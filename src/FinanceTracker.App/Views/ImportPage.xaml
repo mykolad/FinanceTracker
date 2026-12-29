@@ -184,7 +184,7 @@
                     </Grid.ColumnDefinitions>
                     <ProgressRing Width="18" Height="18" MinWidth="18" MinHeight="18" VerticalAlignment="Top" Margin="0,2,0,0" />
                     <StackPanel Grid.Column="1" Spacing="8">
-                        <TextBlock Style="{StaticResource BodyTextBlockStyle}">
+                        <TextBlock x:Name="SortingStatus" AutomationProperties.LiveSetting="Polite" Style="{StaticResource BodyTextBlockStyle}">
                             <Run x:Name="SortingTitle" FontWeight="SemiBold" /><Run x:Name="SortingText" />
                         </TextBlock>
                         <ProgressBar x:Name="SortingBar" AutomationProperties.Name="Sorting" />

@@ -188,7 +188,7 @@ up. It looks again at what is open before each merchant; don't hand it a fixed
 list, or it keeps asking about what the user has just filed.
 
 **Import shows the model at work whether or not files are listed** (`ImportPage.ShowOtherSorting`), and "Review transactions" empties the list only when the model
-isn't still being downloaded for these payments.
+isn't still being downloaded for these payments. Then those files go before the next ones come in (`RemoveReviewed`).
 
 **The model runs in a process of its own** (`ModelProcess`, `ModelRunner`), as a crash in native code can't be caught: it
 is this same program started with `--model`, and all of Foundry Local stays in it. The app asks through `ModelClient`,
