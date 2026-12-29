@@ -153,7 +153,7 @@ report agree. No screen offers a tag for one. Moved to a cost, a payment gets th
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
 payment names. The choice counts only in Transfers, where its buttons are, and See summary is then about just the rows it leaves.
 
-**There is no button to accept a review: See summary does it** (`ReviewPage.OnSeeSummary`), without a message, and Undo takes all of it back. Finished rows stay in
+**There is no button to accept a review: See summary does it** (`ReviewPage.OnSeeSummary`), without a message, and Undo takes all of it back. While it would confirm suggestions it says how many, as in "Confirm 25 and see summary". Finished rows stay in
 "Needs review" until then (`Workspace.InReview`, kept on this PC), so the user can still change them. What is only suggested is confirmed as it is shown
 (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Leaving Review in any other way confirms nothing, as the user may not have looked at the list. Rows
 without a category, and what may be a transfer or an investment, wait for an answer of their own. A group's buttons are about the rows that are left there, and do nothing before Apply.
@@ -501,6 +501,8 @@ out. To go to the top, move the list's `ScrollViewer` (`ReviewPage.StartOver`).
 call `WholeText.Follow`. Never keep the text itself anywhere. Don't give a text a tooltip that only repeats it.
 
 **A click anywhere on a line that can be ticked ticks it**, as in "Find payments by date". Let the box take the line's width, or put the line in a `LineButtonStyle` button that Tab skips.
+
+**A search box shows its X while something is typed in**, also without the cursor (`ClearButton`). An `AutoSuggestBox` with a search icon has it by itself. For a `TextBox` call `ClearButton.Keep`.
 
 **A dialog opens with the cursor where typing starts, and Enter confirms.** WinUI puts the cursor in the first thing that Tab gets to, after `Opened`, so focusing a box there does nothing. What stands before
 the box and isn't chosen first gets `IsTabStop = false` until the box had the cursor, as the icon in `CategoryDialogs.AddAsync`. Only a dialog that deletes or turns something off with nothing typed has Cancel for Enter.

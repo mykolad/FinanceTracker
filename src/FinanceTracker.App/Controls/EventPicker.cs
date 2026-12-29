@@ -41,6 +41,7 @@ internal static class EventPicker
         var them = count switch { 1 => "this row", 2 => "both rows", _ => $"all {count:N0} rows" };
 
         var search = new TextBox { PlaceholderText = "Find or add an event" };
+        ClearButton.Keep(search);
         AutomationProperties.SetName(search, "Find or add an event");
         var list = new StackPanel { XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled };
         var create = new HyperlinkButton { Style = Ui.Style("LinkStyle") };
