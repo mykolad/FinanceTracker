@@ -58,6 +58,8 @@ public class TeachingTests
     [InlineData("MTÜ Quibble Haldus")]
     [InlineData("Zorble Tarbijate Ühistu")]
     [InlineData("Quibble Charity Shop")]
+    [InlineData("Quibble Charity-Shop")]
+    [InlineData("Quibble Charity  Shop")]
     [InlineData("Zorble Foundation")]
     [InlineData("The Giving Zorble")]
     public void A_word_that_many_kinds_of_companies_have_files_nothing(string name)
