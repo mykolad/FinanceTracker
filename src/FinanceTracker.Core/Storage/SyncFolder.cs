@@ -124,6 +124,24 @@ public sealed class SyncFolder(StateStore store)
         }
     }
 
+    /// <summary>
+    /// Whether files are there that a sync hasn't seen. Windows doesn't always tell of those that OneDrive brings, so the app has to look. It goes
+    /// by the names alone, so it is quick and OneDrive downloads nothing for it.
+    /// </summary>
+    /// <param name="seen">The <see cref="SyncJob.Names"/> of the last sync.</param>
+    /// <returns>False as well when the folder can't be read.</returns>
+    public static bool HasNews(string folder, IReadOnlySet<string> seen)
+    {
+        try
+        {
+            return SyncJob.AllNames(folder).Any(n => !seen.Contains(n));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Starts syncing with a folder: everything here goes there, and the other way round.</summary>
     /// <param name="asks">Nothing goes unasked to a folder that says nothing about encryption. Empty or with readable files, OneDrive can be about to show
     /// that another PC encrypted it. Also on a new PC, where the first import would follow.</param>
@@ -592,6 +610,13 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     internal List<string> Damaged { get; } = [];
     internal string? Waiting { get; private set; }
 
+    /// <summary>The files that were there when the job began, and the one it wrote, for <see cref="SyncFolder.HasNews"/>.</summary>
+    public IReadOnlySet<string> Names => _names;
+    private readonly HashSet<string> _names = new(StringComparer.Ordinal);
+
+    internal static IEnumerable<string> AllNames(string folder) =>
+        DataFiles(folder).Concat(Directory.EnumerateFiles(folder, SyncSeal.Pattern)).Select(f => NameOf(folder, f));
+
     public void Run()
     {
         if (!Directory.Exists(folder))
@@ -601,6 +626,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         }
         try
         {
+            // First, so that what arrives meanwhile counts as new.
+            _names.UnionWith(AllNames(folder));
             FindSeal();
             Receive();
             IsRead = true;
@@ -936,6 +963,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         File.WriteAllText(path + ".tmp", Seal?.Key is { } key ? SyncEncryption.Encrypt(text.ToString(), keys[key], Seal.Number) : text.ToString(), new UTF8Encoding(false));
         File.Move(path + ".tmp", path, overwrite: false);
         SentFile = $"{ownName}/{name}";
+        _names.Add(SentFile);
     }
 
     // The files from before the folder was encrypted, or encrypted with another key. Only those whose changes were taken in here
