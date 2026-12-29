@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico"));
         Size();
         ApplyTheme();
+        AppServices.Model.LookAtGraphics();
         AppServices.Sync.StatusChanged += (_, _) => ShowSyncStatus();
         AppServices.Workspace.Changed += (_, _) => ShowOwes();
         ShowOwes();

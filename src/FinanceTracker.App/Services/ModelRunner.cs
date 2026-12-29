@@ -12,8 +12,8 @@ namespace FinanceTracker.App.Services;
 internal sealed class ModelRunner : IModelRunner
 {
     /// <summary>
-    /// Runs the model on any maker's graphics card, for a 27 MB download. NVIDIA's own is about three
-    /// times faster but takes 2.3 GB. Without either a row takes some 20 seconds on the processor.
+    /// Runs the model on any maker's graphics card that can calculate with 16-bit numbers (<see cref="GraphicsCheck"/>), for a
+    /// 27 MB download. NVIDIA's own is about three times faster but takes 2.3 GB. On the processor a row takes some 20 seconds.
     /// </summary>
     private const string GraphicsSupport = "WebGpuExecutionProvider";
 
@@ -23,13 +23,13 @@ internal sealed class ModelRunner : IModelRunner
     private IModel? _loaded;
     private OpenAIChatClient? _chat;
 
-    public async Task DownloadAsync(string model, Action<double> progress, CancellationToken cancellation)
+    public async Task DownloadAsync(string model, bool onProcessor, Action<double> progress, CancellationToken cancellation)
     {
         IModel found;
         await _gate.WaitAsync(cancellation);
         try
         {
-            found = (await FindModelAsync(model, cancellation))!;
+            found = await FindModelAsync(model, onProcessor, cancellation);
         }
         finally
         {
@@ -38,13 +38,14 @@ internal sealed class ModelRunner : IModelRunner
         await found.DownloadAsync(p => progress(p), cancellation);
     }
 
-    public async Task<bool> LoadAsync(string model, CancellationToken cancellation)
+    public async Task<bool> LoadAsync(string model, bool onProcessor, CancellationToken cancellation)
     {
         await _gate.WaitAsync(cancellation);
         try
         {
             await UnloadNowAsync();
-            if (await FindModelAsync(model, cancellation, isToLoad: true) is not { } found)
+            var found = await FindModelAsync(model, onProcessor, cancellation);
+            if (!await found.IsCachedAsync(cancellation))
                 return false;
             // Before it is: loading that stops half-way can have it in memory already.
             _loaded = found;
@@ -90,9 +91,7 @@ internal sealed class ModelRunner : IModelRunner
         _loaded = null;
     }
 
-    /// <param name="isToLoad">It has to be downloaded already, so the version for the processor when that is the one there is.</param>
-    /// <returns>Null when it is to be loaded and no version of it that is downloaded can run here.</returns>
-    private async Task<IModel?> FindModelAsync(string alias, CancellationToken cancellation, bool isToLoad = false)
+    private async Task<IModel> FindModelAsync(string alias, bool onProcessor, CancellationToken cancellation)
     {
         if (_manager is null)
         {
@@ -108,40 +107,18 @@ internal sealed class ModelRunner : IModelRunner
             }, NullLogger.Instance);
             _manager = FoundryLocalManager.Instance;
         }
-        // That can be a download, so a model that is there for the processor only is used as it is.
-        var hasGraphics = (!isToLoad || ModelService.IsOnDisk(alias, "gpu")) && await AddGraphicsSupportAsync(_manager, cancellation);
-        // However that ended: stopped isn't the same as not being able to.
-        cancellation.ThrowIfCancellationRequested();
+        // Needed at every start; after the first time it is already on the PC. Without it the catalog has only the versions for the processor.
+        // Never one of those instead: that is another download of gigabytes, and slow, so the user is told of it first.
+        if (!onProcessor && !(await _manager.DownloadAndRegisterEpsAsync([GraphicsSupport], cancellation)).Success)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("The support for the graphics card couldn't be started.");
+        }
         var catalog = await _manager.GetCatalogAsync(cancellation);
         var model = await catalog.GetModelAsync(alias, cancellation)
             ?? throw new InvalidOperationException("The model isn't in the catalog any more.");
-        if (hasGraphics && model.Variants.FirstOrDefault(v => v.Id.Contains("generic-gpu", StringComparison.OrdinalIgnoreCase)) is { } variant)
-            model.SelectVariant(variant);
-        if (isToLoad && !await model.IsCachedAsync(cancellation))
-        {
-            foreach (var other in model.Variants)
-            {
-                if (!await other.IsCachedAsync(cancellation))
-                    continue;
-                model.SelectVariant(other);
-                return model;
-            }
-            return null;
-        }
+        model.SelectVariant(model.Variants.FirstOrDefault(v => v.Id.Contains(onProcessor ? "generic-cpu" : "generic-gpu", StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("The model has no version for this PC any more."));
         return model;
-    }
-
-    // Needed at every start; after the first time it is already on the PC.
-    private static async Task<bool> AddGraphicsSupportAsync(FoundryLocalManager manager, CancellationToken cancellation)
-    {
-        try
-        {
-            return (await manager.DownloadAndRegisterEpsAsync([GraphicsSupport], cancellation)).Success;
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // No suitable graphics card or driver: the processor still works, only slowly.
-            return false;
-        }
     }
 }

@@ -12,8 +12,22 @@ public sealed class ModelStoppedException(string message, bool isHang = false) :
 }
 
 /// <summary>The model said no: a download that failed, or one that won't load.</summary>
-public sealed class ModelFailedException(string message, string? cause = null) : Exception(message)
+public sealed class ModelFailedException(string message, string? cause = null, bool isUnsupported = false) : Exception(message)
 {
+    /// <summary>What it runs on lacks something the model needs, so asking again makes no sense.</summary>
+    public bool IsUnsupported => isUnsupported;
+
+    // As WebGPU says it: "Program Gather requires f16 but the device does not support it". Any other error can pass.
+    internal static bool SaysUnsupported(Exception error)
+    {
+        for (Exception? e = error; e is not null; e = e.InnerException)
+        {
+            if (e.Message.Contains("device does not support", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>What <see cref="RunLog"/> writes about the error in the other process, for a report.</summary>
     public string? Cause => cause;
 }
@@ -21,11 +35,12 @@ public sealed class ModelFailedException(string message, string? cause = null) :
 /// <summary>What the process with the model can do.</summary>
 public interface IModelRunner
 {
+    /// <param name="onProcessor">The version for the processor, and not the one for a graphics card.</param>
     /// <param name="progress">Percent, 0 to 100.</param>
-    Task DownloadAsync(string model, Action<double> progress, CancellationToken cancellation);
+    Task DownloadAsync(string model, bool onProcessor, Action<double> progress, CancellationToken cancellation);
 
-    /// <returns>False when no version of it that is downloaded can run here.</returns>
-    Task<bool> LoadAsync(string model, CancellationToken cancellation);
+    /// <returns>False when that version isn't downloaded.</returns>
+    Task<bool> LoadAsync(string model, bool onProcessor, CancellationToken cancellation);
 
     Task<string?> AskAsync(string system, string user, CancellationToken cancellation);
 
@@ -33,12 +48,13 @@ public interface IModelRunner
 }
 
 /// <summary>One line to the process with the model, as JSON.</summary>
-internal sealed record ModelRequest(int Id, string What, string? Model = null, string? System = null, string? User = null)
+internal sealed record ModelRequest(int Id, string What, string? Model = null, string? System = null, string? User = null, bool OnProcessor = false)
 {
     public const string Download = "download", Load = "load", Ask = "ask", Unload = "unload", Cancel = "cancel";
 }
 
 /// <summary>One line back. A request gets any number of <see cref="Progress"/> and then one of the others.</summary>
+/// <param name="IsUsable">False for a model that isn't there to load, and for an error that says this PC can't run it.</param>
 internal sealed record ModelReply(int Id, string What, double Percent = 0, string? Text = null, bool IsUsable = true, string? Cause = null)
 {
     public const string Progress = "progress", Done = "done", Failed = "failed", Cancelled = "cancelled";
@@ -99,7 +115,7 @@ public static class ModelServer
                 {
                     case ModelRequest.Download:
                         var sent = -1.0;
-                        await runner.DownloadAsync(request.Model!, percent =>
+                        await runner.DownloadAsync(request.Model!, request.OnProcessor, percent =>
                         {
                             // Told many times a second, and nobody sees a tenth of a percent.
                             if (percent - sent < 0.5 && percent < 100)
@@ -109,7 +125,7 @@ public static class ModelServer
                         }, cancellation);
                         return done;
                     case ModelRequest.Load:
-                        return done with { IsUsable = await runner.LoadAsync(request.Model!, cancellation) };
+                        return done with { IsUsable = await runner.LoadAsync(request.Model!, request.OnProcessor, cancellation) };
                     case ModelRequest.Ask:
                         return done with { Text = await runner.AskAsync(request.System!, request.User!, cancellation) };
                     case ModelRequest.Unload:
@@ -125,7 +141,7 @@ public static class ModelServer
             }
             catch (Exception ex)
             {
-                return new ModelReply(request.Id, ModelReply.Failed, Text: ex.Message, Cause: RunLog.Describe(ex));
+                return new ModelReply(request.Id, ModelReply.Failed, Text: ex.Message, IsUsable: !ModelFailedException.SaysUnsupported(ex), Cause: RunLog.Describe(ex));
             }
         }
 
@@ -173,13 +189,13 @@ public sealed class ModelClient : IDisposable
 
     public bool HasStopped => _ended.Task.IsCompleted;
 
-    public Task DownloadAsync(string model, Action<double> progress, CancellationToken cancellation) =>
+    public Task DownloadAsync(string model, bool onProcessor, Action<double> progress, CancellationToken cancellation) =>
         // As long as it takes: that depends on the connection, and the user sees how far it is and can stop it.
-        SendAsync(new ModelRequest(NextId(), ModelRequest.Download, model), Timeout.InfiniteTimeSpan, cancellation, progress);
+        SendAsync(new ModelRequest(NextId(), ModelRequest.Download, model, OnProcessor: onProcessor), Timeout.InfiniteTimeSpan, cancellation, progress);
 
-    /// <returns>False when no version of it that is downloaded can run here.</returns>
-    public async Task<bool> LoadAsync(string model, TimeSpan timeout, CancellationToken cancellation) =>
-        (await SendAsync(new ModelRequest(NextId(), ModelRequest.Load, model), timeout, cancellation)).IsUsable;
+    /// <returns>False when that version isn't downloaded.</returns>
+    public async Task<bool> LoadAsync(string model, bool onProcessor, TimeSpan timeout, CancellationToken cancellation) =>
+        (await SendAsync(new ModelRequest(NextId(), ModelRequest.Load, model, OnProcessor: onProcessor), timeout, cancellation)).IsUsable;
 
     public async Task<string?> AskAsync(string system, string user, TimeSpan timeout, CancellationToken cancellation) =>
         (await SendAsync(new ModelRequest(NextId(), ModelRequest.Ask, System: system, User: user), timeout, cancellation)).Text;
@@ -215,7 +231,7 @@ public sealed class ModelClient : IDisposable
             {
                 ModelReply.Done => reply,
                 ModelReply.Cancelled => throw new OperationCanceledException(cancellation),
-                _ => throw new ModelFailedException(reply.Text ?? "The AI model failed.", reply.Cause),
+                _ => throw new ModelFailedException(reply.Text ?? "The AI model failed.", reply.Cause, isUnsupported: !reply.IsUsable),
             };
         }
         finally

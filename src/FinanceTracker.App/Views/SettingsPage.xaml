@@ -155,6 +155,7 @@
                     <ToggleSwitch x:Name="ModelSwitch" Grid.Column="2" VerticalAlignment="Center" OnContent="On" OffContent="Off" Toggled="OnModelToggled" AutomationProperties.Name="AI suggestions" />
                 </Grid>
             </Border>
+            <InfoBar x:Name="HardwareBar" IsClosable="False" Severity="Warning" />
             <Border x:Name="ModelCard" Style="{StaticResource SettingCardStyle}">
                 <Grid ColumnSpacing="16">
                     <Grid.ColumnDefinitions>

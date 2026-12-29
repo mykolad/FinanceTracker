@@ -60,10 +60,13 @@ public sealed partial class FirstRunPage : Page
         // With no OneDrive on this PC, the choice that works is the one that's made.
         (_folder is null ? UseThisPc : UseOneDrive).IsChecked = true;
         SharePanel.Visibility = AloneText.Visibility = Visibility.Collapsed;
-        SizeText.Text = $"About {AppServices.Model.Chosen.DownloadSize}, downloaded once.";
+        SizeText.Text = $"About {AppServices.Model.SizeOf(AppServices.Model.Chosen)}, downloaded once.";
         ModelBar.IsOpen = AppServices.Model.IsInstalled;
         ModelBar.Visibility = Ui.Show(AppServices.Model.IsInstalled);
-        ModelChoice.Visibility = Ui.Show(!AppServices.Model.IsInstalled);
+        ModelChoice.Visibility = Ui.Show(!AppServices.Model.IsInstalled && !AppServices.Model.CannotRun);
+        SlowBar.Message = AppServices.Model.Warning ?? "";
+        SlowBar.IsOpen = AppServices.Model.Warning is not null;
+        SlowBar.Visibility = Ui.Show(SlowBar.IsOpen);
         ShowStep();
     }
 

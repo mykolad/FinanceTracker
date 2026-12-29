@@ -14,8 +14,8 @@ public sealed class ModelLinkTests : IDisposable
         public Func<string, CancellationToken, Task<string?>> Answer { get; set; } = (user, _) => Task.FromResult<string?>("re: " + user);
         public Func<Action<double>, CancellationToken, Task> Download { get; set; } = (_, _) => Task.CompletedTask;
 
-        public Task DownloadAsync(string model, Action<double> progress, CancellationToken cancellation) => Download(progress, cancellation);
-        public Task<bool> LoadAsync(string model, CancellationToken cancellation) => Task.FromResult(model != "too large");
+        public Task DownloadAsync(string model, bool onProcessor, Action<double> progress, CancellationToken cancellation) => Download(progress, cancellation);
+        public Task<bool> LoadAsync(string model, bool onProcessor, CancellationToken cancellation) => Task.FromResult(model == "small" || onProcessor);
         public Task<string?> AskAsync(string system, string user, CancellationToken cancellation) => Answer(user, cancellation);
         public Task UnloadAsync() => Task.CompletedTask;
     }
@@ -55,8 +55,9 @@ public sealed class ModelLinkTests : IDisposable
     {
         const string text = "line one\nline \"two\" { } Ünïcödé 💶";
         Assert.Equal("re: " + text, await _client.AskAsync("system", text, Long, default));
-        Assert.True(await _client.LoadAsync("small", Long, default));
-        Assert.False(await _client.LoadAsync("too large", Long, default));
+        Assert.True(await _client.LoadAsync("small", onProcessor: false, Long, default));
+        Assert.False(await _client.LoadAsync("processor only", onProcessor: false, Long, default));
+        Assert.True(await _client.LoadAsync("processor only", onProcessor: true, Long, default));
     }
 
     [Fact]
@@ -70,7 +71,7 @@ public sealed class ModelLinkTests : IDisposable
             progress(100);
         };
         var seen = new List<double>();
-        var download = _client.DownloadAsync("small", seen.Add, default);
+        var download = _client.DownloadAsync("small", onProcessor: false, seen.Add, default);
         Assert.Equal("re: a", await _client.AskAsync("", "a", Long, default));
         Assert.False(download.IsCompleted);
         finish.SetResult();
@@ -84,12 +85,23 @@ public sealed class ModelLinkTests : IDisposable
         _model.Answer = (_, _) => throw new InvalidOperationException("no memory left");
         var error = await Assert.ThrowsAsync<ModelFailedException>(() => _client.AskAsync("", "a", Long, default));
         Assert.Equal("no memory left", error.Message);
+        Assert.False(error.IsUnsupported);
         // A report says where it was in the other process, and as always not what the message is.
         var report = RunLog.Describe(error);
         Assert.Contains("caused by System.InvalidOperationException 0x", report);
         Assert.Contains("ModelLinkTests", report);
         Assert.DoesNotContain("no memory", report);
         Assert.False(_client.HasStopped);
+    }
+
+    [Fact]
+    public async Task A_graphics_card_that_lacks_what_the_model_needs_is_told_from_other_errors()
+    {
+        // As a GeForce GTX 1050 Ti says it, also when it is wrapped in another error.
+        var error = new InvalidOperationException("shader_helper.cc:401 Program Gather requires f16 but the device does not support it.");
+        _model.Answer = (user, _) => throw (user == "a" ? error : new InvalidOperationException("Error during chat completion", error));
+        Assert.True((await Assert.ThrowsAsync<ModelFailedException>(() => _client.AskAsync("", "a", Long, default))).IsUnsupported);
+        Assert.True((await Assert.ThrowsAsync<ModelFailedException>(() => _client.AskAsync("", "b", Long, default))).IsUnsupported);
     }
 
     [Fact]
@@ -120,7 +132,7 @@ public sealed class ModelLinkTests : IDisposable
     {
         _model.Download = (_, cancellation) => Task.Delay(Timeout.Infinite, cancellation);
         using var stop = new CancellationTokenSource(100);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _client.DownloadAsync("small", _ => { }, stop.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _client.DownloadAsync("small", onProcessor: false, _ => { }, stop.Token));
         Assert.False(_client.HasStopped);
         Assert.Equal("re: a", await _client.AskAsync("", "a", Long, default));
     }

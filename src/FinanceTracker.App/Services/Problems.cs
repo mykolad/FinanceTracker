@@ -124,7 +124,7 @@ internal static class Problems
             yield return $"Graphics {card}";
     }
 
-    private static List<string> GraphicsCards()
+    internal static List<string> GraphicsCards()
     {
         var found = new List<string>();
         try
