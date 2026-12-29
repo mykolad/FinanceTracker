@@ -55,11 +55,11 @@ public static class StarterData
         return values.Keys.Select(k => k.Id).Distinct().Select(id => (id, values[(id, "name")], values[(id, "parent")]));
     }
 
-    /// <summary>What was usually Shared or Private in another way in an earlier version, and the rule that has less in it now.</summary>
+    /// <summary>What was usually Shared or Private in another way in an earlier version, and the rules that have less in them now.</summary>
     internal static IEnumerable<(Entry, string?)> Changed()
     {
         string[] nodes = [CategoryTree.SeedId("Spending", "Financial"), CategoryTree.SeedId("Spending", "Taxes")];
-        return Values().Where(v => v.Item1 is { Kind: "node", Field: "tag" } node ? nodes.Contains(node.Id) : v.Item1 is { Kind: "rule", Id: "starter-insurance", Field: "doc" });
+        return Values().Where(v => v.Item1 is { Kind: "node", Field: "tag" } node ? nodes.Contains(node.Id) : v.Item1 is { Kind: "rule", Id: "starter-insurance" or "starter-home maintenance", Field: "doc" });
     }
 
     private static IEnumerable<AppRule> StarterRules(CategoriesConfig categories)
@@ -76,7 +76,7 @@ public static class StarterData
                 continue;
             rule.Any = rule.Any?.Where(v => !v.Contains(NamePlaceholder, StringComparison.Ordinal)).ToList();
             // Those that came later go halfway between two others, so that those keep their numbers and the order is the same for everybody.
-            var order = rule.Name is "Life insurance" or "Travel insurance" ? number - 0.5 : number++;
+            var order = rule.Name is "Life insurance" or "Travel insurance" or "Housing association" ? number - 0.5 : number++;
             yield return RuleJson.ToAppRule(rule, $"starter-{CategoryTree.SeedId(rule.Name)}", order, Target(rule.Category, rule.Subcategory));
         }
     }

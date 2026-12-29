@@ -187,7 +187,14 @@ public sealed partial class Workspace : IDisposable
 
     public EventBook Events => _book ??= new EventBook(_events.Values);
 
-    public IReadOnlyCollection<AppRule> Rules => _rules.Values;
+    /// <summary>
+    /// The rules as they are stored, except that one for a default category that isn't there files into the user's own of that name (<see cref="WithoutDoubles"/>).
+    /// That is worked out and not stored, so two PCs agree whichever of them had the category first.
+    /// </summary>
+    public IReadOnlyCollection<AppRule> Rules => _rules.Values.Select(AsFiled).ToList();
+
+    private AppRule AsFiled(AppRule rule) =>
+        rule.CategoryId is { } id && Tree.Leaf(id) is null && Suggestions.PlainWords.Find(id, Tree) is { } theirs ? rule with { CategoryId = theirs.Id } : rule;
 
     public IReadOnlyCollection<ImportRecord> Imports => _imports.Values;
 
@@ -198,7 +205,7 @@ public sealed partial class Workspace : IDisposable
     private LedgerInput BuildInput()
     {
         // What the user left out gets no row at all, so nothing that goes over the rows has to know about it.
-        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, _rules.Values.ToList(), Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, Investing = InvestingAccounts, LeftOut = LeftOut };
+        return new LedgerInput(WithGaps(ByLeftOut[false]).ToList(), Tree, [.. Rules], Assignments(), SplitsLikeBefore) { Events = Events, Sharing = Sharing, OwnNames = OwnNames, Investing = InvestingAccounts, LeftOut = LeftOut };
     }
 
     /// <summary>What the user left out of everything, newest first.</summary>
