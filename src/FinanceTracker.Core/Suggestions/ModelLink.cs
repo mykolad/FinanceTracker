@@ -9,6 +9,9 @@ public sealed class ModelStoppedException(string message, bool isHang = false) :
 {
     /// <summary>It was still there but didn't answer in time.</summary>
     public bool IsHang => isHang;
+
+    /// <summary>False when Windows didn't start it at all, which says nothing about the model.</summary>
+    public bool HasStarted { get; init; } = true;
 }
 
 /// <summary>The model said no: a download that failed, or one that won't load.</summary>

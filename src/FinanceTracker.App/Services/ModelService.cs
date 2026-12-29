@@ -266,11 +266,11 @@ internal sealed class ModelService : ITransactionClassifier
     // One short question right after the download, so that the user hears at once when this PC can't run it.
     private async Task TryOutAsync(CancellationToken cancellation)
     {
-        IsTryingOut = true;
-        DownloadChanged?.Invoke(this, EventArgs.Empty);
         await _gate.WaitAsync(cancellation);
         try
         {
+            IsTryingOut = true;
+            DownloadChanged?.Invoke(this, EventArgs.Empty);
             try
             {
                 await AskNowAsync("Answer in one word.", "Say yes.", cancellation);
@@ -281,7 +281,7 @@ internal sealed class ModelService : ITransactionClassifier
                 await AskNowAsync("Answer in one word.", "Say yes.", cancellation);
             }
         }
-        catch (ModelStoppedException ex) when (!ex.IsHang && UsesProcessor)
+        catch (ModelStoppedException ex) when (ex is { IsHang: false, HasStarted: true } && UsesProcessor)
         {
             // Such as a processor without the instructions it needs, which takes the process down.
             Problems.Log.Note(ex);
