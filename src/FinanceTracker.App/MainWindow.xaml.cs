@@ -512,18 +512,24 @@ public sealed partial class MainWindow : Window
 
     private double Scale => GetDpiForWindow(Handle) / 96.0;
 
+    private RectInt32 WorkArea => DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+
+    // No more than the monitor has room for, or the buttons at the bottom would be off a small screen.
+    private SizeInt32 Fitting(int width, int height, RectInt32 area) => new(Math.Min((int)(width * Scale), area.Width), Math.Min((int)(height * Scale), area.Height));
+
     private void SetMinimum(int width, int height)
     {
+        var size = Fitting(width, height, WorkArea);
         if (AppWindow.Presenter is OverlappedPresenter presenter)
-            (presenter.PreferredMinimumWidth, presenter.PreferredMinimumHeight) = ((int)(width * Scale), (int)(height * Scale));
+            (presenter.PreferredMinimumWidth, presenter.PreferredMinimumHeight) = (size.Width, size.Height);
     }
 
-    // In the middle of the monitor the window is on, and no bigger than that has room for.
+    // In the middle of the monitor the window is on.
     private void Center(int width, int height)
     {
-        var area = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
-        var (w, h) = (Math.Min((int)(width * Scale), area.Width), Math.Min((int)(height * Scale), area.Height));
-        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h));
+        var area = WorkArea;
+        var size = Fitting(width, height, area);
+        AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 2, size.Width, size.Height));
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
