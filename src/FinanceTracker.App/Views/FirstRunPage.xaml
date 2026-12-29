@@ -136,8 +136,9 @@
                                     <Border Style="{StaticResource MonoBoxStyle}" Padding="8,4" VerticalAlignment="Center">
                                         <TextBlock x:Name="FolderText" Style="{StaticResource MonoStyle}" TextTrimming="CharacterEllipsis" />
                                     </Border>
-                                    <Button Grid.Column="1" Content="Pick folder…" Click="OnPickFolder" ToolTipService.ToolTip="Keep the data in another folder that OneDrive, Google Drive, iCloud Drive or Dropbox syncs" />
+                                    <Button x:Name="PickButton" Grid.Column="1" Content="Pick folder…" Click="OnPickFolder" ToolTipService.ToolTip="Keep the data in another folder that OneDrive, Google Drive, iCloud Drive or Dropbox syncs" />
                                 </Grid>
+                                <InfoBar x:Name="FoundBar" Margin="28,4,0,4" IsOpen="False" IsClosable="False" Severity="Success" Visibility="Collapsed" />
                                 <TextBlock x:Name="FolderProblem" Style="{StaticResource BadTextStyle}" Margin="28,0,0,0" />
                             </StackPanel>
                         </Border>
@@ -152,7 +153,7 @@
                         <CheckBox x:Name="EncryptBox" IsChecked="True" Margin="0,4,0,0">
                             <StackPanel>
                                 <TextBlock Text="Encrypt my data" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                                <TextBlock x:Name="EncryptText" Text="You choose a passphrase next. It protects the data on this PC and in the cloud folder." Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="EncryptText" Style="{StaticResource MutedCaptionStyle}" TextWrapping="Wrap" />
                             </StackPanel>
                         </CheckBox>
                     </StackPanel>

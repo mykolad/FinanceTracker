@@ -222,6 +222,9 @@ to a folder with no note about encryption only after the user was asked (`SyncFo
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
 for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
 
+**The setup says when the chosen folder has data already** (`SyncFolder.Look`), before anything is connected. It goes by names alone, so OneDrive downloads nothing for it, and looks
+again every few seconds while the step is open. Finding nothing is never said, as OneDrive may only not show it yet.
+
 **The database on the PC can be encrypted too** (`DataFile`, SQLite3 Multiple Ciphers). While the note `data.key` is there, the database
 it names (`data-*.db`) is the data; without it, `data.db` is. Whichever way it is switched, the new database is written in full first and
 the note changes in one step, so a stop halfway leaves one that counts, and `Open` removes the other. An encrypted database without its note is an
