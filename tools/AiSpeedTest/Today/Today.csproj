@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The version of Foundry Local that the app has, asked in the way the app asks. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>AiSpeedTest</RootNamespace>
+    <SelfContained>false</SelfContained>
+    <NoWarn>$(NoWarn);CsWinRT1032</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Questions.cs" />
+    <Compile Include="..\Measure.cs" />
+    <PackageReference Include="Microsoft.AI.Foundry.Local.WinML" Version="1.2.4" />
+    <ProjectReference Include="..\..\..\src\FinanceTracker.Core\FinanceTracker.Core.csproj" />
+  </ItemGroup>
+
+</Project>
