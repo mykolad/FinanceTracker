@@ -7,6 +7,14 @@
     xmlns:views="using:FinanceTracker.App.Views"
     SizeChanged="OnSizeChanged">
     <Page.Resources>
+        <DataTemplate x:Key="GuessTemplate" x:DataType="views:RowGuess">
+            <Button Click="OnGuess" Tag="{x:Bind}" Padding="10,3" CornerRadius="14" AutomationProperties.Name="{x:Bind SpokenName}" ToolTipService.ToolTip="{x:Bind Tip}">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <FontIcon Glyph="{x:Bind Icon}" FontFamily="{x:Bind controls:Ui.IconFont(Icon)}" FontSize="13" />
+                    <TextBlock Text="{x:Bind Name}" FontSize="12" MaxWidth="180" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                </StackPanel>
+            </Button>
+        </DataTemplate>
         <DataTemplate x:Key="RowTemplate" x:DataType="views:ReviewRow">
             <StackPanel>
                 <Border Style="{StaticResource RowStyle}" Padding="12,10" Visibility="{x:Bind HasGroup, Mode=OneWay}" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
@@ -191,6 +199,13 @@
 
                         <!-- A payment can have more than one of these. -->
                         <StackPanel Grid.Row="1" Grid.Column="1" Margin="54,0,0,0">
+                            <ItemsControl ItemsSource="{x:Bind Guesses, Mode=OneWay}" ItemTemplate="{StaticResource GuessTemplate}" IsTabStop="False" Margin="0,4,0,2" Visibility="{x:Bind HasGuesses, Mode=OneWay}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <controls:WrapPanel />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
                             <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0" Visibility="{x:Bind IsOneSided, Mode=OneWay}">
                                 <FontIcon Glyph="&#xE7BA;" FontSize="12" Foreground="{ThemeResource SystemFillColorCautionBrush}" />
                                 <TextBlock Text="Other side not found – is a statement missing?" Style="{StaticResource CaptionTextBlockStyle}" />

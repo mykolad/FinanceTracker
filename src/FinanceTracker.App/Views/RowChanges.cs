@@ -16,16 +16,19 @@ internal static class RowChanges
 {
     private static Workspace Data => AppServices.Workspace;
 
-    /// <summary>What stands first in the list of categories: what the user did with the merchant before, and then what is suggested. It is offered there and nowhere on the row.</summary>
-    public static PickerOptions Offered(LedgerRow row)
+    // Made once for all the rows of a list, until something changes.
+    private static (IReadOnlyList<LedgerRow> Rows, CategoryTree Tree, HistorySuggester Suggester)? _history;
+
+    /// <summary>What stands first in the list of categories, and on a row without one.</summary>
+    public static IReadOnlyList<OfferedCategory> Guesses(LedgerRow row)
     {
-        var suggestion = row.Suggestion ?? new HistorySuggester(Data.Tree, Data.Rows).Suggest(row.Tx);
-        var before = row.PastChoices.Where(c => !c.IsSplit && Data.Tree.Leaf(c.CategoryId) is not null).Select(c => (Id: c.CategoryId!, Confidence.Medium));
-        var guessed = suggestion is null ? [] : suggestion.Alternatives.Select(a => (Id: a, Confidence.Low)).Prepend((Id: suggestion.CategoryId, suggestion.Confidence));
-        // Money from the partner is paying back or a payment, and the partner's account isn't the user's own.
-        var isPartner = Data.Sharing.IsLikelyPartner(row.Tx);
-        return new PickerOptions(before.Concat(guessed).Where(s => !isPartner || Data.Tree.Leaf(s.Id) is not { } leaf || Data.Tree.SectionOf(leaf.Id) != CategoryTree.Transfers).DistinctBy(s => s.Id).Take(3).ToList());
+        var (rows, tree) = (Data.Rows, Data.Tree);
+        if (_history is not { } made || !ReferenceEquals(made.Rows, rows) || !ReferenceEquals(made.Tree, tree))
+            _history = made = (rows, tree, new HistorySuggester(tree, rows));
+        return OfferedCategories.For(row, made.Suggester, tree, Data.Sharing);
     }
+
+    public static PickerOptions Offered(LedgerRow row) => new(Guesses(row).Select(o => (o.Id, o.Confidence)).ToList());
 
     /// <summary>Files a payment. Also in the category it shows already: choosing that makes it the user's own.</summary>
     /// <param name="arrived">For a transfer on one line, the side where the money arrived.</param>
