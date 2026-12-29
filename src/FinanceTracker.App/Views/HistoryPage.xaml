@@ -65,7 +65,7 @@
         </DataTemplate>
 
         <DataTemplate x:Key="TransactionTemplate" x:DataType="views:HistoryTransaction">
-            <Button Click="{x:Bind Click}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{StaticResource LineButtonStyle}" CornerRadius="0" Padding="16,6"
+            <Button Click="{x:Bind Click}" ContextRequested="OnRowContextRequested" Tag="{x:Bind RowId}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Style="{StaticResource LineButtonStyle}" CornerRadius="0" Padding="16,6"
                     AutomationProperties.Name="{x:Bind Spoken}">
                 <Grid ColumnSpacing="12" controls:Columns.Follow="True">
                     <Grid.ColumnDefinitions>

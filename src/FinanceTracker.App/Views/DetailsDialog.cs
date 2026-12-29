@@ -2,53 +2,196 @@ using FinanceTracker.App.Controls;
 using FinanceTracker.App.Services;
 using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Views;
 
-/// <summary>Everything about one payment in one place: what the bank says, how it is filed and why, the note, the files and the bank's own line.</summary>
-internal static class DetailsDialog
+/// <summary>
+/// Everything about one payment in one place: what the bank says, how it is filed and why, the note, the files and the bank's own line. How it is filed can
+/// be changed here too, which counts at once, as in the list. The note is kept when the dialog closes, whichever way.
+/// </summary>
+internal sealed class DetailsDialog
 {
     public const string Glyph = "\uE946";
 
-    /// <returns>What was done to the note and the files, or null.</returns>
-    /// <param name="showsLine">With the bank's own line open, for pictures of it.</param>
-    public static async Task<EventDone?> ShowAsync(ReviewRow row, bool showsLine = false)
+    private static Workspace Data => AppServices.Workspace;
+
+    private readonly ReviewRow _row;
+    private Grid _facts = new();
+    private TextBlock _name = new(), _amount = new();
+    private readonly Dictionary<string, Control> _controls = [];
+
+    // Whether both sides of a transfer are one here. It ends when only one of them was filed as something else.
+    private bool _isPair;
+    private ContentDialog? _dialog;
+    private bool _isReading;
+    private string _shown = "";
+
+    // What the dialog was opened for, as the bank's lines, the note and the files are made only then, and the side that those two are kept with.
+    private string _sides = "";
+    private LedgerRow? _noted;
+    private EventDone? _last;
+
+    // What needs a dialog of its own, as there can be only one: this one closes for it, and comes back after it when that returns true.
+    private Func<Task<bool>>? _next;
+
+    private DetailsDialog(LedgerRow row, LedgerRow? other)
     {
-        var tx = row.Row.Tx;
-        var facts = new Grid { ColumnSpacing = 16, RowSpacing = 6, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(120) }, new ColumnDefinition() } };
+        _row = new ReviewRow(row, new ReviewLayout { SharesCosts = Data.SharesCosts }, other);
+        _isPair = other is not null;
+    }
 
-        void Fact(string name, FrameworkElement value)
+    /// <summary>For a payment in a list of the bank's rows: a transfer with both its sides.</summary>
+    public static async Task OpenAsync(string rowId)
+    {
+        if (Data.Rows.FirstOrDefault(r => r.Id == rowId) is not { } row)
+            return;
+        row = TransferSides.Once([row])[0];
+        await ShowAsync(row, row.OtherSide);
+    }
+
+    /// <returns>What was done last, or null.</returns>
+    /// <param name="other">For a transfer on one line, the side where the money arrived.</param>
+    /// <param name="showsLine">With the bank's own line open, for pictures of it.</param>
+    public static async Task<EventDone?> ShowAsync(LedgerRow row, LedgerRow? other, bool showsLine = false)
+    {
+        var details = new DetailsDialog(row, other);
+        do
         {
-            var label = Ui.Text(name, "MutedCaptionStyle");
-            // On the first line of what stands next to it, which is a little larger.
-            label.Margin = new Thickness(0, 2, 0, 0);
-            facts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetRow(label, facts.RowDefinitions.Count - 1);
-            Grid.SetRow(value, facts.RowDefinitions.Count - 1);
-            Grid.SetColumn(value, 1);
-            facts.Children.Add(label);
-            facts.Children.Add(value);
+            details._next = null;
+            await details.ShowOnceAsync(showsLine);
         }
+        while (details._next is { } next && await next() && details.Read());
+        return details._last;
+    }
 
-        void Say(string name, string value)
+    private async Task ShowOnceAsync(bool showsLine)
+    {
+        _amount = new TextBlock { FontSize = 20, VerticalAlignment = VerticalAlignment.Top };
+        Grid.SetColumn(_amount, 1);
+        _name = Ui.Text("", "SubtitleTextBlockStyle");
+        _name.IsTextSelectionEnabled = true;
+        _sides = Sides();
+        var noted = _noted = _row.WithNote;
+        var editor = new NoteEditor(noted) { NoteHeight = 60 };
+        editor.Changed += () =>
         {
-            if (value == "")
-                return;
-            var text = Ui.Text(value);
-            text.IsTextSelectionEnabled = true;
-            AutomationProperties.SetName(text, $"{name}: {value}");
-            Fact(name, text);
-        }
+            _isReading = editor.IsReading;
+            Turn();
+        };
+        // Another one each time, as it is shown once more after a split.
+        _facts = new Grid { ColumnSpacing = 16, RowSpacing = 6, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(120) }, new ColumnDefinition() } };
+        Fill();
+        var content = new StackPanel
+        {
+            Spacing = 16, Width = 600, Padding = new Thickness(0, 0, 12, 0),
+            Children = { new Grid { ColumnSpacing = 16, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { _name, _amount } }, _facts },
+        };
+        foreach (var side in _row.Both.Where(r => r.Tx.RawLine != ""))
+            content.Children.Add(Line(side, _row.IsPair, showsLine));
+        content.Children.Add(editor);
+        content.Children.Add(Ui.Text("What you change here is saved at once, and the note when you close this. Undo is at the top of the window.", "MutedCaptionStyle"));
 
-        if (row.Other is { Tx: var arrived })
+        _dialog = Ui.Dialog("Details", new ScrollViewer { Content = content }, close: "Done");
+        _dialog.Resources["ContentDialogMaxWidth"] = 720.0;
+        // Files that are still being read would be left out.
+        _dialog.Closing += (_, e) => e.Cancel = _isReading && Exists(_row.Id);
+        Data.Changed += OnDataChanged;
+#if DEBUG
+        TryFile = id => File(id, null);
+#endif
+        try
+        {
+            await Ui.ShowAsync(_dialog);
+        }
+        finally
+        {
+            Data.Changed -= OnDataChanged;
+            _dialog = null;
+        }
+        // It can have been deleted on another PC meanwhile.
+        if (Exists(noted.Id) && editor.Save() is { } done)
+            Keep(done.Text, done.Undo);
+    }
+
+    private static bool Exists(string id) => Data.Rows.Any(r => r.Id == id);
+
+    /// <summary>The payment as it is now. False when it is gone.</summary>
+    private bool Read()
+    {
+        if (Data.Rows.FirstOrDefault(r => r.Id == _row.Id) is not { } now)
+            return false;
+        _row.Layout.SharesCosts = Data.SharesCosts;
+        _row.Update(now, _isPair ? now.OtherSide : null);
+        return true;
+    }
+
+    private void OnDataChanged(object? sender, EventArgs e)
+    {
+        if (!Read())
+        {
+            _dialog?.Hide();
+            return;
+        }
+        // Not for what is about other payments, as a list that is open would close.
+        if (Shown() != _shown)
+            Fill();
+        Turn();
+    }
+
+    private string Sides() => $"{_row.Id} {_row.Other?.Id}";
+
+    // Opened anew once it is about one side of a transfer, or about both again. What was written so far is kept with the side it was written for. While a
+    // file is being read that waits, as the file belongs to that side too.
+    private void Turn()
+    {
+        if (_next is null && Sides() != _sides)
+            Leave(() => Task.FromResult(true));
+    }
+
+    private string Shown() => string.Join('\n', _row.Layout.SharesCosts, _row.Row.Tx.Date, _row.Row.Tx.Description, _row.Amount, _row.Row.Tx.Currency, _row.Id, _row.Other?.Id, _row.Row.CategoryId, _row.CategoryPath, _row.Row.Tag, _row.KindId, Tag(_row), _row.EventName, _row.SourceLabel, _row.Reason, _row.Row.IsPayingBack);
+
+    private void Fact(string name, FrameworkElement value, bool isControl = false)
+    {
+        var label = Ui.Text(name, "MutedCaptionStyle");
+        // On the first line of what stands next to it, which is a little larger.
+        label.Margin = new Thickness(0, isControl ? 8 : 2, 0, 0);
+        _facts.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(label, _facts.RowDefinitions.Count - 1);
+        Grid.SetRow(value, _facts.RowDefinitions.Count - 1);
+        Grid.SetColumn(value, 1);
+        _facts.Children.Add(label);
+        _facts.Children.Add(value);
+    }
+
+    private void Say(string name, string value)
+    {
+        if (value == "")
+            return;
+        var text = Ui.Text(value);
+        text.IsTextSelectionEnabled = true;
+        AutomationProperties.SetName(text, $"{name}: {value}");
+        Fact(name, text);
+    }
+
+    private void Fill()
+    {
+        _shown = Shown();
+        _facts.Children.Clear();
+        _facts.RowDefinitions.Clear();
+        _controls.Clear();
+        var tx = _row.Row.Tx;
+        // A transfer that is only about one of its sides from now on has that side's.
+        (_name.Text, _amount.Text, _amount.Style, _amount.FontSize) = (tx.Description, _row.Amount, _row.AmountStyle, 20);
+        if (_row.Other is { Tx: var arrived })
         {
             Say("Left", EventText.LongDate(tx.Date));
-            Fact("From", Account(row.Row));
+            Fact("From", Account(_row.Row));
             Say("Arrived", EventText.LongDate(arrived.Date));
-            Fact("To", Account(row.Other));
+            Fact("To", Account(_row.Other));
             // Changed into another currency on the way, or with a fee taken off.
             if (arrived.Amount != -tx.Amount || arrived.Currency != tx.Currency)
                 Say("Amount there", Money.Format(arrived.Amount, arrived.Currency));
@@ -58,55 +201,240 @@ internal static class DetailsDialog
         {
             Say("Date", EventText.LongDate(tx.Date));
             Say(tx.Amount < 0 ? "Paid to" : "Received from", string.Join(Environment.NewLine, new[] { tx.Counterparty == tx.Description ? "" : tx.Counterparty, tx.CounterpartyIban }.Where(t => t != "")));
-            Fact("Account", Account(row.Row));
+            Fact("Account", Account(_row.Row));
         }
         Say("Bank's category", tx.BankCategory);
-        Fact("Category", Category(row));
-        Say("Tag", Tag(row));
-        Say("Event", row.EventName);
+        ShowCategory();
+        ShowTag();
+        ShowEvent();
         // Both sides can have a note or files. Only one of them is changed here.
-        var noted = row.WithNote;
-        if (row.Both.FirstOrDefault(r => r != noted) is { } second)
+        if (_row.IsPair && _row.Both.FirstOrDefault(r => r.Id != _noted?.Id) is { } second)
         {
-            var also = new[] { AppServices.Workspace.NoteOf(second.Id) ?? "", string.Join(", ", AppServices.Workspace.FilesOf(second.Id).Select(f => f.Name)) }.Where(t => t != "").ToList();
+            var also = new[] { Data.NoteOf(second.Id) ?? "", string.Join(", ", Data.FilesOf(second.Id).Select(f => f.Name)) }.Where(t => t != "").ToList();
             if (also.Count > 0)
                 Say("Also noted", $"{string.Join(Environment.NewLine, also)}{Environment.NewLine}For {second.Tx.Account}. Choose \"Show both sides\" in the menu to change it.");
         }
         // Without a reason there is only how, such as "You".
-        Say("Why", row.HasSource == Visibility.Collapsed ? "" : row.Reason == "" ? row.SourceLabel : row.Reason);
-
-        var amount = new TextBlock { Text = row.Amount, Style = row.AmountStyle, FontSize = 20, VerticalAlignment = VerticalAlignment.Top };
-        Grid.SetColumn(amount, 1);
-        var name = Ui.Text(tx.Description, "SubtitleTextBlockStyle");
-        name.IsTextSelectionEnabled = true;
-        var editor = new NoteEditor(noted) { NoteHeight = 60 };
-        var content = new StackPanel
-        {
-            Spacing = 16, Width = 600, Padding = new Thickness(0, 0, 12, 0),
-            Children = { new Grid { ColumnSpacing = 16, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { name, amount } }, facts },
-        };
-        foreach (var side in row.Both.Where(r => r.Tx.RawLine != ""))
-            content.Children.Add(Line(side, row.IsPair, showsLine));
-        content.Children.Add(editor);
-
-        var dialog = Ui.Dialog("Details", new ScrollViewer { Content = content }, "Save", close: "Close");
-        dialog.Resources["ContentDialogMaxWidth"] = 720.0;
-        // There is something to save only once the note or the files change, and until then Enter closes it.
-        void Follow()
-        {
-            dialog.IsPrimaryButtonEnabled = editor.HasChanges && !editor.IsReading;
-            dialog.DefaultButton = editor.HasChanges ? ContentDialogButton.Primary : ContentDialogButton.Close;
-            dialog.CloseButtonText = editor.HasChanges ? "Cancel" : "Close";
-        }
-        Follow();
-        editor.Changed += Follow;
-        dialog.PrimaryButtonClick += (_, e) => e.Cancel = editor.IsReading;
-        return await Ui.ShowAsync(dialog) == ContentDialogResult.Primary ? editor.Save() : null;
+        Say("Why", _row.HasSource == Visibility.Collapsed ? "" : _row.Reason == "" ? _row.SourceLabel : _row.Reason);
     }
+
+    // -------------------------------------------------------------------- what can be changed
+
+    /// <summary>For Undo, and for the page to say when the payment isn't in its list any more.</summary>
+    private void Keep(string text, UndoStep undo)
+    {
+        if (undo.IsEmpty)
+            return;
+        Data.Describe(undo, _row.Named(text));
+        _last = new EventDone(text, undo);
+    }
+
+    // What was pressed is made anew with what it says now, so the cursor would be lost.
+    private void Back(string control) => _facts.DispatcherQueue.Later(() =>
+    {
+        if (_dialog is not null && _controls.TryGetValue(control, out var now))
+            now.Focus(FocusState.Programmatic);
+    });
+
+    private void Leave(Func<Task<bool>> next)
+    {
+        // The dialog doesn't close then, and it must not happen later either.
+        if (_isReading || _dialog is null)
+            return;
+        _next = next;
+        _dialog.Hide();
+    }
+
+    private Button SplitButton()
+    {
+        var split = new Button { Content = _row.Row.IsSplit ? "Change split…" : "Split…", VerticalAlignment = VerticalAlignment.Top };
+        AutomationProperties.SetName(split, _row.Row.IsSplit ? "Change how it is split" : "Split it into several categories");
+        split.Click += (_, _) => Leave(async () =>
+        {
+            if (await RowDialogs.SplitAsync(_row.Row) is { } done)
+                Keep(done.Text, done.Undo);
+            return true;
+        });
+        return split;
+    }
+
+    private void ShowCategory()
+    {
+        var row = _row.Row;
+        if (row.IsPayingBack || row.IsSplit)
+        {
+            Button button;
+            if (row.IsPayingBack)
+            {
+                button = new Button { Content = "Not paying back" };
+                button.Click += (_, _) =>
+                {
+                    var done = OwesText.NotPayBack([_row.Row]);
+                    Keep(done.Text, done.Undo);
+                    Back("Category");
+                };
+            }
+            else
+            {
+                button = SplitButton();
+            }
+            _controls["Category"] = button;
+            Fact("Category", new StackPanel { Spacing = 8, Children = { Lines(_row), button } });
+            return;
+        }
+        var category = new CategoryButton
+        {
+            SelectedId = row.CategoryId, EmptyText = _row.CategoryPath, HorizontalAlignment = HorizontalAlignment.Stretch,
+            Offer = () => RowChanges.Offered(_row.Row),
+        };
+        category.Filing = File;
+        _controls["Category"] = category;
+        var line = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { category } };
+        // Each side of a transfer is split on its own, in the list.
+        if (!_row.IsPair)
+        {
+            var split = SplitButton();
+            Grid.SetColumn(split, 1);
+            line.Children.Add(split);
+        }
+        Fact("Category", line, isControl: true);
+    }
+
+#if DEBUG
+    /// <summary>For pictures: the one that is open files its payment there, as the list of categories closes itself when the window isn't in front.</summary>
+    public static Action<string>? TryFile { get; private set; }
+#endif
+
+    private void File(string? categoryId, UndoStep? added)
+    {
+        if (categoryId is null)
+            return;
+        var (undo, text, filed) = RowChanges.File(_row.Row, _row.Other, categoryId, added);
+        Keep(text ?? RowChanges.FiledAs(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed), undo);
+        if (text is not null)
+        {
+            // From here on it is about the side that was filed.
+            _isPair = false;
+            _row.Update(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed, null);
+            if (Shown() != _shown)
+                Fill();
+            Turn();
+        }
+        Back("Category");
+    }
+
+    private void ShowTag()
+    {
+        var row = _row.Row;
+        if (_row.HasTag == Visibility.Collapsed)
+        {
+            Say("Tag", Tag(_row));
+            return;
+        }
+        // Only spending is divided, so only there a kind can be chosen.
+        var kinds = _row.HasKindArrow == Visibility.Visible ? Data.Sharing.Choices.Cast<SharedKind?>().ToList() : [null];
+        var tags = new ComboBox
+        {
+            ItemsSource = kinds.Select(k => k is null ? Tags.Shared : SharingText.Label(k)).Append(Tags.Private).ToList(),
+            MinWidth = 180, PlaceholderText = "Not tagged",
+            SelectedIndex = row.Tag == Tags.Private ? kinds.Count : row.Tag == Tags.Shared ? Math.Max(0, kinds.FindIndex(k => k?.Id == _row.KindId)) : -1,
+        };
+        AutomationProperties.SetName(tags, "Tag");
+        ToolTipService.SetToolTip(tags, "For this payment only. Later ones get the tag of their category.");
+        tags.SelectionChanged += (_, _) =>
+        {
+            if (tags.SelectedIndex < 0)
+                return;
+            var isPrivate = tags.SelectedIndex == kinds.Count;
+            var picked = isPrivate ? null : kinds[tags.SelectedIndex]?.Id;
+            // As in a split: with one kind Shared names none, unless the event or category goes another way, so it goes along when those change.
+            var usual = Data.Sharing.Resolve(Data.Events.Find(row.Events.Of(0, 1))?.Kind ?? (row.CategoryId is { } category ? Data.Tree.DefaultKind(category) : null));
+            if (!Data.Sharing.HasKinds && picked == Data.Sharing.Usual?.Id && picked == usual)
+                picked = null;
+            var undo = Data.SetTag([_row.Id], isPrivate ? Tags.Private : Tags.Shared, picked);
+            var now = Data.Rows.FirstOrDefault(r => r.Id == _row.Id) ?? _row.Row;
+            Keep(isPrivate || kinds[0] is null ? RowChanges.FiledAs(now, isTagOnly: true) : $"{RowChanges.SharedAs(now.Parts[0].KindId)}.", undo);
+            Back("Tag");
+        };
+        _controls["Tag"] = tags;
+        var line = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { tags } };
+        if (Tag(_row) is { Length: > 0 } parts)
+        {
+            var says = Ui.Text(parts, "MutedCaptionStyle");
+            says.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(says, 1);
+            line.Children.Add(says);
+        }
+        Fact("Tag", line, isControl: true);
+    }
+
+    private void ShowEvent()
+    {
+        if (!_row.Row.CanBeInEvent)
+        {
+            Say("Event", _row.EventName);
+            return;
+        }
+        var label = new TextBlock { Text = _row.EventName == "" ? "Add to event…" : _row.EventName, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 360 };
+        var pick = new Button { Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new FontIcon { Glyph = EventText.Glyph, FontSize = 14 }, label } } };
+        AutomationProperties.SetName(pick, _row.EventName == "" ? "Add to event" : $"Event: {_row.EventName}. Change");
+        pick.Click += (_, _) => EventPicker.Show(pick, [_row.Row], new EventChoices(
+            id => AddToEvent(id, null),
+            name =>
+            {
+                if (name is not null)
+                    AddToEvent(null, name);
+                else
+                    Leave(() =>
+                    {
+                        App.MainWindow.Go("event.edit", new EventEditRequest(RowIds: [_row.Id]));
+                        return Task.FromResult(false);
+                    });
+            },
+            id =>
+            {
+                // The list can have been open while a sync deleted the event or merged it.
+                if (Data.Events.Find(id) is { } now)
+                    Keep($"Taken out of {now.Name}.", Data.TakeOut([_row.Id], now.Id));
+                Back("Event");
+            }));
+        _controls["Event"] = pick;
+        Fact("Event", pick, isControl: true);
+    }
+
+    private void AddToEvent(string? eventId, string? newName)
+    {
+        if (eventId is not null && (eventId = Data.Events.Resolve(eventId)) is null)
+            return;
+        // Which event it leaves can be seen here, but not which lines of a split go along.
+        if (_row.Row.IsSplit && EventDialogs.InOther([_row.Row], eventId).Count > 0)
+        {
+            Leave(async () =>
+            {
+                if (await EventDialogs.MayMoveAsync([_row.Row], eventId, Data.Events.Find(eventId)?.Name ?? newName!))
+                    Add();
+                return true;
+            });
+            return;
+        }
+        Add();
+        Back("Event");
+
+        void Add()
+        {
+            // It can have been deleted, or the name taken, while the question was open.
+            if (eventId is not null ? (eventId = Data.Events.Resolve(eventId)) is null : Data.Events.NameProblem(newName!) is not null)
+                return;
+            var (made, id) = eventId is null ? Data.AddEvent(newName!) : (null, eventId);
+            Keep($"Added to {Data.Events.Find(id)!.Name}.", Data.After(made, () => Data.SetEvent([_row.Id], id)));
+        }
+    }
+
+    // -------------------------------------------------------------------- what is only shown
 
     private static AccountName Account(LedgerRow side) => new() { Text = side.Tx.Account, IsForInvesting = side.IsAccountForInvesting, TextStyle = Ui.Style("BodyTextBlockStyle"), Lines = 2 };
 
-    private static StackPanel Category(ReviewRow row)
+    private static StackPanel Lines(ReviewRow row)
     {
         var lines = new StackPanel { Spacing = 2 };
         foreach (var part in row.Row.IsSplit ? row.Row.Split.Select(l => ((string?)l.CategoryId, (decimal?)l.Amount)) : [(row.Row.CategoryId, null)])
@@ -126,7 +454,7 @@ internal static class DetailsDialog
         return lines;
     }
 
-    /// <summary>"Shared · You 60% · Anna 40% · Anna 33.05 €", for each line of a split payment.</summary>
+    /// <summary>"You 60% · Anna 40% · Anna's part 33.05 €". For each line of a split payment, with its amount and tag in front.</summary>
     private static string Tag(ReviewRow row)
     {
         var data = AppServices.Workspace;
@@ -138,7 +466,7 @@ internal static class DetailsDialog
             var theirs = kind is null ? 0 : part.Original - data.Sharing.Mine(part.Original, part.KindId, row.Row.Tx.Date);
             var says = new[]
             {
-                kind is null ? part.Tag! : SharingText.Label(kind),
+                !row.Row.IsSplit ? "" : kind is null ? part.Tag! : SharingText.Label(kind),
                 kind is null ? "" : SharingText.Pair(kind.On(row.Row.Tx.Date).Mine),
                 theirs == 0 ? "" : $"{SharingText.Partner}'s part {Money.Format(Math.Abs(theirs), row.Row.Tx.Currency)}",
             }.Where(t => t != "");

@@ -343,7 +343,18 @@ public sealed partial class EventPage : Page, IKeepsViewState
         ToolTipService.SetToolTip(remove, $"Take this {EventText.Amount(payment.Original, tx.Currency)} payment out of {_event.Event.Name}. It stays in {category}, {payment.Row.Month.Label}.");
         remove.Click += (_, _) => TakeOut(payment);
         Cell(row, 5, remove);
-        return new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(16, 6, 16, 6), MinHeight = 50, Child = row };
+        var line = new Border { Style = Ui.Style("RowStyle"), Padding = new Thickness(16, 6, 16, 6), MinHeight = 50, Child = row };
+        // As in Transactions.
+        line.DoubleTapped += (_, e) =>
+        {
+            if (Ui.IsOnButton(line, e))
+                return;
+            e.Handled = true;
+            _ = DetailsDialog.OpenAsync(payment.Row.Id);
+        };
+        line.ContextRequested += (_, e) =>
+            RowChanges.ShowMenu(line, e, payment.Row.Id, ($"Take out of {_event!.Event.Name}", EventText.Glyph, () => TakeOut(payment)));
+        return line;
     }
 
     private void TakeOut(EventPayment payment)
@@ -367,6 +378,8 @@ public sealed partial class EventPage : Page, IKeepsViewState
             TakeOut(_event!.Payments[int.Parse(step[4..])]);
         else if (step == "undo" && Done.Step is { } undo)
             Data.Undo(undo);
+        else if (step.StartsWith("details ", StringComparison.Ordinal))
+            _ = DetailsDialog.OpenAsync(_event!.Payments[int.Parse(step[8..])].Row.Id);
         else if (step == "add")
             OnAdd(this, new RoutedEventArgs());
         else if (step == "open" && _event!.ByCategory.Children is [var top, ..])

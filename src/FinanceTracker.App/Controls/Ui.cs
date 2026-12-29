@@ -112,6 +112,17 @@ internal static class Ui
         block.Inlines.Add(new Run { Text = line[(at + bad.Length)..] });
     }
 
+    /// <summary>Whether a double click was on a button in a row. The first of the two clicks has pressed it already, and it has its own to show.</summary>
+    public static bool IsOnButton(object row, Microsoft.UI.Xaml.Input.DoubleTappedRoutedEventArgs e)
+    {
+        for (var at = e.OriginalSource as DependencyObject; at is not null && !ReferenceEquals(at, row); at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
+        {
+            if (at is Microsoft.UI.Xaml.Controls.Primitives.ButtonBase)
+                return true;
+        }
+        return false;
+    }
+
     private static ContentDialog? _open;
 
     public static bool IsDialogOpen => _open is not null;
