@@ -210,7 +210,6 @@ internal sealed class SyncService
             _isLooking = false;
         }
         Problems.Log.Note("Sync: new files found by looking");
-        _tries = 0;
         await SyncAsync();
     }
 
@@ -304,6 +303,9 @@ internal sealed class SyncService
                 // The app was closed meanwhile, and what shows the result is gone. It is taken in at the next start.
                 if (_hasFinished)
                     return;
+                // One that is new gets all its tries, also when an older one has used them up.
+                if (_seen is not { } seen || !job.Names.IsSubsetOf(seen))
+                    _tries = 0;
                 _seen = job.Names;
                 (Waiting, isMore) = AppServices.Workspace.FinishSync(job) is var result ? (result.Waiting, result.IsMore) : default;
                 if (isMore && AppServices.Workspace.Sync.Prepare() is { } next)
