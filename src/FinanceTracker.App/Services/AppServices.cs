@@ -348,7 +348,12 @@ internal sealed class SyncService
 
     /// <summary>OneDrive\Apps\Offworld Budget, or null when OneDrive isn't set up on this PC.</summary>
     public static string? SuggestedFolder() =>
-        new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable)
-            .FirstOrDefault(f => !string.IsNullOrEmpty(f) && Directory.Exists(f)) is { } oneDrive
+        OneDrives.FirstOrDefault(Directory.Exists) is { } oneDrive
             ? Path.Combine(oneDrive, "Apps", AppServices.Name) : null;
+
+    // The personal one first.
+    private static IEnumerable<string> OneDrives => new[] { "OneDriveConsumer", "OneDrive", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable).OfType<string>().Where(f => f != "");
+
+    public static bool IsInOneDrive(string folder) =>
+        OneDrives.Any(d => (Path.TrimEndingDirectorySeparator(folder) + "\\").StartsWith(Path.TrimEndingDirectorySeparator(d) + "\\", StringComparison.OrdinalIgnoreCase));
 }

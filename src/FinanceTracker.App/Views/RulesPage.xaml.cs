@@ -97,7 +97,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
     private bool _isWorking;
     private Button? _savePreview;
     private (string Group, string Text)? _saved;
-    private UndoStep? _undo;
+    private UndoStep? _undo, _undoFiles;
     private int _previewNumber;
     private readonly HashSet<string> _shownGroups = [];
 
@@ -108,7 +108,7 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         Unloaded += (_, _) => SearchBox.TextChanged -= OnSearchChanged;
         Ordered.ItemsSource = _ordered;
         // A closed bar still takes the space between its neighbours.
-        foreach (var bar in new[] { FromReviewBar, DoneBar, OrderBar })
+        foreach (var bar in new[] { FromReviewBar, DoneBar, OrderBar, FilesBar })
         {
             bar.Visibility = Visibility.Collapsed;
             bar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => bar.Visibility = Ui.Show(bar.IsOpen));
@@ -682,6 +682,8 @@ public sealed partial class RulesPage : Page, IKeepsViewState
             ForgetPreview();
         if (step == _undo)
             (_undo, _saved, DoneBar.IsOpen) = (null, null, false);
+        if (step == _undoFiles)
+            (_undoFiles, FilesBar.IsOpen) = (null, false);
         // The order may be what was taken back.
         if (Data.Rules.FirstOrDefault(r => r.Id == _editedId) is { } edited)
             _editor.MoveTo(edited.Order);
@@ -817,6 +819,61 @@ public sealed partial class RulesPage : Page, IKeepsViewState
         if (Groups.Children.OfType<Border>().FirstOrDefault(b => b.Tag as string == key) is { } card)
             GroupsView.ChangeView(null, Math.Max(0, card.TransformToVisual(Groups).TransformPoint(default).Y - 40), null, disableAnimation: true);
     }, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+
+    // ----------------------------------------------------------------------- files
+
+    private async void OnImport(object sender, RoutedEventArgs e)
+    {
+        var files = await Pickers.OpenFilesAsync(".json");
+        if (files.Count == 0)
+            return;
+        var result = RuleJson.Import(Data, files);
+        _undoFiles = result.Undo;
+        if (_undoFiles is not null)
+            Data.Describe(_undoFiles, "Imported rules and categories from files");
+        var parts = new[]
+        {
+            result.CategoriesAdded == 0 ? "" : $"{result.CategoriesAdded} categories added",
+            result.CategoryRules == 0 ? "" : $"{result.CategoryRules} category rules",
+            result.TagRules == 0 ? "" : $"{result.TagRules} Shared/Private rules",
+        }.Where(p => p != "").ToList();
+        FilesBar.Severity = result.Problems.Count > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+        FilesBar.Title = parts.Count == 0 ? "Nothing imported" : $"Imported {string.Join(", ", parts)}. They replace the rules you had.";
+        FilesBar.Message = string.Join(Environment.NewLine, result.Problems.Take(10).Concat(result.Problems.Count > 10 ? [$"and {result.Problems.Count - 10} more"] : []));
+        FilesUndo.Visibility = Ui.Show(_undoFiles is not null);
+        FilesBar.IsOpen = true;
+    }
+
+    private async void OnExport(object sender, RoutedEventArgs e)
+    {
+        if (Data.Tree.NameCollision is { } collision)
+        {
+            await Ui.MessageAsync("Not exported", $"Two categories have the same name: {collision}. Rename or merge one in Categories, then export again.");
+            return;
+        }
+        if (await Pickers.FolderAsync() is not { } folder)
+            return;
+        var existing = new[] { "rules.json", "tags.json", "categories.json" }.Where(f => File.Exists(Path.Combine(folder, f))).ToList();
+        if (existing.Count > 0 && await Ui.ShowAsync(Ui.Dialog("Replace files?", Ui.Text($"{string.Join(", ", existing)} already {(existing.Count == 1 ? "exists" : "exist")} in {folder}."), "Replace")) != ContentDialogResult.Primary)
+            return;
+        try
+        {
+            RuleJson.Export(Data, folder);
+            (FilesBar.Severity, FilesBar.Title, FilesBar.Message) = (InfoBarSeverity.Success, "Exported", $"rules.json, tags.json and categories.json are in {folder}.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            (FilesBar.Severity, FilesBar.Title, FilesBar.Message) = (InfoBarSeverity.Error, "Not exported", "The files couldn't be written to that folder.");
+        }
+        FilesUndo.Visibility = Visibility.Collapsed;
+        FilesBar.IsOpen = true;
+    }
+
+    private void OnUndoFiles(object sender, RoutedEventArgs e)
+    {
+        if (_undoFiles is { } undo)
+            App.MainWindow.TakeBack(undo);
+    }
 
     // ----------------------------------------------------------------------- order
 

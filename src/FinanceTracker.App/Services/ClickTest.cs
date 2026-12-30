@@ -17,7 +17,7 @@ namespace FinanceTracker.App.Services;
 /// </summary>
 internal sealed class ClickTest(MainWindow window, int seed, string statements)
 {
-    private static readonly string[] Pages = ["import", "review", "search", "summary", "history", "events", "regular", "owes", "rules", "categories", "settings"];
+    private static readonly string[] Pages = ["import", "review", "search", "summary", "history", "events", "regular", "owes", "rules", "categories", .. Views.SettingsPage.All.Select(p => p.Page).Append(Views.SettingsPage.First)];
 
     private static readonly string[] Words = ["", "QUIBBLE", "Charity", "Gifts", "12.50", "0", "-3", "a", "Trip to Mars", "2026", "passphrase for tests", "()[]*\\", "Ünïcödé 💶"];
 

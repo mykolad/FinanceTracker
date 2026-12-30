@@ -387,6 +387,13 @@ and the report goes by the same choice. Net is always worked out from the user's
 from a date on is a choice of its own there. The first setup asks for no date.
 It opens with half each (`Workspace.SuggestSharing`) and an empty box for the partner's name, which may stay empty.
 
+**Settings is a first page with six lines, and six pages under it** (`SettingsPage.All`, `Views/Settings/`). Each line says how things are (`SettingsGroup.Status`). The pages are pages of `MainWindow` ("settings.data"), so Back and Alt+Left work, and what
+points at a setting from elsewhere opens its page. A new setting goes into one of the six, as a `SettingRow`. One that depends on a switch is indented under it and absent while that is off, never dimmed. The lines are made once and only shown or hidden
+(`Fill`), so the cursor stays on the switch. What the setup shows too (`SharingSettings`, `InvestingSettings`) has `IsSetup`. The words about what the AI sends stay in Sorting, also with AI off. Importing and exporting rules is in the ⋯ menu on Rules.
+
+**Settings lists each account once, with one role** (`AccountRole`, `Workspace.RoleOf`, `SetRole`): mine, joint or for investing. Joint and investing are stored apart, joint by the account's name and investing by its number. One that is both counts
+both ways and is shown as joint, with a line that says so. "For investing" isn't offered where no number tells the account from every other.
+
 **The setup has a window of its own size** (`MainWindow.SetupHeight`), the same for every step so that its buttons stay in one place, and high enough for the longest without scrolling. Finishing it gives the window the usual size and empties Undo. Import fits the usual size (1280×800) without scrolling, also while the model is downloaded and with any number of banks (`BankTable`
 shows five and "Show all"). Look at both after a change. A setup step is about one thing: a new question gets a step of its own.
 
@@ -457,6 +464,9 @@ that is open in it would close. The two sides of a transfer on one line have one
 
 **The bank's own line is taken apart when it is shown** (`BankLine`), with nothing more stored than the line: the parsers only take files with the columns they know, so their names are known here too,
 also for old payments. LHV's are in English whatever language the file has. A format that the user described has its header. When a parser learns new columns, add them there. XML is indented, with colours.
+
+**"Add a transaction" starts with Paid, and offers Shared or Private only for spending in a category with a usual tag** (`TagChoice`, `Workspace.UsualTag`), set to that one. Only another choice is stored, so a payment left at the usual tag
+goes with its category. Turning it from Paid to Received clears the category.
 
 **What the user adds by hand, such as cash, is a record of its own** (`TransactionByHand`, kind `byHand`), always in the
 account "Cash". Its category, tag, event and split are stored as for any row, and it counts everywhere a row does. An import never

@@ -234,7 +234,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
 
     private static string Unit => AppServices.IsYear ? "year" : "month";
 
-    private void OnRatios(object sender, RoutedEventArgs e) => App.MainWindow.Go("settings", new SharingRequest());
+    private void OnRatios(object sender, RoutedEventArgs e) => App.MainWindow.Go(SettingsPage.Sharing);
 
     private void PlaceControls()
     {

@@ -44,7 +44,7 @@
                                     <MenuFlyout>
                                         <MenuFlyoutItem Text="Starting balance and date…" Click="OnStart" />
                                         <MenuFlyoutItem Text="Export shared spending…" Click="OnExport" />
-                                        <MenuFlyoutItem Text="Ratios and accounts in Settings" Click="OnSettings" />
+                                        <MenuFlyoutItem Text="Sharing costs in Settings" Click="OnSettings" />
                                     </MenuFlyout>
                                 </Button.Flyout>
                             </Button>
@@ -76,7 +76,7 @@
                     <FontIcon Glyph="&#xE8D4;" FontSize="40" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw" />
                     <TextBlock Text="Nothing is counted" Style="{StaticResource SubtitleTextBlockStyle}" HorizontalAlignment="Center" />
                     <TextBlock Text="This page shows who owes whom for shared costs. It needs your share of them and a day to count from." MaxWidth="540" TextWrapping="Wrap" TextAlignment="Center" />
-                    <Button Content="Open Shared and private in Settings" HorizontalAlignment="Center" Margin="0,4,0,0" Click="OnSettings" />
+                    <Button Content="Open Sharing costs in Settings" HorizontalAlignment="Center" Margin="0,4,0,0" Click="OnSettings" />
                 </StackPanel>
             </Border>
             <Border x:Name="KeptCard" Style="{StaticResource CardStyle}" Padding="0,12,0,0">

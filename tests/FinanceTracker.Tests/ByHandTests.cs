@@ -51,6 +51,34 @@ public class ByHandTests
     }
 
     [Fact]
+    public void The_tag_is_that_of_the_category_unless_the_user_picked_another()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.StartSharing("Anna", new Ratio(3, 5));
+        var usual = w.Sharing.Usual!.Id;
+        Assert.Equal((Tags.Shared, usual), w.UsualTag(Cash(-6), Supermarket));
+        w.AddByHand(Cash(-6), Supermarket);
+        w.AddByHand(Cash(-6, "c2"), Supermarket, Tags.Private);
+        var forAnna = w.AddByHand(Cash(-6, "c3"), Supermarket, Tags.Shared, Sharing.ForPartner);
+        Assert.Equal([(Tags.Shared, usual), (Tags.Private, null), (Tags.Shared, Sharing.ForPartner)], new[] { "c1", "c2", "c3" }.Select(id => (Of(w, id).Tag!, Of(w, id).Parts[0].KindId)));
+        Assert.Equal(2.40m, 6 - w.Sharing.Mine(6, usual, new(2026, 1, 20)));
+        // Only what the user picked stays when the category changes.
+        w.SetDefaultTag(Supermarket, Tags.Private);
+        Assert.Equal([Tags.Private, Tags.Private, Tags.Shared], new[] { "c1", "c2", "c3" }.Select(id => Of(w, id).Tag));
+        Assert.Equal((Tags.Private, usual), w.UsualTag(Cash(-6), Supermarket));
+        w.Undo(forAnna);
+        Assert.Equal(Assignment.None, w.Stored("c3") with { DecidedAt = "", Events = EventNames.None });
+    }
+
+    [Fact]
+    public void A_tag_without_a_category_is_left_to_review()
+    {
+        using var w = With(Tx(-10, "SHOP"));
+        w.AddByHand(Cash(-6), null, Tags.Shared);
+        Assert.Equal((null, null, true), (Of(w).CategoryId, w.Stored("c1").Tag, Of(w).NeedsReview));
+    }
+
+    [Fact]
     public void A_change_keeps_what_was_said_and_a_deleted_one_comes_back_with_it()
     {
         using var w = With(Tx(-10, "SHOP"));

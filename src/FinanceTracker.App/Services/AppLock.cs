@@ -204,7 +204,8 @@ internal static class AppLock
         : App.MainWindow.CurrentPage is not IKeepsViewState and { } page && HasTyped(page) ? "typing"
         : null;
 
-    private static bool HasTyped(DependencyObject under) =>
+    /// <summary>Whether something was typed in a box on this page, which the next process wouldn't know of.</summary>
+    public static bool HasTyped(DependencyObject under) =>
         under is TextBox { CanUndo: true } || Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(under)).Any(i => HasTyped(VisualTreeHelper.GetChild(under, i)));
 
     private static bool IsInFront()

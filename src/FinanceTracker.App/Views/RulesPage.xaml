@@ -37,10 +37,25 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <StackPanel Spacing="2">
-            <TextBlock Text="Rules" Style="{StaticResource TitleTextBlockStyle}" />
-            <TextBlock Text="Rules file payments by merchant. Most are added when you choose a category in Transactions." Style="{StaticResource MutedTextStyle}" />
-        </StackPanel>
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="2">
+                <TextBlock Text="Rules" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="Rules file payments by merchant. Most are added when you choose a category in Transactions." Style="{StaticResource MutedTextStyle}" />
+            </StackPanel>
+            <Button Grid.Column="1" Style="{StaticResource IconButtonStyle}" VerticalAlignment="Top" AutomationProperties.Name="More for rules" ToolTipService.ToolTip="Import or export rules">
+                <FontIcon Glyph="&#xE712;" FontSize="16" />
+                <Button.Flyout>
+                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                        <MenuFlyoutItem Text="Import rules and categories…" Click="OnImport" />
+                        <MenuFlyoutItem Text="Export rules and categories…" Click="OnExport" />
+                    </MenuFlyout>
+                </Button.Flyout>
+            </Button>
+        </Grid>
 
         <Grid x:Name="Tools" Grid.Row="1" ColumnSpacing="8">
             <Grid.ColumnDefinitions>
@@ -68,6 +83,11 @@
             <InfoBar x:Name="FromReviewBar" IsOpen="False" IsClosable="False">
                 <InfoBar.ActionButton>
                     <Button Content="Back to Transactions" Click="OnBackToReview" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <InfoBar x:Name="FilesBar" IsOpen="False">
+                <InfoBar.ActionButton>
+                    <Button x:Name="FilesUndo" Content="Undo" Click="OnUndoFiles" />
                 </InfoBar.ActionButton>
             </InfoBar>
             <InfoBar x:Name="DoneBar" IsOpen="False" Severity="Success">

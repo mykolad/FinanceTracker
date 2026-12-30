@@ -434,6 +434,10 @@ public static class LedgerBuilder
         return kind == Tags.Private ? part with { Tag = Tags.Private } : part with { KindId = kind };
     }
 
+    /// <summary>The tag of a payment in a category that the user says nothing more about.</summary>
+    internal static string? UsualTag(Transaction tx, string categoryId, LedgerInput input) =>
+        TagFor(tx, Assignment.None, input.Tree, new RuleMatcher(), Compile(input.Rules, RuleKind.Tag), categoryId, input.Tree.SectionOf(categoryId)).Tag;
+
     /// <summary>The user's tag, then the tag rules, then the category's usual tag. Transfers have none, and investments are the user's own whatever was said.</summary>
     private static (string? Tag, AppRule? Rule) TagFor(Transaction tx, Assignment assignment, CategoryTree tree,
         RuleMatcher matcher, List<CompiledRule> tagRules, string? categoryId, string? sectionId)

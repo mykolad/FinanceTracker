@@ -297,8 +297,21 @@ public sealed partial class Workspace
 
     /// <summary>Adds a transaction that is in no statement, such as cash.</summary>
     /// <param name="categoryId">Null to leave it to the rules and to Review. <see cref="Assignment.Uncategorized"/> keeps the rules out.</param>
-    public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null) =>
-        CommitDecision([typed.Id], [.. Writes(typed), .. categoryId is null ? [] : Decided(typed.Id, _store.NextStamp()).Append(Set(Assign, typed.Id, "category", categoryId))], typed.ToTransaction());
+    /// <param name="tag">Null for the tag of its category. Only with a category.</param>
+    /// <param name="kind">With Shared: the kind of it, or null for the usual one of its category.</param>
+    public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null, string? tag = null, string? kind = null) =>
+        CommitDecision([typed.Id], [.. Writes(typed), .. categoryId is null ? [] : Decided(typed.Id, _store.NextStamp()).Append(Set(Assign, typed.Id, "category", categoryId)),
+            .. categoryId is null || tag is null ? [] : new[] { Set(Assign, typed.Id, "tag", tag), Set(Assign, typed.Id, "kind", kind) }], typed.ToTransaction());
+
+    /// <summary>The tag one that is typed in gets in a category while the user says nothing about it: that of a tag rule, or the category's.</summary>
+    /// <returns>With the kind it is of when it is Shared, also where it usually isn't.</returns>
+    public (string? Tag, string? Kind) UsualTag(TransactionByHand typed, string categoryId)
+    {
+        var kind = Sharing.Resolve(Tree.DefaultKind(categoryId));
+        var tag = LedgerBuilder.UsualTag(typed.ToTransaction(), categoryId, Input);
+        // A kind that was deleted can have made its payments private.
+        return kind == Tags.Private ? (tag == Tags.Shared ? Tags.Private : tag, Sharing.Usual?.Id) : (tag, kind);
+    }
 
     /// <summary>
     /// Changes one that was typed in. What was said about it stays, except a split: its lines don't add up to another
@@ -553,6 +566,32 @@ public sealed partial class Workspace
         // Both are written each time, or an older choice from another PC could still come in beside this one.
         return isCard ? Commit([joint, Set(Setting, $"{Mine}{bank}|{account}", "value", isJoint ? null : "yes")], _ => false, alsoUnchanged: _ => true) : Commit([joint]);
     }
+
+    /// <summary>What an account is for. One that was marked both ways counts both ways, and is called joint. While nothing is shared, joint isn't mentioned, but stays stored.</summary>
+    public AccountRole RoleOf(string bank, string account, string? number) =>
+        Sharing.JointAccounts.Contains((bank, account)) ? AccountRole.Joint : number is not null && InvestingAccounts.ContainsKey(number) ? AccountRole.Investing : AccountRole.Mine;
+
+    /// <param name="number">The account's number, where that says which account it is. Without it, it can't be for investing.</param>
+    public UndoStep SetRole(string bank, string account, string? number, AccountRole role)
+    {
+        var isMarked = number is not null && InvestingAccounts.ContainsKey(number);
+        // Nothing changes when it can't be done, or the account would lose the role it has.
+        if (role == RoleOf(bank, account, number) || (role == AccountRole.Investing && !isMarked && (number is null || InvestingLeaf is null)))
+            return new UndoStep();
+        var undo = Sharing.JointAccounts.Contains((bank, account)) != (role == AccountRole.Joint) ? SetJoint(bank, account, role == AccountRole.Joint) : null;
+        // The category it had stays, where it is marked already.
+        return number is null || isMarked == (role == AccountRole.Investing) ? undo ?? new UndoStep()
+            : After(undo, () => SetInvestingAccounts(new Dictionary<string, string?> { [number] = role == AccountRole.Investing ? InvestingLeaf : null }));
+    }
+
+    /// <summary>Where money counts that goes to an account newly marked for investing: Securities, or the first under Investments where the user deleted or moved that. Null when nothing is left there.</summary>
+    public string? InvestingLeaf => Tree.LeavesUnder(CategoryTree.Investments).OrderBy(l => l.Id != CategoryTree.Securities).FirstOrDefault()?.Id;
+
+    /// <summary>Account numbers that several imported accounts have, also those whose payments are left out. None of them can be for investing.</summary>
+    public IReadOnlySet<string> SharedNumbers => AccountSeen.SharedNumbers(Imported);
+
+    /// <summary>Every account that is or could be for investing.</summary>
+    public IReadOnlyList<AccountSeen> AccountsSeen => AccountSeen.All(Rows, InvestingAccounts, SharedNumbers);
 
     /// <summary>Adds something the partner paid, or changes it when there is one with its id.</summary>
     public UndoStep SavePartnerPayment(PartnerPayment payment)
