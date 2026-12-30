@@ -5,7 +5,7 @@ namespace FinanceTracker.Ledger;
 /// <param name="Currency">What is counted, from then on. The one most statements are in can become another, and these amounts can't.</param>
 public sealed record OweStart(DateOnly From, decimal Owed, string Currency = "EUR");
 
-/// <summary>Something shared that the partner paid, typed in by the user as it is in no statement of theirs.</summary>
+/// <summary>Something the partner paid that is shared, or for the user alone, typed in by the user as it is in no statement of theirs.</summary>
 /// <param name="Amount">Above zero.</param>
 /// <param name="Currency">The one it was typed in. It counts only while that is the currency of the totals.</param>
 public sealed record PartnerPayment(string Id, DateOnly Date, string What, decimal Amount, string? KindId, string? CategoryId, string Currency = "EUR");
@@ -156,7 +156,7 @@ public sealed class Owed
             Shared = own.Select(p => p.Part).ToList(),
             Joint = -shared.Where(p => sharing.IsJoint(p.Part.Row.Tx)).Sum(p => p.Part.Whole),
             Months = months,
-            Kinds = sharing.Choices.Where(k => k.Id != Sharing.ForPartner || own.Any(p => p.Kind == k.Id)).Select(k => new OwedKind(k, own.Where(p => p.Kind == k.Id).Sum(p => p.Theirs),
+            Kinds = sharing.Choices.Where(k => k.Id != Sharing.ForPartner || own.Any(p => p.Kind == k.Id)).Concat(sharing.PartnerChoices.Where(k => k.Id == Sharing.ForUser && typed.Any(p => p.Kind == k.Id))).Select(k => new OwedKind(k, own.Where(p => p.Kind == k.Id).Sum(p => p.Theirs),
                 typed.Where(p => p.Kind == k.Id).Sum(p => sharing.Mine(p.Payment.Amount, k.Id, p.Payment.Date)))).ToList(),
             Moves = moves,
             // Money to the partner is asked about in Review first. Once the user said that it is something else, it is a cost like any other.
