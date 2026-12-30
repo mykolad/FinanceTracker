@@ -97,7 +97,7 @@ The trial does almost everything: import, sort, and see the summary of every mon
 • History further back than the last 12 months
 Older payments stay in the app during the trial, and each month's summary keeps showing them.
 
-AI suggestions can be wrong, so you confirm them. To report a bad one, choose Report a problem in Settings.
+AI suggestions can be wrong, so you confirm them. To report a bad one, choose Report a problem in Settings, under App and help.
 
 Offworld Budget is made by an independent developer. It is not affiliated with any of the banks or services named here.
 ```
@@ -174,7 +174,7 @@ No sign-in is needed. Go through the short setup ("Not now" skips the AI downloa
 Transactions, Summary and the other pages then have data.
 
 GENERATIVE AI
-Optional, and off until the user downloads a model (2 to 7 GB) in the setup or in Settings. The model runs on the PC through Microsoft Foundry Local. It is used for two things: to pick one category from the user's own list for a payment, and to read a question about the user's own numbers. The app shows only the category or the figures that it works out itself, never text written by the model. Users can report a bad suggestion with Settings > Report a problem, which opens an email to offworldbudget@outlook.com.
+Optional, and off until the user downloads a model (2 to 7 GB) in the setup or in Settings. The model runs on the PC through Microsoft Foundry Local. It is used for two things: to pick one category from the user's own list for a payment, and to read a question about the user's own numbers. The app shows only the category or the figures that it works out itself, never text written by the model. Users can report a bad suggestion with Settings > App and help > Report a problem, which opens an email to offworldbudget@outlook.com.
 
 TRIAL
 The trial has no time limit. The full version adds Excel export of more than one month, the export of shared spending, and history older than 12 months.
