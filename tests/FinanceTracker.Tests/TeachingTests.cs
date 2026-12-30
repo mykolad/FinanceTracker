@@ -24,6 +24,24 @@ public class TeachingTests
         w.AddImport(new ImportRecord("later", "later.csv", "SEB", "", "2026-03-01", "2026-03-31", rows.Length, rows.Length, 0, []), rows.Select((r, i) => r.WithId($"later{i}")));
 
     [Theory]
+    [InlineData("AS G4S EESTI", "AS G4S EESTI")]
+    [InlineData("AS G4S EESTI 123", "AS G4S EESTI")]
+    [InlineData("QUIBBLE G4S 12", "QUIBBLE G4S")]
+    [InlineData("AS G4S-123", "AS G4S")]
+    [InlineData("QUIBBLE G4S/123", "QUIBBLE G4S")]
+    [InlineData("OÜ T1/23", "OÜ T1")]
+    [InlineData("OÜ T1 QUIBBLE-23", "OÜ T1 QUIBBLE")]
+    [InlineData("OÜ T1 QUIBBLE", "OÜ T1 QUIBBLE")]
+    [InlineData("CITYFUEL 112", "CITYFUEL")]
+    [InlineData("AS CITYFUEL112", "AS CITYFUEL")]
+    [InlineData("RIDE.EU/O/2411", "RIDE.EU/O")]
+    [InlineData("QUIBBLE T12", "QUIBBLE T")]
+    [InlineData("QUIBBLE*K2A", "QUIBBLE*K")]
+    [InlineData("QUIBBLE X4F9", "QUIBBLE X")]
+    [InlineData("BP 1234", "BP 1234")]
+    public void A_name_is_cut_at_a_number_but_not_at_a_digit_of_its_own(string text, string stem) => Assert.Equal(stem, Merchant.Stem(text));
+
+    [Theory]
     [InlineData("DECATHLON TALLINN 12", "Health & Beauty", "Sport")]
     [InlineData("Quibbleapteek", "Health & Beauty", "Pharmacy")]
     [InlineData("Maksu- ja Tolliamet", "Taxes", "Other taxes")]

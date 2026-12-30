@@ -174,32 +174,32 @@
                 </Grid>
             </Border>
 
+            <!-- The rules are done at once. The model goes on behind whatever the user opens next, also once the list of files is empty. -->
+            <Border x:Name="SortingCard" Style="{StaticResource CardStyle}" Padding="16,14">
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ProgressRing Width="18" Height="18" MinWidth="18" MinHeight="18" VerticalAlignment="Top" Margin="0,2,0,0" />
+                    <StackPanel Grid.Column="1" Spacing="8">
+                        <TextBlock x:Name="SortingStatus" AutomationProperties.LiveSetting="Polite" Style="{StaticResource BodyTextBlockStyle}">
+                            <Run x:Name="SortingTitle" FontWeight="SemiBold" /><Run x:Name="SortingText" />
+                        </TextBlock>
+                        <ProgressBar x:Name="SortingBar" AutomationProperties.Name="Sorting" />
+                        <TextBlock x:Name="SortingCount" Style="{StaticResource MutedCaptionStyle}" />
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="Stop AI" VerticalAlignment="Center" Click="OnStop" ToolTipService.ToolTip="Leaves the rest for you. What the AI has found so far stays." />
+                </Grid>
+            </Border>
+
             <StackPanel x:Name="SessionPanel" Spacing="10">
                 <Grid>
                     <TextBlock x:Name="SessionTitle" Style="{StaticResource BodyStrongTextBlockStyle}" FontSize="16" VerticalAlignment="Center" />
                     <HyperlinkButton Content="Clear list" HorizontalAlignment="Right" Click="OnClear" Style="{StaticResource LinkStyle}" ToolTipService.ToolTip="Empties this list. Asks first what to do with the payments that were imported." />
                 </Grid>
                 <ItemsControl x:Name="Files" ItemTemplate="{StaticResource FileTemplate}" />
-
-                <!-- The rules are done at once. The model goes on behind whatever the user opens next. -->
-                <Border x:Name="SortingCard" Style="{StaticResource CardStyle}" Padding="16,14">
-                    <Grid ColumnSpacing="14">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <ProgressRing Width="18" Height="18" MinWidth="18" MinHeight="18" VerticalAlignment="Top" Margin="0,2,0,0" />
-                        <StackPanel Grid.Column="1" Spacing="8">
-                            <TextBlock Style="{StaticResource BodyTextBlockStyle}">
-                                <Run x:Name="SortingTitle" FontWeight="SemiBold" /><Run x:Name="SortingText" />
-                            </TextBlock>
-                            <ProgressBar x:Name="SortingBar" AutomationProperties.Name="Sorting" />
-                            <TextBlock x:Name="SortingCount" Style="{StaticResource MutedCaptionStyle}" />
-                        </StackPanel>
-                        <Button Grid.Column="2" Content="Stop AI" VerticalAlignment="Center" Click="OnStop" ToolTipService.ToolTip="Leaves the rest for you. What the AI has found so far stays." />
-                    </Grid>
-                </Border>
                 <InfoBar x:Name="ResultBar" IsClosable="False" AutomationProperties.LiveSetting="Polite">
                     <InfoBar.ActionButton>
                         <Button x:Name="OpenReviewButton" Content="Review transactions" Style="{StaticResource AccentButtonStyle}" Click="OnOpenReview" />
