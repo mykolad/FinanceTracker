@@ -173,6 +173,15 @@ public static class Bridge
             case "deleteByHand":
                 PaymentPage.Delete(Data, Text("id"));
                 return [];
+            case "summaryPage":
+                return JsonSerializer.SerializeToNode(SummaryPage.Answer(Data, Text("month")), AppleJson.Default.SummaryAnswer)!.AsObject();
+            case "keepSummaryChoices":
+                SummaryPage.Keep(Data, asked["choices"].Deserialize(AppleJson.Default.SummaryChoices)!);
+                return [];
+            case "summaryPayments":
+                return JsonSerializer.SerializeToNode(SummaryPage.Payments(Data, Text("month"), Text("name"), (bool?)asked["yes"] == true), AppleJson.Default.SummaryPayments)!.AsObject();
+            case "exportReport":
+                return new() { ["path"] = SummaryPage.Export(Data, asked["export"].Deserialize(AppleJson.Default.ExportWish)!, Text("folder")) };
             case "imports":
                 return Imports();
             case "banks":

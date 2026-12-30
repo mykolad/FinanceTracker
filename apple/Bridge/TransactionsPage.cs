@@ -207,7 +207,7 @@ public static class TransactionsPage
     }
 
     private static readonly Dictionary<string, string> IconNames = CategoryIcons.Library.ToDictionary(i => i.Glyph, i => i.Name);
-    private static string IconName(string icon) => IconNames.GetValueOrDefault(icon, icon);
+    internal static string IconName(string icon) => IconNames.GetValueOrDefault(icon, icon);
 
     internal static string Count(int count, string what) => count == 1 ? $"1 {what}" : string.Create(CultureInfo.InvariantCulture, $"{count:N0} {what}s");
     internal static string Key(YearMonth month) => string.Create(CultureInfo.InvariantCulture, $"{month.Year}-{month.Month:00}");

@@ -68,11 +68,14 @@ public static class SampleData
         var guesses = json["guesses"]!;
         data.SetSuggestions(own.Where(p => p.Source == "Suggested").Select(p => (RowOf(data, p).Id, new Suggestion(Leaf(data, p.Category), (Confidence)p.Strength, "Similar payments are filed here.",
             [.. guesses[p.Id]!.AsArray().Select(g => (string)g![0]!).Select(c => Same.GetValueOrDefault(c, c)).Where(c => c != p.Category && Find(data, c) is not null).Select(c => Leaf(data, c))]))).ToList());
-        foreach (var chosen in own.Where(p => p.Source == "You" || (p is { Source: "Learned", Category: not "" } && p.Date >= december && RowOf(data, p).CategoryId is null)))
+        foreach (var chosen in own.Where(p => p.Source == "You" || (p is { Source: "Learned", Category: not "" } && p.Date >= december && (RowOf(data, p).CategoryId is null || p.Second == "Refund"))))
             data.SetCategory([RowOf(data, chosen).Id], Leaf(data, chosen.Category));
         foreach (var payment in own.Where(p => p.Tag is "S" or "P" && p.Category != ""))
             if (RowOf(data, payment) is var row && row.Tag != (payment.Tag == "S" ? Tags.Shared : Tags.Private))
                 data.SetTag([row.Id], payment.Tag == "S" ? Tags.Shared : Tags.Private);
+        foreach (var name in new[] { "LAKESIDE GYM", "TUNEBOX" })
+            data.MarkRepeating(data.Rows.First(r => r.Tx.Description == name), RepeatInterval.Monthly);
+        data.InvestingGoal = InvestingGoal.OfIncome(10);
         data.ForgetChanges();
     }
 
