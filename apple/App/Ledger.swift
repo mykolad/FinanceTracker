@@ -17,6 +17,14 @@ final class Ledger {
     /// Goes up with every change, so that what is shown of one payment is read again.
     private(set) var version = 0
     private(set) var groups: [Categories.Group] = []
+    private(set) var imports = Imports(files: [], new: 0, toReview: 0, suggested: 0, reviewMonths: [], reviewTab: "", newestMonth: nil)
+    private(set) var banks: [Banks.Bank] = []
+    /// How many files are being read now.
+    private(set) var reading = 0
+    private(set) var addedAt = Date.now
+    /// A page that something else than the sidebar opens.
+    var goTo: Place?
+    var isChoosingFiles = false
     var error: String?
 
     /// One tag or one category, not both.
@@ -24,12 +32,18 @@ final class Ledger {
 
     func start() async {
         await attempt {
-            try? FileManager.default.removeItem(at: Folders.copies)
+            for folder in [Folders.copies, Folders.statements] { try? FileManager.default.removeItem(at: folder) }
             let folder = Folders.data.path
             try await Core.shared.tell(Question("open", folder: folder))
-            // Until there is an import: the months that the design was drawn with.
-            try await Core.shared.tell(Question("sample", folder: folder))
-            self.month = try await Core.shared.ask(Question("state", month: "2026-01"), as: AppState.self).months.last ?? ""
+            #if TRIAL
+            // For the pictures: the months that the design was drawn with.
+            if SelfCheck.has("--sample") { try await Core.shared.tell(Question("sample", folder: folder)) }
+            #endif
+            let newest = try await Core.shared.ask(Question("state", month: "2026-01"), as: AppState.self).months.last
+            self.month = newest ?? String(Words.stored(.now).prefix(7))
+            // Nothing to look at yet. Setup comes here one day.
+            if newest == nil { self.goTo = .importing }
+            self.banks = try await Core.shared.ask(Question("banks"), as: Banks.self).banks
             self.groups = try await Core.shared.ask(Question("categoriesFor"), as: Categories.self).groups
             try await self.open()
         }
@@ -99,6 +113,76 @@ final class Ledger {
         return path.map { URL(filePath: $0) }
     }
 
+    // MARK: Import
+
+    /// Each file is copied first, as the app may read the original only now, and the user may set up its bank later.
+    func add(statements files: [URL]) async {
+        guard !files.isEmpty else { return }
+        reading += files.count
+        let copies = await Folders.copy(files)
+        await add(copies: copies)
+        reading -= files.count
+    }
+
+    func add(copies: [URL]) async {
+        addedAt = .now
+        var question = Question("addStatements")
+        question.paths = copies.map(\.path)
+        if await importing(question), let newest = imports.newestMonth { await show(month: newest) }
+    }
+
+    func importAnyway(_ file: StatementFile) async { if await importing(Question("importAnyway", id: file.id)), let newest = imports.newestMonth { await show(month: newest) } }
+    func remove(_ file: StatementFile) async { await importing(Question("removeStatement", id: file.id)) }
+
+    func set(account: String, of file: StatementFile) async {
+        var question = Question("setAccount", id: file.id)
+        question.name = account
+        if await importing(question), let newest = imports.newestMonth { await show(month: newest) }
+    }
+
+    func rows(of file: StatementFile) async -> StatementRows? {
+        var rows: StatementRows?
+        await attempt { rows = try await Core.shared.ask(Question("statementRows", id: file.id), as: StatementRows.self) }
+        return rows
+    }
+
+    func guess(_ file: StatementFile) async -> FormatGuess? {
+        var guess: FormatGuess?
+        await attempt { guess = try await Core.shared.ask(Question("guessFormat", id: file.id), as: FormatGuess.self) }
+        return guess
+    }
+
+    func tryOut(_ format: FormatWish, on file: StatementFile) async -> FormatTry? {
+        var question = Question("tryFormat", id: file.id)
+        question.format = format
+        return try? await Core.shared.ask(question, as: FormatTry.self)
+    }
+
+    func save(_ format: FormatWish, of file: StatementFile) async -> Bool {
+        var question = Question("saveFormat", id: file.id)
+        question.format = format
+        guard await importing(question) else { return false }
+        await attempt { self.banks = try await Core.shared.ask(Question("banks"), as: Banks.self).banks }
+        if let newest = imports.newestMonth { await show(month: newest) }
+        return true
+    }
+
+    /// Goes on to what came in. The next import starts a list of its own.
+    func finishImport() async {
+        let done = imports
+        guard await importing(Question("finishImport")) else { return }
+        if done.toReview > 0, let newest = done.reviewMonths.first {
+            (tab, filter, groupBy) = (Tab(rawValue: done.reviewTab) ?? .money, nil, nil)
+            await show(month: newest)
+            goTo = .transactions
+        } else {
+            if let newest = done.newestMonth { await show(month: newest) }
+            goTo = .summary
+        }
+    }
+
+    @discardableResult private func importing(_ question: Question) async -> Bool { await change(question) }
+
     // MARK: Changes
 
     func file(_ payment: Payment, as category: String) async { await change(Question("setCategory", id: payment.id, category: category)) }
@@ -151,7 +235,12 @@ final class Ledger {
         await change(question)
     }
 
-    func undo() async { await change(Question("takeBack")) }
+    func undo() async {
+        await change(Question("takeBack"))
+        // An import that is taken out can be all there was, or bring back a bank that isn't known.
+        await attempt { self.banks = try await Core.shared.ask(Question("banks"), as: Banks.self).banks }
+        if !state.months.isEmpty, !state.months.contains(month), let newest = state.months.last { await show(month: newest) }
+    }
 
     /// What the list shows is right: its suggestions are confirmed, and what is done leaves it.
     func confirm() async {
@@ -186,8 +275,9 @@ final class Ledger {
         let page = try await Core.shared.ask(Question("transactions", query: query), as: TransactionsAnswer.self)
         let state = try await Core.shared.ask(Question("state", month: month), as: AppState.self)
         let summary = try await Core.shared.ask(Question("summary", month: month), as: Summary.self)
+        let imports = try await Core.shared.ask(Question("imports"), as: Imports.self)
         version += 1
-        withAnimation(self.page == nil ? nil : .default) { (self.page, self.state, self.summary) = (page, state, summary) }
+        withAnimation(self.page == nil ? nil : .default) { (self.page, self.state, self.summary, self.imports) = (page, state, summary, imports) }
     }
 
     private func attempt(_ work: () async throws -> Void) async {
@@ -198,5 +288,30 @@ final class Ledger {
 enum Folders {
     /// Not in Documents, which Files can show.
     static let copies = URL.temporaryDirectory.appending(path: "Receipts")
+    static let statements = URL.temporaryDirectory.appending(path: "Statements")
+    #if TRIAL
+    static let data = URL.applicationSupportDirectory.appending(path: SelfCheck.word(after: "--data") ?? "Offworld Budget")
+    #else
     static let data = URL.applicationSupportDirectory.appending(path: "Offworld Budget")
+    #endif
+
+    /// Away from the main thread, as a file in iCloud Drive may have to be downloaded first. One that can't be read has no copy, and the import says so.
+    @concurrent static func copy(_ files: [URL]) async -> [URL] {
+        files.map { file in
+            let isScoped = file.startAccessingSecurityScopedResource()
+            defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
+            let copy = place(for: file.lastPathComponent)
+            NSFileCoordinator().coordinate(readingItemAt: file, error: nil) { try? FileManager.default.copyItem(at: $0, to: copy) }
+            // What another app sent here was put into a folder of this app for it.
+            if file.pathComponents.contains("Inbox"), file.path.hasPrefix(URL.documentsDirectory.path) { try? FileManager.default.removeItem(at: file) }
+            return copy
+        }
+    }
+
+    /// In a folder of its own, as two files can have the same name.
+    static func place(for name: String) -> URL {
+        let folder = statements.appending(path: UUID().uuidString)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appending(path: name)
+    }
 }

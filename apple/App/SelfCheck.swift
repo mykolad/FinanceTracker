@@ -40,7 +40,18 @@ enum SelfCheck {
         return ledger.page?.days.flatMap(\.rows).first { $0.title == words[at + 1] }?.id
     }
 
+    static func word(after word: String) -> String? {
+        guard let at = words.firstIndex(of: word), words.indices.contains(at + 1) else { return nil }
+        return words[at + 1]
+    }
+
     static func has(_ word: String) -> Bool { words.contains(word) }
+
+    /// Invented statements that show every state a file can be in.
+    static func addStatements(to ledger: Ledger) async {
+        let names = ["everyday-december.csv", "travel-card.csv", "savings.csv", "export(3).csv"]
+        await ledger.add(statements: names.map { bundled.appending(path: "Import/\($0)") })
+    }
 
     static func open(_ ledger: Ledger, go: (Place) -> Void) async {
         while ledger.page == nil, ledger.error == nil { try? await Task.sleep(for: .milliseconds(50)) }

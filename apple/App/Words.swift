@@ -11,6 +11,15 @@ enum Words {
     static func month(_ text: String, short: Bool = false) -> String { date(text + "-01")?.formatted(style.month(short ? .abbreviated : .wide).year()) ?? text }
     static func monthName(_ text: String) -> String { date(text + "-01")?.formatted(style.month(.abbreviated)) ?? text }
 
+    /// "1 to 18 Dec".
+    static func range(_ from: String, _ to: String) -> String {
+        guard let first = date(from), let last = date(to) else { return "\(from) to \(to)" }
+        let day = style.day().month(.abbreviated)
+        if from == to { return first.formatted(day) }
+        if from.prefix(4) != to.prefix(4) { return "\(first.formatted(day.year())) to \(last.formatted(day.year()))" }
+        return "\(first.formatted(from.prefix(7) == to.prefix(7) ? style.day() : day)) to \(last.formatted(day))"
+    }
+
     static func amount(_ text: String, _ currency: String, signed: Bool = false) -> String {
         let style = Decimal.FormatStyle.Currency(code: currency)
         return (Decimal(string: text) ?? 0).formatted(signed ? style.sign(strategy: .always(showZero: false)) : style)

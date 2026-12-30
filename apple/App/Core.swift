@@ -38,6 +38,8 @@ struct Question: Encodable, Sendable {
     var event, name, note, path, file: String?
     var lines: [SplitWish]?
     var payment: TypedPayment?
+    var paths: [String]?
+    var format: FormatWish?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -65,7 +67,15 @@ struct TypedPayment: Encodable, Hashable, Sendable {
     let category, tag: String?
 }
 
-// What the C# code answers: TransactionsPage.cs says what each of them means.
+/// Which column is which in the files of a bank that the app doesn't know. What is nil the file doesn't have, or the app works it out.
+struct FormatWish: Codable, Hashable, Sendable {
+    var bank: String
+    var date, amount, description: Int?
+    var account, dateFormat, decimalSeparator, currencyCode: String?
+    var counterparty, currency, balance, reference, accountColumn, direction, moneyIn: Int?
+}
+
+// What the C# code answers: ImportPage.cs, TransactionsPage.cs says what each of them means.
 
 struct AppState: Decodable, Sendable {
     struct Tag: Decodable, Identifiable, Hashable, Sendable { let id, name, kind: String }
@@ -132,4 +142,54 @@ struct Summary: Decodable, Sendable {
     }
     let income, spending, invested, net: String
     let categories: [Line]
+}
+
+struct Imports: Decodable, Sendable {
+    let files: [StatementFile]
+    let new, toReview, suggested: Int
+    let reviewMonths: [String]
+    let reviewTab: String
+    let newestMonth: String?
+}
+
+struct StatementFile: Decodable, Identifiable, Sendable {
+    let id, name, state, bank: String
+    let from, to, reason, firstUnread, otherAccount: String?
+    let rows, new, known, unread: Int
+    let difference: Difference?
+    let accounts: [String]
+}
+
+struct Difference: Decodable, Sendable { let account, currency, sum, stated, missing: String }
+
+struct StatementRows: Decodable, Sendable {
+    struct Account: Decodable, Sendable { let name: String; let rows: [Row]; let count: Int; let difference: Difference? }
+    struct Row: Decodable, Sendable { let date, title, amount, currency: String; let missing: String? }
+    struct Unread: Decodable, Sendable { let place, message, hint, raw: String }
+    let accounts: [Account]
+    let unread: [Unread]
+}
+
+struct Banks: Decodable, Sendable {
+    struct Bank: Decodable, Identifiable, Sendable {
+        let name, export, covers, format: String
+        let isAdded: Bool
+        var id: String { name }
+    }
+    let banks: [Bank]
+}
+
+struct FormatGuess: Decodable, Sendable {
+    let name: String
+    let columns, dateFormats: [String]
+    let rows: [[String]]
+    let wish: FormatWish
+}
+
+struct FormatTry: Decodable, Sendable {
+    let first: StatementRows.Row?
+    let readable, unread: Int
+    let problem: String?
+    let isAllIn: Bool
+    let dateFormat, decimalSeparator: String
 }

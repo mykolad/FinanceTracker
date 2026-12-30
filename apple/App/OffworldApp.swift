@@ -13,6 +13,21 @@ struct OffworldApp: App {
     var body: some Scene {
         WindowGroup {
             RootView().environment(ledger).tint(.accent).task { await ledger.start() }
+                // A statement that another app or the Finder opens with this one.
+                .onOpenURL { file in
+                    guard file.isFileURL else { return }
+                    Task {
+                        while ledger.page == nil, ledger.error == nil { try? await Task.sleep(for: .milliseconds(50)) }
+                        ledger.goTo = .importing
+                        await ledger.add(statements: [file])
+                    }
+                }
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        }
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Import statements…") { (ledger.goTo, ledger.isChoosingFiles) = (.importing, true) }.keyboardShortcut("i")
+            }
         }
         #if os(macOS)
         .defaultSize(width: 1280, height: 800)
@@ -65,6 +80,7 @@ struct RootView: View {
         Group { if ledger.page == nil { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { tabs } }
             .environment(\.isWide, isWide)
             .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
+            .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (place, ledger.goTo) = (next, nil) } }
             .alert("Something went wrong", isPresented: Binding { ledger.error != nil } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
             #if TRIAL
             .task { await SelfCheck.open(ledger) { place = $0 } }
@@ -75,7 +91,7 @@ struct RootView: View {
         TabView(selection: $place) {
             tab(.summary) { SummaryPage() }
             tab(.transactions) { TransactionsPage(goToSummary: { place = .summary }) }.badge(ledger.state.toReview)
-            tab(.importing) { ComingPage(place: .importing) }
+            tab(.importing) { ImportPage() }
             if ledger.state.partner != nil { tab(.partner) { ComingPage(place: .partner) } }
             Tab(value: Place.search, role: .search) { NavigationStack { ComingPage(place: .search) } }
             TabSection("Over time") {
@@ -134,18 +150,37 @@ struct LedgerToolbar: ToolbarContent {
             }
             .buttonStyle(.borderless)
         }
-        ToolbarItem(placement: .primaryAction) {
-            Button("Undo", systemImage: "arrow.uturn.backward") { Task { await ledger.undo() } }
-                .keyboardShortcut("z")
-                .disabled(ledger.state.undo == nil)
-                .help(ledger.state.undo.map { "Undo: \($0)" } ?? "Undo")
-        }
+        ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
     }
 
     private func step(_ by: Int, _ name: String, _ symbol: String, _ key: KeyEquivalent) -> some View {
         Button(name, systemImage: symbol) { if let next = ledger.neighbour(by) { Task { await ledger.show(month: next) } } }
             .labelStyle(.iconOnly).frame(width: 32, height: 36).contentShape(.rect)
             .keyboardShortcut(key).disabled(ledger.neighbour(by) == nil)
+    }
+}
+
+struct UndoButton: View {
+    let ledger: Ledger
+
+    var body: some View {
+        Button("Undo", systemImage: "arrow.uturn.backward") { Task { await ledger.undo() } }
+            .keyboardShortcut("z")
+            .disabled(ledger.state.undo == nil)
+            .help(ledger.state.undo.map { "Undo: \($0)" } ?? "Undo")
+    }
+}
+
+/// Before the first statement.
+struct NoPaymentsYet: View {
+    let ledger: Ledger
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("No payments yet", systemImage: "tray")
+        } actions: {
+            Button("Import statements") { ledger.goTo = .importing }
+        }
     }
 }
 
@@ -185,7 +220,7 @@ struct SummaryPage: View {
 
     var body: some View {
         List {
-            if let summary = ledger.summary {
+            if let summary = ledger.summary, !ledger.state.months.isEmpty {
                 Section {
                     line("Income", summary.income, signed: true)
                     line("Spending", summary.spending, signed: true)
@@ -197,6 +232,7 @@ struct SummaryPage: View {
                 }
             }
         }
+        .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Summary")
         .toolbar { LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing) }

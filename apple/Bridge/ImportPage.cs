@@ -14,7 +14,7 @@ namespace FinanceTracker.Apple;
 /// <param name="Suggested">Of those that wait, how many have a suggestion.</param>
 /// <param name="ReviewMonths">The months that something waits in, the newest first.</param>
 /// <param name="ReviewTab">The tab of Transactions where it is, in the newest of them.</param>
-/// <param name="NewestMonth">Of everything in the files, or null.</param>
+/// <param name="NewestMonth">Of everything that came in, or null.</param>
 public sealed record ImportAnswer(IReadOnlyList<FileLine> Files, int New, int ToReview, int Suggested, IReadOnlyList<string> ReviewMonths, string ReviewTab, string? NewestMonth);
 
 /// <param name="State">"imported", "forced" (although something is wrong), "blocked" (doesn't add up), "repeated", "account" (whose is it), "unknown" (bank not recognised) or "unreadable".</param>
@@ -105,12 +105,14 @@ public sealed class ImportPage(Workspace data)
 
     public ImportAnswer Answer()
     {
+        if (_cards.Count == 0)
+            return new([], 0, 0, 0, [], TransactionsPage.Money, null);
         var ids = data.AddedBy(_cards.SelectMany(c => c.File.StoredRowIds));
         var rows = data.Rows.Where(r => ids.Contains(r.Id)).ToList();
         var open = rows.Where(r => TransactionsPage.IsOpen(data, r) || r.IsGuessToAccept).ToList();
         IReadOnlyList<string> months = [.. open.Select(r => r.Month).Distinct().OrderDescending().Select(TransactionsPage.Key)];
         var isInTransfers = open.Count > 0 && open.Where(r => TransactionsPage.Key(r.Month) == months[0]).All(r => r.IsTransfer);
-        var days = _cards.SelectMany(c => c.File.Rows).Select(r => r.Date).ToList();
+        var days = _cards.Where(c => IsIn(c.File)).SelectMany(c => c.File.Rows).Select(r => r.Date).ToList();
         return new([.. _cards.Select(Line)], rows.Count, open.Count, open.Count(r => r.CategoryId is not null), months, isInTransfers ? TransactionsPage.Transfers : TransactionsPage.Money,
             days.Count == 0 ? null : TransactionsPage.Key(YearMonth.Of(days.Max())));
     }
@@ -190,7 +192,7 @@ public sealed class ImportPage(Workspace data)
     /// <summary>The user goes on to review what came in, so the next import starts a list of its own. What still needs an answer stays.</summary>
     public void Finish()
     {
-        foreach (var card in _cards.Where(c => c.File.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings))
+        foreach (var card in _cards.Where(c => IsIn(c.File)))
             _finished.Add(card.Id);
         _cards.RemoveAll(c => _finished.Contains(c.Id));
     }
@@ -307,6 +309,8 @@ public sealed class ImportPage(Workspace data)
             DirectionColumn = wish.Direction, MoneyInColumn = wish.MoneyIn,
         };
     }
+
+    private static bool IsIn(ImportedFile file) => file.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings;
 
     private Card Find(string id) => _cards.FirstOrDefault(c => c.Id == id) ?? throw new RefusedException("This file isn't in the list any more.");
 

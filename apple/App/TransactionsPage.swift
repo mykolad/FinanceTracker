@@ -16,7 +16,7 @@ struct TransactionsPage: View {
         List(selection: Binding { chosen == nil ? opened : nil } set: { id in
             if chosen == nil { opened = id } else if let id { chosen?.formSymmetricDifference([id]) }
         }) {
-            choices
+            if !ledger.state.months.isEmpty { choices }
             if let page = ledger.page {
                 ForEach(page.days) { day in
                     Section(day.title ?? Words.day(day.date)) {
@@ -37,7 +37,7 @@ struct TransactionsPage: View {
                 }
             }
         }
-        .overlay { if ledger.page?.days.isEmpty == true { empty } }
+        .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } else if ledger.page?.days.isEmpty == true { empty } }
         .navigationTitle("Transactions")
         .navigationSubtitle(subtitle)
         .toolbar {

@@ -71,7 +71,10 @@ struct EventChoices: View {
 /// A sheet with Cancel, a title and one button that does it.
 struct SheetFrame<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
-    let title, action: String
+    let title: String
+    var cancel = "Cancel"
+    /// Without one there is only the button that closes it.
+    let action: String?
     let isReady: Bool
     let run: () async -> Bool
     @ViewBuilder let content: () -> Content
@@ -85,9 +88,11 @@ struct SheetFrame<Content: View>: View {
                 .navigationBarTitleDisplayMode(.inline)
                 #endif
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(action) { Task { if await run() { dismiss() } } }.disabled(!isReady)
+                    ToolbarItem(placement: .cancellationAction) { Button(cancel) { dismiss() } }
+                    if let action {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(action) { Task { if await run() { dismiss() } } }.disabled(!isReady)
+                        }
                     }
                 }
         }

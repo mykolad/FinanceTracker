@@ -55,11 +55,14 @@ jobs:
           for i in $(seq 60); do [ -s "$home/speed.txt" ] && break; sleep 2; done
           cp "$home/answers.txt" "$home/speed.txt" results/
           xcrun simctl terminate "$id" $app || true
+          months=--sample
           picture() { # <name> <words for the app>
             name=$1; shift
-            xcrun simctl launch "$id" $app "$@" -AppleLocale en_IE; sleep 9
+            xcrun simctl launch "$id" $app $months "$@" -AppleLocale en_IE; sleep 9
             xcrun simctl io "$id" screenshot "results/$name.png"; xcrun simctl terminate "$id" $app || true
           }
+          months=; picture portrait-import-empty --data nothing; months=--sample
+          picture portrait-import --data import --go importing --import
           picture portrait
           picture portrait-transfers --transfers
           picture portrait-details --all --details "SUNDAY OVEN"
@@ -70,6 +73,11 @@ jobs:
           plist "Delete :UISupportedInterfaceOrientations"; plist "Add :UISupportedInterfaceOrientations array"
           plist "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationLandscapeRight"; plist "Add :UIRequiresFullScreen bool true"
           codesign --force --sign - "$lying"; xcrun simctl install "$id" "$lying"
+          picture landscape-import-empty --go importing
+          picture landscape-import-drop --go importing --drop
+          picture landscape-import --data import --go importing --import
+          picture landscape-import-rows --data import2 --go importing --import --rows savings.csv
+          picture landscape-import-bank --data import3 --go importing --import --bank "export(3).csv" --name "Harbour Bank"
           picture landscape
           picture landscape-category --category "Mobile payment"
           picture landscape-details --all --details "SUNDAY OVEN"
@@ -79,16 +87,20 @@ jobs:
           picture landscape-group --all --group category
           xcrun simctl ui "$id" appearance dark
           picture landscape-dark
+          picture landscape-import-dark --data import4 --go importing --import
           picture landscape-confirmed --confirm --go summary
       - name: Run it on the Mac
         if: matrix.rid == 'osx-arm64'
         run: |
-          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --check & pid=$!
+          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --sample --check & pid=$!
           home=$HOME/Documents/offworld-trial
           for i in $(seq 60); do [ -s "$home/speed.txt" ] && break; sleep 2; done
           sleep 10; screencapture -x results/mac.png || true
           kill $pid || true
-          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --category "PARCEL SHOP" & pid=$!
+          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --sample --go importing --import --data import & pid=$!
+          sleep 12; screencapture -x results/mac-import.png || true
+          kill $pid || true
+          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --sample --category "PARCEL SHOP" & pid=$!
           sleep 8; screencapture -x results/mac-category.png || true
           kill $pid || true
           cp "$home/answers.txt" "$home/speed.txt" results/
