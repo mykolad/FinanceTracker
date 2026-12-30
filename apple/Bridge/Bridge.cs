@@ -18,8 +18,10 @@ public static class Bridge
     private static readonly Stack<UndoStep> Done = new();
     private static DataFile? _file;
     private static Workspace? _data;
+    private static ImportPage? _import;
 
     private static Workspace Data => _data ?? throw new InvalidOperationException("Nothing is open.");
+    private static ImportPage Import => _import ??= new(Data);
 
     public static string Handle(string request)
     {
@@ -119,7 +121,7 @@ public static class Bridge
                     SampleData.Fill(Data, Text("folder"));
                 return [];
             case "state":
-                return JsonSerializer.SerializeToNode(TransactionsPage.State(Data, Month(Text("month"))), AppleJson.Default.AppState)!.AsObject();
+                return JsonSerializer.SerializeToNode(TransactionsPage.State(Data, Month(Text("month"))) is var state && Import.LastChange is { } imported ? state with { Undo = imported } : state, AppleJson.Default.AppState)!.AsObject();
             case "transactions":
                 return JsonSerializer.SerializeToNode(TransactionsPage.Answer(Data, asked["query"].Deserialize(AppleJson.Default.TransactionsQuery)!), AppleJson.Default.TransactionsAnswer)!.AsObject();
             case "categoriesFor":
@@ -171,8 +173,38 @@ public static class Bridge
             case "deleteByHand":
                 PaymentPage.Delete(Data, Text("id"));
                 return [];
+            case "imports":
+                return Imports();
+            case "banks":
+                return JsonSerializer.SerializeToNode(Import.Banks(), AppleJson.Default.BanksAnswer)!.AsObject();
+            case "addStatements":
+                Import.Add([.. asked["paths"]!.AsArray().Select(p => (string)p!)]);
+                return Imports();
+            case "importAnyway":
+                Import.ImportAnyway(Text("id"));
+                return Imports();
+            case "removeStatement":
+                Import.Remove(Text("id"));
+                return Imports();
+            case "setAccount":
+                Import.SetAccount(Text("id"), Text("name"));
+                return Imports();
+            case "finishImport":
+                Import.Finish();
+                return Imports();
+            case "statementRows":
+                return JsonSerializer.SerializeToNode(Import.Rows(Text("id")), AppleJson.Default.FileRows)!.AsObject();
+            case "guessFormat":
+                return JsonSerializer.SerializeToNode(Import.Guess(Text("id")), AppleJson.Default.FormatGuess)!.AsObject();
+            case "tryFormat":
+                return JsonSerializer.SerializeToNode(Import.Try(Text("id"), asked["format"].Deserialize(AppleJson.Default.FormatWish)!), AppleJson.Default.FormatTry)!.AsObject();
+            case "saveFormat":
+                Import.Save(Text("id"), asked["format"].Deserialize(AppleJson.Default.FormatWish)!);
+                return Imports();
             case "takeBack":
-                if (Data.LastChange is { } last)
+                if (Import.LastChange is not null)
+                    Import.TakeBack();
+                else if (Data.LastChange is { } last)
                     Data.TakeBack(last);
                 return [];
             case "speed":
@@ -184,10 +216,12 @@ public static class Bridge
         }
     }
 
+    private static JsonObject Imports() => JsonSerializer.SerializeToNode(Import.Answer(), AppleJson.Default.ImportAnswer)!.AsObject();
+
     private static void Close()
     {
         _data?.Dispose();
-        (_data, _file) = (null, null);
+        (_data, _file, _import) = (null, null, null);
         Done.Clear();
     }
 

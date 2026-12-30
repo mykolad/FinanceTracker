@@ -173,7 +173,7 @@ public static class TransactionsPage
         return tab == Transfers ? TransferSides.Once(rows) : rows;
     }
 
-    private static bool IsOpen(Workspace data, LedgerRow row) => row.NeedsReview || data.AsksPayingBack(row);
+    internal static bool IsOpen(Workspace data, LedgerRow row) => row.NeedsReview || data.AsksPayingBack(row);
     private static bool Waits(Workspace data, LedgerRow row) => IsOpen(data, row) || (row.IsGuessToAccept && data.InReview.Contains(row.Id));
     private static bool IsPossibleTransfer(LedgerRow row) => row.LikelyTransfer is not null && row.NeedsReview;
 
