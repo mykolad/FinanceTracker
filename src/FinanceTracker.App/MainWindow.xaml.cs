@@ -76,7 +76,12 @@ public sealed partial class MainWindow : Window
             if (e.WindowActivationState == WindowActivationState.Deactivated && !IsClosed)
                 SaveSession();
         };
-        AppWindow.Closing += (_, _) => SaveSession();
+        AppWindow.Closing += (_, _) =>
+        {
+            // Closed without Save, as with Cancel.
+            DetailsDialog.CancelOpen();
+            SaveSession();
+        };
         Closed += (_, _) =>
         {
             IsClosed = true;

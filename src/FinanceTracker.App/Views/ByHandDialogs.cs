@@ -142,34 +142,21 @@ internal sealed class TagChoice
 {
     private static Workspace Data => AppServices.Workspace;
 
-    private readonly RadioButton _shared, _private;
-    private readonly TagLabel _label = new() { Shared = Tags.Shared, FontSize = 13, TextRoom = 160 };
-    private readonly Button _arrow;
+    private readonly TagButtons _buttons = new();
     private readonly TextBlock _share = SharingDialogs.Preview();
 
     // What it would be without a choice of the user's, and that choice. A choice that comes to the same isn't kept, so that the payment goes with its category.
     private (string? Tag, string? Kind) _usual, _picked;
     private TransactionByHand? _typed;
     private string? _categoryId;
-    private bool _isShowing;
 
     public TagChoice()
     {
-        _shared = new RadioButton { Style = Ui.Style("SegmentStyle"), GroupName = "tag of a new one", Content = _label, Padding = new Thickness(12, 4, 12, 4) };
-        _private = new RadioButton { Style = Ui.Style("SegmentStyle"), GroupName = "tag of a new one", Content = new TagLabel { Text = Tags.Private, FontSize = 13 }, Padding = new Thickness(12, 4, 12, 4) };
-        _arrow = new Button { Style = Ui.Style("IconButtonStyle"), Width = 24, MinWidth = 0, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Stretch, Content = new FontIcon { Glyph = "\uE70D", FontSize = 8 } };
-        AutomationProperties.SetName(_private, Tags.Private);
-        AutomationProperties.SetName(_arrow, "Kind of shared");
-        ToolTipService.SetToolTip(_arrow, "Choose how it is shared, or that it is for your partner alone");
-        // Not Click: a screen reader selects without one.
-        _shared.Checked += (_, _) => Pick(Tags.Shared, null);
-        _private.Checked += (_, _) => Pick(Tags.Private, null);
-        _arrow.Click += (_, _) => RowChanges.KindMenu(Now.Tag == Tags.Shared ? Now.Kind : null, _typed?.Date, kind => Pick(Tags.Shared, kind)).ShowAt(_arrow);
+        _buttons.Picked += Pick;
         _share.Style = Ui.Style("MutedCaptionStyle");
         _share.VerticalAlignment = VerticalAlignment.Center;
-        var track = new Border { Style = Ui.Style("SegmentTrackStyle"), Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _shared, _arrow, _private } } };
         Grid.SetColumn(_share, 1);
-        View = Ui.Labelled("Shared or Private", new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { track, _share } });
+        View = Ui.Labelled("Shared or Private", new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { _buttons.View, _share } });
         View.Visibility = Visibility.Collapsed;
     }
 
@@ -197,8 +184,6 @@ internal sealed class TagChoice
 
     private void Pick(string tag, string? kind)
     {
-        if (_isShowing)
-            return;
         _picked = (tag, kind);
         Changed?.Invoke();
     }
@@ -215,13 +200,8 @@ internal sealed class TagChoice
         if (_usual.Tag is null)
             return;
         var (tag, kindId) = Now;
-        _isShowing = true;
-        (_shared.IsChecked, _private.IsChecked) = (tag == Tags.Shared, tag == Tags.Private);
-        _isShowing = false;
+        _buttons.Show(tag, kindId, typed.Date, Data.Sharing.HasRatio);
         var kind = Data.Sharing.Find(kindId);
-        _label.Shared = kind is null || kind == Data.Sharing.Usual ? Tags.Shared : kind.Name;
-        AutomationProperties.SetName(_shared, _label.Shared);
-        _arrow.Visibility = Ui.Show(Data.Sharing.HasRatio);
         var theirs = tag != Tags.Shared || kind is null ? 0 : Math.Abs(typed.Amount - Data.Sharing.Mine(typed.Amount, kindId, typed.Date));
         SharingDialogs.Say(_share, theirs == 0 ? "" : $"{SharingText.Partner}'s share is {Money.Format(theirs, typed.Currency)}");
     }

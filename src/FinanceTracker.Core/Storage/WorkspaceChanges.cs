@@ -61,6 +61,55 @@ public sealed partial class Workspace
         return step;
     }
 
+    // What could be taken back before the changes that are gathered now.
+    private List<UndoStep>? _before;
+
+    /// <summary>From here on all changes belong together, such as those in one dialog, until they are kept or taken back.</summary>
+    public void Gather()
+    {
+        if (_before is not null)
+            throw new InvalidOperationException("Changes are gathered already.");
+        _before = [.. _changes];
+        _changes.Clear();
+    }
+
+    /// <summary>Something was changed since <see cref="Gather"/>.</summary>
+    public bool HasGathered => _before is not null && _changes.Count > 0;
+
+    /// <summary>Makes everything since <see cref="Gather"/> one change.</summary>
+    /// <returns>What takes all of it back, or null when nothing was changed.</returns>
+    public UndoStep? KeepGathered()
+    {
+        if (_before is null)
+            return null;
+        var made = _changes.ToList();
+        EndGathering();
+        if (made.Count == 0)
+            return null;
+        for (var i = 1; i < made.Count; i++)
+            AndEarlier(made[i]).Last().Earlier = made[i - 1];
+        Remember(made[^1]);
+        return made[^1];
+    }
+
+    /// <summary>Takes back everything since <see cref="Gather"/>.</summary>
+    public void TakeBackGathered()
+    {
+        if (_before is null)
+            return;
+        while (_changes.Count > 0)
+            Undo(_changes[^1]);
+        EndGathering();
+    }
+
+    private void EndGathering()
+    {
+        _changes.Clear();
+        _changes.AddRange(_before!);
+        _before = null;
+        LastChangeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>Says what a change did. Only the first sentence of a message is used: the rest is about what comes next.</summary>
     public UndoStep Describe(UndoStep step, string text)
     {
@@ -85,7 +134,7 @@ public sealed partial class Workspace
             return;
         _changes.Add(step);
         LastChangeChanged?.Invoke(this, EventArgs.Empty);
-        if (_changes.Count <= ChangesKept)
+        if (_changes.Count <= ChangesKept || _before is not null)
             return;
         var oldest = _changes[0];
         _changes.RemoveAt(0);

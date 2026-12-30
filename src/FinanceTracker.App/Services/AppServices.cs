@@ -199,7 +199,7 @@ internal sealed class SyncService
     // For files that the watcher said nothing about.
     private async Task LookAsync()
     {
-        if (_hasFinished || _isRunning || _isLooking || _seen is not { } seen || AppServices.Workspace.Sync.Path is not { } folder)
+        if (_hasFinished || IsHeld || _isRunning || _isLooking || _seen is not { } seen || AppServices.Workspace.Sync.Path is not { } folder)
             return;
         _isLooking = true;
         try
@@ -234,6 +234,28 @@ internal sealed class SyncService
 
     /// <summary>While the folder is about to be encrypted, nothing goes there the old way.</summary>
     public bool IsReadOnly { get; set; }
+
+    /// <summary>While something is changed that Cancel can still take back. Nothing goes to the user's other PCs until then, nor does anything come in.</summary>
+    public bool IsHeld
+    {
+        get => _released is not null;
+        set
+        {
+            if (value)
+            {
+                _released ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            }
+            else if (_released is { } released)
+            {
+                _released = null;
+                released.SetResult();
+                Soon();
+            }
+        }
+    }
+
+    // Done once it is no longer held.
+    private TaskCompletionSource? _released;
 
     /// <summary>One that begins now, and not the end of one that began before something changed.</summary>
     public async Task SyncNowAsync()
@@ -279,7 +301,7 @@ internal sealed class SyncService
 
     public Task SyncAsync()
     {
-        if (_hasFinished)
+        if (_hasFinished || IsHeld)
             return Task.CompletedTask;
         if (!_isRunning)
             return _running = RunAsync();
@@ -303,6 +325,9 @@ internal sealed class SyncService
             for (var isMore = true; isMore;)
             {
                 await Task.Run(job.Run);
+                // One that was running already waits with what it found.
+                while (_released is { } released)
+                    await released.Task;
                 // The app was closed meanwhile, and what shows the result is gone. It is taken in at the next start.
                 if (_hasFinished)
                     return;
