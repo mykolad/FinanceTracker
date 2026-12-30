@@ -26,6 +26,9 @@ extension Color {
     static let accent = adaptive(0x0962CE, 0x5AA9FF)
     static let mainButton = adaptive(0x0A66D6, 0x1670DF)
 
+    static let guess = adaptive(0xFFFFFF, 0x1C1C1E)
+    static let guessEdge = adaptive(0xE8D28A, 0x6B5A24)
+
     private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         #if os(macOS)
         Color(nsColor: NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(Color(hex: dark)) : NSColor(Color(hex: light)) })
@@ -66,6 +69,22 @@ struct CategoryIcon: View {
         "From one person to another": "person.line.dotted.person",
     ]
 }
+
+/// A guess or an answer in a row that waits for the user.
+struct GuessStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 14).frame(minHeight: 36)
+            .background(Color.guess, in: .capsule)
+            .overlay { Capsule().strokeBorder(Color.guessEdge) }
+            .opacity(configuration.isPressed ? 0.6 : 1)
+            .contentShape(.capsule).hoverEffect()
+    }
+}
+
+#if os(macOS)
+extension View { func hoverEffect() -> some View { self } }
+#endif
 
 /// Weak, medium or strong, without a percentage that would look more exact than it is.
 struct StrengthBars: View {

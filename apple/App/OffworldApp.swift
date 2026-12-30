@@ -14,6 +14,9 @@ struct OffworldApp: App {
         WindowGroup {
             RootView().environment(ledger).tint(.accent).task { await ledger.start() }
         }
+        #if os(macOS)
+        .defaultSize(width: 1280, height: 800)
+        #endif
     }
 }
 
@@ -58,6 +61,17 @@ struct RootView: View {
     @State private var isWide = true
 
     var body: some View {
+        // Nothing before there is a month: a subtitle that comes later leaves the large title half under the toolbar.
+        Group { if ledger.page == nil { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { tabs } }
+            .environment(\.isWide, isWide)
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
+            .alert("Something went wrong", isPresented: Binding { ledger.error != nil } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
+            #if TRIAL
+            .task { await SelfCheck.open(ledger) { place = $0 } }
+            #endif
+    }
+
+    private var tabs: some View {
         TabView(selection: $place) {
             tab(.summary) { SummaryPage() }
             tab(.transactions) { TransactionsPage(goToSummary: { place = .summary }) }.badge(ledger.state.toReview)
@@ -74,11 +88,8 @@ struct RootView: View {
             .defaultVisibility(.hidden, for: .tabBar)
         }
         .tabViewStyle(.sidebarAdaptable)
-        .environment(\.isWide, isWide)
-        .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
-        .alert("Something went wrong", isPresented: Binding { ledger.error != nil } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
-        #if TRIAL
-        .task { await SelfCheck.open(ledger) { place = $0 } }
+        #if !os(macOS)
+        .defaultAdaptableTabBarPlacement(isWide ? .sidebar : .tabBar)
         #endif
     }
 
@@ -102,6 +113,7 @@ struct ComingPage: View {
 /// The month and Undo, in the toolbar of every page that has a month.
 struct LedgerToolbar: ToolbarContent {
     let ledger: Ledger
+    let isWide: Bool
     @Binding var isChoosing: Bool
 
     #if os(macOS)
@@ -111,12 +123,16 @@ struct LedgerToolbar: ToolbarContent {
     #endif
 
     var body: some ToolbarContent {
-        ToolbarItemGroup(placement: Self.leading) {
-            step(-1, "Previous month", "chevron.left", "[")
-            Button(Words.month(ledger.month, short: true)) { isChoosing = true }
-                .popover(isPresented: $isChoosing) { MonthGrid(ledger: ledger) { isChoosing = false } }
-                .disabled(ledger.month.isEmpty)
-            step(1, "Next month", "chevron.right", "]")
+        // One item: upright there is so little room beside the tabs that its parts would go into the menu one by one.
+        ToolbarItem(placement: Self.leading) {
+            HStack(spacing: 0) {
+                step(-1, "Previous month", "chevron.left", "[")
+                Button(Words.month(ledger.month, short: !isWide)) { isChoosing = true }
+                    .fontWeight(.semibold).foregroundStyle(Color.primary).lineLimit(1).fixedSize()
+                    .popover(isPresented: $isChoosing) { MonthGrid(ledger: ledger) { isChoosing = false } }
+                step(1, "Next month", "chevron.right", "]")
+            }
+            .buttonStyle(.borderless)
         }
         ToolbarItem(placement: .primaryAction) {
             Button("Undo", systemImage: "arrow.uturn.backward") { Task { await ledger.undo() } }
@@ -128,6 +144,7 @@ struct LedgerToolbar: ToolbarContent {
 
     private func step(_ by: Int, _ name: String, _ symbol: String, _ key: KeyEquivalent) -> some View {
         Button(name, systemImage: symbol) { if let next = ledger.neighbour(by) { Task { await ledger.show(month: next) } } }
+            .labelStyle(.iconOnly).frame(width: 32, height: 36).contentShape(.rect)
             .keyboardShortcut(key).disabled(ledger.neighbour(by) == nil)
     }
 }
@@ -163,6 +180,7 @@ struct MonthGrid: View {
 /// Only the figures for now. The page of the design comes later.
 struct SummaryPage: View {
     @Environment(Ledger.self) private var ledger
+    @Environment(\.isWide) private var isWide
     @State private var isChoosing = false
 
     var body: some View {
@@ -171,7 +189,7 @@ struct SummaryPage: View {
                 Section {
                     line("Income", summary.income, signed: true)
                     line("Spending", summary.spending, signed: true)
-                    line("Invested", summary.invested, signed: true)
+                    line("Invested", summary.invested)
                     line("Net", summary.net, signed: true)
                 }
                 Section("Spending by category") {
@@ -180,7 +198,7 @@ struct SummaryPage: View {
             }
         }
         .navigationTitle("Summary")
-        .toolbar { LedgerToolbar(ledger: ledger, isChoosing: $isChoosing) }
+        .toolbar { LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing) }
     }
 
     private func line(_ name: String, _ amount: String, signed: Bool = false) -> some View {

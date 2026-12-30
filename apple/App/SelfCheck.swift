@@ -37,11 +37,6 @@ enum SelfCheck {
     }
 
     static func open(_ ledger: Ledger, go: (Place) -> Void) async {
-        #if !os(macOS)
-        if words.contains("--landscape") {
-            for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) { scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) }
-        }
-        #endif
         while ledger.page == nil, ledger.error == nil { try? await Task.sleep(for: .milliseconds(50)) }
         if words.contains("--transfers") { await ledger.show(.transfers) }
         if words.contains("--all") { await ledger.show(onlyReview: false) }

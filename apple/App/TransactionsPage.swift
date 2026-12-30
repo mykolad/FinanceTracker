@@ -17,7 +17,7 @@ struct TransactionsPage: View {
                         ForEach(day.rows) { payment in
                             PaymentRow(payment: payment, picking: $picking)
                                 .tag(payment.id)
-                                .listRowBackground(payment.asks == nil ? nil : Color.decide)
+                                .listRowBackground(background(payment))
                                 .swipeActions(edge: .leading) { tags(payment) }
                                 .swipeActions(edge: .trailing) { Button("Category", systemImage: "folder") { picking = payment.id }.tint(.accent) }
                                 .contextMenu { menu(payment) }
@@ -30,7 +30,7 @@ struct TransactionsPage: View {
         .navigationTitle("Transactions")
         .navigationSubtitle(subtitle)
         .toolbar {
-            LedgerToolbar(ledger: ledger, isChoosing: $isChoosingMonth)
+            LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosingMonth)
             if isWide {
                 ToolbarSpacer(.fixed, placement: .primaryAction)
                 ToolbarItem(placement: .primaryAction) { mainButton }
@@ -49,8 +49,15 @@ struct TransactionsPage: View {
         .inspector(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details.inspectorColumnWidth(336) }
         .sheet(isPresented: Binding { !isWide && opened != nil } set: { if !$0, !isWide { opened = nil } }) { details }
         #if TRIAL
-        .onChange(of: ledger.page == nil) { opened = SelfCheck.payment("--details", ledger); picking = SelfCheck.payment("--category", ledger) }
+        .task {
+            try? await Task.sleep(for: .seconds(1))
+            opened = SelfCheck.payment("--details", ledger); picking = SelfCheck.payment("--category", ledger)
+        }
         #endif
+    }
+
+    private func background(_ payment: Payment) -> Color? {
+        payment.id == opened ? .accent.opacity(0.18) : payment.asks == nil ? nil : .decide
     }
 
     @ViewBuilder private var details: some View {
@@ -83,8 +90,14 @@ struct TransactionsPage: View {
                     }
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                     if let page = ledger.page, page.toReview > 0 || page.done > 0 {
-                        Toggle(page.toReview > 0 ? "Needs review (\(page.toReview))" : "Reviewed (\(page.done))", isOn: Binding { ledger.onlyReview } set: { on in Task { await ledger.show(onlyReview: on) } })
-                            .toggleStyle(.button).buttonBorderShape(.capsule)
+                        Button { Task { await ledger.show(onlyReview: !ledger.onlyReview) } } label: {
+                            Text(page.toReview > 0 ? "Needs review (\(page.toReview))" : "Reviewed (\(page.done))")
+                                .font(.subheadline.weight(.medium)).foregroundStyle(ledger.onlyReview ? Color.accent : .primary)
+                                .padding(.horizontal, 14).frame(minHeight: 32)
+                                .background(ledger.onlyReview ? Color.accent.opacity(0.14) : .gray.opacity(0.16), in: .capsule)
+                                .overlay { if ledger.onlyReview { Capsule().strokeBorder(Color.accent) } }
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(ledger.onlyReview ? .isSelected : [])
                     }
                 }
                 if ledger.onlyReview, let page = ledger.page {
@@ -93,7 +106,7 @@ struct TransactionsPage: View {
                 }
             }
             .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 0, trailing: 0))
+            .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 10, trailing: 4))
             .selectionDisabled()
         }
         .listSectionSeparator(.hidden)
@@ -207,9 +220,9 @@ struct PaymentRow: View {
     private var categoryButton: some View {
         Button { picking = payment.id } label: {
             HStack(spacing: 4) {
-                if !payment.group.isEmpty { Text(payment.group + " ›").foregroundStyle(.secondary) }
-                Text(payment.category).foregroundStyle(.primary).fontWeight(.medium)
-                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                if !payment.group.isEmpty { Text(payment.group + " ›").foregroundStyle(Color.secondary) }
+                Text(payment.category).foregroundStyle(Color.primary).fontWeight(.medium)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Color.secondary)
             }
             .lineLimit(1)
         }
@@ -221,9 +234,10 @@ struct PaymentRow: View {
         ForEach(payment.guesses) { guess in
             Button { Task { await ledger.file(payment, as: guess.id) } } label: { HStack(spacing: 6) { CategoryIcon(name: guess.icon); Text(guess.name) }.lineLimit(1).foregroundStyle(Color.primary) }
         }
-        .buttonStyle(.bordered).buttonBorderShape(.capsule)
+        .buttonStyle(GuessStyle())
         Button(payment.guesses.isEmpty ? "Choose a category…" : "Other…") { picking = payment.id }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .foregroundStyle(Color.accent)
+            .buttonStyle(GuessStyle())
             .popover(isPresented: isPicking) { CategoryPicker(payment: payment) { picking = nil } }
     }
 
@@ -234,7 +248,7 @@ struct PaymentRow: View {
                 Button(yes) { Task { await answer(true) } }
                 Button(no) { Task { await answer(false) } }
             }
-            .buttonStyle(.bordered).buttonBorderShape(.capsule)
+            .buttonStyle(GuessStyle())
         }
     }
 
@@ -258,7 +272,7 @@ struct CategoryPicker: View {
                         ForEach(sections(categories), id: \.self) { section in
                             Section(section) {
                                 ForEach(categories.groups.filter { $0.section == section }) { group in
-                                    NavigationLink(value: group) { Label { Text(group.name) } icon: { CategoryIcon(name: group.icon) } }
+                                    NavigationLink(value: group) { Label { Text(group.name) } icon: { CategoryIcon(name: group.icon).foregroundStyle(Color.secondary) } }
                                 }
                             }
                         }
@@ -294,14 +308,14 @@ struct CategoryPicker: View {
     private func choice(_ choice: CategoryChoice) -> some View {
         Button { file(choice) } label: {
             HStack(spacing: 12) {
-                CategoryIcon(name: choice.icon).frame(width: 26).foregroundStyle(.secondary)
+                CategoryIcon(name: choice.icon).frame(width: 26).foregroundStyle(Color.secondary)
                 HStack(spacing: 4) {
-                    if !choice.group.isEmpty { Text(choice.group + " ›").foregroundStyle(.secondary) }
+                    if !choice.group.isEmpty { Text(choice.group + " ›").foregroundStyle(Color.secondary) }
                     Text(choice.name).foregroundStyle(Color.primary)
                 }
                 .lineLimit(1)
                 Spacer()
-                if choice.strength > 0 { StrengthBars(strength: choice.strength).foregroundStyle(.secondary) }
+                if choice.strength > 0 { StrengthBars(strength: choice.strength).foregroundStyle(Color.secondary) }
                 if choice.id == payment.categoryId { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
             }
         }
@@ -323,11 +337,12 @@ struct PaymentDetails: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(payment.title).font(.headline)
+                    Text(payment.title).font(.title3.bold())
                     if !payment.second.isEmpty { Text(payment.second).foregroundStyle(.secondary) }
                     Text(Words.amount(payment.amount, payment.currency, signed: true)).font(.title2.bold()).monospacedDigit().foregroundStyle(payment.amount.hasPrefix("-") ? Color.primary : .moneyIn)
                     Text("\(Words.longDay(payment.date)), \(payment.account)").font(.subheadline).foregroundStyle(.secondary)
                 }
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             }
             Section("Category") {
                 Button { picking = true } label: {
@@ -337,10 +352,10 @@ struct PaymentDetails: View {
                             Text(payment.group.isEmpty ? payment.category : "\(payment.group) › \(payment.category)")
                         }
                         Spacer()
-                        Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Color.secondary)
                     }
                 }
-                .disabled(payment.isPayingBack || payment.lines > 0)
+                .foregroundStyle(Color.primary).disabled(payment.isPayingBack || payment.lines > 0)
                 .popover(isPresented: $picking) { CategoryPicker(payment: payment) { picking = false } }
             }
             if payment.hasTag, payment.asks == nil {
@@ -364,7 +379,6 @@ struct PaymentDetails: View {
             }
         }
         .formStyle(.grouped)
-        .navigationTitle("Details")
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark", action: done) } }
         #if !os(macOS)
         .navigationBarTitleDisplayMode(.inline)

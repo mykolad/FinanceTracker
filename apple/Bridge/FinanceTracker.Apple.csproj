@@ -24,10 +24,11 @@
     <NativeLib>Shared</NativeLib>
   </PropertyGroup>
 
-  <!-- SQLite with encryption is a static library on iOS, so it goes into ours. -->
-  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('ios'))">
+  <!-- SQLite with encryption is a static library on iOS, so it goes into ours. On a Mac it is a library of its own that ours is linked to, as it isn't looked for in a framework. -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('ios')) Or $(RuntimeIdentifier.StartsWith('osx'))">
     <PackageReference Include="SQLite3MC.PCLRaw.lib" Version="2.8.0" GeneratePathProperty="true" />
     <DirectPInvoke Include="sqlite3mc" />
-    <NativeLibrary Include="$(PkgSQLite3MC_PCLRaw_lib)/runtimes/$(RuntimeIdentifier)/native/sqlite3mc.a" />
+    <NativeLibrary Condition="$(RuntimeIdentifier.StartsWith('ios'))" Include="$(PkgSQLite3MC_PCLRaw_lib)/runtimes/$(RuntimeIdentifier)/native/sqlite3mc.a" />
+    <NativeLibrary Condition="$(RuntimeIdentifier.StartsWith('osx'))" Include="$(PkgSQLite3MC_PCLRaw_lib)/runtimes/$(RuntimeIdentifier)/native/libsqlite3mc.dylib" />
   </ItemGroup>
 </Project>

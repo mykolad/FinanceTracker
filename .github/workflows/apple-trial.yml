@@ -57,17 +57,25 @@ jobs:
           xcrun simctl terminate "$id" $app || true
           picture() { # <name> <words for the app>
             name=$1; shift
-            xcrun simctl launch "$id" $app "$@"; sleep 9
+            xcrun simctl launch "$id" $app "$@" -AppleLocale en_IE; sleep 9
             xcrun simctl io "$id" screenshot "results/$name.png"; xcrun simctl terminate "$id" $app || true
           }
           picture portrait
-          picture landscape --landscape
-          picture landscape-category --landscape --category "PARCEL SHOP"
-          picture landscape-details --landscape --all --details "SUNDAY OVEN"
           picture portrait-transfers --transfers
+          picture portrait-details --all --details "SUNDAY OVEN"
+          # A simulator can't be turned from here, so this is the same app that only knows lying down.
+          lying=$RUNNER_TEMP/lying/OffworldBudget.app; mkdir -p "$RUNNER_TEMP/lying"; cp -R "$RUNNER_TEMP/app/OffworldBudget.app" "$lying"
+          plist() { /usr/libexec/PlistBuddy -c "$1" "$lying/Info.plist"; }
+          app=$app.lying; plist "Set :CFBundleIdentifier $app"
+          plist "Delete :UISupportedInterfaceOrientations"; plist "Add :UISupportedInterfaceOrientations array"
+          plist "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationLandscapeRight"; plist "Add :UIRequiresFullScreen bool true"
+          codesign --force --sign - "$lying"; xcrun simctl install "$id" "$lying"
+          picture landscape
+          picture landscape-category --category "PARCEL SHOP"
+          picture landscape-details --all --details "SUNDAY OVEN"
           xcrun simctl ui "$id" appearance dark
-          picture landscape-dark --landscape
-          picture portrait-confirmed --confirm --go summary
+          picture landscape-dark
+          picture landscape-confirmed --confirm --go summary
       - name: Run it on the Mac
         if: matrix.rid == 'osx-arm64'
         run: |
@@ -75,6 +83,9 @@ jobs:
           home=$HOME/Documents/offworld-trial
           for i in $(seq 60); do [ -s "$home/speed.txt" ] && break; sleep 2; done
           sleep 10; screencapture -x results/mac.png || true
+          kill $pid || true
+          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --category "PARCEL SHOP" & pid=$!
+          sleep 8; screencapture -x results/mac-category.png || true
           kill $pid || true
           cp "$home/answers.txt" "$home/speed.txt" results/
       - name: Compare

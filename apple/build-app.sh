@@ -23,7 +23,13 @@ mkdir -p "$bin" "$res/Check/Fixtures" "$fw"
 cp "$out/lib/FinanceTracker.Apple.dylib" "$fw/FinanceCore"
 install_name_tool -id @rpath/FinanceCore.framework/FinanceCore "$fw/FinanceCore"
 # On a Mac, SQLite is a library of its own next to ours.
-for lib in "$out"/lib/libsqlite3mc*.dylib; do [ -e "$lib" ] && cp "$lib" "$fw/"; done
+for lib in "$out"/lib/libsqlite3mc*.dylib; do
+  [ -e "$lib" ] || continue
+  cp "$lib" "$fw/"; copy=$fw/$(basename "$lib")
+  install_name_tool -change "$(otool -D "$lib" | tail -1)" "@loader_path/$(basename "$lib")" "$fw/FinanceCore"
+  codesign --force --sign - "$copy"
+done
+otool -L "$fw/FinanceCore"
 
 info() { # <file> <executable> <identifier> <kind>
   cat > "$1" <<P
