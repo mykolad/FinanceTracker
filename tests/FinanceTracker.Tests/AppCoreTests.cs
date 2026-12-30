@@ -973,6 +973,16 @@ public class OfferedCategoryTests
     }
 
     [Fact]
+    public void A_suggestion_for_a_person_counts_for_others_once_it_is_confirmed()
+    {
+        using var w = TestWorkspace.With(To("SAM WILLOW"), To("KIM ASPEN"), To("ROBIN MOSS"));
+        w.SetSuggestions([("r0", new Suggestion(Gifts, Confidence.Medium, "x", [])), ("r1", new Suggestion(Gifts, Confidence.Medium, "x", []))]);
+        Assert.Empty(Offered(w, 2));
+        w.MarkReviewed(["r0", "r1"]);
+        Assert.Equal([Gifts], Offered(w, 2));
+    }
+
+    [Fact]
     public void A_person_is_offered_what_payments_to_several_others_were_for()
     {
         using var w = TestWorkspace.With(To("SAM WILLOW"), To("KIM ASPEN"), To("ROBIN MOSS"), To("ALEX BIRCH"), To("JO LINDEN"), To("NOA HAZEL"), To("SAM WILLOW", 20m), To("IDA ROWAN", 5m), To("To Sam Willow"));
