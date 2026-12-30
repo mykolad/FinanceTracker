@@ -25,12 +25,15 @@ public sealed partial class Workspace
         var isKindOnly = tag != Tags.Shared ? [] : Rows.Where(r => ids.Contains(r.Id) && r is { Tag: Tags.Shared, IsSplit: false } && (kind is not null ? r.IsUserTag : HasChosenKind(r.Id))).Select(r => r.Id).ToHashSet();
         ids.ExceptWith(isKindOnly);
         // The user is tagging the row as it stands, so a category it only has from past choices is
-        // kept too. It would otherwise fall back to what the rules say.
+        // kept too. It would otherwise fall back to what the rules say. Nobody chose it just now, so it gives way to one that was chosen on another PC
+        // and hasn't arrived yet, also an earlier one.
         var learned = Rows.Where(r => ids.Contains(r.Id) && r is { IsFromPastChoices: true, IsSplit: false }).ToDictionary(r => r.Id, r => r.CategoryId);
         var now = _store.NextStamp();
         return CommitDecision(ids, [.. isKindOnly.SelectMany(id => Tagged(id, tag, kind).Skip(1)), .. ids.SelectMany(id => Tagged(id, tag, kind)),
-            .. learned.Select(l => Set(Assign, l.Key, "category", l.Value)), .. Rows.Where(r => ids.Contains(r.Id)).SelectMany(r => TagOnly(r, now))]);
+            .. learned.Select(l => Set(Assign, l.Key, "category", l.Value)), .. Rows.Where(r => ids.Contains(r.Id)).SelectMany(r => TagOnly(r, now))], CategoriesOf(learned.Keys));
     }
+
+    private static HashSet<Entry> CategoriesOf(IEnumerable<string> rowIds) => rowIds.Select(id => new Entry(Assign, id, "category")).ToHashSet();
 
     // Unless the user has said what the category is, a decision about the tag alone doesn't. Where they have, it was decided then and not now.
     private static IEnumerable<(Entry, string?)> TagOnly(LedgerRow row, string now) =>
@@ -66,7 +69,10 @@ public sealed partial class Workspace
     /// </summary>
     /// <param name="ids">The rows it is about.</param>
     /// <param name="alsoAbout">Payments it is about that have no row now, or will have another name.</param>
-    private UndoStep CommitDecision(HashSet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, params IEnumerable<Transaction> alsoAbout)
+    private UndoStep CommitDecision(HashSet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, params IEnumerable<Transaction> alsoAbout) => CommitDecision(ids, writes, [], alsoAbout);
+
+    /// <param name="asItWas">Those of the writes that nobody chose, and that only write down what the row shows.</param>
+    private UndoStep CommitDecision(HashSet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, HashSet<Entry> asItWas, params IEnumerable<Transaction> alsoAbout)
     {
         var hidden = WithoutHiddenTags(writes);
         writes = [.. writes, .. hidden];
@@ -83,7 +89,7 @@ public sealed partial class Workspace
             && (r.IsFromPastChoices || before[r.Id].IsFromPastChoices || (Merchant.IsNamed(r.Tx) && merchants.Contains(Merchant.Key(r.Tx))))).Select(r => r.Id).ToList();
         // Before the pages hear of the change, or they would leave these rows out.
         KeepInReview(follow);
-        var step = Commit([.. writes, .. asBefore.Select(r => AsFiled(r, now))], AsOldAsTheTag(hidden));
+        var step = Commit([.. writes, .. asBefore.Select(r => AsFiled(r, now))], AsOldAsTheTag(hidden), asItWas);
         step.PutInReview = follow;
         return step;
     }
@@ -199,6 +205,7 @@ public sealed partial class Workspace
         var now = _store.NextStamp();
         var order = TopOrder(RuleKind.Category);
         string? ruleId = null;
+        var learned = new List<string>();
         var ids = rows.Select(r => r.Id).ToHashSet();
         foreach (var merchant in rows.GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)))
         {
@@ -226,13 +233,16 @@ public sealed partial class Workspace
                     writes.AddRange([Set(Assign, row.Id, "category", categoryId), Set<List<SplitLine>>(Assign, row.Id, "split", null), .. KeptEvent(row)]);
                 // As in SetTag: a category from past choices would otherwise fall back to what the rules say.
                 else if (row is { IsFromPastChoices: true, IsSplit: false })
+                {
                     writes.Add(Set(Assign, row.Id, "category", row.CategoryId));
+                    learned.Add(row.Id);
+                }
                 if (tag is not null)
                     writes.AddRange(Tagged(row.Id, tag, null));
                 writes.AddRange(categoryId is null ? TagOnly(row, now) : Decided(row.Id, now));
             }
         }
-        return (CommitDecision(ids, writes), ruleId);
+        return (CommitDecision(ids, writes, CategoriesOf(learned)), ruleId);
     }
 
     private static IEnumerable<(Entry, string?)> Writes(LedgerRow row, PastChoice choice)

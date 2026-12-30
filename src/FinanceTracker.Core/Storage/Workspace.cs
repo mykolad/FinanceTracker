@@ -815,12 +815,13 @@ public sealed partial class Workspace : IDisposable
     internal static (Entry, string?) Set<T>(string kind, string id, string field, T? value) =>
         (new Entry(kind, id, field), value is null ? null : JsonSerializer.Serialize(value, Json));
 
-    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null)
+    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null, IReadOnlySet<Entry>? asItWas = null)
     {
         // A decision that is about the category says so, also when that stays the same.
         var all = writes.ToList();
         var categories = all.Where(w => w.Entry is { Kind: Assign, Field: "category" }).Select(w => w.Entry.Id).ToHashSet();
-        return Commit([.. all, .. all.Where(w => w.Entry is { Kind: Assign, Field: DecidedAt } && categories.Contains(w.Entry.Id)).Select(w => (w.Entry with { Field = CategoryAt }, w.Value))], keepsPlace ?? (_ => false), isQuiet: false);
+        var asWas = (asItWas ?? new HashSet<Entry>()).SelectMany(e => new[] { e, e with { Field = CategoryAt } }).Where(e => !IsInherited(e)).ToHashSet();
+        return Commit([.. all, .. all.Where(w => w.Entry is { Kind: Assign, Field: DecidedAt } && categories.Contains(w.Entry.Id)).Select(w => (w.Entry with { Field = CategoryAt }, w.Value))], e => asWas.Contains(e) || keepsPlace?.Invoke(e) == true, isQuiet: false, asItWas: asWas);
     }
 
     /// <summary>For what isn't among the <see cref="Changes"/>: what the app does by itself, imports, and settings that are as easily set back.</summary>
@@ -843,7 +844,7 @@ public sealed partial class Workspace : IDisposable
         return Commit(all.Concat(chosen), e => e.Kind == Assign && !fresh.Contains(e), alsoUnchanged: IsDecisionTime);
     }
 
-    private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null)
+    private UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool> keepsPlace, bool isQuiet = false, Func<Entry, bool>? alsoUnchanged = null, IReadOnlySet<Entry>? asItWas = null)
     {
         var all = writes.ToList();
         // What the user does about sharing builds on what they were shown.
@@ -865,7 +866,7 @@ public sealed partial class Workspace : IDisposable
             // A value that came from the row's other version goes back to coming from there, whatever it is by then.
             undo.Previous.Add((entry, !keepsPlace(entry) && IsInherited(entry) ? Marked(Own(entry)) : stored));
         }
-        var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet());
+        var written = _store.Write(changes, changes.Select(w => w.Entry).Where(keepsPlace).ToHashSet(), asItWas: asItWas);
         foreach (var (entry, value) in changes.Where(c => c.Entry.Kind is not (Tx or BriefTx or Import) && !keepsPlace(c.Entry)))
             undo.Values[entry] = value;
         foreach (var (entry, _) in changes.Where(c => c.Entry is { Kind: Assign, Field: "split" or "event" }))

@@ -119,13 +119,20 @@ public sealed class TagAndCategoryOnTwoPcsTests : IDisposable
         Assert.Equal((Restaurant, Tags.Private), (b.Row(1).CategoryId, b.Row(1).Tag));
     }
 
-    // The other way round. Not yet for a payment that is filed as earlier ones were: a tag writes that category down, as chosen just then.
+    public static TheoryData<string, bool, string> TagCases()
+    {
+        var cases = new TheoryData<string, bool, string>();
+        foreach (var setup in Setups.Keys)
+            foreach (var isGroup in new[] { false, true })
+                foreach (var undo in new[] { "no undo", "undo before sync", "undo after sync", "undo and again" })
+                    cases.Add(setup, isGroup, undo);
+        return cases;
+    }
+
+    // The other way round. A tag writes down the category that a payment has from earlier choices, which nobody chose just then.
     [Theory]
-    [InlineData("nothing")]
-    [InlineData("suggested")]
-    [InlineData("rule")]
-    [InlineData("filed")]
-    public void A_tag_chosen_later_leaves_a_category_from_the_other_pc(string setup)
+    [MemberData(nameof(TagCases))]
+    public void A_tag_chosen_later_leaves_a_category_from_the_other_pc(string setup, bool isGroup, string undo)
     {
         using var a = Pc();
         using var b = Pc();
@@ -134,8 +141,29 @@ public sealed class TagAndCategoryOnTwoPcsTests : IDisposable
         _now = _now.AddMinutes(5);
         b.SetCategory(["r1"], Supermarket);
         _now = _now.AddMinutes(5);
-        a.SetTag(["r1"], Tags.Private);
+        UndoStep Tag() => isGroup ? a.FileAlike([a.Row(1)], null, Tags.Private, false).Undo : a.SetTag(["r1"], Tags.Private);
+        var shown = a.Row(1).CategoryId;
+        var step = Tag();
+        Assert.Equal((shown, Tags.Private), (a.Row(1).CategoryId, a.Row(1).Tag));
+        if (undo is "undo before sync" or "undo and again")
+        {
+            a.Undo(step);
+            Assert.Equal((shown, false), (a.Row(1).CategoryId, a.Row(1).IsUserTag));
+        }
+        if (undo == "undo and again")
+            Tag();
         Sync(a, b);
+        if (undo == "undo after sync")
+        {
+            a.Undo(step);
+            Sync(a, b);
+        }
+        if (undo.StartsWith("undo ", StringComparison.Ordinal) && undo != "undo and again")
+        {
+            Assert.Equal((Supermarket, false), (a.Row(1).CategoryId, a.Row(1).IsUserTag));
+            Assert.Equal((Supermarket, false), (b.Row(1).CategoryId, b.Row(1).IsUserTag));
+            return;
+        }
         Assert.Equal((Supermarket, Tags.Private), (a.Row(1).CategoryId, a.Row(1).Tag));
         Assert.Equal((Supermarket, Tags.Private), (b.Row(1).CategoryId, b.Row(1).Tag));
     }
