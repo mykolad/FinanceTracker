@@ -118,6 +118,7 @@ struct PaymentDetails: View {
 
     @ViewBuilder private func actions(_ extra: PaymentExtra) -> some View {
         Button(payment.lines > 0 ? "Change split…" : "Split…", systemImage: "arrow.branch") { dialog = .split(payment) }.disabled(!extra.canSplit)
+        RegularButton(payment: payment, dialog: $dialog)
         if payment.toAccount == nil, !payment.isPayingBack { Button("Make a rule from this…", systemImage: "arrow.triangle.branch") { ledger.open(.ruleFrom(payment: payment.id), on: .rules) } }
         if extra.isByHand {
             Button("Change…", systemImage: "pencil") { dialog = .change(payment) }

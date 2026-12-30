@@ -58,6 +58,9 @@ struct Question: Encodable, Sendable {
     var place: DataWish?
     var rule: RuleWish?
     var node: CategoryWish?
+    var search: EventSearch?
+    var every, other, range: String?
+    var varies, mine: Bool?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -126,6 +129,14 @@ struct RuleWish: Encodable, Hashable, Sendable {
     let moves: Bool
 }
 
+struct EventSearch: Encodable, Hashable, Sendable {
+    var text = ""
+    var from, to, event: String?
+    /// Payments that stay on top.
+    var first: [String] = []
+    var chosen: [String] = []
+}
+
 struct CategoryWish: Encodable, Sendable {
     let name, under: String
     let usual, icon: String?
@@ -165,7 +176,7 @@ struct TransactionsAnswer: Decodable, Sendable {
 
 struct Payment: Decodable, Identifiable, Sendable {
     let id, date, title, second, amount, currency, group, category, icon, account, why: String
-    let categoryId, tag, tagName, how, event, toAccount, partnerPart, asks: String?
+    let categoryId, tag, tagName, how, event, toAccount, partnerPart, asks, repeats: String?
     let hasTag, isPayingBack, isByHand: Bool
     let strength, lines: Int
     let guesses: [CategoryChoice]
@@ -342,6 +353,97 @@ struct CategoryHomes: Decodable, Sendable {
     let name: String
     let payments, rules: Int
     let homes, mergeInto: [CategoryChoice]
+}
+
+struct EventsAnswer: Decodable, Sendable {
+    struct Line: Decodable, Identifiable, Sendable {
+        let id, name, total: String
+        let first, last: String?
+        let count, others: Int
+        let part, sharedPart: Double
+    }
+    let currency: String
+    let hasTags: Bool
+    let events: [Line]
+}
+
+struct EventDetail: Decodable, Sendable {
+    struct Month: Decodable, Identifiable, Sendable { let month, total: String; let count: Int; let payments: [SearchAnswer.Payment]; var id: String { month } }
+    let id, name, currency, total, shared, `private`, untagged: String
+    let mine: String?
+    let hasTags: Bool
+    let count, others, uncategorized: Int
+    let first, last: SearchAnswer.Payment?
+    let busiest: Month?
+    let months: [Month]
+    let categories: [SummaryAnswer.Line]
+    let mergeInto: [AppState.Event]
+}
+
+struct EventFound: Decodable, Sendable {
+    struct Candidate: Decodable, Identifiable, Sendable { let payment: SearchAnswer.Payment; let isRegular: Bool; let now: String?; var id: String { payment.id } }
+    let from, to, total, currency: String
+    let count, chosen: Int
+    let payments: [Candidate]
+    let firstDay, lastDay, nameProblem: String?
+}
+
+struct RegularAnswer: Decodable, Sendable {
+    struct Line: Decodable, Identifiable, Sendable {
+        let id, name, every, category, icon, amount, currency, perYear, when, date: String
+        let tag, tagName: String?
+        let varies, isNew: Bool
+    }
+    struct Group: Decodable, Identifiable, Sendable { let every, total: String; let payments: [Line]; var id: String { every } }
+    struct News: Decodable, Identifiable, Sendable { let kind, id, name, date, amount, currency: String; let before, perYear, other: String?; var key: String { kind + id + date } }
+    struct Once: Decodable, Identifiable, Sendable { let id, name, icon, date, amount, currency: String }
+    let currency, perMonth, perYear, until, expectedTotal: String
+    let hasTags, isTooEarly: Bool
+    let count, others, expected: Int
+    let groups: [Group]
+    let news: [News]
+    let maybeYearly: [Once]
+    let ended, turnedDown: [Line]
+}
+
+struct RegularDetail: Decodable, Sendable {
+    struct Bar: Decodable, Sendable { let date, amount: String; let part: Double; let isOld: Bool }
+    struct Price: Decodable, Sendable { let amount, since: String; let payments: Int }
+    let line: RegularAnswer.Line
+    let day, otherNames: Int
+    let isEnded, isTurnedDown: Bool
+    let since, total: String
+    let paid: [Bar]
+    let prices: [Price]
+}
+
+struct RegularGuess: Decodable, Identifiable, Sendable {
+    let id, name, since, every, amount, currency: String
+    let payments: Int
+    let varies: Bool
+    let regular: String?
+}
+
+struct RegularNames: Decodable, Sendable {
+    struct Name: Decodable, Identifiable, Sendable { let key, name, first, last: String; let payments: Int; let isJoined, isLikely: Bool; var id: String { key } }
+    let name: String
+    let names: [Name]
+}
+
+struct HistoryAnswer: Decodable, Sendable {
+    struct Month: Decodable, Sendable { let month, total: String }
+    struct Period: Decodable, Identifiable, Sendable { let id, total, shared, `private`, untagged: String; let hasData, isOpen: Bool }
+    struct Row: Decodable, Identifiable, Hashable, Sendable { let what, name, icon, total: String; let perMonth: String?; let payments: Int; let bars: [Double]; var id: String { what } }
+    let range, currency, total, shared, `private`, untagged, eventsTotal, name: String
+    let ranges: [String]
+    let choices: SummaryChoices
+    let hasTags, hasRatio, hasEvents: Bool
+    let ratio, forPartner, from, to, average, open, uncategorizedMonth: String?
+    let covers, payments, uncategorized: Int
+    let highest, lowest: Month?
+    let periods: [Period]
+    let lines, accounts: [Row]
+    let events: [SummaryAnswer.Amount]
 }
 
 struct Imports: Decodable, Sendable {

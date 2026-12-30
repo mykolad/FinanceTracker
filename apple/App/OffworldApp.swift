@@ -122,7 +122,9 @@ struct RootView: View {
             if ledger.state.partner != nil { tab(.partner) { PartnerPage() } }
             Tab(value: Place.search, role: .search) { NavigationStack { SearchPage() } }
             TabSection("Over time") {
-                ForEach([Place.history, .events, .regular]) { later($0) }
+                tab(.history) { HistoryPage() }
+                tab(.events) { EventsPage() }
+                tab(.regular) { RegularPage() }
             }
             .defaultVisibility(.hidden, for: .tabBar)
             TabSection("Manage") {

@@ -67,6 +67,9 @@ jobs:
           picture portrait-summary --go summary --month 2026-11
           picture portrait-partner --go partner
           picture portrait-search --go search --recent
+          picture portrait-event --go events --event "Summer at the lake"
+          picture portrait-regular --go regular
+          picture portrait-history --go history --range 6
           picture portrait-categories --go categories --unfold "Eating out"
           sample=$months; months="--data empty"
           picture portrait-setup --step 0
@@ -102,6 +105,16 @@ jobs:
           picture landscape-category --go categories --node Activities
           picture landscape-category-new --go categories --new
           picture landscape-category-delete --go categories --node Activities --delete
+          picture landscape-events --go events
+          picture landscape-event --go events --event "Summer at the lake"
+          picture landscape-event-new --go events --new
+          picture landscape-regular --go regular
+          picture landscape-regular-one --go regular --regular "CLOUD DRAWER"
+          picture landscape-regular-mark --go regular --mark
+          picture landscape-history --go history --range 6
+          picture landscape-history-year --go history --range 2026 --without
+          picture landscape-history-accounts --go history --range 6 --accounts
+          picture landscape-history-category --go history --range 6 --part Groceries
           picture landscape-partner --go partner
           picture landscape-partner-november --go partner --month 2026-11
           picture landscape-partner-end --go partner --month 2026-11 --bottom
@@ -145,6 +158,9 @@ jobs:
           run --go search --find market; picture mac-search
           run --go rules --rule FRESHMART; picture mac-rule
           run --go categories --node Activities; picture mac-category
+          run --go history --range 6; picture mac-history
+          run --go events --event "Summer at the lake"; picture mac-event
+          run --go regular --regular "CLOUD DRAWER"; picture mac-regular
           run --go partner --paid; picture mac-partner-paid
           "$app/Contents/MacOS/OffworldBudget" -NSTreatUnknownArgumentsAsOpen NO --data empty --step 1 --encrypt & pid=$!; picture mac-setup-data
           # As the Finder does it with a statement, while the app isn't open.

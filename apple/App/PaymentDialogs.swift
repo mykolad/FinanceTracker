@@ -2,7 +2,7 @@ import SwiftUI
 
 /// What opens over the list or the details for one payment, or for several.
 enum PaymentDialog: Identifiable {
-    case add, change(Payment), split(Payment), newEvent(Set<String>)
+    case add, change(Payment), split(Payment), newEvent(Set<String>), regular(Payment)
 
     var id: String {
         switch self {
@@ -10,6 +10,7 @@ enum PaymentDialog: Identifiable {
         case .change(let payment): "change " + payment.id
         case .split(let payment): "split " + payment.id
         case .newEvent: "event"
+        case .regular(let payment): "regular " + payment.id
         }
     }
 }
@@ -19,32 +20,33 @@ extension View {
 }
 
 struct PaymentDialogs: ViewModifier {
-    @Environment(Ledger.self) private var ledger
     @Binding var dialog: PaymentDialog?
-    @State private var name = ""
-
-    private var events: Set<String>? { if case .newEvent(let ids) = dialog { ids } else { nil } }
 
     func body(content: Content) -> some View {
-        content
-            .sheet(item: Binding { events == nil ? dialog : nil } set: { dialog = $0 }) { dialog in
-                switch dialog {
-                case .add: TypedPaymentSheet(known: nil)
-                case .change(let payment): TypedPaymentSheet(known: payment)
-                case .split(let payment): SplitSheet(payment: payment)
-                case .newEvent: EmptyView()
-                }
+        content.sheet(item: $dialog) { dialog in
+            switch dialog {
+            case .add: TypedPaymentSheet(known: nil)
+            case .change(let payment): TypedPaymentSheet(known: payment)
+            case .split(let payment): SplitSheet(payment: payment)
+            case .newEvent(let ids): EventSheet(first: ids.sorted()).presentationSizing(.form)
+            case .regular(let payment): MarkSheet(start: payment.id).presentationSizing(.form)
             }
-            .alert("New event", isPresented: Binding { events != nil } set: { if !$0 { dialog = nil } }) {
-                TextField("Name", text: $name)
-                Button("Cancel", role: .cancel) { name = "" }
-                Button("Add") {
-                    let (ids, typed) = (events ?? [], name)
-                    name = ""
-                    Task { await ledger.put(ids, named: typed) }
-                }
-                .keyboardShortcut(.defaultAction)
-            } message: { Text("Such as a trip or a party.") }
+        }
+    }
+}
+
+/// Marks a payment as regular, or opens the one it belongs to.
+struct RegularButton: View {
+    @Environment(Ledger.self) private var ledger
+    let payment: Payment
+    @Binding var dialog: PaymentDialog?
+
+    var body: some View {
+        if payment.repeats == "yes" {
+            Button("Open in Regular payments", systemImage: Place.regular.symbol) { ledger.open(.regular(payment.id), on: .regular) }
+        } else if payment.repeats == "can" {
+            Button("Mark as regular payment…", systemImage: Place.regular.symbol) { dialog = .regular(payment) }
+        }
     }
 }
 

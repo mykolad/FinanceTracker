@@ -90,52 +90,7 @@ struct SummaryPage: View {
     }
 
     @ViewBuilder private func counted(_ page: SummaryAnswer) -> some View {
-        if page.hasTags || page.hasEvents {
-            let layout = width < 620 ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 14))
-            layout {
-                Menu {
-                    if page.hasTags {
-                        Picker("Show", selection: Binding { page.choices.tag ?? "" } set: { tag in change { $0.tag = tag.isEmpty ? nil : tag } }) {
-                            Text("All spending").tag("")
-                            Text("Only Shared").tag("Shared")
-                            Text("Only Private").tag("Private")
-                        }
-                        .pickerStyle(.inline)
-                    }
-                    if page.hasRatio {
-                        Picker("Count costs as", selection: Binding { page.choices.mine } set: { mine in change { $0.mine = mine } }) {
-                            Text("Whole cost").tag(false)
-                            Text("Your share").tag(true)
-                        }
-                        .pickerStyle(.inline).disabled(page.choices.tag == "Private")
-                    }
-                    Toggle("Leave out events", isOn: Binding { page.choices.leaveOutEvents } set: { isOut in change { $0.leaveOutEvents = isOut } }).disabled(!page.hasEvents)
-                } label: {
-                    HStack(spacing: 6) { Text(shown(page)); Image(systemName: "chevron.down").imageScale(.small) }
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(Color.accent)
-                        .padding(.horizontal, 14).frame(minHeight: 36).background(Color.gray.opacity(0.18), in: .capsule).contentShape(.capsule)
-                }
-                .buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("What is counted: \(shown(page))")
-                let says = explained(page)
-                if !says.isEmpty { Text(says).font(.subheadline).foregroundStyle(.secondary) }
-            }
-        }
-    }
-
-    private func shown(_ page: SummaryAnswer) -> String {
-        let what = page.choices.tag.map { "Only \($0)" } ?? "All spending"
-        let how = page.hasRatio && page.choices.tag != "Private" ? page.choices.mine ? ", your share" : ", whole cost" : ""
-        return what + how + (page.choices.leaveOutEvents ? ", without events" : "")
-    }
-
-    private func explained(_ page: SummaryAnswer) -> String {
-        guard page.hasRatio else { return "" }
-        let partner = ledger.partner
-        if page.choices.tag == "Private" { return "Every amount is all yours." }
-        guard page.choices.mine else { return "Shared costs count in full, \(partner)’s part included." + (page.forPartner == nil ? "" : " So does what you bought for \(partner) alone.") }
-        return "Shared costs count with your \(page.ratio ?? "share"). " + (page.choices.tag == nil ? "What is private is all yours." : "\(partner)’s part is left out.")
-            + (page.forPartner == nil ? "" : " What you bought for \(partner) alone isn’t in it.")
+        CountingMenu(counting: Counting(choices: page.choices, hasTags: page.hasTags, hasRatio: page.hasRatio, hasEvents: page.hasEvents, ratio: page.ratio, forPartner: page.forPartner), partner: ledger.partner, isNarrow: width < 620, change: change)
     }
 
     // MARK: Below them

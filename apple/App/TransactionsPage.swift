@@ -240,6 +240,7 @@ struct TransactionsPage: View {
         Button(payment.lines > 0 ? "Change split…" : "Split…", systemImage: "arrow.branch") { dialog = .split(payment) }.disabled(payment.isPayingBack || payment.toAccount != nil)
         Menu("Event", systemImage: "airplane") { EventChoices(ids: [payment.id], isIn: payment.event != nil, dialog: $dialog) }.disabled(payment.toAccount != nil)
         Button("Note and files…", systemImage: "paperclip") { opened = payment.id }
+        RegularButton(payment: payment, dialog: $dialog)
         if payment.toAccount == nil, !payment.isPayingBack { Button("Make a rule from this…", systemImage: "arrow.triangle.branch") { ledger.open(.ruleFrom(payment: payment.id), on: .rules) } }
         Divider()
         if payment.isByHand {

@@ -29,9 +29,10 @@ public sealed record DayOfPayments(string Date, IReadOnlyList<PaymentRow> Rows, 
 /// <param name="How">How it was sorted, where that helps: <c>suggested</c>, <c>you</c> or <c>confirmed</c>.</param>
 /// <param name="Strength">Of a suggestion, 1 to 3.</param>
 /// <param name="PartnerPart">What the partner owes of it, or null.</param>
+/// <param name="Repeats">"yes" for a regular payment, "can" where the user can say that it is one.</param>
 /// <param name="ToAccount">For a transfer whose two sides are known, where the money arrived.</param>
 public sealed record PaymentRow(string Id, string Date, string Title, string Second, string Amount, string Currency, string Group, string Category, string? CategoryId, string Icon, string? Tag, string? TagName,
-    bool HasTag, string? How, int Strength, string? Event, string Account, string? ToAccount, string? PartnerPart, string? Asks, int Lines, bool IsPayingBack, bool IsByHand, string Why, IReadOnlyList<CategoryChoice> Guesses);
+    bool HasTag, string? How, int Strength, string? Event, string Account, string? ToAccount, string? PartnerPart, string? Asks, int Lines, bool IsPayingBack, bool IsByHand, string Why, IReadOnlyList<CategoryChoice> Guesses, string? Repeats = null);
 
 /// <param name="Icon">The name of a drawing in <see cref="CategoryIcons.Library"/>, or an emoji.</param>
 public sealed record CategoryChoice(string Id, string Group, string Name, string Icon, int Strength = 0);
@@ -207,7 +208,7 @@ public static class TransactionsPage
             row.Source == RowSource.Suggested && !row.IsReviewed ? "suggested" : !data.InReview.Contains(row.Id) ? null : row.IsUserCategory ? "you" : row.IsReviewed ? "confirmed" : null, (int)row.Confidence,
             row.EventIds.Count == 0 ? null : string.Join(", ", row.EventIds.Select(e => data.Events.Find(e)?.Name).OfType<string>()), tx.Account, row.IsTransfer ? row.OtherSide?.Tx.Account : null,
             isOwed ? Amount(row.Parts.Sum(sharing.Owes)) : null, asks, row.Split.Count, row.IsPayingBack, tx.IsByHand, row.LikelyTransfer is { } likely && asks == "transfer" ? likely : row.Reason,
-            asks == "category" && row.NeedsReview ? Offered(data, row, history) : []);
+            asks == "category" && row.NeedsReview ? Offered(data, row, history) : [], data.Repeats.Of(row) is { } regular && data.Repeats.All.Contains(regular) ? "yes" : data.Repeats.CanBeMarked(row) ? "can" : null);
     }
 
     private static List<CategoryChoice> Offered(Workspace data, LedgerRow row, HistorySuggester history) =>

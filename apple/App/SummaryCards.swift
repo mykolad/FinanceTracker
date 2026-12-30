@@ -441,6 +441,13 @@ struct ExportSheet: View {
     @State private var problem = ""
     @State private var isSaving = false
     private let period: String
+    /// Only the payments of one event, whatever their dates.
+    private var event: (id: String, name: String)?
+
+    init(event: String, name: String) {
+        self.init(period: "", isMine: false)
+        self.event = (event, name)
+    }
 
     init(period: String, isMine: Bool) {
         self.period = period
@@ -466,12 +473,16 @@ struct ExportSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    Picker("Which payments", selection: $span) { ForEach(Span.allCases, id: \.self) { Text($0.rawValue.capitalized) } }.pickerStyle(.segmented).labelsHidden()
+                if event == nil {
+                    Section {
+                        Picker("Which payments", selection: $span) { ForEach(Span.allCases, id: \.self) { Text($0.rawValue.capitalized) } }.pickerStyle(.segmented).labelsHidden()
+                    }
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 }
-                .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
                 Section {
-                    switch span {
+                    if let event { LabeledContent("Event", value: event.name) }
+                    switch event == nil ? span : nil {
+                    case nil: EmptyView()
                     case .month: Picker("Month", selection: $month) { ForEach(ledger.state.months.reversed(), id: \.self) { Text(Words.month($0)).tag($0) } }
                     case .year: Picker("Year", selection: $month) { ForEach(years, id: \.self) { Text($0.prefix(4)).tag($0) } }
                     case .dates:
@@ -507,6 +518,7 @@ struct ExportSheet: View {
         }
         .fileMover(isPresented: $isSaving, file: file) { result in if case .success = result { dismiss() } }
         .onAppear {
+            guard event == nil else { return }
             // Of a year, its latest month that has something, as the list goes by those.
             month = years.first { $0.hasPrefix(period.prefix(4)) && span == .year } ?? (period.count == 4 ? ledger.month : period)
             (first, last) = (Words.day(stored: wish.from), Words.day(stored: wish.to))
@@ -515,8 +527,8 @@ struct ExportSheet: View {
         .task(id: wish) {
             (file, problem) = (nil, "")
             // The dates can still be changing.
-            guard !month.isEmpty, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
-            let made = await ledger.report(wish)
+            guard !month.isEmpty || event != nil, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            let made = await ledger.report(wish, ofEvent: event?.id)
             guard !Task.isCancelled else { return }
             switch made {
             case .success(let url): file = url

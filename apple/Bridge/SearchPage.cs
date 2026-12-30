@@ -38,7 +38,7 @@ public static class SearchPage
     }
 
     /// <summary>The payments behind something on another page.</summary>
-    /// <param name="what">"category Id", "rule Id" or "event Id".</param>
+    /// <param name="what">"category Id", "rule Id", "event Id" or "regular RowId".</param>
     public static SearchAnswer Behind(Workspace data, string what, bool isAll = false)
     {
         var (kind, id) = what.Split(' ', 2) is [var k, var i] ? (k, i) : throw new ArgumentException(what);
@@ -47,6 +47,7 @@ public static class SearchPage
             "category" => data.RowsUnder(id),
             "rule" => RulesPage.FiledBy(data, id),
             "event" => data.Rows.Where(r => r.EventIds.Contains(id)),
+            "regular" => data.Rows.FirstOrDefault(r => r.Id == id) is { } row && data.Repeats.Of(row) is { } run ? run.Rows : [],
             _ => throw new ArgumentException($"Nobody knows '{what}'."),
         };
         return Listed(data, rows.OrderByDescending(r => r.Tx.Date).ToList(), isAll);

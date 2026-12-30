@@ -278,10 +278,10 @@ final class Ledger {
     }
 
     /// Makes the workbook, and says where it is or why there is none.
-    func report(_ wish: ExportWish) async -> Result<URL, any Error> {
+    func report(_ wish: ExportWish, ofEvent event: String? = nil) async -> Result<URL, any Error> {
         struct Answer: Decodable { let path: String }
-        var question = Question("exportReport", folder: Folders.reports.path)
-        question.export = wish
+        var question = Question(event == nil ? "exportReport" : "exportEvent", id: event, folder: Folders.reports.path)
+        if event == nil { question.export = wish } else { question.mine = wish.mine }
         do { return .success(URL(filePath: try await Core.shared.ask(question, as: Answer.self).path)) } catch { return .failure(error) }
     }
 
