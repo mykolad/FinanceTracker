@@ -256,6 +256,36 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.Equal(2, laptop.Rows.Count);
     }
 
+    // The other PC's folder was emptied once more, so what this one waits for never comes.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_PC_that_waits_in_vain_goes_on_once_the_same_folder_is_chosen_again(bool isOff)
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        using (SetUpAgain(laptop, true))
+            Sync(laptop);
+        foreach (var f in Directory.GetFiles(_folder, "*.json*", SearchOption.AllDirectories))
+            File.Delete(f);
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+        for (var i = 0; i < 3; i++)
+            Assert.Contains("choose the same folder again", Sync(laptop), StringComparison.Ordinal);
+        Assert.Equal("", AllText);
+
+        if (isOff)
+            laptop.Sync.Disconnect();
+        laptop.Sync.Connect(_folder, asks: true);
+        Assert.Null(Sync(laptop, laptop));
+        using var other = Pc();
+        Sync(other);
+        Assert.True(Unlock(other));
+        Assert.Null(Sync(other));
+        Assert.Equal(Tags.Private, other.Rows.Single().Tag);
+        Assert.DoesNotContain("QUIBBLE", AllText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_folder_set_up_again_while_a_sync_runs_gets_nothing_either()
     {

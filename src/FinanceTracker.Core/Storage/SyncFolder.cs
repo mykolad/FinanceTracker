@@ -595,7 +595,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         && !there.Any(s => known.Any(k => k.Key == s.Key && k.Number == s.Number));
 
     // Nothing goes there until it is clear.
-    private void WaitForReset() => (IsLocked, SeesReset, Waiting) = (true, true, NotHereYet);
+    private void WaitForReset() => (IsLocked, SeesReset, Waiting) = (true, true, MaybeSetUpAgain);
 
     /// <summary>The note that the job began with.</summary>
     internal SyncSeal? LastSeal => _lastSeal;
@@ -787,6 +787,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private bool IsUnknown(SyncSeal seal) => seal.Key is { } key && !keys.ContainsKey(key);
 
     private const string Unproven = "The sync folder may not be encrypted any more. Settings asks you about it.";
+
+    // It can stay like this, such as when that folder was emptied once more. Connecting it again is the way out, as that forgets the signs.
+    private const string MaybeSetUpAgain = "The sync folder may have been set up again on another PC. If this stays after OneDrive has finished, choose the same folder again in Settings.";
 
     private const string NotHereYet = "The sync folder is encrypted, and what is needed to read it hasn't arrived yet.";
 
