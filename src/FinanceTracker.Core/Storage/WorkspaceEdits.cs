@@ -180,7 +180,9 @@ public sealed partial class Workspace
         var guessed = Rows.Where(r => ids.Contains(r.Id) && (r.IsFromPastChoices || r.IsFromOwnName || r.IsByWhatIsHere || r is { Tx.IsByHand: true, Source: RowSource.Suggested }
             // Nor is what a plain word in the name says stored anywhere.
             || (r.Source == RowSource.Suggested && r.Suggestion?.CategoryId != r.CategoryId))).ToDictionary(r => r.Id);
-        return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? AsItIs(r) : [])
+        // A category that a tag only wrote down is what the user says yes to now, so from here it is a choice like any other.
+        IEnumerable<(Entry, string?)> WrittenDown(string id) => new Entry(Assign, id, "category") is var category && _store.IsAsItWas(category) ? [(category, _store.Get(category))] : [];
+        return Decide(ids, id => (guessed.TryGetValue(id, out var r) ? AsItIs(r) : WrittenDown(id))
             .Append(Set<bool?>(Assign, id, "reviewed", true)), byRule.Select(r => Set(Assign, r.Id, "filed", new FiledAs(null, null, now) { IsByRule = true, IsNotPayingBack = r.IsFiledAsPartnerBefore })).ToList());
     }
 

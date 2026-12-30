@@ -168,10 +168,12 @@ public sealed class TagAndCategoryOnTwoPcsTests : IDisposable
         Assert.Equal((Supermarket, Tags.Private), (b.Row(1).CategoryId, b.Row(1).Tag));
     }
 
-    // The tag only wrote down the category that was learned. Choosing that same one is a choice all the same, and a later one than the other PC's.
+    // The tag only wrote down the category that was learned. Choosing or confirming that same one is a choice all the same, and a later one than the other PC's.
     [Theory]
     [InlineData("category button")]
     [InlineData("group")]
+    [InlineData("see summary")]
+    [InlineData("mark as reviewed")]
     public void The_same_category_chosen_after_a_tag_beats_an_earlier_one_from_the_other_pc(string way)
     {
         using var a = Pc();
