@@ -40,18 +40,20 @@ struct PartnerPage: View {
         .overlay { if let page, page.state != "counted" { nothing(page) } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle(Place.partner.title(partner: ledger.state.partner))
-        .navigationSubtitle(page?.countedFrom.map { "Shared costs and paying back, counted since \(Words.longDay($0))" } ?? "")
+        .navigationSubtitle(page?.countedFrom.map { "Shared costs and paying back, counted since \(Words.longDay($0))" } ?? " ")
         .toolbar {
             LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing, hasYear: true)
-            if let page, page.countedFrom != nil {
+            // Also before the page is read: with items that come later, the month finds no room in an upright toolbar.
+            if page == nil || page?.countedFrom != nil {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if isWide { Button("Add a payment \(partner) made", systemImage: "plus") { dialog = .add } }
                     Menu("More", systemImage: "ellipsis") {
                         if !isWide { Button("Add a payment \(partner) made…", systemImage: "plus") { dialog = .add } }
                         Button("Change the starting point…", systemImage: "flag") { dialog = .start }
                     }
+                    .disabled(page == nil)
                 }
-                if isWide, !page.isEven {
+                if isWide, page?.isEven == false {
                     ToolbarSpacer(.fixed, placement: .primaryAction)
                     ToolbarItem(placement: .primaryAction) { Button("Settled up…") { dialog = .settle }.buttonStyle(.glassProminent).tint(.mainButton) }
                 }

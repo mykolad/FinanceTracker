@@ -53,7 +53,7 @@ struct HistoryPage: View {
         .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("History")
-        .navigationSubtitle(page.map(Words.time) ?? "")
+        .navigationSubtitle(page.map(Words.time) ?? " ")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
             ToolbarItem(placement: .primaryAction) { Button("Export to Excel", systemImage: "square.and.arrow.up") { isExporting = true }.disabled(page?.to == nil) }
@@ -145,7 +145,7 @@ struct HistoryPartPage: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle(what == "partner" ? "Paid by \(ledger.partner)" : name).largeTitle()
-        .navigationSubtitle(page.map(Words.time) ?? "")
+        .navigationSubtitle(page.map(Words.time) ?? " ")
         .toolbar { ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) } }
         .navigationDestination(item: $part) { HistoryPartPage(what: $0.what, name: $0.name).id($0.what) }
         .sheet(item: $month) { PaymentsSheet(peek: Peek(what: what), period: $0.id, title: name).presentationSizing(.form) }
