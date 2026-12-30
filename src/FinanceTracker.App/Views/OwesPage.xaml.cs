@@ -85,7 +85,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Hero.RowSpacing = isUnder ? 14 : 0;
     }
 
-    private void OnSettings(object sender, RoutedEventArgs e) => App.MainWindow.Go("settings", new SharingRequest());
+    private void OnSettings(object sender, RoutedEventArgs e) => App.MainWindow.Go(SettingsPage.Sharing);
 
     private async void OnAdd(object sender, RoutedEventArgs e) => Tell(await OwesDialogs.PaidAsync(month: Months.Shown));
 

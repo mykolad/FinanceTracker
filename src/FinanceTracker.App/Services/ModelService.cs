@@ -83,7 +83,7 @@ internal sealed class ModelService : ITransactionClassifier
     /// <summary>What downloading it takes on this PC.</summary>
     public string SizeOf(ModelChoice choice) => UsesProcessor ? choice.ProcessorSize : choice.GraphicsSize;
 
-    /// <summary>The models as a list offers them, in the order of <see cref="Choices"/>.</summary>
+    /// <summary>The models as the setup lists them, in the order of <see cref="Choices"/>.</summary>
     public IReadOnlyList<string> Names => Choices.Select(c => $"{c.Name}{(c == Choices[0] ? " (recommended)" : "")} · {SizeOf(c)}").ToList();
 
     /// <summary>A model as it is downloaded: for a graphics card, or for the processor.</summary>
@@ -116,6 +116,9 @@ internal sealed class ModelService : ITransactionClassifier
     }
 
     public bool IsInstalled => InstalledVersions.Contains(Version);
+
+    /// <summary>Downloaded in the version that runs on this PC.</summary>
+    public bool CanUse(ModelChoice choice) => InstalledVersions.Contains(new ModelVersion(choice, UsesProcessor));
 
     private static bool IsOnDisk(ModelVersion version)
     {
@@ -305,27 +308,44 @@ internal sealed class ModelService : ITransactionClassifier
     }
 
     /// <summary>Deletes every downloaded model, and what is left of a download that was stopped. Starts nothing for it.</summary>
-    public Task RemoveAllAsync() => ChangeFilesAsync(async () =>
-    {
-        _isDeleting = true;
-        try
-        {
-            await AppServices.Sorting.StopAsync();
-            await DeleteAllAsync();
-        }
-        finally
-        {
-            _isDeleting = false;
-        }
-    });
+    public Task RemoveAllAsync() => RemoveAsync(_ => true);
 
-    private async Task DeleteAllAsync()
+    /// <summary>Deletes one model, for whichever hardware it is, or without one what is left of downloads that were stopped.</summary>
+    public Task RemoveAsync(ModelChoice? choice)
+    {
+        var installed = InstalledVersions;
+        return RemoveAsync(folder => choice is not null ? IsOf(choice, folder) : !installed.Any(v => v.IsIn(folder)));
+    }
+
+    private async Task RemoveAsync(Func<string, bool> isGone)
+    {
+        await ChangeFilesAsync(async () =>
+        {
+            _isDeleting = true;
+            try
+            {
+                await AppServices.Sorting.StopAsync();
+                await DeleteAsync(isGone);
+            }
+            finally
+            {
+                _isDeleting = false;
+            }
+        });
+        // It was only stopped while another one was deleted.
+        if (IsOn)
+            AppServices.Sorting.Start(Sorter.Open().Select(r => r.Id));
+    }
+
+    private static bool IsOf(ModelChoice choice, string folder) => folder.StartsWith(choice.Alias, StringComparison.OrdinalIgnoreCase);
+
+    private async Task DeleteAsync(Func<string, bool> isGone)
     {
         await _gate.WaitAsync();
         try
         {
             await UnloadNowAsync();
-            var (kept, problem) = await Task.Run(SetAside);
+            var (kept, problem) = await Task.Run(() => SetAside(isGone));
             SetInstalled(InstalledVersions.Where(v => kept.Any(v.IsIn)));
             await Task.Run(() =>
             {
@@ -359,7 +379,7 @@ internal sealed class ModelService : ITransactionClassifier
 
     // A model is moved out of the way whole before it is deleted. One that is in use can't be moved, and so stays
     // whole and usable.
-    private static (List<string> Kept, Exception? Problem) SetAside()
+    private static (List<string> Kept, Exception? Problem) SetAside(Func<string, bool> isGone)
     {
         var kept = new List<string>();
         Exception? problem = null;
@@ -369,6 +389,11 @@ internal sealed class ModelService : ITransactionClassifier
         var makers = MakerFolders();
         foreach (var model in makers.SelectMany(Directory.GetDirectories).ToList())
         {
+            if (!isGone(Path.GetFileName(model)))
+            {
+                kept.Add(Path.GetFileName(model));
+                continue;
+            }
             try
             {
                 Directory.Move(model, Path.Combine(DeletedFolder, Guid.NewGuid().ToString("N")));
@@ -415,14 +440,22 @@ internal sealed class ModelService : ITransactionClassifier
         }
     }
 
-    /// <summary>What deleting the models would free, in bytes.</summary>
-    public static Task<long> SpaceUsedAsync() => Task.Run(() =>
+    /// <summary>What deleting each downloaded model would free, in bytes, and what is left of downloads that were stopped.</summary>
+    public Task<(IReadOnlyDictionary<ModelChoice, long> Models, long Left)> SpaceUsedAsync()
     {
-        RejectLinks();
-        // What a link leads to isn't deleted with it.
-        var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
-        return MakerFolders().Append(DeletedFolder).Where(Directory.Exists).Sum(f => new DirectoryInfo(f).EnumerateFiles("*", options).Sum(file => file.Length));
-    });
+        // Read here, as the database isn't for other threads.
+        var installed = Installed;
+        return Task.Run(() =>
+        {
+            RejectLinks();
+            // What a link leads to isn't deleted with it.
+            var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = false, AttributesToSkip = FileAttributes.ReparsePoint };
+            long Size(IEnumerable<string> folders) => folders.Where(Directory.Exists).Sum(f => new DirectoryInfo(f).EnumerateFiles("*", options).Sum(file => file.Length));
+            var folders = MakerFolders().SelectMany(Directory.GetDirectories).ToList();
+            IReadOnlyDictionary<ModelChoice, long> models = installed.ToDictionary(c => c, c => Size(folders.Where(f => IsOf(c, Path.GetFileName(f)))));
+            return (models, Size(MakerFolders().Append(DeletedFolder)) - models.Values.Sum());
+        });
+    }
 
     private static void SetInstalled(IEnumerable<ModelVersion> versions) =>
         AppServices.Workspace.SetLocal("models", string.Join(',', versions.Select(v => v.Key).Distinct()));

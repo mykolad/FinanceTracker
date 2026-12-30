@@ -107,7 +107,7 @@ public sealed partial class SentenceCard : UserControl
         link.Click += (_, _) => open();
         var about = SentenceKinds.All.First(k => k.Kind == sentence.Kind).About;
         var hide = new MenuFlyoutItem { Text = $"Don't show sentences about {about}" };
-        hide.Click += (_, _) => TurnedOff?.Invoke($"You won't see sentences about {about}. Settings › Sentences on Summary brings them back.", AppServices.Workspace.SetTold([sentence.Kind], false));
+        hide.Click += (_, _) => TurnedOff?.Invoke($"You won't see sentences about {about}. Settings › Summary and investing brings them back.", AppServices.Workspace.SetTold([sentence.Kind], false));
         var more = new Button { Style = Ui.Style("IconButtonStyle"), VerticalAlignment = VerticalAlignment.Center, Content = new FontIcon { Glyph = "\uE712", FontSize = 12 }, Flyout = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedRight, Items = { hide } } };
         AutomationProperties.SetName(more, $"More about: {text}");
         var row = new Grid

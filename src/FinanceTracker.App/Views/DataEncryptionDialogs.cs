@@ -30,7 +30,7 @@ internal static class DataEncryptionDialogs
 
     public static string Status() => !File.IsEncrypted
         ? Seal is null ? "Off. Your Windows account protects the data, but a copy of the app's folder can be read." : "On for the sync folder only. The data on this PC isn't encrypted yet."
-        : (Seal is not null ? "On, for the data on this PC and the sync folder." : Sync.Path is null || Sync.Locked is not null ? "On." : "On for the data on this PC. The sync folder isn't encrypted.")
+        : (Seal is not null ? "On, for the data on this PC and the sync folder." : Sync.Path is null || Sync.Locked is not null ? "On, for the data on this PC." : "On for the data on this PC. The sync folder isn't encrypted.")
             + (IsAnother ? " This PC still has a passphrase of its own, and not that of the sync folder." : "")
             + (File.HasReadableCopy ? " The readable data from before is still there, as another program has it open. The app removes it at the next start." : "");
 
@@ -71,7 +71,7 @@ internal static class DataEncryptionDialogs
         // Where the folder may be readable again, encrypting it anew is one of the answers.
         if (Sync.Locked is { Key: not null } or { NeedsNewerApp: true })
         {
-            await Ui.MessageAsync("Answer about the sync folder first", "The data gets the same passphrase as the sync folder, and that one is waiting for you under Settings › Sync.");
+            await Ui.MessageAsync("Answer about the sync folder first", "The data gets the same passphrase as the sync folder, and that one is waiting for you under Settings › Data and lock.");
             return false;
         }
         var seal = Seal;
@@ -274,7 +274,7 @@ internal static class DataEncryptionDialogs
     }
 
     private static string Forgotten => File.AsksAtStart
-        ? "Don't know it any more? Don't close the app yet, and turn off locking in Settings. Choose another, empty sync folder under Settings › Sync first: everything on this PC goes there, and you can start over from it."
+        ? "Don't know it any more? Don't close the app yet, and turn off locking in Settings. Choose another, empty sync folder under Settings › Data and lock first: everything on this PC goes there, and you can start over from it."
         : IsSyncs ? EncryptionDialogs.Forgotten
         : "Don't know it any more? Turn the encryption off, which works without it, and on again with another one.";
 

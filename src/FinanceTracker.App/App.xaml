@@ -62,6 +62,10 @@
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
+            <!-- For titles, as in "Settings › Sorting". Set on the bar itself, its parts don't find them. -->
+            <x:Double x:Key="BreadcrumbBarChevronFontSize">16</x:Double>
+            <Thickness x:Key="BreadcrumbBarChevronPadding">10,4,10,0</Thickness>
+
             <Style x:Key="CardStyle" TargetType="Border">
                 <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />

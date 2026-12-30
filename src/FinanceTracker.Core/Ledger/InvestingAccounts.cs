@@ -12,6 +12,9 @@ public sealed record InvestingAccount(string CategoryId, string MarkedAt)
     public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
 }
 
+/// <summary>What an account is for: the user's own money, both partners', or investing.</summary>
+public enum AccountRole { Mine, Joint, Investing }
+
 /// <summary>An account of the user's, by its number, whether or not its statement was imported.</summary>
 /// <param name="Name">What the app calls it, or "" when only the number is known.</param>
 /// <param name="Example">What the latest payment to or from it says.</param>
@@ -40,13 +43,14 @@ public sealed record AccountSeen(string Number, string Name, string Example, int
     }
 
     /// <summary>Every account that could be for investing: those with a statement, and those that transfers and investments go to.</summary>
-    public static IReadOnlyList<AccountSeen> All(IReadOnlyList<LedgerRow> rows, IReadOnlyDictionary<string, InvestingAccount> marked)
+    /// <param name="shared">Numbers that several accounts have, also where the rows show only one of them because the others' payments are left out.</param>
+    public static IReadOnlyList<AccountSeen> All(IReadOnlyList<LedgerRow> rows, IReadOnlyDictionary<string, InvestingAccount> marked, IReadOnlySet<string>? shared = null)
     {
         var names = rows.Where(r => r.Tx.AccountIban != "" && !r.Tx.IsCard).GroupBy(r => r.Tx.AccountIban).ToDictionary(g => g.Key, g => g.Select(r => r.Tx.Account).Distinct().ToList());
         var named = rows.Where(r => r.Tx.CounterpartyIban != "" && r.Tx.CounterpartyIban != r.Tx.AccountIban)
             .Where(r => (r.IsTransfer && !r.IsInsideInvesting) || r.SectionId == CategoryTree.Investments || marked.ContainsKey(r.Tx.CounterpartyIban)).ToLookup(r => r.Tx.CounterpartyIban);
         return names.Keys.Concat(named.Select(g => g.Key)).Concat(marked.Keys).Distinct()
-            .Where(n => marked.ContainsKey(n) || !names.TryGetValue(n, out var several) || several.Count == 1)
+            .Where(n => marked.ContainsKey(n) || !names.TryGetValue(n, out var several) || (several.Count == 1 && shared?.Contains(n) != true))
             .Select(n => new AccountSeen(n, names.TryGetValue(n, out var own) ? own[0] : "", named[n].MaxBy(r => r.Tx.Date)?.Tx.Description.Trim() ?? "", named[n].Count(), marked.GetValueOrDefault(n)?.CategoryId))
             .OrderBy(a => a.CategoryId is null).ThenBy(a => a.Name != "").ThenByDescending(a => a.Payments).ThenBy(a => a.Number, StringComparer.Ordinal).ToList();
     }

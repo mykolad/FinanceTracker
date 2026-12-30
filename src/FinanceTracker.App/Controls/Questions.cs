@@ -29,7 +29,7 @@ internal sealed record Question(string Key, string Label, string When)
             Children =
             {
                 Ui.Text(text),
-                new StackPanel { Children = { stop, Ui.Text("You can turn this question back on in Settings › Confirmations.", "MutedCaptionStyle") } },
+                new StackPanel { Children = { stop, Ui.Text("You can turn this question back on in Settings › App and help.", "MutedCaptionStyle") } },
             },
         }, yes);
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary)

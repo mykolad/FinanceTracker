@@ -649,7 +649,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
 
     private void OnCount(object? sender, EventArgs e) => Refresh();
 
-    private void OnRatios(object sender, RoutedEventArgs e) => App.MainWindow.Go("settings", new SharingRequest());
+    private void OnRatios(object sender, RoutedEventArgs e) => App.MainWindow.Go(SettingsPage.Sharing);
 
     private void PlaceControls()
     {

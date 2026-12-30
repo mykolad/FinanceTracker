@@ -14,7 +14,7 @@ internal static class EncryptionDialogs
 {
     private static SyncFolder Sync => AppServices.Workspace.Sync;
 
-    internal const string Forgotten = "Don't know it any more? Choose another, empty sync folder under Settings › Sync. Everything on this PC goes there, and you decide anew about encryption. Then choose that folder on your other PCs too.";
+    internal const string Forgotten = "Don't know it any more? Choose another, empty sync folder under Settings › Data and lock. Everything on this PC goes there, and you decide anew about encryption. Then choose that folder on your other PCs too.";
 
     /// <summary>Encrypts the folder, and the data on this PC with it, or gives an encrypted folder another passphrase.</summary>
     private static Task TurnOnAsync() =>
@@ -138,7 +138,7 @@ internal static class EncryptionDialogs
         // Another PC's note can have come in with it, and that one counts now.
         if (Sync.Path != folder || !Sync.IsEncrypted || Sync.Locked is not null)
         {
-            await Ui.MessageAsync("The folder has changed", "Something else was decided about the sync folder meanwhile, here or on another of your PCs. Settings › Sync shows how it is now.");
+            await Ui.MessageAsync("The folder has changed", "Something else was decided about the sync folder meanwhile, here or on another of your PCs. Settings › Data and lock shows how it is now.");
             return;
         }
         if (Sync.IsSwitching)
@@ -174,7 +174,7 @@ internal static class EncryptionDialogs
             {
                 Ui.Text("Enter the passphrase you chose on your other PC. This PC keeps the key from then on, and doesn't ask for the folder again. The data on this PC " + (way is null ? "has the same passphrase after that." : "is encrypted with it too.")),
                 Ui.Labelled("Passphrase", box), problem,
-                Ui.Text("Don't know it any more? On a PC that still has your data, choose another, empty sync folder under Settings › Sync, and then choose that folder here too. If no PC has your data any more, import your bank statements again. Your categories, rules and splits aren't in those.", "MutedCaptionStyle"),
+                Ui.Text("Don't know it any more? On a PC that still has your data, choose another, empty sync folder under Settings › Data and lock, and then choose that folder here too. If no PC has your data any more, import your bank statements again. Your categories, rules and splits aren't in those.", "MutedCaptionStyle"),
             },
         };
         if (way is not null)
