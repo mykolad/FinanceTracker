@@ -26,10 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: iossimulator-arm64, mac: xcode-27 }
           - { rid: iossimulator-arm64, mac: macos-26 }
           - { rid: osx-arm64, mac: macos-26 }
-          - { rid: ios-arm64, mac: macos-26 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -50,21 +48,30 @@ jobs:
           id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .key as $os | .value[] | select(.name | startswith("iPad")) | {os: $os, name, udid}] | sort_by(.os) | last | .udid')
           xcrun simctl list devices | grep "$id"
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id"
-          xcrun simctl install "$id" "$RUNNER_TEMP/app/OffworldTrial.app"
-          app=com.example.offworldtrial
+          xcrun simctl install "$id" "$RUNNER_TEMP/app/OffworldBudget.app"
+          app=com.example.offworldbudget
           xcrun simctl launch "$id" $app --check
           home=$(xcrun simctl get_app_container "$id" $app data)/Documents/offworld-trial
           for i in $(seq 60); do [ -s "$home/speed.txt" ] && break; sleep 2; done
           cp "$home/answers.txt" "$home/speed.txt" results/
           xcrun simctl terminate "$id" $app || true
-          for page in transactions summary; do
-            xcrun simctl launch "$id" $app --$page; sleep 12
-            xcrun simctl io "$id" screenshot results/$page.png; xcrun simctl terminate "$id" $app || true
-          done
+          picture() { # <name> <words for the app>
+            name=$1; shift
+            xcrun simctl launch "$id" $app "$@"; sleep 9
+            xcrun simctl io "$id" screenshot "results/$name.png"; xcrun simctl terminate "$id" $app || true
+          }
+          picture portrait
+          picture landscape --landscape
+          picture landscape-category --landscape --category "PARCEL SHOP"
+          picture landscape-details --landscape --all --details "SUNDAY OVEN"
+          picture portrait-transfers --transfers
+          xcrun simctl ui "$id" appearance dark
+          picture landscape-dark --landscape
+          picture portrait-confirmed --confirm --go summary
       - name: Run it on the Mac
         if: matrix.rid == 'osx-arm64'
         run: |
-          "$RUNNER_TEMP/app/OffworldTrial.app/Contents/MacOS/OffworldTrial" --check & pid=$!
+          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --check & pid=$!
           home=$HOME/Documents/offworld-trial
           for i in $(seq 60); do [ -s "$home/speed.txt" ] && break; sleep 2; done
           sleep 10; screencapture -x results/mac.png || true
@@ -86,9 +93,9 @@ jobs:
         run: |
           for file in results/*.png; do
             [ -e "$file" ] || continue
-            sips -Z 1600 -s format jpeg -s formatOptions 70 "$file" --out picture.jpg > /dev/null
+            sips -Z 1500 -s format jpeg -s formatOptions 65 "$file" --out picture.jpg > /dev/null
             echo "PICTURE $(basename "$file")"; base64 -i picture.jpg -b 1000; echo "END"
           done
       - name: Crash reports
         if: failure()
-        run: head -c 6000 ~/Library/Logs/DiagnosticReports/Offworld*.ips 2>/dev/null || true
+        run: head -c 6000 ~/Library/Logs/DiagnosticReports/OffworldBudget*.ips 2>/dev/null || true

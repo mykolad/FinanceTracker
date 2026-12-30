@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\FinanceTracker\FinanceTracker.csproj" />
+    <ProjectReference Include="..\..\apple\Bridge\FinanceTracker.Apple.csproj" />
   </ItemGroup>
 
   <ItemGroup>

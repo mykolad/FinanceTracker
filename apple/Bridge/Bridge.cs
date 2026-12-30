@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
@@ -112,6 +113,38 @@ public static class Bridge
                 return new() { ["waiting"] = result.Waiting, ["isLocked"] = Data.Sync.Locked is not null };
             case "export":
                 return Export(Text("path"), Month(Text("month")));
+            case "sample":
+                if (Data.Months.Count == 0)
+                    SampleData.Fill(Data, Text("folder"));
+                return [];
+            case "state":
+                return JsonSerializer.SerializeToNode(TransactionsPage.State(Data, Month(Text("month"))), AppleJson.Default.AppState)!.AsObject();
+            case "transactions":
+                return JsonSerializer.SerializeToNode(TransactionsPage.Answer(Data, asked["query"].Deserialize(AppleJson.Default.TransactionsQuery)!), AppleJson.Default.TransactionsAnswer)!.AsObject();
+            case "categoriesFor":
+                return JsonSerializer.SerializeToNode(TransactionsPage.Categories(Data, (string?)asked["id"]), AppleJson.Default.CategoriesAnswer)!.AsObject();
+            case "setCategory":
+                TransactionsPage.SetCategory(Data, Text("id"), Text("category"));
+                return [];
+            case "setTag":
+                TransactionsPage.SetTag(Data, Text("id"), Text("tag"));
+                return [];
+            case "sayTransfer":
+                TransactionsPage.SayTransfer(Data, Text("id"), (bool)asked["yes"]!);
+                return [];
+            case "sayPayingBack":
+                TransactionsPage.SayPayingBack(Data, Text("id"), (bool)asked["yes"]!);
+                return [];
+            case "leaveOut":
+                TransactionsPage.LeaveOut(Data, Text("id"));
+                return [];
+            case "confirm":
+                TransactionsPage.Confirm(Data, asked["ids"]!.AsArray().Select(i => (string)i!).ToHashSet());
+                return [];
+            case "takeBack":
+                if (Data.LastChange is { } last)
+                    Data.TakeBack(last);
+                return [];
             case "speed":
                 return Speed((int)asked["rows"]!, Text("folder"));
             case "device":

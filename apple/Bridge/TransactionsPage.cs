@@ -1,0 +1,180 @@
+using System.Globalization;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using FinanceTracker.Suggestions;
+
+namespace FinanceTracker.Apple;
+
+/// <summary>What the page shows of a month: its tab, and whether only what waits for the user.</summary>
+/// <param name="Tab"><see cref="TransactionsPage.Money"/> or <see cref="TransactionsPage.Transfers"/>.</param>
+public sealed record TransactionsQuery(int Year, int Month, string Tab, bool OnlyReview);
+
+/// <summary>The whole page. The screen draws it and works nothing out itself, so what is counted is tested here.</summary>
+/// <param name="Transactions">In both tabs, a transfer with two sides once.</param>
+/// <param name="LastDay">Of the month's payments, or null when it has none.</param>
+/// <param name="ToReview">Suggested and for the user to decide in this tab: the number on "Needs review".</param>
+/// <param name="PossibleTransfers">Named on their own, as they are asked about.</param>
+/// <param name="ToConfirm">The rows that the main button settles: suggestions it confirms, and what is done.</param>
+public sealed record TransactionsAnswer(int Transactions, string? LastDay, int ToReview, int Done, int Suggested, int ToDecide, int PossibleTransfers, IReadOnlyList<string> ToConfirm, IReadOnlyList<DayOfPayments> Days);
+
+public sealed record DayOfPayments(string Date, IReadOnlyList<PaymentRow> Rows);
+
+/// <param name="Asks">What the row asks: <c>category</c>, <c>transfer</c>, <c>payingBack</c>, or null for nothing.</param>
+/// <param name="How">How it was sorted, where that helps: <c>suggested</c>, <c>you</c> or <c>confirmed</c>.</param>
+/// <param name="Strength">Of a suggestion, 1 to 3.</param>
+/// <param name="PartnerPart">What the partner owes of it, or null.</param>
+/// <param name="ToAccount">For a transfer whose two sides are known, where the money arrived.</param>
+public sealed record PaymentRow(string Id, string Date, string Title, string Second, string Amount, string Currency, string Group, string Category, string? CategoryId, string Icon, string? Tag, string? TagName,
+    bool HasTag, string? How, int Strength, string? Event, string Account, string? ToAccount, string? PartnerPart, string? Asks, int Lines, bool IsPayingBack, string Why, IReadOnlyList<CategoryChoice> Guesses);
+
+/// <param name="Icon">The name of a drawing in <see cref="CategoryIcons.Library"/>, or an emoji.</param>
+public sealed record CategoryChoice(string Id, string Group, string Name, string Icon, int Strength = 0);
+
+public sealed record CategoryGroup(string Name, string Section, string Icon, IReadOnlyList<CategoryChoice> Categories);
+
+/// <param name="Groups">The section that fits the payment first.</param>
+public sealed record CategoriesAnswer(IReadOnlyList<CategoryChoice> Guesses, IReadOnlyList<CategoryChoice> Recent, IReadOnlyList<CategoryGroup> Groups);
+
+/// <param name="Id">What <c>setTag</c> takes.</param>
+public sealed record TagChoice(string Id, string Name, string Kind);
+
+/// <param name="Months">With statements, the oldest first, as "2026-12".</param>
+/// <param name="Undo">What Undo would take back, or null.</param>
+public sealed record AppState(IReadOnlyList<string> Months, string? Undo, string? Partner, IReadOnlyList<TagChoice> Tags, int ToReview);
+
+/// <summary>
+/// The Transactions page, by the same rules as the Windows app: which rows wait, what the main button confirms, and that finished rows stay in the
+/// list until then.
+/// </summary>
+public static class TransactionsPage
+{
+    public const string Money = "money", Transfers = "transfers";
+
+    public static AppState State(Workspace data, YearMonth month)
+    {
+        var sharing = data.Sharing;
+        IReadOnlyList<TagChoice> tags = !data.SharesCosts ? [] : [new(Tags.Shared, Tags.Shared, "shared"), new(Tags.Private, Tags.Private, "private"),
+            .. sharing.Choices.Where(k => k.Id == Sharing.ForPartner).Select(k => new TagChoice(k.Id, k.Name, "partner"))];
+        return new([.. data.Months.Reverse().Select(Key)], data.LastChange is { } last ? last.Text ?? "" : null, sharing.Kinds.Count > 0 && sharing.Partner != "" ? sharing.Partner : null, tags,
+            InTab(data, month, Money).Count(r => Waits(data, r)));
+    }
+
+    public static TransactionsAnswer Answer(Workspace data, TransactionsQuery query)
+    {
+        var month = new YearMonth(query.Year, query.Month);
+        var isTransfers = query.Tab == Transfers;
+        var tab = InTab(data, month, query.Tab);
+        // What waits is kept in the list once it is filed, until the main button.
+        data.KeepInReview(tab.Where(r => IsOpen(data, r)).Select(r => r.Id));
+        var listed = query.OnlyReview ? tab.Where(r => Waits(data, r) || data.InReview.Contains(r.Id)).ToList() : tab;
+        var guesses = isTransfers ? [] : listed.Where(r => r.IsGuessToAccept && !data.AsksPayingBack(r)).ToList();
+        var open = listed.Where(r => IsOpen(data, r)).ToList();
+        var done = listed.Where(r => !IsOpen(data, r) && !r.IsGuessToAccept && data.InReview.Contains(r.Id)).ToList();
+        var transfers = open.Count(IsPossibleTransfer);
+        var history = new HistorySuggester(data.Tree, data.Rows);
+        var all = data.Rows.Where(r => YearMonth.Of(r.Tx.Date) == month).ToList();
+        return new(TransferSides.Once(all).Count, all.Count == 0 ? null : Day(all.Max(r => r.Tx.Date)), tab.Count(r => Waits(data, r) && !IsPossibleTransfer(r)), done.Count, guesses.Count,
+            open.Count(r => !guesses.Contains(r)) - transfers, transfers, [.. done.Concat(guesses).Select(r => r.Id)],
+            [.. listed.GroupBy(r => r.Tx.Date).OrderByDescending(g => g.Key).Select(g => new DayOfPayments(Day(g.Key), [.. g.Select(r => Row(data, r, history))]))]);
+    }
+
+    public static CategoriesAnswer Categories(Workspace data, string? rowId)
+    {
+        var tree = data.Tree;
+        var row = rowId is null ? null : data.Rows.FirstOrDefault(r => r.Id == rowId);
+        var guesses = row is null ? [] : Offered(data, row, new HistorySuggester(tree, data.Rows));
+        var recent = data.Rows.Where(r => r is { IsUserCategory: true, IsKept: false, CategoryId: not null }).OrderByDescending(r => r.DecidedAt, StringComparer.Ordinal).Select(r => r.CategoryId!).Distinct()
+            .Where(id => tree.Leaf(id) is not null && guesses.All(g => g.Id != id)).Take(3).Select(id => Choice(tree, id)).ToList();
+        string[] sections = row?.Tx.Amount > 0 ? [CategoryTree.Income, CategoryTree.Spending, CategoryTree.Investments, CategoryTree.Transfers] : [CategoryTree.Spending, CategoryTree.Income, CategoryTree.Investments, CategoryTree.Transfers];
+        return new(guesses, recent, [.. sections.SelectMany(s => tree.Children(s).Select(g => new CategoryGroup(g.Name, tree.Find(s)!.Name, IconName(CategoryIcons.Of(tree, g.Id)),
+            [.. (tree.Children(g.Id).Any() ? tree.Children(g.Id) : [g]).Select(l => Choice(tree, l.Id))])))]);
+    }
+
+    /// <summary>The user is done with the list as it is shown.</summary>
+    public static void Confirm(Workspace data, IReadOnlyCollection<string> rowIds)
+    {
+        var suggested = data.Rows.Count(r => rowIds.Contains(r.Id) && r.IsGuessToAccept);
+        data.Describe(data.AcceptReview(rowIds), suggested == 0 ? $"{Count(rowIds.Count, "transaction")} reviewed" : $"{Count(suggested, "suggestion")} confirmed");
+    }
+
+    public static void SetCategory(Workspace data, string rowId, string categoryId)
+    {
+        var row = data.Rows.First(r => r.Id == rowId);
+        // Both sides of a transfer, as one alone would leave the other open. Any other category is about the side it was chosen for.
+        string[] ids = row.OtherSide is { } other && data.Tree.SectionOf(categoryId) == CategoryTree.Transfers ? [rowId, other.Id] : [rowId];
+        data.Describe(data.SetCategory(ids, categoryId), $"{row.Tx.Description} filed as {data.Tree.Path(categoryId)}");
+    }
+
+    /// <param name="tag">The id of a <see cref="TagChoice"/>.</param>
+    public static void SetTag(Workspace data, string rowId, string tag)
+    {
+        var name = tag == Sharing.ForPartner ? data.Sharing.Choices.First(k => k.Id == tag).Name : tag;
+        data.Describe(tag == Sharing.ForPartner ? data.SetTag([rowId], Tags.Shared, tag) : data.SetTag([rowId], tag), $"{data.Rows.First(r => r.Id == rowId).Tx.Description} tagged {name}");
+    }
+
+    /// <summary>The answer to "Looks like a transfer".</summary>
+    public static void SayTransfer(Workspace data, string rowId, bool isTransfer)
+    {
+        if (isTransfer)
+            SetCategory(data, rowId, CategoryTree.OwnAccounts);
+        else
+            data.Describe(data.SetNotTransfer(rowId), "Not a transfer");
+    }
+
+    /// <summary>The answer to whether the two who share paid each other back.</summary>
+    public static void SayPayingBack(Workspace data, string rowId, bool isPayingBack) =>
+        data.Describe(data.SetPayingBack([rowId], isPayingBack), isPayingBack ? "Paying back" : "Not paying back");
+
+    public static void LeaveOut(Workspace data, string rowId)
+    {
+        var name = data.Rows.First(r => r.Id == rowId).Tx.Description;
+        data.Describe(data.SetLeftOut([rowId], true), $"{name} left out");
+    }
+
+    private static List<LedgerRow> InTab(Workspace data, YearMonth month, string tab)
+    {
+        var rows = data.Rows.Where(r => YearMonth.Of(r.Tx.Date) == month && r.IsTransfer == (tab == Transfers)).OrderByDescending(r => r.Tx.Date).ThenBy(r => r.Tx.SourceLine).ToList();
+        return tab == Transfers ? TransferSides.Once(rows) : rows;
+    }
+
+    private static bool IsOpen(Workspace data, LedgerRow row) => row.NeedsReview || data.AsksPayingBack(row);
+    private static bool Waits(Workspace data, LedgerRow row) => IsOpen(data, row) || (row.IsGuessToAccept && data.InReview.Contains(row.Id));
+    private static bool IsPossibleTransfer(LedgerRow row) => row.LikelyTransfer is not null && row.NeedsReview;
+
+    private static PaymentRow Row(Workspace data, LedgerRow row, HistorySuggester history)
+    {
+        var (tree, sharing, tx) = (data.Tree, data.Sharing, row.Tx);
+        var asks = data.AsksPayingBack(row) ? "payingBack" : IsPossibleTransfer(row) ? "transfer" : row is { CategoryId: null, IsSplit: false, IsPayingBack: false } ? "category" : null;
+        var kind = row.Parts is [{ KindId: { } id }] ? sharing.Find(id) : null;
+        var hasTag = data.SharesCosts && CategoryTree.HasTags(row.SectionId) && !row.IsSplit && !row.IsPayingBack;
+        var isOwed = sharing.Start is { } start && tx.Date >= start.From && tx.Currency == start.Currency && !sharing.IsJoint(tx) && row.Parts.Any(p => p.KindId is not null);
+        var (group, name) = row.IsPayingBack ? ("", "Paying back") : row.IsSplit ? ("", $"Split into {row.Split.Count}") : row.CategoryId is { } category ? Names(tree, category) : ("", "");
+        return new(row.Id, Day(tx.Date), tx.Description, tx.Counterparty == tx.Description ? "" : tx.Counterparty, Amount(tx.Amount), tx.Currency, group, name, row.CategoryId,
+            row.IsPayingBack || row.IsSplit ? "" : IconName(CategoryIcons.Of(tree, row.CategoryId)), !hasTag ? null : kind?.Id == Sharing.ForPartner ? kind.Id : row.Tag,
+            !hasTag || row.Tag is null ? null : kind is not null && kind != sharing.Usual ? kind.Name : row.Tag, hasTag,
+            row.Source == RowSource.Suggested && !row.IsReviewed ? "suggested" : !data.InReview.Contains(row.Id) ? null : row.IsUserCategory ? "you" : row.IsReviewed ? "confirmed" : null, (int)row.Confidence,
+            row.EventIds.Count == 0 ? null : string.Join(", ", row.EventIds.Select(e => data.Events.Find(e)?.Name).OfType<string>()), tx.Account, row.IsTransfer ? row.OtherSide?.Tx.Account : null,
+            isOwed ? Amount(row.Parts.Sum(sharing.Owes)) : null, asks, row.Split.Count, row.IsPayingBack, row.LikelyTransfer is { } likely && asks == "transfer" ? likely : row.Reason,
+            asks == "category" && row.NeedsReview ? Offered(data, row, history) : []);
+    }
+
+    private static List<CategoryChoice> Offered(Workspace data, LedgerRow row, HistorySuggester history) =>
+        OfferedCategories.For(row, history, data.Tree, data.Sharing).Select(o => Choice(data.Tree, o.Id) with { Strength = (int)o.Confidence }).ToList();
+
+    private static CategoryChoice Choice(CategoryTree tree, string id) => Names(tree, id) is var (group, name) ? new(id, group, name, IconName(CategoryIcons.Of(tree, id))) : null!;
+
+    // "Groceries" and "Supermarket". One that only repeats its section isn't said.
+    private static (string Group, string Name) Names(CategoryTree tree, string id)
+    {
+        var path = tree.PathInSection(id).Split(" › ");
+        return (string.Join(" › ", path[..^1]), path[^1]);
+    }
+
+    private static readonly Dictionary<string, string> IconNames = CategoryIcons.Library.ToDictionary(i => i.Glyph, i => i.Name);
+    private static string IconName(string icon) => IconNames.GetValueOrDefault(icon, icon);
+
+    private static string Count(int count, string what) => count == 1 ? $"1 {what}" : string.Create(CultureInfo.InvariantCulture, $"{count:N0} {what}s");
+    internal static string Key(YearMonth month) => string.Create(CultureInfo.InvariantCulture, $"{month.Year}-{month.Month:00}");
+    internal static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+    internal static string Amount(decimal amount) => amount.ToString("0.00", CultureInfo.InvariantCulture);
+}

@@ -11,17 +11,16 @@ actor Core {
     }
 
     private struct State: Decodable { let ok: Bool; let error: String? }
+    private struct Nothing: Decodable {}
 
-    func ask<T: Decodable>(_ question: [String: Any], as type: T.Type) throws -> T {
-        let text = String(decoding: try JSONSerialization.data(withJSONObject: question), as: UTF8.self)
-        let answer = Data(Core.ask(text).utf8)
+    func ask<T: Decodable & Sendable>(_ question: Question, as type: T.Type) throws -> T {
+        let answer = Data(Core.ask(String(decoding: try JSONEncoder().encode(question), as: UTF8.self)).utf8)
         let state = try JSONDecoder().decode(State.self, from: answer)
         guard state.ok else { throw CoreError(message: state.error ?? "") }
         return try JSONDecoder().decode(type, from: answer)
     }
 
-    func tell(_ question: [String: Any]) throws { _ = try ask(question, as: Nothing.self) }
-    private struct Nothing: Decodable {}
+    func tell(_ question: Question) throws { _ = try ask(question, as: Nothing.self) }
 }
 
 struct CoreError: LocalizedError {
@@ -29,39 +28,76 @@ struct CoreError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+/// One question. What isn't set isn't sent.
+struct Question: Encodable, Sendable {
+    let `do`: String
+    var id, category, tag, folder, month: String?
+    var yes: Bool?
+    var ids: [String]?
+    var query: Query?
+
+    init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
+        (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
+        (self.folder, self.month, self.yes, self.ids, self.query) = (folder, month, yes, ids, query)
+    }
+
+    struct Query: Encodable, Sendable {
+        let year, month: Int
+        let tab: String
+        let onlyReview: Bool
+    }
+}
+
+// What the C# code answers: TransactionsPage.cs says what each of them means.
+
+struct AppState: Decodable, Sendable {
+    struct Tag: Decodable, Identifiable, Hashable, Sendable { let id, name, kind: String }
+    let months: [String]
+    let undo, partner: String?
+    let tags: [Tag]
+    let toReview: Int
+}
+
+struct TransactionsAnswer: Decodable, Sendable {
+    struct Day: Decodable, Identifiable, Sendable {
+        let date: String
+        let rows: [Payment]
+        var id: String { date }
+    }
+    let transactions, toReview, done, suggested, toDecide, possibleTransfers: Int
+    let lastDay: String?
+    let toConfirm: [String]
+    let days: [Day]
+}
+
 struct Payment: Decodable, Identifiable, Sendable {
-    let id, date, description, counterparty, account, amount, currency, source: String
-    let category, tag: String?
-    let needsReview: Bool
+    let id, date, title, second, amount, currency, group, category, icon, account, why: String
+    let categoryId, tag, tagName, how, event, toAccount, partnerPart, asks: String?
+    let hasTag, isPayingBack: Bool
+    let strength, lines: Int
+    let guesses: [CategoryChoice]
+}
+
+struct CategoryChoice: Decodable, Identifiable, Hashable, Sendable {
+    let id, group, name, icon: String
+    let strength: Int
+}
+
+struct Categories: Decodable, Sendable {
+    struct Group: Decodable, Identifiable, Hashable, Sendable {
+        let name, section, icon: String
+        let categories: [CategoryChoice]
+        var id: String { section + "/" + name }
+    }
+    let guesses, recent: [CategoryChoice]
+    let groups: [Group]
 }
 
 struct Summary: Decodable, Sendable {
     struct Line: Decodable, Identifiable, Sendable {
-        let name, shared, total: String
+        let name, total: String
         var id: String { name }
     }
     let income, spending, invested, net: String
     let categories: [Line]
-}
-
-/// The same questions as the console program asks, so that the answers can be compared.
-enum SelfCheck {
-    static func run() {
-        let files = FileManager.default
-        let home = Demo.home
-        try? files.removeItem(at: home.appending(path: "check"))
-        try? files.createDirectory(at: home.appending(path: "check/shared"), withIntermediateDirectories: true)
-        let questions = (try? String(contentsOf: Demo.bundled.appending(path: "questions.jsonl"), encoding: .utf8)) ?? ""
-        let answers = questions.split(separator: "\n").map {
-            Core.ask(String($0).replacing("$FILES", with: Demo.bundled.appending(path: "Fixtures").path).replacing("$DATA", with: home.appending(path: "check").path))
-        }
-        try? (answers.joined(separator: "\n") + "\n").write(to: home.appending(path: "answers.txt"), atomically: true, encoding: .utf8)
-        let rest = [#"{"do":"device"}"#, #"{"do":"speed","rows":5000,"folder":""# + home.appending(path: "speed").path + #""}"#].map(Core.ask)
-        try? (rest.joined(separator: "\n") + "\n").write(to: home.appending(path: "speed.txt"), atomically: true, encoding: .utf8)
-    }
-}
-
-enum Demo {
-    static let home = URL.documentsDirectory.appending(path: "offworld-trial")
-    static let bundled = Bundle.main.resourceURL!.appending(path: "Check")
 }

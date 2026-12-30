@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the trial app without an Xcode project: apple/build-app.sh ios-arm64|iossimulator-arm64|osx-arm64 <output folder>
+# Builds the app with its self-check without an Xcode project: apple/build-app.sh ios-arm64|iossimulator-arm64|osx-arm64 <output folder>
 set -euo pipefail
 rid=$1; out=$2; here=$(cd "$(dirname "$0")" && pwd)
 case $rid in
@@ -7,10 +7,10 @@ case $rid in
   iossimulator-arm64) sdk=iphonesimulator; target=arm64-apple-ios26.0-simulator; platform=iPhoneSimulator;;
   osx-arm64) sdk=macosx; target=arm64-apple-macos26.0; platform=MacOSX;;
 esac
-app=$out/OffworldTrial.app
+app=$out/OffworldBudget.app
 mkdir -p "$out"
 # First, as it takes seconds and the C# code minutes.
-xcrun -sdk $sdk swiftc -typecheck -swift-version 6 -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" "$here"/App/*.swift
+xcrun -sdk $sdk swiftc -typecheck -D TRIAL -swift-version 6 -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" "$here"/App/*.swift
 dotnet publish "$here/Bridge" -c Release -r "$rid" -p:PublishAot=true -p:PublishAotUsingRuntimePack=true -p:TreatWarningsAsErrors=false -o "$out/lib" -v q
 
 if [ $rid = osx-arm64 ]; then
@@ -30,20 +30,20 @@ info() { # <file> <executable> <identifier> <kind>
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleExecutable</key><string>$2</string><key>CFBundleIdentifier</key><string>$3</string><key>CFBundleName</key><string>$2</string>
+<key>CFBundleExecutable</key><string>$2</string><key>CFBundleIdentifier</key><string>$3</string><key>CFBundleName</key><string>Offworld Budget</string>
 <key>CFBundlePackageType</key><string>$4</string><key>CFBundleShortVersionString</key><string>0.1</string><key>CFBundleVersion</key><string>1</string>
 <key>CFBundleSupportedPlatforms</key><array><string>$platform</string></array>
 $([ $rid = osx-arm64 ] && echo '<key>LSMinimumSystemVersion</key><string>26.0</string>' || echo '<key>MinimumOSVersion</key><string>26.0</string><key>UIDeviceFamily</key><array><integer>2</integer></array><key>UILaunchScreen</key><dict/><key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string></array>')
 </dict></plist>
 P
 }
-info "$root/Info.plist" OffworldTrial com.example.offworldtrial APPL
-info "$fw/Info.plist" FinanceCore com.example.offworldtrial.core FMWK
+info "$root/Info.plist" OffworldBudget com.example.offworldbudget APPL
+info "$fw/Info.plist" FinanceCore com.example.offworldbudget.core FMWK
 
 cp "$here/questions.jsonl" "$res/Check/"
 cp "$here"/../tests/FinanceTracker.Tests/Fixtures/* "$res/Check/Fixtures/"
-xcrun -sdk $sdk swiftc -swift-version 6 -O -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" \
-  "$here"/App/*.swift -F "$frameworks" -framework FinanceCore -Xlinker -rpath -Xlinker $run -o "$bin/OffworldTrial"
+xcrun -sdk $sdk swiftc -D TRIAL -swift-version 6 -O -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" \
+  "$here"/App/*.swift -F "$frameworks" -framework FinanceCore -Xlinker -rpath -Xlinker $run -o "$bin/OffworldBudget"
 codesign --force --sign - "$fw"
 codesign --force --sign - "$app"
-du -sh "$app" "$fw/FinanceCore" "$bin/OffworldTrial"
+du -sh "$app" "$fw/FinanceCore" "$bin/OffworldBudget"

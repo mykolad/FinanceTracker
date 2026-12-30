@@ -1,0 +1,2564 @@
+{
+"payments": [
+{
+"id": "jun0",
+"date": "2026-06-01",
+"merchant": "HARBOUR HOMES",
+"amount": "-780.00",
+"category": "Home loan & rent › Rent",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun1",
+"date": "2026-06-01",
+"merchant": "EXAMPLE EMPLOYER",
+"amount": "3180.00",
+"category": "Income › Salary",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun2",
+"date": "2026-06-02",
+"merchant": "INDEX FUND PLAN",
+"amount": "-380.00",
+"category": "Investments › Funds",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun3",
+"date": "2026-06-03",
+"merchant": "FRESHMART",
+"amount": "-84.60",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun4",
+"date": "2026-06-04",
+"merchant": "TALK MOBILE",
+"amount": "-15.00",
+"category": "Subscriptions › Phone",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun5",
+"date": "2026-06-04",
+"merchant": "HOME COVER",
+"amount": "-42.00",
+"category": "Home loan & rent › Insurance",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun6",
+"date": "2026-06-05",
+"merchant": "LITTLE OAKS",
+"amount": "-95.00",
+"category": "Kids › Education",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun7",
+"date": "2026-06-05",
+"merchant": "CITY TRANSIT",
+"amount": "-14.00",
+"category": "Transport › Public transport",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "jun8",
+"date": "2026-06-06",
+"merchant": "MORNING PAPER",
+"amount": "-9.90",
+"category": "Leisure › Books",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun9",
+"date": "2026-06-06",
+"merchant": "BLUE LANTERN",
+"amount": "-44.00",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun10",
+"date": "2026-06-07",
+"merchant": "CITY WATER",
+"amount": "-17.92",
+"category": "Utilities › Water",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun11",
+"date": "2026-06-08",
+"merchant": "CORNER BAKERY",
+"amount": "-22.94",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun12",
+"date": "2026-06-09",
+"merchant": "STREAMPLUS",
+"amount": "-14.89",
+"category": "Subscriptions › Streaming",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun13",
+"date": "2026-06-09",
+"merchant": "GREEN CRATE",
+"amount": "-45.17",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun14",
+"date": "2026-06-10",
+"merchant": "POWERGRID ENERGY",
+"amount": "-49.70",
+"category": "Utilities › Electricity",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun15",
+"date": "2026-06-10",
+"merchant": "FRESHMART",
+"amount": "-85.20",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun16",
+"date": "2026-06-11",
+"merchant": "CITYFUEL",
+"amount": "-61.20",
+"category": "Transport › Fuel",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun17",
+"date": "2026-06-12",
+"merchant": "WIRELINE",
+"amount": "-39.00",
+"category": "Utilities › Internet",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun18",
+"date": "2026-06-13",
+"merchant": "TWO SPOONS CAFE",
+"amount": "-17.60",
+"category": "Eating out › Café",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "jun19",
+"date": "2026-06-13",
+"merchant": "GLOW PHARMACY",
+"amount": "-9.85",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun20",
+"date": "2026-06-14",
+"merchant": "CLOUD DRAWER",
+"amount": "-1.99",
+"category": "Subscriptions › Apps",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun21",
+"date": "2026-06-14",
+"merchant": "NORTH FERRY",
+"amount": "-64.00",
+"category": "Travel › Tickets",
+"tag": "S",
+"event": "Summer at the lake",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun22",
+"date": "2026-06-17",
+"merchant": "FRESHMART",
+"amount": "-99.36",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"by": "Maya",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun23",
+"date": "2026-06-19",
+"merchant": "CORNER BAKERY",
+"amount": "-26.67",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun24",
+"date": "2026-06-20",
+"merchant": "TIDY HOME",
+"amount": "-38.40",
+"category": "Home › Supplies",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun25",
+"date": "2026-06-20",
+"merchant": "MOONLIGHT CINEMA",
+"amount": "-9.50",
+"category": "Leisure › Going out",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun26",
+"date": "2026-06-21",
+"merchant": "NOODLE BOX",
+"amount": "-21.50",
+"category": "Eating out › Takeaway",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun27",
+"date": "2026-06-22",
+"merchant": "PARCEL SHOP",
+"amount": "-18.99",
+"category": "Shopping › Online",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun28",
+"date": "2026-06-23",
+"merchant": "GREEN CRATE",
+"amount": "-44.96",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jun29",
+"date": "2026-06-24",
+"merchant": "CITY PARKING",
+"amount": "-6.40",
+"category": "Transport › Parking",
+"tag": "S",
+"source": "Rule",
+"account": "Travel card"
+},
+{
+"id": "jun30",
+"date": "2026-06-24",
+"merchant": "FRESHMART",
+"amount": "-139.14",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jun31",
+"date": "2026-06-27",
+"merchant": "OLD TOWN TABLE",
+"amount": "-52.30",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul0",
+"date": "2026-07-01",
+"merchant": "HARBOUR HOMES",
+"amount": "-780.00",
+"category": "Home loan & rent › Rent",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul1",
+"date": "2026-07-01",
+"merchant": "EXAMPLE EMPLOYER",
+"amount": "3180.00",
+"category": "Income › Salary",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul2",
+"date": "2026-07-02",
+"merchant": "INDEX FUND PLAN",
+"amount": "-380.00",
+"category": "Investments › Funds",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul3",
+"date": "2026-07-03",
+"merchant": "TWO SPOONS CAFE",
+"amount": "-14.90",
+"category": "Eating out › Café",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "jul4",
+"date": "2026-07-03",
+"merchant": "FRESHMART",
+"amount": "-116.80",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul5",
+"date": "2026-07-04",
+"merchant": "TALK MOBILE",
+"amount": "-15.00",
+"category": "Subscriptions › Phone",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul6",
+"date": "2026-07-05",
+"merchant": "LITTLE OAKS",
+"amount": "-95.00",
+"category": "Kids › Education",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul7",
+"date": "2026-07-05",
+"merchant": "CITY TRANSIT",
+"amount": "-6.00",
+"category": "Transport › Public transport",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "jul8",
+"date": "2026-07-06",
+"merchant": "MORNING PAPER",
+"amount": "-9.90",
+"category": "Leisure › Books",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul9",
+"date": "2026-07-07",
+"merchant": "CITY WATER",
+"amount": "-22.40",
+"category": "Utilities › Water",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul10",
+"date": "2026-07-08",
+"merchant": "CORNER BAKERY",
+"amount": "-29.77",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul11",
+"date": "2026-07-09",
+"merchant": "STREAMPLUS",
+"amount": "-14.89",
+"category": "Subscriptions › Streaming",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul12",
+"date": "2026-07-09",
+"merchant": "GREEN CRATE",
+"amount": "-57.54",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul13",
+"date": "2026-07-10",
+"merchant": "POWERGRID ENERGY",
+"amount": "-44.15",
+"category": "Utilities › Electricity",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul14",
+"date": "2026-07-10",
+"merchant": "FRESHMART",
+"amount": "-113.26",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul15",
+"date": "2026-07-11",
+"merchant": "CITYFUEL",
+"amount": "-44.80",
+"category": "Transport › Fuel",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul16",
+"date": "2026-07-12",
+"merchant": "WIRELINE",
+"amount": "-39.00",
+"category": "Utilities › Internet",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul17",
+"date": "2026-07-12",
+"merchant": "TRAVEL COVER",
+"amount": "-48.00",
+"category": "Travel › Insurance",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul18",
+"date": "2026-07-12",
+"merchant": "LAKE HOUSE RENTAL",
+"amount": "-520.00",
+"category": "Travel › Hotels",
+"tag": "S",
+"event": "Summer at the lake",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul19",
+"date": "2026-07-12",
+"merchant": "CITYFUEL",
+"amount": "-52.40",
+"category": "Transport › Fuel",
+"tag": "S",
+"event": "Summer at the lake",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul20",
+"date": "2026-07-13",
+"merchant": "FRESHMART",
+"amount": "-61.35",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"by": "Maya",
+"event": "Summer at the lake",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul21",
+"date": "2026-07-13",
+"merchant": "GLOW PHARMACY",
+"amount": "-18.40",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul22",
+"date": "2026-07-14",
+"merchant": "CLOUD DRAWER",
+"amount": "-1.99",
+"category": "Subscriptions › Apps",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul23",
+"date": "2026-07-14",
+"merchant": "LAKESIDE GRILL",
+"amount": "-48.20",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"event": "Summer at the lake",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul24",
+"date": "2026-07-15",
+"merchant": "BOAT SHED",
+"amount": "-85.00",
+"category": "Travel › Tickets",
+"tag": "S",
+"event": "Summer at the lake",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul25",
+"date": "2026-07-16",
+"merchant": "PAPER LANTERN BOOKS",
+"amount": "-14.90",
+"category": "Leisure › Books",
+"tag": "P",
+"event": "Summer at the lake",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul26",
+"date": "2026-07-16",
+"merchant": "SHARP SCISSORS",
+"amount": "-22.00",
+"category": "Health & Beauty › Hairdresser",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul27",
+"date": "2026-07-17",
+"merchant": "FRESHMART",
+"amount": "-120.47",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"by": "Maya",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul28",
+"date": "2026-07-18",
+"merchant": "NOODLE BOX",
+"amount": "-26.50",
+"category": "Eating out › Takeaway",
+"tag": "S",
+"event": "Summer at the lake",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul29",
+"date": "2026-07-19",
+"merchant": "CORNER BAKERY",
+"amount": "-35.90",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul30",
+"date": "2026-07-20",
+"merchant": "MOONLIGHT CINEMA",
+"amount": "-19.00",
+"category": "Leisure › Going out",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul31",
+"date": "2026-07-23",
+"merchant": "GREEN CRATE",
+"amount": "-69.89",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul32",
+"date": "2026-07-24",
+"merchant": "CITY PARKING",
+"amount": "-9.60",
+"category": "Transport › Parking",
+"tag": "S",
+"source": "Rule",
+"account": "Travel card"
+},
+{
+"id": "jul33",
+"date": "2026-07-24",
+"merchant": "FRESHMART",
+"amount": "-185.29",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "jul34",
+"date": "2026-07-25",
+"merchant": "TIDY HOME",
+"amount": "-22.75",
+"category": "Home › Supplies",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "jul35",
+"date": "2026-07-26",
+"merchant": "BLUE LANTERN",
+"amount": "-38.00",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug0",
+"date": "2026-08-01",
+"merchant": "HARBOUR HOMES",
+"amount": "-780.00",
+"category": "Home loan & rent › Rent",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug1",
+"date": "2026-08-02",
+"merchant": "INDEX FUND PLAN",
+"amount": "-380.00",
+"category": "Investments › Funds",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug2",
+"date": "2026-08-03",
+"merchant": "EXAMPLE EMPLOYER",
+"amount": "3180.00",
+"category": "Income › Salary",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug3",
+"date": "2026-08-03",
+"merchant": "FRESHMART",
+"amount": "-85.34",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug4",
+"date": "2026-08-04",
+"merchant": "TALK MOBILE",
+"amount": "-15.00",
+"category": "Subscriptions › Phone",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug5",
+"date": "2026-08-05",
+"merchant": "LITTLE OAKS",
+"amount": "-95.00",
+"category": "Kids › Education",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug6",
+"date": "2026-08-05",
+"merchant": "CITY TRANSIT",
+"amount": "-8.00",
+"category": "Transport › Public transport",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "aug7",
+"date": "2026-08-06",
+"merchant": "MORNING PAPER",
+"amount": "-9.90",
+"category": "Leisure › Books",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug8",
+"date": "2026-08-07",
+"merchant": "CITY WATER",
+"amount": "-21.08",
+"category": "Utilities › Water",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug9",
+"date": "2026-08-07",
+"merchant": "NOODLE BOX",
+"amount": "-19.90",
+"category": "Eating out › Takeaway",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug10",
+"date": "2026-08-08",
+"merchant": "HOTEL EXAMPLE",
+"amount": "-84.00",
+"category": "Travel › Hotels",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug11",
+"date": "2026-08-08",
+"merchant": "CORNER BAKERY",
+"amount": "-24.52",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug12",
+"date": "2026-08-09",
+"merchant": "STREAMPLUS",
+"amount": "-14.89",
+"category": "Subscriptions › Streaming",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug13",
+"date": "2026-08-09",
+"merchant": "GREEN CRATE",
+"amount": "-47.32",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug14",
+"date": "2026-08-10",
+"merchant": "POWERGRID ENERGY",
+"amount": "-46.80",
+"category": "Utilities › Electricity",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug15",
+"date": "2026-08-10",
+"merchant": "FRESHMART",
+"amount": "-106.83",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug16",
+"date": "2026-08-11",
+"merchant": "CITYFUEL",
+"amount": "-58.90",
+"category": "Transport › Fuel",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug17",
+"date": "2026-08-12",
+"merchant": "WIRELINE",
+"amount": "-39.00",
+"category": "Utilities › Internet",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug18",
+"date": "2026-08-13",
+"merchant": "GLOW PHARMACY",
+"amount": "-7.20",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug19",
+"date": "2026-08-14",
+"merchant": "CLOUD DRAWER",
+"amount": "-1.99",
+"category": "Subscriptions › Apps",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug20",
+"date": "2026-08-15",
+"merchant": "OLD TOWN TABLE",
+"amount": "-57.80",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug21",
+"date": "2026-08-17",
+"merchant": "FRESHMART",
+"amount": "-105.42",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"by": "Maya",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug22",
+"date": "2026-08-19",
+"merchant": "CORNER BAKERY",
+"amount": "-28.24",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug23",
+"date": "2026-08-20",
+"merchant": "PARCEL SHOP",
+"amount": "-18.30",
+"category": "Shopping › Online",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug24",
+"date": "2026-08-20",
+"merchant": "MOONLIGHT CINEMA",
+"amount": "-9.50",
+"category": "Leisure › Going out",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug25",
+"date": "2026-08-22",
+"merchant": "PUZZLE ATTIC",
+"amount": "-58.60",
+"category": "Kids › Toys & clothes",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug26",
+"date": "2026-08-23",
+"merchant": "GREEN CRATE",
+"amount": "-56.85",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug27",
+"date": "2026-08-24",
+"merchant": "CITY PARKING",
+"amount": "-4.80",
+"category": "Transport › Parking",
+"tag": "S",
+"source": "Rule",
+"account": "Travel card"
+},
+{
+"id": "aug28",
+"date": "2026-08-24",
+"merchant": "FRESHMART",
+"amount": "-122.26",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "aug29",
+"date": "2026-08-26",
+"merchant": "NORTH FERRY",
+"amount": "16.00",
+"category": "Travel › Tickets",
+"tag": "S",
+"event": "Summer at the lake",
+"second": "Refund",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "aug30",
+"date": "2026-08-29",
+"merchant": "TWO SPOONS CAFE",
+"amount": "-18.20",
+"category": "Eating out › Café",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "sep0",
+"date": "2026-09-01",
+"merchant": "HARBOUR HOMES",
+"amount": "-780.00",
+"category": "Home loan & rent › Rent",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep1",
+"date": "2026-09-01",
+"merchant": "EXAMPLE EMPLOYER",
+"amount": "3180.00",
+"category": "Income › Salary",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep2",
+"date": "2026-09-02",
+"merchant": "INDEX FUND PLAN",
+"amount": "-380.00",
+"category": "Investments › Funds",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep3",
+"date": "2026-09-02",
+"merchant": "PUZZLE ATTIC",
+"amount": "-74.20",
+"category": "Kids › Toys & clothes",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep4",
+"date": "2026-09-03",
+"merchant": "FRESHMART",
+"amount": "-62.11",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep5",
+"date": "2026-09-04",
+"merchant": "TALK MOBILE",
+"amount": "-15.00",
+"category": "Subscriptions › Phone",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep6",
+"date": "2026-09-04",
+"merchant": "HOME COVER",
+"amount": "-42.00",
+"category": "Home loan & rent › Insurance",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep7",
+"date": "2026-09-05",
+"merchant": "LITTLE OAKS",
+"amount": "-95.00",
+"category": "Kids › Education",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep8",
+"date": "2026-09-05",
+"merchant": "BLUE LANTERN",
+"amount": "-41.50",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep9",
+"date": "2026-09-05",
+"merchant": "CITY TRANSIT",
+"amount": "-17.00",
+"category": "Transport › Public transport",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "sep10",
+"date": "2026-09-06",
+"merchant": "MORNING PAPER",
+"amount": "-9.90",
+"category": "Leisure › Books",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep11",
+"date": "2026-09-07",
+"merchant": "CITY WATER",
+"amount": "-18.96",
+"category": "Utilities › Water",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep12",
+"date": "2026-09-08",
+"merchant": "CORNER BAKERY",
+"amount": "-20.59",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep13",
+"date": "2026-09-09",
+"merchant": "STREAMPLUS",
+"amount": "-14.89",
+"category": "Subscriptions › Streaming",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep14",
+"date": "2026-09-09",
+"merchant": "GREEN CRATE",
+"amount": "-32.72",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep15",
+"date": "2026-09-10",
+"merchant": "POWERGRID ENERGY",
+"amount": "-55.36",
+"category": "Utilities › Electricity",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep16",
+"date": "2026-09-10",
+"merchant": "FRESHMART",
+"amount": "-67.41",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep17",
+"date": "2026-09-11",
+"merchant": "CITYFUEL",
+"amount": "-63.70",
+"category": "Transport › Fuel",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep18",
+"date": "2026-09-12",
+"merchant": "WIRELINE",
+"amount": "-39.00",
+"category": "Utilities › Internet",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep19",
+"date": "2026-09-12",
+"merchant": "FIX IT FAST",
+"amount": "-79.90",
+"category": "Home › Repairs",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep20",
+"date": "2026-09-13",
+"merchant": "GLOW PHARMACY",
+"amount": "-12.60",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep21",
+"date": "2026-09-14",
+"merchant": "CLOUD DRAWER",
+"amount": "-2.99",
+"category": "Subscriptions › Apps",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep22",
+"date": "2026-09-16",
+"merchant": "SHARP SCISSORS",
+"amount": "-22.00",
+"category": "Health & Beauty › Hairdresser",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep23",
+"date": "2026-09-17",
+"merchant": "PUZZLE ATTIC",
+"amount": "-32.00",
+"category": "Gifts › Gifts",
+"tag": "P",
+"event": "Birthday party",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep24",
+"date": "2026-09-17",
+"merchant": "FRESHMART",
+"amount": "-70.97",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"by": "Maya",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep25",
+"date": "2026-09-18",
+"merchant": "SPLASH SWIM CLUB",
+"amount": "-45.00",
+"category": "Kids › Activities",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep26",
+"date": "2026-09-18",
+"merchant": "SWEET CORNER",
+"amount": "-62.50",
+"category": "Eating out › Café",
+"tag": "S",
+"event": "Birthday party",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep27",
+"date": "2026-09-19",
+"merchant": "FRESHMART",
+"amount": "-48.20",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"by": "Maya",
+"event": "Birthday party",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep28",
+"date": "2026-09-19",
+"merchant": "CORNER BAKERY",
+"amount": "-20.53",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep29",
+"date": "2026-09-20",
+"merchant": "MOONLIGHT CINEMA",
+"amount": "-9.50",
+"category": "Leisure › Going out",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep30",
+"date": "2026-09-23",
+"merchant": "GREEN CRATE",
+"amount": "-40.85",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "sep31",
+"date": "2026-09-24",
+"merchant": "CITY PARKING",
+"amount": "-7.20",
+"category": "Transport › Parking",
+"tag": "S",
+"source": "Rule",
+"account": "Travel card"
+},
+{
+"id": "sep32",
+"date": "2026-09-24",
+"merchant": "FRESHMART",
+"amount": "-111.73",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "sep33",
+"date": "2026-09-26",
+"merchant": "NOODLE BOX",
+"amount": "-23.40",
+"category": "Eating out › Takeaway",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct0",
+"date": "2026-10-01",
+"merchant": "HARBOUR HOMES",
+"amount": "-780.00",
+"category": "Home loan & rent › Rent",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct1",
+"date": "2026-10-01",
+"merchant": "EXAMPLE EMPLOYER",
+"amount": "3180.00",
+"category": "Income › Salary",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct2",
+"date": "2026-10-02",
+"merchant": "INDEX FUND PLAN",
+"amount": "-380.00",
+"category": "Investments › Funds",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct3",
+"date": "2026-10-03",
+"merchant": "TWO SPOONS CAFE",
+"amount": "-16.80",
+"category": "Eating out › Café",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "oct4",
+"date": "2026-10-03",
+"merchant": "FRESHMART",
+"amount": "-57.25",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct5",
+"date": "2026-10-04",
+"merchant": "TALK MOBILE",
+"amount": "-15.00",
+"category": "Subscriptions › Phone",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct6",
+"date": "2026-10-05",
+"merchant": "LITTLE OAKS",
+"amount": "-95.00",
+"category": "Kids › Education",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct7",
+"date": "2026-10-05",
+"merchant": "CITY TRANSIT",
+"amount": "-17.00",
+"category": "Transport › Public transport",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "oct8",
+"date": "2026-10-06",
+"merchant": "MORNING PAPER",
+"amount": "-9.90",
+"category": "Leisure › Books",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct9",
+"date": "2026-10-07",
+"merchant": "CITY WATER",
+"amount": "-19.24",
+"category": "Utilities › Water",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct10",
+"date": "2026-10-08",
+"merchant": "CORNER BAKERY",
+"amount": "-17.48",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct11",
+"date": "2026-10-09",
+"merchant": "STREAMPLUS",
+"amount": "-14.89",
+"category": "Subscriptions › Streaming",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct12",
+"date": "2026-10-09",
+"merchant": "GREEN CRATE",
+"amount": "-31.43",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct13",
+"date": "2026-10-10",
+"merchant": "POWERGRID ENERGY",
+"amount": "-63.12",
+"category": "Utilities › Electricity",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct14",
+"date": "2026-10-10",
+"merchant": "BLUE LANTERN",
+"amount": "-47.00",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct15",
+"date": "2026-10-10",
+"merchant": "FRESHMART",
+"amount": "-63.32",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct16",
+"date": "2026-10-11",
+"merchant": "CITYFUEL",
+"amount": "-66.40",
+"category": "Transport › Fuel",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct17",
+"date": "2026-10-12",
+"merchant": "WIRELINE",
+"amount": "-39.00",
+"category": "Utilities › Internet",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct18",
+"date": "2026-10-13",
+"merchant": "GLOW PHARMACY",
+"amount": "-16.35",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct19",
+"date": "2026-10-14",
+"merchant": "CLOUD DRAWER",
+"amount": "-2.99",
+"category": "Subscriptions › Apps",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct20",
+"date": "2026-10-17",
+"merchant": "NORTH FERRY",
+"amount": "-67.82",
+"category": "Travel › Tickets",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct21",
+"date": "2026-10-17",
+"merchant": "FRESHMART",
+"amount": "-69.46",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"by": "Maya",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct22",
+"date": "2026-10-18",
+"merchant": "SPLASH SWIM CLUB",
+"amount": "-45.00",
+"category": "Kids › Activities",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct23",
+"date": "2026-10-19",
+"merchant": "CORNER BAKERY",
+"amount": "-17.44",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct24",
+"date": "2026-10-20",
+"merchant": "MOONLIGHT CINEMA",
+"amount": "-19.00",
+"category": "Leisure › Going out",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct25",
+"date": "2026-10-23",
+"merchant": "OLD TOWN TABLE",
+"amount": "-155.39",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct26",
+"date": "2026-10-23",
+"merchant": "GREEN CRATE",
+"amount": "-31.37",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct27",
+"date": "2026-10-24",
+"merchant": "TIDY HOME",
+"amount": "-47.30",
+"category": "Home › Supplies",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "oct28",
+"date": "2026-10-24",
+"merchant": "CITY PARKING",
+"amount": "-8.40",
+"category": "Transport › Parking",
+"tag": "S",
+"source": "Rule",
+"account": "Travel card"
+},
+{
+"id": "oct29",
+"date": "2026-10-24",
+"merchant": "FRESHMART",
+"amount": "-94.48",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "oct30",
+"date": "2026-10-28",
+"merchant": "PUZZLE ATTIC",
+"amount": "-31.90",
+"category": "Kids › Toys & clothes",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "back5",
+"date": "2026-06-03",
+"merchant": "MAYA EXAMPLE",
+"amount": "650.00",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "back6",
+"date": "2026-07-02",
+"merchant": "MAYA EXAMPLE",
+"amount": "850.00",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "back7",
+"date": "2026-08-03",
+"merchant": "MAYA EXAMPLE",
+"amount": "600.00",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "back8",
+"date": "2026-09-02",
+"merchant": "MAYA EXAMPLE",
+"amount": "700.00",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "back9",
+"date": "2026-10-02",
+"merchant": "MAYA EXAMPLE",
+"amount": "700.00",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "back10",
+"date": "2026-11-02",
+"merchant": "MAYA EXAMPLE",
+"amount": "550.00",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-rent",
+"date": "2026-11-01",
+"merchant": "HARBOUR HOMES",
+"amount": "-780.00",
+"category": "Home loan & rent › Rent",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-sal",
+"date": "2026-11-02",
+"merchant": "EXAMPLE EMPLOYER",
+"amount": "3180.00",
+"category": "Income › Salary",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-fund",
+"date": "2026-11-02",
+"merchant": "INDEX FUND PLAN",
+"amount": "-380.00",
+"category": "Investments › Funds",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-f1",
+"date": "2026-11-03",
+"merchant": "FRESHMART",
+"amount": "-62.36",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-g1",
+"date": "2026-11-03",
+"merchant": "GLOW PHARMACY",
+"amount": "-11.60",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-b1",
+"date": "2026-11-04",
+"merchant": "CORNER BAKERY",
+"amount": "-14.07",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-ph",
+"date": "2026-11-04",
+"merchant": "TALK MOBILE",
+"amount": "-15.00",
+"category": "Subscriptions › Phone",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-oaks",
+"date": "2026-11-05",
+"merchant": "LITTLE OAKS",
+"amount": "-95.00",
+"category": "Kids › Education",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-tr",
+"date": "2026-11-05",
+"merchant": "CITY TRANSIT",
+"amount": "-17.00",
+"category": "Transport › Public transport",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "nov-r1",
+"date": "2026-11-06",
+"merchant": "BLUE LANTERN",
+"amount": "-42.00",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-cin",
+"date": "2026-11-06",
+"merchant": "MOONLIGHT CINEMA",
+"amount": "-9.50",
+"category": "Leisure › Going out",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-wat",
+"date": "2026-11-07",
+"merchant": "CITY WATER",
+"amount": "-20.48",
+"category": "Utilities › Water",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-c1",
+"date": "2026-11-07",
+"merchant": "GREEN CRATE",
+"amount": "-28.59",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-c2",
+"date": "2026-11-08",
+"merchant": "TWO SPOONS CAFE",
+"amount": "-18.19",
+"category": "Eating out › Café",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "nov-st",
+"date": "2026-11-09",
+"merchant": "STREAMPLUS",
+"amount": "-14.89",
+"category": "Subscriptions › Streaming",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-el",
+"date": "2026-11-10",
+"merchant": "POWERGRID ENERGY",
+"amount": "-68.03",
+"category": "Utilities › Electricity",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-f2",
+"date": "2026-11-10",
+"merchant": "FRESHMART",
+"amount": "-58.77",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-fu",
+"date": "2026-11-11",
+"merchant": "CITYFUEL",
+"amount": "-83.28",
+"category": "Transport › Fuel",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-net",
+"date": "2026-11-12",
+"merchant": "WIRELINE",
+"amount": "-39.00",
+"category": "Utilities › Internet",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-cl",
+"date": "2026-11-12",
+"merchant": "NEEDLE & LOOM",
+"amount": "-45.00",
+"category": "Shopping › Clothes",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-bk",
+"date": "2026-11-13",
+"merchant": "CORNER BAKERY",
+"amount": "-14.34",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-mk",
+"date": "2026-11-13",
+"merchant": "FRESHMART",
+"amount": "-116.09",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"by": "Maya",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-px",
+"date": "2026-11-14",
+"merchant": "CLOUD DRAWER",
+"amount": "-2.99",
+"category": "Subscriptions › Apps",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-rp",
+"date": "2026-11-14",
+"merchant": "FIX IT FAST",
+"amount": "-29.90",
+"category": "Home › Repairs",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-kid",
+"date": "2026-11-15",
+"merchant": "PUZZLE ATTIC",
+"amount": "-25.00",
+"category": "Kids › Toys & clothes",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-hr",
+"date": "2026-11-16",
+"merchant": "SHARP SCISSORS",
+"amount": "-22.00",
+"category": "Health & Beauty › Hairdresser",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-f3",
+"date": "2026-11-17",
+"merchant": "FRESHMART",
+"amount": "-71.09",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-act",
+"date": "2026-11-18",
+"merchant": "SPLASH SWIM CLUB",
+"amount": "-45.00",
+"category": "Kids › Activities",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-on",
+"date": "2026-11-18",
+"merchant": "PARCEL SHOP",
+"amount": "-18.57",
+"category": "Shopping › Online",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-tk",
+"date": "2026-11-20",
+"merchant": "NORTH FERRY",
+"amount": "-74.00",
+"category": "Travel › Tickets",
+"tag": "S",
+"event": "Weekend in Riga",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-ht",
+"date": "2026-11-21",
+"merchant": "HOTEL EXAMPLE",
+"amount": "-138.00",
+"category": "Travel › Hotels",
+"tag": "S",
+"by": "Maya",
+"event": "Weekend in Riga",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-r2",
+"date": "2026-11-21",
+"merchant": "OLD TOWN TABLE",
+"amount": "-46.40",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"event": "Weekend in Riga",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-c3",
+"date": "2026-11-23",
+"merchant": "GREEN CRATE",
+"amount": "-42.76",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-g2",
+"date": "2026-11-23",
+"merchant": "GLOW PHARMACY",
+"amount": "-14.13",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-f4",
+"date": "2026-11-24",
+"merchant": "FRESHMART",
+"amount": "-52.91",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "nov-pk",
+"date": "2026-11-25",
+"merchant": "CITY PARKING",
+"amount": "-11.20",
+"category": "Transport › Parking",
+"tag": "S",
+"source": "Rule",
+"account": "Travel card"
+},
+{
+"id": "nov-sp",
+"date": "2026-11-26",
+"merchant": "TIDY HOME",
+"amount": "-44.13",
+"category": "Home › Supplies",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-tw",
+"date": "2026-11-27",
+"merchant": "NOODLE BOX",
+"amount": "-20.50",
+"category": "Eating out › Takeaway",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-bo",
+"date": "2026-11-28",
+"merchant": "PAPER LANTERN BOOKS",
+"amount": "-7.97",
+"category": "Leisure › Books",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-r3",
+"date": "2026-11-28",
+"merchant": "BLUE LANTERN",
+"amount": "-33.00",
+"category": "Eating out › Restaurant",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "nov-c4",
+"date": "2026-11-29",
+"merchant": "TWO SPOONS CAFE",
+"amount": "-18.52",
+"category": "Eating out › Café",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "nov-b2",
+"date": "2026-11-30",
+"merchant": "CORNER BAKERY",
+"amount": "-14.49",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-friend",
+"date": "2026-12-18",
+"merchant": "Mobile payment",
+"amount": "-35.00",
+"second": "FRIEND EXAMPLE",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-transit2",
+"date": "2026-12-18",
+"merchant": "CITY TRANSIT",
+"amount": "-2.00",
+"category": "Transport › Public transport",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "dec-fern",
+"date": "2026-12-17",
+"merchant": "FERN & FEATHER",
+"amount": "-38.90",
+"category": "Gifts › Gifts",
+"tag": "P",
+"source": "Suggested",
+"strength": 1,
+"account": "Everyday"
+},
+{
+"id": "dec-sunday",
+"date": "2026-12-17",
+"merchant": "SUNDAY OVEN",
+"amount": "-9.80",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Suggested",
+"strength": 2,
+"account": "Everyday"
+},
+{
+"id": "dec-puzzle",
+"date": "2026-12-16",
+"merchant": "PUZZLE ATTIC",
+"amount": "-27.50",
+"category": "Kids › Toys & clothes",
+"tag": "S",
+"source": "Suggested",
+"strength": 2,
+"account": "Everyday"
+},
+{
+"id": "dec-spoons2",
+"date": "2026-12-16",
+"merchant": "TWO SPOONS CAFE",
+"amount": "-8.40",
+"category": "Eating out › Café",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "dec-fresh2",
+"date": "2026-12-15",
+"merchant": "FRESHMART",
+"amount": "-21.35",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-pages",
+"date": "2026-12-15",
+"merchant": "PAPER LANTERN BOOKS",
+"amount": "-14.90",
+"category": "Leisure › Books",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-parcel",
+"date": "2026-12-14",
+"merchant": "PARCEL SHOP",
+"amount": "-12.40",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-pixel",
+"date": "2026-12-14",
+"merchant": "CLOUD DRAWER",
+"amount": "-2.99",
+"category": "Subscriptions › Apps",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-fresh1",
+"date": "2026-12-13",
+"merchant": "FRESHMART",
+"amount": "-64.35",
+"category": "Groceries › Supermarket",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-glow2",
+"date": "2026-12-13",
+"merchant": "GLOW PHARMACY",
+"amount": "-11.60",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-fuel",
+"date": "2026-12-12",
+"merchant": "CITYFUEL",
+"amount": "-58.20",
+"category": "Transport › Fuel",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-thread",
+"date": "2026-12-12",
+"merchant": "NEEDLE & LOOM",
+"amount": "-34.00",
+"category": "Shopping › Clothes",
+"tag": "P",
+"source": "You",
+"account": "Everyday"
+},
+{
+"id": "dec-park",
+"date": "2026-12-11",
+"merchant": "CITY PARKING",
+"amount": "-3.60",
+"category": "Transport › Parking",
+"tag": "S",
+"source": "Rule",
+"account": "Travel card"
+},
+{
+"id": "dec-crate",
+"date": "2026-12-11",
+"merchant": "GREEN CRATE",
+"amount": "-14.25",
+"category": "Groceries › Market",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-tune",
+"date": "2026-12-11",
+"merchant": "TUNEBOX",
+"amount": "-10.99",
+"category": "Subscriptions › Streaming",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-power",
+"date": "2026-12-10",
+"merchant": "POWERGRID ENERGY",
+"amount": "-71.90",
+"category": "Utilities › Electricity",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-gym",
+"date": "2026-12-10",
+"merchant": "LAKESIDE GYM",
+"amount": "-29.00",
+"category": "Leisure › Sport",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-stream",
+"date": "2026-12-09",
+"merchant": "STREAMPLUS",
+"amount": "-12.99",
+"category": "Subscriptions › Streaming",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-kiosk",
+"date": "2026-12-09",
+"merchant": "NORTH KIOSK",
+"amount": "-4.20",
+"category": "Leisure › Going out",
+"tag": "P",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "dec-bakery",
+"date": "2026-12-08",
+"merchant": "CORNER BAKERY",
+"amount": "-6.30",
+"category": "Groceries › Convenience",
+"tag": "S",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-hair",
+"date": "2026-12-08",
+"merchant": "SHARP SCISSORS",
+"amount": "-22.00",
+"category": "Health & Beauty › Hairdresser",
+"tag": "P",
+"source": "You",
+"account": "Everyday"
+},
+{
+"id": "dec-water",
+"date": "2026-12-07",
+"merchant": "CITY WATER",
+"amount": "-18.48",
+"category": "Utilities › Water",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-refund",
+"date": "2026-12-07",
+"merchant": "NEEDLE & LOOM",
+"amount": "12.00",
+"category": "Shopping › Clothes",
+"tag": "P",
+"second": "Refund",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-spoons1",
+"date": "2026-12-06",
+"merchant": "TWO SPOONS CAFE",
+"amount": "-9.80",
+"category": "Eating out › Café",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "dec-cinema",
+"date": "2026-12-06",
+"merchant": "MOONLIGHT CINEMA",
+"amount": "-9.50",
+"category": "Leisure › Going out",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-oaks",
+"date": "2026-12-05",
+"merchant": "LITTLE OAKS",
+"amount": "-95.00",
+"category": "Kids › Education",
+"tag": "S",
+"source": "You",
+"account": "Everyday"
+},
+{
+"id": "dec-talk",
+"date": "2026-12-04",
+"merchant": "TALK MOBILE",
+"amount": "-15.00",
+"category": "Subscriptions › Phone",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-transit1",
+"date": "2026-12-03",
+"merchant": "CITY TRANSIT",
+"amount": "-4.00",
+"category": "Transport › Public transport",
+"tag": "S",
+"source": "Learned",
+"account": "Travel card"
+},
+{
+"id": "dec-hands",
+"date": "2026-12-03",
+"merchant": "HELPING HANDS",
+"amount": "-10.00",
+"category": "Gifts › Donations",
+"tag": "P",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-fund",
+"date": "2026-12-02",
+"merchant": "INDEX FUND PLAN",
+"amount": "-380.00",
+"category": "Investments › Funds",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-glow1",
+"date": "2026-12-02",
+"merchant": "GLOW PHARMACY",
+"amount": "-7.35",
+"category": "Health & Beauty › Pharmacy",
+"tag": "P",
+"source": "Learned",
+"account": "Everyday"
+},
+{
+"id": "dec-salary",
+"date": "2026-12-01",
+"merchant": "EXAMPLE EMPLOYER",
+"amount": "3180.00",
+"category": "Income › Salary",
+"source": "Rule",
+"account": "Everyday"
+},
+{
+"id": "dec-rent",
+"date": "2026-12-01",
+"merchant": "HARBOUR HOMES",
+"amount": "-780.00",
+"category": "Home loan & rent › Rent",
+"tag": "S",
+"source": "Rule",
+"account": "Everyday"
+}
+],
+"ruled": [
+"FRESHMART",
+"CLOUD DRAWER",
+"CITY PARKING",
+"TUNEBOX",
+"POWERGRID ENERGY",
+"LAKESIDE GYM",
+"STREAMPLUS",
+"CITY WATER",
+"TALK MOBILE",
+"HELPING HANDS",
+"INDEX FUND PLAN",
+"EXAMPLE EMPLOYER",
+"HARBOUR HOMES",
+"WIRELINE",
+"HOME COVER",
+"MORNING PAPER"
+],
+"guesses": {
+"dec-friend": [
+[
+"Eating out › Restaurant",
+1
+],
+[
+"Gifts › Gifts",
+1
+],
+[
+"Leisure › Going out",
+1
+]
+],
+"dec-parcel": [
+[
+"Shopping › Online",
+1
+],
+[
+"Gifts › Gifts",
+1
+],
+[
+"Home › Supplies",
+1
+]
+],
+"dec-fern": [
+[
+"Gifts › Gifts",
+1
+],
+[
+"Home › Furniture",
+1
+],
+[
+"Shopping › Online",
+1
+]
+],
+"dec-sunday": [
+[
+"Groceries › Convenience",
+2
+],
+[
+"Eating out › Café",
+2
+],
+[
+"Eating out › Takeaway",
+1
+]
+],
+"dec-puzzle": [
+[
+"Kids › Toys & clothes",
+2
+],
+[
+"Gifts › Gifts",
+1
+],
+[
+"Leisure › Books",
+1
+]
+]
+}
+}
