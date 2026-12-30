@@ -101,6 +101,9 @@ public sealed partial class SettingsPage : Page, IKeepsViewState
 
     public YearMonth ShownMonth => AppServices.Month;
 
+    // What is typed in a box is saved only when the box is left.
+    public bool HasUnsaved => AppLock.HasTyped(this);
+
     public void RestoreViewState(string state) => _opened = state == "" ? null : state;
 
     // The way back is quieter than the page itself. The bar's own colour for it has no effect here, and a colour on the text would hide the one under the mouse.
