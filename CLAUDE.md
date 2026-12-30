@@ -458,6 +458,9 @@ that is open in it would close. The two sides of a transfer on one line have one
 **The bank's own line is taken apart when it is shown** (`BankLine`), with nothing more stored than the line: the parsers only take files with the columns they know, so their names are known here too,
 also for old payments. LHV's are in English whatever language the file has. A format that the user described has its header. When a parser learns new columns, add them there. XML is indented, with colours.
 
+**"Add a transaction" starts with Paid, and offers Shared or Private only for spending in a category with a usual tag** (`TagChoice`, `Workspace.UsualTag`), set to that one. Only another choice is stored, so a payment left at the usual tag
+goes with its category. Turning it from Paid to Received clears the category.
+
 **What the user adds by hand, such as cash, is a record of its own** (`TransactionByHand`, kind `byHand`), always in the
 account "Cash". Its category, tag, event and split are stored as for any row, and it counts everywhere a row does. An import never
 looks at it (`_byHand`, not `_transactions`), so it is neither taken for a payment in a statement nor for a

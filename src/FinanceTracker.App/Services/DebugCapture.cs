@@ -126,6 +126,17 @@ internal static class DebugCapture
                 Views.DetailsDialog.TryFile?.Invoke(Ledger.CategoryTree.SeedId([.. step[1].Split('/')]));
                 await Task.Delay(400);
                 break;
+            case "pick":
+                // In "Add a transaction".
+                Views.ByHandDialogs.TryPick?.Invoke(Ledger.CategoryTree.SeedId([.. step[1].Split('/')]));
+                await Task.Delay(400);
+                break;
+            case "fill":
+                // "fill Eggs|6.00": the boxes of the open dialog, from the top.
+                foreach (var (box, text) in VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Inside<Microsoft.UI.Xaml.Controls.TextBox>(p.Child)).Zip(step[1].Split('|')))
+                    box.Text = text;
+                await Task.Delay(300);
+                break;
             case "choose":
                 // In the first list to choose from of a dialog.
                 if (VisualTreeHelper.GetOpenPopupsForXamlRoot(root.XamlRoot).SelectMany(p => Inside<Microsoft.UI.Xaml.Controls.ComboBox>(p.Child)).FirstOrDefault() is { } list)

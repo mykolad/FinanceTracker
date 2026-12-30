@@ -54,6 +54,30 @@ internal static class RowChanges
     /// <summary>"Shared as Trips", as it is now.</summary>
     public static string SharedAs(string? kindId) => Data.Sharing.Find(kindId) is not { } kind ? Tags.Shared : kind.Id == Sharing.ForPartner || !Data.Sharing.HasKinds ? $"Tagged {SharingText.Label(kind)}" : $"Shared as {kind.Name}";
 
+    /// <summary>"Shared as": each kind, with its ratio on the day of the payment. Several payments can each have another.</summary>
+    public static MenuFlyout KindMenu(string? now, DateOnly? date, Action<string> pick)
+    {
+        var menu = new MenuFlyout();
+        foreach (var kind in Data.Sharing.Choices)
+        {
+            var item = new RadioMenuFlyoutItem
+            {
+                Text = kind.Id == Sharing.ForPartner || !Data.Sharing.HasKinds ? SharingText.Label(kind) : $"Shared as {kind.Name}", GroupName = "kind", IsChecked = kind.Id == now,
+                KeyboardAcceleratorTextOverride = string.Join(" · ", new[] { kind.Id == Sharing.ForPartner ? $"{SharingText.Partner} pays all" : date is { } day ? $"You {kind.On(day).Mine}" : "", Data.Sharing.HasKinds && kind == Data.Sharing.Usual ? "usual" : "" }.Where(t => t != "")),
+            };
+            item.Click += (_, _) => pick(kind.Id);
+            menu.Items.Add(item);
+        }
+        // It leaves the page, so not from inside a dialog.
+        if (Ui.IsDialogOpen)
+            return menu;
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var settings = new MenuFlyoutItem { Text = "Kinds and ratios…" };
+        settings.Click += (_, _) => App.MainWindow.Go("settings", new SharingRequest());
+        menu.Items.Add(settings);
+        return menu;
+    }
+
     /// <summary>"Filed as Groceries › Supermarket, Shared."</summary>
     public static string FiledAs(LedgerRow row, bool isTagOnly = false) => isTagOnly || row.CategoryId is not { } id ? $"Tagged {row.Tag}."
         : $"Filed as {Data.Tree.Path(id)}{(row.Tag is null || !Data.SharesCosts || !CategoryTree.HasTags(row.SectionId) ? "" : $", {row.Tag}")}.";
