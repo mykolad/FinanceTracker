@@ -461,8 +461,8 @@ fund within Revolut, not for the partner, and not once the user filed or accepte
 count of transactions.
 
 **A double click on a payment in Transactions or on an event's page, or "Details…" in the menu of any list of payments, opens all there is to know of it** (`DetailsDialog`). A double click on a
-button in the row, such as the category, doesn't. The category, tag, event and split can be changed there, through the same code as in the list (`RowChanges`), and count at once, so the page behind shows them. The note and the files
-are kept when it closes, whichever way, so there is nothing to cancel. Windows shows only one dialog at a time: what needs one of its own, such as a split, closes this one and brings it back after. It is only filled anew when something about the payment changed, as a list
+button in the row, such as the category, doesn't. The category, tag, event and split can be changed there, through the same code as in the list (`RowChanges`), so the dialog and the page behind it show what comes of each. All of it, with the note and the files, is one change (`Workspace.Gather`), which
+Save keeps and Cancel, Esc or closing the app takes back. Until then nothing goes to the other PCs (`SyncService.IsHeld`). Windows shows only one dialog at a time: what needs one of its own, such as a split, closes this one and brings it back after. It is only filled anew when something about the payment changed, as a list
 that is open in it would close. The two sides of a transfer on one line have one dialog, with each bank's own line, and it goes on about one side when only that was filed as something else.
 
 **The bank's own line is taken apart when it is shown** (`BankLine`), with nothing more stored than the line: the parsers only take files with the columns they know, so their names are known here too,

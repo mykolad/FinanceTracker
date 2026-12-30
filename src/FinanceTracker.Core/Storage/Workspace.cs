@@ -910,7 +910,10 @@ public sealed partial class Workspace : IDisposable
 
     /// <param name="keepRows">Bank rows to leave, as another import has them too.</param>
     /// <param name="earlier">Steps that can still be undone. One whose bank row comes back knows it by its new stamp.</param>
-    public UndoResult Undo(UndoStep step, IReadOnlySet<string>? keepRows = null, IReadOnlyList<UndoStep>? earlier = null)
+    public UndoResult Undo(UndoStep step, IReadOnlySet<string>? keepRows = null, IReadOnlyList<UndoStep>? earlier = null) => Undo(step, keepRows, earlier, []);
+
+    /// <param name="staying">What a later step of the same change left as it is now. An earlier one leaves it too, also where that happens to be what it wrote.</param>
+    private UndoResult Undo(UndoStep step, IReadOnlySet<string>? keepRows, IReadOnlyList<UndoStep>? earlier, HashSet<Entry> staying)
     {
         Forget(step);
         // Something said about the row since then stays.
@@ -920,7 +923,7 @@ public sealed partial class Workspace : IDisposable
         // Or a field that says something else by now, such as a tag from another PC. By value, as undoing a later edit brings
         // this one's back under a new stamp. For a rule that matters twice: without what a newer version of the app has added to
         // it, it would be a broader one, and would run.
-        bool IsStillThere(Entry entry) => !step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value;
+        bool IsStillThere(Entry entry) => !staying.Contains(entry) && (!step.Values.TryGetValue(entry, out var value) || _store.Get(entry) == value);
         // Something made by the step, such as a ratio or a mark that the two settled up, stays as a whole once another PC has changed
         // anything in it. Without its date or its kind the rest of it would be there and count nowhere.
         var made = step.Previous.Where(p => p.Entry.Kind is Kind or Step or Paid or Settled or Node or Event or RuleEntry or Format or ByHand
@@ -980,7 +983,7 @@ public sealed partial class Workspace : IDisposable
             }
         }
         // The same for what kept its place in time: a step before this one still knows it as its own.
-        foreach (var other in _changes.SelectMany(AndEarlier))
+        foreach (var other in _changes.Concat(_before ?? []).SelectMany(AndEarlier).Concat(AndEarlier(step).Skip(1)))
         {
             foreach (var change in written)
             {
@@ -996,7 +999,12 @@ public sealed partial class Workspace : IDisposable
         // The list has rows again, though nothing about them was written.
         if (written.Count == 0 && step.Accepted.Count > 0)
             Changed?.Invoke(this, EventArgs.Empty);
-        if (step.Earlier is { } first && UndoUnlessUsed(first) != result)
+        // One that made something which is needed by now stays, but not what was done before it.
+        var first = step.Earlier;
+        staying = [.. staying, .. step.Previous.Select(p => p.Entry).Except(writes.Select(w => w.Item1))];
+        while (first is not null && InUse(first, []).Count > 0)
+            (first, result) = (first.Earlier, result == UndoResult.Nothing ? result : UndoResult.Part);
+        if (first is not null && Undo(first, null, null, staying) != result)
             result = UndoResult.Part;
         Undone?.Invoke(step);
         return result;
