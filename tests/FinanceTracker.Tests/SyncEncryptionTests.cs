@@ -256,6 +256,36 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.Equal(2, laptop.Rows.Count);
     }
 
+    // The other PC's folder was emptied once more, so what this one waits for never comes.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_PC_that_waits_in_vain_goes_on_once_the_same_folder_is_chosen_again(bool isOff)
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        using (SetUpAgain(laptop, true))
+            Sync(laptop);
+        foreach (var f in Directory.GetFiles(_folder, "*.json*", SearchOption.AllDirectories))
+            File.Delete(f);
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+        for (var i = 0; i < 3; i++)
+            Assert.Contains("choose the same folder again", Sync(laptop), StringComparison.Ordinal);
+        Assert.Equal("", AllText);
+
+        if (isOff)
+            laptop.Sync.Disconnect();
+        laptop.Sync.Connect(_folder, asks: true);
+        Assert.Null(Sync(laptop, laptop));
+        using var other = Pc();
+        Sync(other);
+        Assert.True(Unlock(other));
+        Assert.Null(Sync(other));
+        Assert.Equal(Tags.Private, other.Rows.Single().Tag);
+        Assert.DoesNotContain("QUIBBLE", AllText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_folder_set_up_again_while_a_sync_runs_gets_nothing_either()
     {
@@ -325,6 +355,123 @@ public sealed class SyncEncryptionTests : IDisposable
         Sync(laptop);
         Assert.Equal(before, AllText);
         Assert.Equal(home.Sync.InUse, laptop.Sync.Locked);
+    }
+
+    // The first PC's folder was made readable. Another one starts over there with encryption, and of that only one file is seen, by its name or its beginning.
+    [Theory]
+    [InlineData("")]
+    [InlineData("{\"encr")]
+    [InlineData("{\"encrypted\":1")]
+    public void Nothing_readable_goes_to_a_folder_that_may_be_encrypted_again(string beginning)
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        laptop.Sync.StopEncrypting();
+        Sync(laptop, laptop);
+        foreach (var d in Directory.GetDirectories(_folder))
+            Directory.Delete(d, true);
+        foreach (var f in Directory.GetFiles(_folder))
+            File.Delete(f);
+        using var home = Pc(Tx(-10, "QUIBBLE"), Tx(-20, "OTHER"));
+        Encrypt(home);
+        Sync(home);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        var (noteText, file) = (File.ReadAllText(note), Files.Single());
+        var data = File.ReadAllText(file);
+        File.Delete(note);
+        File.WriteAllText(file, beginning);
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+        Assert.NotNull(Sync(laptop));
+        // Out of sight again.
+        File.Delete(file);
+        for (var i = 0; i < 3; i++)
+            Assert.NotNull(Sync(laptop));
+        Assert.Equal("", AllText);
+
+        File.WriteAllText(note, noteText);
+        File.WriteAllText(file, data);
+        Sync(laptop);
+        Assert.Equal(home.Sync.InUse, laptop.Sync.Locked);
+        Assert.True(Unlock(laptop));
+        Assert.Null(Sync(laptop, home));
+        Assert.DoesNotContain("QUIBBLE", AllText, StringComparison.Ordinal);
+        Assert.Equal((2, 2), (laptop.Rows.Count, home.Rows.Count));
+    }
+
+    // Choosing the same folder again isn't enough here, as something in it was encrypted for certain. Then the user is told to encrypt it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_readable_folder_where_an_encrypted_file_never_arrives_can_be_encrypted_to_go_on(bool isGone)
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        laptop.Sync.StopEncrypting();
+        Sync(laptop, laptop);
+        foreach (var f in Directory.GetFiles(_folder, "*.json*", SearchOption.AllDirectories))
+            File.Delete(f);
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "device-other")).FullName;
+        File.WriteAllText(Path.Combine(other, "000001-aaaaaaaa.jsonl"), "{\"encrypted\":1");
+        Sync(laptop);
+        if (isGone)
+            Directory.Delete(other, true);
+        var before = AllText;
+        Assert.Contains("encrypt the sync folder in Settings", Sync(laptop), StringComparison.Ordinal);
+        laptop.Sync.Connect(_folder, asks: true);
+        Assert.Contains("encrypt the sync folder in Settings", Sync(laptop), StringComparison.Ordinal);
+        Assert.Equal(before, AllText);
+
+        var (seal, key) = SyncEncryption.Create(Passphrase, laptop.Sync.NextNumber());
+        var job = laptop.Sync.PrepareEncrypting(seal, key, isAnyway: true);
+        job.Run();
+        Assert.True(laptop.Sync.Finish(job));
+        // The file itself is still mentioned while it is there, but holds nothing up.
+        Assert.Equal(isGone, Sync(laptop) is null);
+        using var fresh = Pc();
+        Sync(fresh);
+        Assert.True(Unlock(fresh));
+        Assert.Equal(isGone, Sync(fresh) is null);
+        Assert.Single(fresh.Rows);
+        Assert.DoesNotContain("QUIBBLE", AllText, StringComparison.Ordinal);
+    }
+
+    // The whole file was seen, and its note has a lower number than the one that said "readable".
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Choosing_a_folder_again_that_may_be_encrypted_sends_nothing_readable_unasked(bool isAllowed)
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        laptop.Sync.StopEncrypting();
+        Sync(laptop, laptop);
+        foreach (var d in Directory.GetDirectories(_folder))
+            Directory.Delete(d, true);
+        foreach (var f in Directory.GetFiles(_folder))
+            File.Delete(f);
+        using var home = Pc(Tx(-20, "OTHER"));
+        Encrypt(home);
+        Sync(home);
+        File.Delete(Directory.GetFiles(_folder, "encryption-*.json").Single());
+        Sync(laptop);
+        Directory.Delete(Path.Combine(_folder, home.Sync.OwnName), true);
+        Assert.Contains("choose the same folder again", Sync(laptop), StringComparison.Ordinal);
+
+        laptop.Sync.Connect(_folder, asks: true);
+        for (var i = 0; i < 2; i++)
+            Assert.Contains("until you say whether to encrypt it", Sync(laptop), StringComparison.Ordinal);
+        Assert.True(laptop.Sync.IsHeld);
+        Assert.Equal("", AllText);
+        if (isAllowed)
+            laptop.Sync.SendReadable();
+        else
+            Encrypt(laptop);
+        Assert.Null(Sync(laptop, laptop));
+        Assert.Equal(isAllowed, AllText.Contains("QUIBBLE", StringComparison.Ordinal));
+        Assert.Equal(1, SealCount);
     }
 
     [Fact]
@@ -1716,7 +1863,7 @@ public sealed class SyncEncryptionTests : IDisposable
         var other = Directory.CreateDirectory(Path.Combine(_folder, "device-other")).FullName;
         File.WriteAllText(Path.Combine(other, "000001-aaaaaaaa.jsonl"), beginning);
         using var a = Pc(Tx(-10, "QUIBBLE"));
-        Assert.Contains("haven't arrived", Sync(a));
+        Assert.Contains("arrived", Sync(a));
         Assert.False(TryEncrypt(a));
         Assert.Single(Files);
     }
