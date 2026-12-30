@@ -209,7 +209,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         Line("", "", "Shared costs you paid from your own accounts", owed.Payments == 0 ? "None" : $"{Count(owed.Payments, "payment", "payments")} from {Listed(owed.Accounts)}", OwesText.Sum(owed.Paid), "", open: shared);
         Line("+", "plus", $"{Partner}'s share of them", Ratios(owed), "", OwesText.Sum(owed.Theirs), open: shared);
         var added = owed.CountOf(OwedMoveKind.Added);
-        Line("−", "minus", $"Your share of what {Partner} paid", added == 0 ? "Nothing added" : $"{Count(added, "payment", "payments")} you added", added == 0 ? "" : $"of {OwesText.Sum(owed.Added)}", added == 0 ? "–" : OwesText.Sum(owed.AddedMine));
+        Line("−", "minus", $"Your share of what {Partner} paid", added == 0 ? "Nothing added" : $"{Count(added, "payment", "payments")} you added{ForUser(owed)}", added == 0 ? "" : $"of {OwesText.Sum(owed.Added)}", added == 0 ? "–" : OwesText.Sum(owed.AddedMine));
         Line("−", "minus", $"{Partner} paid you back", Transfers(owed, OwedMoveKind.PaidBack), "", owed.PaidBack == 0 ? "–" : OwesText.Sum(owed.PaidBack), open: Transferred(owed, OwedMoveKind.PaidBack, $"{Partner} paid you back"));
         Line("+", "plus", $"You paid {Partner}", Transfers(owed, OwedMoveKind.PaidPartner), "", owed.PaidPartner == 0 ? "–" : OwesText.Sum(owed.PaidPartner), open: Transferred(owed, OwedMoveKind.PaidPartner, $"You paid {Partner}"));
         if (owed.CountOf(OwedMoveKind.Settled) > 0)
@@ -270,6 +270,8 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     }
 
     private string Outcome(decimal total) => total == 0 ? "Even" : _isLatest ? total > 0 ? $"{Partner} owes you" : $"You owe {Partner}" : total > 0 ? $"{Partner} owed you at {(Months.IsYear ? "year" : "month")} end" : $"You owed {Partner} at {(Months.IsYear ? "year" : "month")} end";
+
+    private static string ForUser(Owed owed) => owed.Kinds.FirstOrDefault(k => k.Kind.Id == Sharing.ForUser) is { } all ? $" · {all.Kind.Name}: {OwesText.Sum(all.Mine)} in full" : "";
 
     private string Ratios(Owed owed)
     {
@@ -345,20 +347,22 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     // As Summary has it for a month, with the partner's share instead of the user's.
     private void ShowCategories(Owed owed)
     {
-        if (_kind is not null && owed.Kinds.All(k => k.Kind.Id != _kind))
+        // The table is about what the user paid, and none of that is for the user alone.
+        var ofShared = owed.Kinds.Where(k => k.Kind.Id != Sharing.ForUser).Select(k => k.Kind).ToList();
+        if (ofShared.All(k => k.Id != _kind))
             _kind = null;
         var spending = owed.ByCategory(Data.Tree, Data.Sharing, _kind);
         var sum = new TextBlock { Text = $"{Partner}'s share {OwesText.Sum(spending.Total)} of {OwesText.Sum(spending.WholeShared)}", Style = Ui.Style("MutedCaptionStyle"), VerticalAlignment = VerticalAlignment.Center };
         var top = new Grid { ColumnSpacing = 16, Padding = new Thickness(16, 0, 16, 10), ColumnDefinitions = { new() { Width = new(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } }, Children = { sum } };
         Grid.SetColumn(sum, 1);
-        if (owed.Kinds.Count > 1)
+        if (ofShared.Count > 1)
         {
             // Names can be long, and there can be many kinds.
-            var kinds = new ComboBox { ItemsSource = owed.Kinds.Select(k => k.Kind.Name).Prepend("All shared costs").ToList(), SelectedIndex = owed.Kinds.ToList().FindIndex(k => k.Kind.Id == _kind) + 1, MinWidth = 200 };
+            var kinds = new ComboBox { ItemsSource = ofShared.Select(k => k.Name).Prepend("All shared costs").ToList(), SelectedIndex = ofShared.FindIndex(k => k.Id == _kind) + 1, MinWidth = 200 };
             AutomationProperties.SetName(kinds, "Kind of shared");
             kinds.SelectionChanged += (_, _) =>
             {
-                _kind = kinds.SelectedIndex > 0 ? owed.Kinds[kinds.SelectedIndex - 1].Kind.Id : null;
+                _kind = kinds.SelectedIndex > 0 ? ofShared[kinds.SelectedIndex - 1].Id : null;
                 DispatcherQueue.Later(Refresh);
             };
             top.Children.Add(kinds);
@@ -410,7 +414,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     {
         var (glyph, title, sub) = move switch
         {
-            { Added: { } p } => ("\uE70F", p.What, $"{Partner} paid · added by you" + (Data.Sharing.HasKinds ? $" · {Data.Sharing.Find(Data.Sharing.Resolve(p.KindId))?.Name}" : "") + (Data.Tree.Leaf(p.CategoryId) is { } leaf ? $" · {Data.Tree.ShortPath(leaf.Id)}" : " · no category, so not in Summary") + (why is null ? "" : $" · {why}")),
+            { Added: { } p } => ("\uE70F", p.What, $"{Partner} paid · added by you" + (Data.Sharing.Find(Data.Sharing.Resolve(p.KindId)) is { } kind && (Data.Sharing.HasKinds || kind.Id == Sharing.ForUser) ? $" · {(kind.Id == Sharing.ForUser ? "for you alone" : kind.Name)}" : "") + (Data.Tree.Leaf(p.CategoryId) is { } leaf ? $" · {Data.Tree.ShortPath(leaf.Id)}" : " · no category, so not in Summary") + (why is null ? "" : $" · {why}")),
             { Row: { } r } => ("\uE8AB", OwesText.Direction(r.Tx.Amount), string.Join(" · ", new[] { r.Tx.Description, r.Tx.BankCategory, r.Tx.Account }.Where(t => t != "").Distinct())),
             { Mark: { } m } => ("\uE73E", "Settled up", $"{OwesText.HowSettled(m)} · marked by you"),
             _ => ("\uE7C1", "The count starts here", move.Effect == 0 ? $"At {OwesText.Sum(0)}. Earlier payments don't count." : $"{OwesText.Says(move.Effect)}. Earlier payments don't count."),
@@ -419,7 +423,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         var shownAmount = move.Added is { } typed ? Money.Format(amount, typed.Currency) : OwesText.Sum(amount);
         var figures = new StackPanel { Children = { Figure(shownAmount, "AmountStyle") } };
         if (move.Added is not null && why is null)
-            figures.Children.Add(new TextBlock { Text = $"your share {OwesText.Sum(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
+            figures.Children.Add(new TextBlock { Text = Data.Sharing.Resolve(move.Added.KindId) == Sharing.ForUser ? "all of it yours" : $"your share {OwesText.Sum(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
         void Button(string text, Func<Task<EventDone?>> run)
         {

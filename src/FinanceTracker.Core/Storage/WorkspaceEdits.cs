@@ -68,7 +68,8 @@ public sealed partial class Workspace
     /// <param name="alsoAbout">Payments it is about that have no row now, or will have another name.</param>
     private UndoStep CommitDecision(HashSet<string> ids, IReadOnlyList<(Entry Entry, string? Value)> writes, params IEnumerable<Transaction> alsoAbout)
     {
-        writes = [.. writes, .. WithoutHiddenTags(writes)];
+        var hidden = WithoutHiddenTags(writes);
+        writes = [.. writes, .. hidden];
         var merchants = Rows.Where(r => ids.Contains(r.Id)).Select(r => r.Tx).Concat(alsoAbout).Where(Merchant.IsNamed).Select(Merchant.Key).ToHashSet();
         var before = Rows.Where(r => !ids.Contains(r.Id)).ToDictionary(r => r.Id);
         var rules = writes.Where(w => w.Entry.Kind == RuleEntry).Select(w => w.Entry.Id).ToHashSet();
@@ -82,7 +83,7 @@ public sealed partial class Workspace
             && (r.IsFromPastChoices || before[r.Id].IsFromPastChoices || (Merchant.IsNamed(r.Tx) && merchants.Contains(Merchant.Key(r.Tx))))).Select(r => r.Id).ToList();
         // Before the pages hear of the change, or they would leave these rows out.
         KeepInReview(follow);
-        var step = Commit([.. writes, .. asBefore.Select(r => AsFiled(r, now))]);
+        var step = Commit([.. writes, .. asBefore.Select(r => AsFiled(r, now))], AsOldAsTheTag(hidden));
         step.PutInReview = follow;
         return step;
     }
@@ -100,6 +101,10 @@ public sealed partial class Workspace
         return RowsWith(writes).Where(r => hidden.Contains(r.Id) && r.SectionId != CategoryTree.Investments).Select(r => r.Id).ToList()
             .SelectMany(id => new[] { Set<string>(Assign, id, "tag", null), Set<string>(Assign, id, "kind", null) }).Where(w => !written.Contains(w.Item1)).ToList();
     }
+
+    // Nobody chose to take such a tag away, so that keeps the tag's place in time: one that was given on another PC since, and hasn't arrived yet,
+    // still counts. Not where the tag comes from the row's other version, as it would go on coming from there.
+    private Func<Entry, bool> AsOldAsTheTag(IEnumerable<(Entry Entry, string? Value)> hidden) => hidden.Select(w => w.Entry).Where(e => !IsInherited(e)).ToHashSet().Contains;
 
     // The same for the lines of a split, where a category that they name moves or gives way to another one. Nothing else changes a line's category
     // without the user seeing its tag. As stored, so also for a version of a row that isn't shown. They come instead of what is written of the same row.
@@ -688,8 +693,10 @@ public sealed partial class Workspace
     private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null, Func<Entry, bool>? alsoUnchanged = null)
     {
         var rules = writes.Select(w => w.Entry.Id).ToHashSet();
-        writes = [.. writes, .. WithoutHiddenTags(writes)];
-        return Commit([.. writes, .. KeptAsFiled(writes, r => !rules.Contains(r.RuleId))], keepsPlace ?? (_ => false), alsoUnchanged: alsoUnchanged);
+        var hidden = WithoutHiddenTags(writes);
+        writes = [.. writes, .. hidden];
+        var isOld = AsOldAsTheTag(hidden);
+        return Commit([.. writes, .. KeptAsFiled(writes, r => !rules.Contains(r.RuleId))], e => isOld(e) || keepsPlace?.Invoke(e) == true, alsoUnchanged: alsoUnchanged);
     }
 
     /// <summary>

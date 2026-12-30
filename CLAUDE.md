@@ -123,6 +123,7 @@ the choices outranks them. Transfers and investments are only offered. Money bac
 
 **The tag always comes from the category or a tag rule, and is never learned.** Another tag on a row, or on a group, is about those rows only.
 A lasting exception is a category of its own with that tag. So a row that is accepted keeps its category, and a tag only when the user gave it one.
+Choosing a category stores no tag, so one that was given on another PC a little earlier stays (`TagAndCategoryOnTwoPcsTests`).
 
 **What was accepted never changes by itself** (`Workspace.CommitDecision`). `AcceptReview` writes down what was learned. A row filed without
 ever waiting for review is noted as it was (`Assignment.Filed`) when a change of any kind, such as a decision, paying back, cash or an import, would file it
@@ -408,6 +409,10 @@ screen mentions kinds at all.
 **What the user buys for the partner alone is a tag "For Anna"** (`Sharing.ForPartner`): Shared with a kind that is always there, isn't stored and has the ratio 0/1, so
 every total, who owes whom and the report get it right without knowing of it. Its name follows the partner's. It is in `Sharing.Choices`, which is what a payment, a line of a split
 and a category can get, and not in `Kinds`, which the user makes and whose number says whether screens speak of kinds. The export of shared spending leaves it out, as nobody shares it.
+
+**What the partner paid for the user alone is "For you alone"** (`Sharing.ForUser`), the same the other way round, with the ratio 1/1. It is only for a `PartnerPayment` (`Sharing.PartnerChoices`), as what the user
+pays for themselves is Private. It is stored as the payment's `kind`, with the value "user", and never as a ratio, so no change of a ratio or a kind touches it. In the totals it is Shared and counts in full,
+as a whole cost and as the user's share. Every app that reads the data has to use the same value.
 
 **Months at different ratios are compared at whole cost** in the sentences on Summary, or a new
 ratio would read as if the user spent more.

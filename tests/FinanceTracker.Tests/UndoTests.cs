@@ -894,7 +894,7 @@ public class UndoTests
             case 15: w.AddKind($"Kind {i}", new Ratio(1, 3)); break;
             case 16 when w.Sharing.Kinds.Count > 1: w.DeleteKind(w.Sharing.Kinds[^1].Id, w.Sharing.Kinds[0].Id); break;
             case 17: w.SetPayingBack(["r11"], random.Next(2) == 0); break;
-            case 18: w.SavePartnerPayment(new PartnerPayment($"p{random.Next(3)}", new(2026, 1, 5), $"What {i}", 10 + i, null, Leaf())); break;
+            case 18: w.SavePartnerPayment(new PartnerPayment($"p{random.Next(3)}", new(2026, 1, 5), $"What {i}", 10 + i, i % 2 == 0 ? Sharing.ForUser : null, Leaf())); break;
             case 19: w.SettleUp(new(2026, 1, 20), 5 + i, random.Next(2) == 0); break;
             case 21: w.SetRatio(w.Sharing.Kinds[random.Next(w.Sharing.Kinds.Count)].Id, new(2026, 1, 1 + random.Next(20)), new Ratio(1, 2 + random.Next(4))); break;
             case 22 when w.Tree.Children(CategoryTree.Spending).Count() > 3: w.DeleteNode(Category(), null, keepRules: false); break;
