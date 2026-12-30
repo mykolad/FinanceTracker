@@ -21,6 +21,7 @@ struct CategoriesPage: View {
     @State private var tree: CategoryTree?
     @State private var opened: Set<String> = []
     @State private var selected: String?
+    @State private var wanted: String?
     @State private var dialog: Dialog?
 
     var body: some View {
@@ -35,7 +36,12 @@ struct CategoriesPage: View {
                     }
                 }
             }
-            .onChange(of: selected) { if let selected { withAnimation { reader.scrollTo(selected) } } }
+            // Only for one that another page opens, and once the details have taken their room: moving both at a time leaves the rows cut off.
+            .task(id: wanted) {
+                guard let wanted, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+                reader.scrollTo(wanted, anchor: .center)
+                self.wanted = nil
+            }
         }
         .navigationTitle("Categories")
         .navigationSubtitle("You can also add one in any category list")
@@ -72,7 +78,7 @@ struct CategoriesPage: View {
 
     private func show(_ id: String?) {
         if let group = groups.first(where: { $0.children.contains { $0.id == id } }) { opened.insert(group.id) }
-        selected = id
+        (selected, wanted) = (id, id)
     }
 
     private var groups: [CategoryTree.Node] { tree?.sections.flatMap(\.categories) ?? [] }
@@ -129,6 +135,7 @@ struct CategoriesPage: View {
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 }
+                Group {
                 Section {
                     opens(Words.count(node.payments, "payment", "payments"), isEmpty: node.payments == 0) { dialog = .payments(node) }
                     opens(Words.count(node.rules, "rule", "rules"), isEmpty: node.rules == 0) { ledger.open(.rules(node.name), on: .rules) }
@@ -153,8 +160,10 @@ struct CategoriesPage: View {
                         Button("Delete…") { dialog = .delete(node) }
                     }
                 }
+                }
+                .listRowBackground(Color.card)
             }
-            .formStyle(.grouped).id(node.id)
+            .formStyle(.grouped).besideList().id(node.id)
         }
     }
 

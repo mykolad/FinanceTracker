@@ -164,3 +164,26 @@ struct PaymentsSheet: View {
 
     private func name(_ found: SummaryPayments) -> String { found.kind == "day" ? Words.day(found.name) : found.name.isEmpty ? title : found.name }
 }
+
+extension View {
+    /// An empty scroll view has no width of its own, and what stands over it or behind it would have none either.
+    func fillsPage() -> some View { frame(maxWidth: .infinity, maxHeight: .infinity) }
+
+    /// The details beside a list look like the page. By itself the system makes them grey.
+    func besideList() -> some View {
+        #if os(macOS)
+        self
+        #else
+        scrollContentBackground(.hidden).background(Color.page, ignoresSafeAreaEdges: .all)
+        #endif
+    }
+
+    /// Also on a page that another one opened.
+    func largeTitle() -> some View {
+        #if os(macOS)
+        self
+        #else
+        toolbarTitleDisplayMode(.large)
+        #endif
+    }
+}

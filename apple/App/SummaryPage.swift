@@ -38,6 +38,7 @@ struct SummaryPage: View {
         }
         .scrollPosition($position)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .fillsPage()
         .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } else if page?.hasData == false { NoStatement(ledger: ledger, period: ledger.period) } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Summary")

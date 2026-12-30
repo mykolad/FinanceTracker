@@ -36,6 +36,7 @@ struct PartnerPage: View {
             }
         }
         .scrollPosition($position)
+        .fillsPage()
         .overlay { if let page, page.state != "counted" { nothing(page) } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle(Place.partner.title(partner: ledger.state.partner))

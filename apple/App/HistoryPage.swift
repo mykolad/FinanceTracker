@@ -49,6 +49,7 @@ struct HistoryPage: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .fillsPage()
         .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("History")
@@ -143,7 +144,7 @@ struct HistoryPartPage: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Color.page, ignoresSafeAreaEdges: .all)
-        .navigationTitle(what == "partner" ? "Paid by \(ledger.partner)" : name)
+        .navigationTitle(what == "partner" ? "Paid by \(ledger.partner)" : name).largeTitle()
         .navigationSubtitle(page.map(Words.time) ?? "")
         .toolbar { ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) } }
         .navigationDestination(item: $part) { HistoryPartPage(what: $0.what, name: $0.name).id($0.what) }

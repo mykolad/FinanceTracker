@@ -20,6 +20,7 @@ struct EventsPage: View {
                 .padding(.horizontal, 20).padding(.vertical, 14)
             }
         }
+        .fillsPage()
         .overlay {
             if page?.events.isEmpty == true {
                 ContentUnavailableView {
@@ -97,13 +98,14 @@ struct EventPage: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .fillsPage()
         .overlay {
             if let event, event.count == 0 {
                 ContentUnavailableView { Label("No payments yet", systemImage: Place.events.symbol) } actions: { Button("Add payments") { dialog = .add } }
             }
         }
         .background(Color.page, ignoresSafeAreaEdges: .all)
-        .navigationTitle(event?.name ?? "")
+        .navigationTitle(event?.name ?? "").largeTitle()
         .navigationSubtitle(event.map { Words.span($0.first?.date, $0.last?.date, $0.count, isLong: true) } ?? "")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
@@ -170,7 +172,7 @@ struct EventPage: View {
     }
 
     private func row(_ payment: SearchAnswer.Payment) -> some View {
-        CardLine(icon: AnyView(CategoryIcon(name: payment.icon)), title: payment.title, detail: "\(Words.shortDate(payment.date)), \(payment.category)") {
+        CardLine(icon: AnyView(CategoryIcon(name: payment.icon)), title: payment.title, detail: "\(Words.shortDate(payment.date)), \(payment.category.components(separatedBy: " › ").last ?? "")") {
             if width > 480, let tag = payment.tag, let name = payment.tagName { TagMark(id: tag, name: name) }
             Text(Words.amount(payment.amount, payment.currency, signed: true)).monospacedDigit().fixedSize().foregroundStyle(payment.amount.hasPrefix("-") ? Color.primary : .moneyIn).frame(minWidth: 88, alignment: .trailing)
             Menu("Actions for \(payment.title)", systemImage: "ellipsis") { actions(payment) }.labelStyle(.iconOnly).menuIndicator(.hidden).buttonStyle(.plain).frame(width: 32, height: 36).contentShape(.rect)

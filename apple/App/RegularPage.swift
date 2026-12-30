@@ -40,7 +40,9 @@ struct RegularPage: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .fillsPage()
         .overlay { if let page, isEmpty(page) { nothing(page) } }
+        .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Regular payments")
         .navigationSubtitle("What repeats at a regular interval, found in your statements")
         .toolbar {
@@ -241,6 +243,7 @@ struct RegularPage: View {
                     }
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                 }
+                Group {
                 Section {
                     LabeledContent("Amount") { Text((line.varies ? "about " : "") + Words.amount(line.amount, line.currency)).monospacedDigit() }
                     LabeledContent("A year") { Text(Words.amount(line.perYear, line.currency)).monospacedDigit() }
@@ -272,8 +275,10 @@ struct RegularPage: View {
                         Button("Not a regular payment") { say(line.id, "no") }
                     }
                 } footer: { if details.otherNames > 0 { Text(details.otherNames == 1 ? "Another name counts as this one." : "\(details.otherNames) other names count as this one.") } }
+                }
+                .listRowBackground(Color.card)
             }
-            .formStyle(.grouped).id(line.id)
+            .formStyle(.grouped).besideList().id(line.id)
         }
     }
 

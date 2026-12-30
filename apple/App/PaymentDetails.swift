@@ -20,6 +20,7 @@ struct PaymentDetails: View {
     var body: some View {
         Form {
             head
+            Group {
             // Once the name is known, the app stops asking about it.
             if payment.asks == "payingBack", let partner = ledger.state.partner {
                 Section { Button("Always paying back for this name") { Task { await ledger.answer(payment.id, isPayingBack: true, isAlways: true) } } } footer: {
@@ -33,8 +34,10 @@ struct PaymentDetails: View {
                 Section("This payment") { actions(extra) }
                 if !extra.bankLine.isEmpty || extra.bankText != nil { bankLine(extra) }
             }
+            }
+            .listRowBackground(Color.card)
         }
-        .formStyle(.grouped)
+        .formStyle(.grouped).besideList()
         .task(id: ledger.version) { await load() }
         .onChange(of: isWriting) { if !isWriting { saveNote() } }
         .onDisappear { saveNote() }
