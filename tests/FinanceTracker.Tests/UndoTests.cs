@@ -713,6 +713,153 @@ public class UndoTests
         }
     }
 
+    // As with all that is changed in a payment's details.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Gathered_changes_are_taken_back_together(bool areKept)
+    {
+        for (var seed = 0; seed < 40; seed++)
+        {
+            var random = new Random(seed);
+            using var w = With(Rows());
+            w.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
+            for (var i = 0; i < 5; i++)
+                ChangeSomething(w, random, i);
+            var (before, changes) = (Look(w), w.Changes.ToList());
+            w.Gather();
+            Assert.False(w.HasGathered);
+            for (var i = 5; i < 12; i++)
+                ChangeSomething(w, random, i);
+            Assert.True(w.HasGathered);
+            if (areKept)
+            {
+                var all = w.KeepGathered();
+                Assert.Same(all, w.LastChange);
+                Assert.Equal([.. changes, all!], w.Changes);
+                Assert.Equal(UndoResult.All, w.TakeBack(all!));
+            }
+            else
+            {
+                w.TakeBackGathered();
+            }
+            Assert.True(before == Look(w), $"Seed {seed}");
+            Assert.Equal(changes, w.Changes);
+            // Those before can still be taken back.
+            while (w.LastChange is { } last)
+                Assert.Equal(UndoResult.All, w.Undo(last));
+        }
+    }
+
+    [Fact]
+    public void What_was_gathered_before_a_category_that_is_needed_by_now_is_taken_back_too()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"), Tx(-20, "ZORBLE"));
+        w.Gather();
+        w.SetNoteAndFiles("r0", "A note", [], [], new(2026, 1, 20));
+        var (added, id) = w.AddNode(EatingOut, "Café", isForNow: true);
+        w.After(added, () => w.SetCategory(["r0"], id));
+        var all = w.KeepGathered()!;
+        w.SetCategory(["r1"], id);
+        Assert.Equal(UndoResult.Part, w.Undo(all));
+        Assert.Equal((null, null, id), (w.NoteOf("r0"), w.Row(0).IsUserCategory ? "chosen" : null, w.Row(1).CategoryId));
+        Assert.NotNull(w.Tree.Leaf(id));
+    }
+
+    [Fact]
+    public void Where_another_PC_changed_all_of_it_nothing_is_taken_back_and_that_is_said()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var (added, id) = a.AddNode(EatingOut, "Café", isForNow: true);
+            var both = a.After(added, () => a.SetCategory(["r0"], id));
+            sync();
+            b.SetCategory(["r0"], Supermarket);
+            b.SetCategory(["r1"], id);
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(both));
+        });
+    }
+
+    [Fact]
+    public void What_another_PC_chose_since_stays_also_when_it_was_chosen_here_on_the_way()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.SetCategory(["r0"], Restaurant);
+            a.Gather();
+            a.SetNoteAndFiles("r0", "A note", [], [], new(2026, 1, 20));
+            a.SetCategory(["r0"], Supermarket);
+            a.SetCategory(["r0"], Takeaway);
+            var all = a.KeepGathered()!;
+            sync();
+            b.SetCategory(["r0"], Supermarket);
+            sync();
+            Assert.Equal(UndoResult.Part, a.Undo(all));
+            Assert.Equal((Supermarket, null), (a.Row(0).CategoryId, a.NoteOf("r0")));
+            sync();
+            Assert.Equal((Supermarket, null), (b.Row(0).CategoryId, b.NoteOf("r0")));
+        });
+    }
+
+    [Fact]
+    public void Gathering_costs_no_earlier_change_its_place_unless_something_is_kept()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"));
+        for (var i = 0; i < Workspace.ChangesKept; i++)
+            w.RenameNode(Supermarket, $"Shops {i}");
+        var before = w.Changes.ToList();
+        List<UndoStep> expired = [];
+        w.Expired += expired.Add;
+        void Change()
+        {
+            w.Gather();
+            for (var i = 0; i < 25; i++)
+                w.SetTag(["r0"], i % 2 == 0 ? Tags.Private : Tags.Shared);
+            var (added, id) = w.AddNode(EatingOut, "Café", isForNow: true);
+            w.Confirm(added);
+            w.SetCategory(["r0"], id);
+        }
+        Change();
+        w.TakeBackGathered();
+        Assert.Equal(before, w.Changes);
+        Assert.Empty(expired);
+        Assert.Null(w.Row(0).CategoryId);
+        Change();
+        w.KeepGathered();
+        Assert.Equal([before[0]], expired);
+        w.Undo(w.LastChange!);
+        Assert.DoesNotContain(w.Tree.LeavesUnder(EatingOut), l => l.Name == "Café");
+        Assert.Equal(before[1..], w.Changes);
+        w.Gather();
+        Assert.Null(w.KeepGathered());
+        Assert.Equal(before[1..], w.Changes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_rule_that_two_gathered_changes_trimmed_goes_back_to_what_it_was(bool areKept)
+    {
+        using var w = With(Tx(-10, "QUIBBLE"), Tx(-20, "ZORBLE"), Tx(-30, "WIMBLE"), Tx(-40, "FRIMBLE"));
+        var rule = Rule("QUIBBLE, ZORBLE, WIMBLE, FRIMBLE", Supermarket);
+        w.SaveRules([rule]);
+        void Trim(string words) => w.TrimRules([w.Rules.Single(r => r.Id == rule.Id) with { Conditions = Rule(words, null).Conditions }], []);
+        var first = Look(w);
+        Trim("QUIBBLE, ZORBLE, WIMBLE");
+        var before = Look(w);
+        w.Gather();
+        Trim("QUIBBLE, ZORBLE");
+        Trim("QUIBBLE");
+        if (areKept)
+            Assert.Equal(UndoResult.All, w.Undo(w.KeepGathered()!));
+        else
+            w.TakeBackGathered();
+        Assert.Equal(before, Look(w));
+        Assert.Equal(UndoResult.All, w.Undo(w.LastChange!));
+        Assert.Equal(first, Look(w));
+    }
+
     private static Models.Transaction[] Rows() => [.. Enumerable.Range(0, 12).Select(i => Tx(i == 11 ? 40 : -10 - i, new[] { "QUIBBLE", "ZORBLE", "WIMBLE" }[i % 3], counterparty: i == 11 ? "FRIEND EXAMPLE" : "", date: new(2026, 1, 1 + i)).WithIbans("EE000000000000000001", $"EE00000000000000000{i % 5}"))];
 
     private static TransactionByHand ByHand(int number, decimal paid) => new($"cash{number}", new(2026, 1, 8), "FLEA MARKET", -paid, "EUR");

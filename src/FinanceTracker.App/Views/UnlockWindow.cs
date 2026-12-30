@@ -96,6 +96,8 @@ internal sealed partial class UnlockWindow : Window
             if (!_isDone && AppLock.IsLocked)
             {
                 _isDone = true;
+                // Closed from here, the main window isn't asked first.
+                DetailsDialog.CancelOpen();
                 App.MainWindow.Close();
             }
             else if (!_isDone)
