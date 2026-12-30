@@ -58,6 +58,7 @@ struct TransactionsPage: View {
         }
         .modifier(BottomBar(isShown: !isWide || chosen != nil) { if chosen == nil { bottomBar } else { selectionBar } })
         .paymentDialogs($dialog)
+        .onChange(of: ledger.opening, initial: true) { if case .payment(let id) = ledger.opening { (chosen, opened, ledger.opening) = (nil, id, nil) } }
         .onChange(of: ledger.month) { if chosen != nil { chosen = [] } }
         .onChange(of: ledger.tab) { if chosen != nil { chosen = [] } }
         .inspector(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details.inspectorColumnWidth(336) }
@@ -239,6 +240,7 @@ struct TransactionsPage: View {
         Button(payment.lines > 0 ? "Change split…" : "Split…", systemImage: "arrow.branch") { dialog = .split(payment) }.disabled(payment.isPayingBack || payment.toAccount != nil)
         Menu("Event", systemImage: "airplane") { EventChoices(ids: [payment.id], isIn: payment.event != nil, dialog: $dialog) }.disabled(payment.toAccount != nil)
         Button("Note and files…", systemImage: "paperclip") { opened = payment.id }
+        if payment.toAccount == nil, !payment.isPayingBack { Button("Make a rule from this…", systemImage: "arrow.triangle.branch") { ledger.open(.ruleFrom(payment: payment.id), on: .rules) } }
         Divider()
         if payment.isByHand {
             Button("Change…", systemImage: "pencil") { dialog = .change(payment) }

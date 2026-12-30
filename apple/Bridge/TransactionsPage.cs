@@ -5,6 +5,8 @@ using FinanceTracker.Suggestions;
 
 namespace FinanceTracker.Apple;
 
+public sealed record ShownAt(string Id, string Month, string Tab);
+
 /// <summary>What the page shows of a month: its tab, and whether only what waits for the user.</summary>
 /// <param name="Tab"><see cref="TransactionsPage.Money"/> or <see cref="TransactionsPage.Transfers"/>.</param>
 /// <param name="GroupBy">A <see cref="FinanceTracker.Ledger.GroupBy"/> in small letters, or null for the days.</param>
@@ -89,6 +91,15 @@ public static class TransactionsPage
             Enum.TryParse<GroupBy>(query.GroupBy, true, out var by) && by != GroupBy.None
                 ? [.. RowGroups.Of(listed, by, data.Tree, data.Sharing).Select(g => new DayOfPayments("", [.. g.Rows.Select(r => Row(data, r, history))], TitleOf(data, by, g.Key, g.Rows[0])))]
                 : [.. listed.GroupBy(r => r.Tx.Date).OrderByDescending(g => g.Key).Select(g => new DayOfPayments(Day(g.Key), [.. g.Select(r => Row(data, r, history))]))]);
+    }
+
+    /// <summary>Where the page has a payment: its month and tab. Of a transfer within a month only the side that the money left is listed.</summary>
+    public static ShownAt WhereIs(Workspace data, string rowId)
+    {
+        var row = data.Rows.FirstOrDefault(r => r.Id == rowId) ?? throw new RefusedException("This payment isn’t there any more.");
+        if (row is { IsTransfer: true, Tx.Amount: > 0, OtherSide: { } other } && YearMonth.Of(other.Tx.Date) == YearMonth.Of(row.Tx.Date))
+            row = data.Rows.First(r => r.Id == other.Id);
+        return new(row.Id, Key(YearMonth.Of(row.Tx.Date)), row.IsTransfer ? Transfers : Money);
     }
 
     public static CategoriesAnswer Categories(Workspace data, string? rowId)

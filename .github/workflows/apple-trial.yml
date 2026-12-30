@@ -66,6 +66,8 @@ jobs:
           picture portrait --all
           picture portrait-summary --go summary --month 2026-11
           picture portrait-partner --go partner
+          picture portrait-search --go search --recent
+          picture portrait-categories --go categories --unfold "Eating out"
           sample=$months; months="--data empty"
           picture portrait-setup --step 0
           picture portrait-setup-sharing --step 3
@@ -90,6 +92,16 @@ jobs:
           picture landscape-summary-year --go summary --year --view calendar
           picture landscape-summary-event --go summary --month 2026-11 --peek
           picture landscape-summary-export --go summary --month 2026-11 --export
+          picture landscape-search --go search --recent
+          picture landscape-search-results --go search --find market
+          picture landscape-rules --go rules
+          picture landscape-rules-order --go rules --order
+          picture landscape-rule --go rules --rule FRESHMART
+          picture landscape-rule-new --go rules --make "PARCEL SHOP"
+          picture landscape-categories --go categories --unfold "Eating out"
+          picture landscape-category --go categories --node Activities
+          picture landscape-category-new --go categories --new
+          picture landscape-category-delete --go categories --node Activities --delete
           picture landscape-partner --go partner
           picture landscape-partner-november --go partner --month 2026-11
           picture landscape-partner-end --go partner --month 2026-11 --bottom
@@ -130,6 +142,9 @@ jobs:
           run --go summary --month 2026-11 --view flow --bottom; picture mac-summary-flow
           run --go summary --month 2026-11 --export; picture mac-summary-export
           run --go partner --month 2026-11; picture mac-partner
+          run --go search --find market; picture mac-search
+          run --go rules --rule FRESHMART; picture mac-rule
+          run --go categories --node Activities; picture mac-category
           run --go partner --paid; picture mac-partner-paid
           "$app/Contents/MacOS/OffworldBudget" -NSTreatUnknownArgumentsAsOpen NO --data empty --step 1 --encrypt & pid=$!; picture mac-setup-data
           # As the Finder does it with a statement, while the app isn't open.

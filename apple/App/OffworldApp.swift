@@ -120,13 +120,15 @@ struct RootView: View {
             tab(.transactions) { TransactionsPage(goToSummary: { place = .summary }) }.badge(ledger.state.toReview)
             tab(.importing) { ImportPage() }
             if ledger.state.partner != nil { tab(.partner) { PartnerPage() } }
-            Tab(value: Place.search, role: .search) { NavigationStack { ComingPage(place: .search) } }
+            Tab(value: Place.search, role: .search) { NavigationStack { SearchPage() } }
             TabSection("Over time") {
                 ForEach([Place.history, .events, .regular]) { later($0) }
             }
             .defaultVisibility(.hidden, for: .tabBar)
             TabSection("Manage") {
-                ForEach([Place.rules, .categories, .settings]) { later($0) }
+                tab(.rules) { RulesPage() }
+                tab(.categories) { CategoriesPage() }
+                later(.settings)
             }
             .defaultVisibility(.hidden, for: .tabBar)
         }

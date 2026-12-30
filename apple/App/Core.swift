@@ -56,6 +56,8 @@ struct Question: Encodable, Sendable {
     var sharing: SharingWish?
     var percent: Int?
     var place: DataWish?
+    var rule: RuleWish?
+    var node: CategoryWish?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -113,6 +115,20 @@ struct SharingWish: Encodable, Sendable {
 struct DataWish: Encodable, Sendable {
     let folder, passphrase, secret: String?
     let isKnown: Bool
+}
+
+/// A rule as the sheet has it. What it goes by besides stays, except what is in `without`.
+struct RuleWish: Encodable, Hashable, Sendable {
+    let id: String?
+    let match, name: String
+    let direction, from, to, category, tag: String?
+    let without: [String]
+    let moves: Bool
+}
+
+struct CategoryWish: Encodable, Sendable {
+    let name, under: String
+    let usual, icon: String?
 }
 
 /// Something the partner paid. Without a kind it gets the usual one of its category.
@@ -271,6 +287,62 @@ struct SetupAnswer: Decodable, Sendable {
 }
 
 struct FolderLook: Decodable, Sendable { let hasData, isEncrypted: Bool }
+
+struct SearchAnswer: Decodable, Sendable {
+    struct Place: Decodable, Identifiable, Sendable { let kind, id, name, group, icon: String }
+    struct Payment: Decodable, Identifiable, Sendable { let id, date, title, category, icon, amount, currency: String; let tag, tagName: String?; let isByPartner: Bool }
+    let goTo: [Place]
+    let count, others: Int
+    let sum, currency: String
+    let payments: [Payment]
+}
+
+struct RulesAnswer: Decodable, Sendable {
+    struct Rule: Decodable, Identifiable, Sendable {
+        let id, name, section, category, icon, state: String
+        let number, rank, payments: Int
+        let direction, from, to, tag: String?
+        let blockedBy: Int?
+    }
+    let rules, tagRules: [Rule]
+}
+
+struct RuleForm: Decodable, Sendable {
+    struct Other: Decodable, Identifiable, Sendable { let id, text: String }
+    let id, direction, from, to, tag: String?
+    let match, name: String
+    let category: CategoryChoice?
+    let others: [Other]
+    let canSave: Bool
+}
+
+struct RuleTry: Decodable, Sendable {
+    struct Place: Decodable, Sendable { let name: String; let count: Int }
+    let fits, taken, yours, toMove: Int
+    let takenBy, usualTag, problem: String?
+    let moving: [Place]
+    let canLeave, isAnyPayment: Bool
+}
+
+struct RulesImported: Decodable, Sendable { let rules, tagRules, categories: Int; let problems: [String] }
+
+struct CategoryTree: Decodable, Sendable {
+    struct Section: Decodable, Identifiable, Sendable { let id, name: String; let usually: Bool; let categories: [Node] }
+    struct Node: Decodable, Identifiable, Sendable {
+        let id, name, icon: String
+        let usual: String?
+        let payments, rules: Int
+        let canChange, isGroup: Bool
+        let children: [Node]
+    }
+    let sections: [Section]
+}
+
+struct CategoryHomes: Decodable, Sendable {
+    let name: String
+    let payments, rules: Int
+    let homes, mergeInto: [CategoryChoice]
+}
 
 struct Imports: Decodable, Sendable {
     let files: [StatementFile]

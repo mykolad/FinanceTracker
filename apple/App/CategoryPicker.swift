@@ -4,8 +4,10 @@ struct CategoryPicker: View {
     @Environment(Ledger.self) private var ledger
     @State private var categories: Categories?
     @State private var search = ""
+    @State private var isAdding = false
     /// What it is for, or nil for several or for something new.
     let payment: Payment?
+    var canAdd = true
     var selected: String?
     let pick: (CategoryChoice) -> Void
 
@@ -26,9 +28,17 @@ struct CategoryPicker: View {
                     } else {
                         ForEach(found(categories)) { choice($0) }
                     }
+                    if canAdd {
+                        Section {
+                            Button(search.isEmpty ? "New category…" : "New category “\(search)”…", systemImage: "plus") { isAdding = true }
+                                #if os(macOS)
+                                .buttonStyle(.plain).foregroundStyle(Color.accent)
+                                #endif
+                        }
+                    }
                 }
             }
-            .overlay { if let categories, !search.isEmpty, found(categories).isEmpty { ContentUnavailableView.search(text: search) } }
+            .overlay { if !canAdd, let categories, !search.isEmpty, found(categories).isEmpty { ContentUnavailableView.search(text: search) } }
             #if os(macOS)
             // In a popover on a Mac, a title and .searchable end up in the window's own toolbar.
             .safeAreaInset(edge: .top) {
@@ -50,7 +60,16 @@ struct CategoryPicker: View {
             #endif
         }
         .frame(minWidth: 380, minHeight: 576)
+        .sheet(isPresented: $isAdding) {
+            NewCategorySheet(name: search.trimmingCharacters(in: .whitespaces), under: categories?.groups.first { $0.id == guessedGroup }) { pick($0) }.presentationSizing(.form)
+        }
         .task { categories = await ledger.categories(for: payment) }
+    }
+
+    // Beside what is thought of already.
+    private var guessedGroup: String? {
+        let near = selected ?? payment?.categoryId ?? categories?.guesses.first?.id
+        return categories?.groups.first { $0.categories.contains { $0.id == near } }?.id
     }
 
     private func sections(_ categories: Categories) -> [String] {

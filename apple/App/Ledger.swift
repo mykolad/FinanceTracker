@@ -30,6 +30,23 @@ final class Ledger {
     private(set) var addedAt = Date.now
     /// A page that something else than the sidebar opens.
     var goTo: Place?
+    /// What that page is to open, which takes it and forgets it.
+    var opening: Opening?
+
+    enum Opening: Equatable { case payment(String), rule(String), ruleFrom(payment: String), rules(String), category(String), event(String), regular(String) }
+
+    func open(_ what: Opening, on place: Place) { (opening, goTo) = (what, place) }
+
+    /// In its month and tab, with the details open.
+    func open(payment id: String) async {
+        struct Where: Decodable { let id, month, tab: String }
+        await attempt {
+            let its = try await Core.shared.ask(Question("whereIs", id: id), as: Where.self)
+            (month, tab, filter, groupBy, onlyReview) = (its.month, Tab(rawValue: its.tab) ?? .money, nil, nil, false)
+            try await load()
+            open(.payment(its.id), on: .transactions)
+        }
+    }
     var isChoosingFiles = false
     var error: String?
     /// Says an error itself while it is open, as nothing can come up behind it.
@@ -40,7 +57,7 @@ final class Ledger {
 
     func start() async {
         await attempt {
-            for folder in [Folders.copies, Folders.statements, Folders.reports] { try? FileManager.default.removeItem(at: folder) }
+            for folder in [Folders.rules, Folders.copies, Folders.statements, Folders.reports] { try? FileManager.default.removeItem(at: folder) }
         }
         await open()
         await keepInSync()
@@ -462,6 +479,8 @@ final class Ledger {
         }
     }
 
+    func reload() async throws { try await load() }
+
     private func load() async throws {
         let parts = month.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 2 else { return }
@@ -469,6 +488,8 @@ final class Ledger {
         let page = try await Core.shared.ask(Question("transactions", query: query), as: TransactionsAnswer.self)
         let state = try await Core.shared.ask(Question("state", month: month), as: AppState.self)
         let imports = try await Core.shared.ask(Question("imports"), as: Imports.self)
+        // A change can be about the categories themselves.
+        if page.days.isEmpty || version > 0 { groups = try await Core.shared.ask(Question("categoriesFor"), as: Categories.self).groups }
         version += 1
         withAnimation(self.page == nil ? nil : .default) { (self.page, self.state, self.imports) = (page, state, imports) }
     }
@@ -503,6 +524,7 @@ enum Folders {
 
     /// Not in Documents, which Files can show.
     static let copies = URL.temporaryDirectory.appending(path: "Receipts")
+    static let rules = URL.temporaryDirectory.appending(path: "Rules")
     static let reports = URL.temporaryDirectory.appending(path: "Reports")
     static let statements = URL.temporaryDirectory.appending(path: "Statements")
     #if TRIAL

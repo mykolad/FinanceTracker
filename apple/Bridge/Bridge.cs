@@ -281,6 +281,8 @@ public static class Bridge
             case "stopCounting":
                 PartnerPage.Stop(Data);
                 return [];
+            case "whereIs":
+                return JsonSerializer.SerializeToNode(TransactionsPage.WhereIs(Data, Text("id")), AppleJson.Default.ShownAt)!.AsObject();
             case "search":
                 return JsonSerializer.SerializeToNode(SearchPage.Answer(Data, Text("name"), (bool?)asked["yes"] == true), AppleJson.Default.SearchAnswer)!.AsObject();
             case "paymentsBehind":
