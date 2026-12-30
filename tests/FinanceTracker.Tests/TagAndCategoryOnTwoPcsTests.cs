@@ -23,7 +23,7 @@ public sealed class TagAndCategoryOnTwoPcsTests : IDisposable
     private Workspace Pc()
     {
         var w = new Workspace(new StateStore(":memory:", () => _now));
-        Add(w, Tx(-10, "QUIBBLE"), Tx(-12, "QUIBBLE"));
+        Add(w, Tx(-10, "QUIBBLE", date: new DateOnly(2026, 1, 3)), Tx(-12, "QUIBBLE"));
         w.Sync.Connect(_folder);
         return w;
     }
@@ -181,6 +181,7 @@ public sealed class TagAndCategoryOnTwoPcsTests : IDisposable
         using var a = Pc();
         using var b = Pc();
         Setups["learned"](a);
+        Assert.Equal(RowSource.Learned, a.Row(1).Source);
         Sync(a, b);
         _now = _now.AddMinutes(5);
         b.SetCategory(["r1"], Supermarket);
