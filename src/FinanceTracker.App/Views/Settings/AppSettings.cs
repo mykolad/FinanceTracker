@@ -34,7 +34,8 @@ internal sealed partial class AppSettings : SettingsGroup
         Children.Add(about);
     }
 
-    public static string Version => typeof(AppSettings).Assembly.GetName().Version!.ToString(2);
+    // The third number is the one that tells two packages apart.
+    public static string Version => typeof(AppSettings).Assembly.GetName().Version!.ToString(3);
 
     private static List<Question> TurnedOff => Question.All.Where(q => !Data.IsAsked(q.Key)).ToList();
 
