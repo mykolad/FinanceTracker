@@ -123,6 +123,7 @@ the choices outranks them. Transfers and investments are only offered. Money bac
 
 **The tag always comes from the category or a tag rule, and is never learned.** Another tag on a row, or on a group, is about those rows only.
 A lasting exception is a category of its own with that tag. So a row that is accepted keeps its category, and a tag only when the user gave it one.
+Choosing a category stores no tag, so one that was given on another PC a little earlier stays (`TagAndCategoryOnTwoPcsTests`).
 
 **What was accepted never changes by itself** (`Workspace.CommitDecision`). `AcceptReview` writes down what was learned. A row filed without
 ever waiting for review is noted as it was (`Assignment.Filed`) when a change of any kind, such as a decision, paying back, cash or an import, would file it
