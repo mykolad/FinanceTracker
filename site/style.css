@@ -54,6 +54,9 @@ header.top nav a:hover { color: var(--text); }
 .shot img { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, .12); }
 .shot figcaption { color: var(--muted); font-size: 15px; margin-top: 10px; }
 
+/* A dialog, or a window as small as one: as large as in the app. */
+.shot.dialog img { max-width: min(100%, 460px); }
+
 section { padding: 40px 0; }
 section h2 { font-size: 30px; margin: 0 0 20px; }
 
@@ -61,6 +64,12 @@ section h2 { font-size: 30px; margin: 0 0 20px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
 .card h3 { margin: 0 0 6px; font-size: 19px; }
 .card p { margin: 0; color: var(--muted); }
+
+a.card { display: block; color: inherit; text-decoration: none; }
+a.card:hover, a.card:focus-visible { border-color: var(--accent); }
+a.card h3 { color: var(--accent); }
+.guides { gap: 14px; }
+.guides .card { padding: 14px 18px; }
 
 .privacy-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 28px; }
 .privacy-box ul { margin: 0; padding-left: 22px; }

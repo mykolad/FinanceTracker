@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Import and sort transactions: Offworld Budget</title>
+  <meta name="description" content="How to import bank statements into Offworld Budget, sort payments, add cash and keep transfers out of your spending.">
+  <link rel="icon" href="images/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="images/icon.png" alt="">Offworld Budget</a>
+      <nav>
+        <a href="./#features">Features</a>
+        <a href="help.html">Help</a>
+        <a href="privacy.html">Privacy policy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <article class="doc">
+      <h1>Import and sort transactions</h1>
+      <p class="note"><a href="help.html">Help</a></p>
+      <h2>Which file to download</h2>
+      <p>The Import page says what to download from each bank it knows. If yours isn't there:</p>
+      <ul>
+        <li><strong>An XML statement</strong> (ISO 20022 or CAMT.053) from any bank works as it is.</li>
+        <li><strong>A CSV file</strong> needs one minute the first time. Press “Set up a bank…” and show which columns hold the date, the amount and the description.</li>
+      </ul>
+      <figure class="shot">
+        <img src="images/guide-import.png" width="1542" height="935" loading="lazy" alt="Import page with the supported banks and what to export from each">
+        <figcaption>Import: drop the files here, for all your accounts at once.</figcaption>
+      </figure>
+      <p>Dates may overlap with a statement you imported before. The app skips payments it already has and says how many.</p>
+
+      <h2>Go through the list</h2>
+      <figure class="shot">
+        <img src="images/guide-transactions.png" width="1561" height="1030" loading="lazy" alt="Transactions page: suggested categories, and yellow rows that need one">
+        <figcaption>Transactions: yellow rows need a category from you. All data shown is made up.</figcaption>
+      </figure>
+      <ul>
+        <li><strong>Yellow rows</strong> have no category yet. Click one of those offered below the description, or “Choose a category”.</li>
+        <li><strong>Suggested</strong> rows are the app's guess. If it is right, you don't have to do anything. If not, choose another category.</li>
+        <li><strong>The button at the bottom right</strong> opens the summary and confirms the suggestions you left. Undo takes that back.</li>
+      </ul>
+      <p>The app learns from the category you choose, and files later payments to the same shop the same way. Months you have already been through don't change.</p>
+
+      <h2 id="transfers">Money between your own accounts</h2>
+      <p>Moving money between your accounts is a transfer, and counts neither as income nor as spending. You find these under Transfers in Transactions. To help the
+        app recognise them:</p>
+      <ul>
+        <li>Import the statements of all your accounts for the same months.</li>
+        <li>Enter your name as your bank writes it, in the setup or in Settings › Accounts and banks.</li>
+      </ul>
+      <p>If a transfer still shows up as spending, choose the category Transfer › Between own accounts. Money you move to a savings or investment account can
+        count as <a href="help-investing.html">invested</a> instead.</p>
+
+      <h2 id="cash">Cash and other payments that aren't in a statement</h2>
+      <figure class="shot dialog">
+        <img src="images/guide-add.png" width="713" height="869" loading="lazy" alt="Add a transaction: paid or received, what for, date, amount, category and Shared or Private">
+      </figure>
+      <p>Press “Add transaction…” in Transactions. If you took the cash from an ATM, file that withdrawal as a transfer between own accounts. Otherwise the
+        money counts twice.</p>
+
+      <h2>One payment, several things</h2>
+      <p>Open the ⋯ menu of the payment and choose “Split transaction…”. Each part gets its own category.</p>
+
+      <h2>A payment that shouldn't count</h2>
+      <p>Choose “Leave out” in its ⋯ menu. It then counts in no total and no export. To bring it back, press the “left out” link in Transactions, which says how many there are.</p>
+    </article>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Offworld Budget</span>
+      <a href="help.html">Help</a>
+      <a href="privacy.html">Privacy policy</a>
+      <a href="https://github.com/mykolad/FinanceTracker/issues">Support and feedback</a>
+      <a href="https://github.com/mykolad/FinanceTracker">Source on GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>

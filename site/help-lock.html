@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Passphrase and Windows Hello: Offworld Budget</title>
+  <meta name="description" content="What the passphrase and Windows Hello protect in Offworld Budget, and what to do when the app does not open.">
+  <link rel="icon" href="images/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="images/icon.png" alt="">Offworld Budget</a>
+      <nav>
+        <a href="./#features">Features</a>
+        <a href="help.html">Help</a>
+        <a href="privacy.html">Privacy policy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <article class="doc">
+      <h1>Passphrase and Windows Hello</h1>
+      <p class="note"><a href="help.html">Help</a></p>
+      <p>You can encrypt your data with a passphrase, in the setup or later in Settings › Data and lock. It covers the data on your PC and in the
+        sync folder. Without the passphrase, nobody can read a copy of either.</p>
+      <p>Write the passphrase down and keep it somewhere safe. Nobody can reset it, including us.</p>
+      <figure class="shot dialog">
+        <img src="images/guide-encrypt.png" width="697" height="926" loading="lazy" alt="Encrypt your data: a passphrase, and a choice between Windows Hello, the passphrase and the Windows sign-in">
+        <figcaption>Turning on encryption: the passphrase, and how to unlock the app on this PC.</figcaption>
+      </figure>
+
+      <h2>Three ways to unlock</h2>
+      <ul>
+        <li><strong>Windows Hello:</strong> your face, fingerprint or PIN every time. The passphrase works too.</li>
+        <li><strong>Passphrase:</strong> you type it every time.</li>
+        <li><strong>Windows sign-in:</strong> the app opens without asking. Copied files still can't be read, but anyone who uses the PC while
+          you are signed in can open the app.</li>
+      </ul>
+      <p>With the first two, the app also locks itself when you lock Windows, and after five minutes without use. You can change the time under “Lock the app”.</p>
+
+      <h2 id="hello">What Windows Hello protects</h2>
+      <p>Your data is encrypted with a random key. Windows Hello guards a copy of that key, and Windows only lets the app use it after it has recognised you. The app
+        never sees your face, fingerprint or PIN.</p>
+      <p>This is set up separately on each PC and never leaves it. Your passphrase is what works on all of them.</p>
+
+      <h2 id="hello-stopped">“Windows Hello can't open this data any more”</h2>
+      <figure class="shot dialog">
+        <img src="images/guide-unlock-cannot.png" width="668" height="738" loading="lazy" alt="The locked app says that Windows Hello can't open this data any more and asks for the passphrase">
+      </figure>
+      <p>This happens when Windows Hello was set up again, for example after you reset your PIN, or when the app's data was replaced with a copy from somewhere
+        else. Your data is fine:</p>
+      <ol>
+        <li>Enter the passphrase.</li>
+        <li>Open Settings › Data and lock. At “Unlock the app with” choose Passphrase.</li>
+        <li>Choose Windows Hello there again. Each time, you confirm with the passphrase.</li>
+      </ol>
+
+      <h2 id="forgotten">You forgot the passphrase</h2>
+      <p><strong>If the app still opens on one of your PCs</strong>, with Windows Hello or your Windows sign-in, nothing is lost. On that PC:</p>
+      <ol>
+        <li>In Settings › Data and lock, choose another, empty sync folder. When the app asks about encrypting it, choose “Go on without”, as encrypting it
+          now would need the old passphrase.</li>
+        <li>Wait until it says “Synced just now”. The new folder then holds all your data, readable for the moment.</li>
+        <li>Choose a new passphrase. With Windows sign-in, turn “Encrypt with a passphrase” off and on again. With Windows Hello, close the app and open it, press “Use the passphrase instead”
+          and “Forgot the passphrase?”, and start empty. In the setup, pick the new folder and leave “Encrypt my data” ticked.</li>
+        <li>Your other PCs need the new folder too. Where the app is locked, start empty in the same way and pick it in the setup.</li>
+      </ol>
+      <p><strong>If it doesn't open anywhere</strong>, the data can't be recovered. Press “Forgot the passphrase?”, start empty and import your statements
+        again. Your categories, rules and splits aren't in those. The locked data is kept on the PC, in case you remember the passphrase.</p>
+    </article>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Offworld Budget</span>
+      <a href="help.html">Help</a>
+      <a href="privacy.html">Privacy policy</a>
+      <a href="https://github.com/mykolad/FinanceTracker/issues">Support and feedback</a>
+      <a href="https://github.com/mykolad/FinanceTracker">Source on GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>
