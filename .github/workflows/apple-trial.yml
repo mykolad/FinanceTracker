@@ -80,6 +80,15 @@ jobs:
         with:
           name: ${{ matrix.rid }}-${{ matrix.mac }}
           path: results
+      # The pictures again as text, for whoever can only read the log. All payments in them are invented.
+      - name: Pictures
+        if: always() && matrix.rid != 'ios-arm64'
+        run: |
+          for file in results/*.png; do
+            [ -e "$file" ] || continue
+            sips -Z 1600 -s format jpeg -s formatOptions 70 "$file" --out picture.jpg > /dev/null
+            echo "PICTURE $(basename "$file")"; base64 -i picture.jpg -b 1000; echo "END"
+          done
       - name: Crash reports
         if: failure()
         run: head -c 6000 ~/Library/Logs/DiagnosticReports/Offworld*.ips 2>/dev/null || true
