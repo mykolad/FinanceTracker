@@ -200,6 +200,7 @@ struct PartnerPage: View {
             .multilineTextAlignment(.leading)
             Spacer(minLength: 12)
             Text(amount).monospacedDigit().fixedSize()
+                .accessibilityLabel(amount.hasPrefix("+") ? "plus \(amount.dropFirst())" : amount.first.map { "-−".contains($0) } == true ? "minus \(amount.dropFirst())" : amount)
             // The amounts stand below each other, with or without it.
             if hasChevron { Chevron() } else { Chevron().hidden() }
         }

@@ -59,15 +59,7 @@ struct TransactionsPage: View {
         }
         .modifier(BottomBar(isShown: !isWide || chosen != nil) { if chosen == nil { bottomBar } else { selectionBar } })
         .paymentDialogs($dialog)
-        .confirmationDialog("Add to event", isPresented: $isPickingEvent, titleVisibility: .visible) { EventChoices(ids: ledger.selected, isIn: false, dialog: $dialog) }
-        .onKeyPress(.return) { run(.category) }
-        .onKeyPress(.delete) {
-            guard chosen == nil, let payment = ledger.payment(opened), !payment.isByHand else { return .ignored }
-            Task { await ledger.leaveOut(payment) }
-            return .handled
-        }
-        .onChange(of: chosen ?? Set([opened].compactMap(\.self)), initial: true) { _, ids in ledger.selected = ids }
-        .onChange(of: ledger.requested, initial: true) { if let wanted = ledger.take([.add, .details, .category, .split, .event, .regular]) { _ = run(wanted) } }
+        .modifier(MenuRequests(chosen: chosen ?? Set([opened].compactMap(\.self)), isPickingEvent: $isPickingEvent, dialog: $dialog, run: run, leaveOut: leaveOut))
         .onChange(of: ledger.opening, initial: true) { if case .payment(let id) = ledger.opening { (chosen, opened, ledger.opening) = (nil, id, nil) } }
         .onChange(of: ledger.month) { if chosen != nil { chosen = [] } }
         .onChange(of: ledger.tab) { if chosen != nil { chosen = [] } }
@@ -98,6 +90,12 @@ struct TransactionsPage: View {
         case .regular: dialog = .regular(payment)
         default: return .ignored
         }
+        return .handled
+    }
+
+    private func leaveOut() -> KeyPress.Result {
+        guard chosen == nil, let payment = ledger.payment(opened), !payment.isByHand else { return .ignored }
+        Task { await ledger.leaveOut(payment) }
         return .handled
     }
 
@@ -285,5 +283,26 @@ struct BottomBar<Bar: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         content.safeAreaBar(edge: .bottom) { if isShown { bar() } }
+    }
+}
+
+/// What the menu bar and the keys do in Transactions.
+private struct MenuRequests: ViewModifier {
+    @Environment(Ledger.self) private var ledger
+    let chosen: Set<String>
+    @Binding var isPickingEvent: Bool
+    @Binding var dialog: PaymentDialog?
+    let run: (AppCommands.Request) -> KeyPress.Result
+    let leaveOut: () -> KeyPress.Result
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog("Add to event", isPresented: $isPickingEvent, titleVisibility: .visible) { EventChoices(ids: chosen, isIn: false, dialog: $dialog) }
+            .onKeyPress(.return) { run(.category) }
+            .onKeyPress(.delete) { leaveOut() }
+            .onChange(of: chosen, initial: true) { ledger.selected = chosen }
+            .onChange(of: ledger.requested, initial: true) {
+                if let wanted = ledger.take([.add, .details, .category, .split, .event, .regular]) { _ = run(wanted) }
+            }
     }
 }
