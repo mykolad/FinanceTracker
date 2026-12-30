@@ -54,6 +54,10 @@ enum SelfCheck {
     }
 
     static func open(_ ledger: Ledger, go: (Place) -> Void) async {
+        #if os(macOS)
+        // Started from a script, it stays behind the Finder, and its pictures come out grey.
+        NSApp.activate(ignoringOtherApps: true)
+        #endif
         while ledger.page == nil, ledger.error == nil { try? await Task.sleep(for: .milliseconds(50)) }
         if let month = word(after: "--month") { await ledger.show(month: month) }
         if words.contains("--transfers") { await ledger.show(.transfers) }
