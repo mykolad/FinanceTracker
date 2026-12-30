@@ -86,7 +86,9 @@ public sealed partial class MainWindow : Window
         {
             IsClosed = true;
             FileCopies.Remove();
-            AppServices.Sync.Finish();
+            // Windows gives no time for that when the PC goes to sleep.
+            if (!AppLock.IsSuspending)
+                AppServices.Sync.Finish();
             Problems.Log.End();
             Problems.EndProcess();
         };

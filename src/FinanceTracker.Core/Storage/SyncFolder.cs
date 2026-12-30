@@ -65,8 +65,11 @@ public sealed class SyncFolder(StateStore store)
     /// <summary>Encrypted, or readable again, but the files written anew for it aren't there yet.</summary>
     public bool IsSwitching => store.GetMeta(CleanupMeta) == "";
 
-    /// <summary>Old files are there that this PC can't open, with a key it never had. Everything else is synced, and the PC that wrote them removes them.</summary>
+    /// <summary>Old files are there that this PC can't open. The PC that wrote them has sent all of it again since, and removes them.</summary>
     public bool HasOthersOldFiles { get; private set; }
+
+    /// <summary>The last sync could write to the folder, whether or not something from another PC is still on its way.</summary>
+    public bool CouldSend { get; private set; }
 
     /// <summary>Changes wait to be sent, and nothing that only the user can settle keeps them here.</summary>
     public bool HasUnsent => Path is not null && Locked is null && !IsHeld && store.HasOutbox;
@@ -76,7 +79,7 @@ public sealed class SyncFolder(StateStore store)
     /// and something was left, as that can stay so for good.
     /// </summary>
     public DateTimeOffset? RemovesOldFilesAt =>
-        Path is null || Locked is not null || IsHeld || store.GetMeta(CleanupMeta) is not { } saved || saved == store.GetMeta(TriedMeta) ? null
+        Path is null || Locked is not null || IsHeld || !TellsOfOldFiles || store.GetMeta(CleanupMeta) is not { } saved || saved == store.GetMeta(TriedMeta) ? null
         : long.TryParse(saved, CultureInfo.InvariantCulture, out var since) ? DateTimeOffset.FromUnixTimeSeconds(since) + CleanupDelay
         // Everything has to be written anew first.
         : store.Now + CleanupDelay;
@@ -231,7 +234,7 @@ public sealed class SyncFolder(StateStore store)
         store.SetMeta(CoveredMeta, null);
         store.SetMeta(CleanupMeta, null);
         Locked = null;
-        HasOthersOldFiles = false;
+        (HasOthersOldFiles, CouldSend) = (false, false);
         _headOfFile = [];
     }
 
@@ -503,6 +506,7 @@ public sealed class SyncFolder(StateStore store)
         // Looked at anew each time, as one can arrive later.
         if (isStillSo && job.IsRead && !job.IsLocked)
             store.SetMeta(NoOldFilesMeta, job.HasOldFiles || job.HasOther ? null : "1");
+        CouldSend = job.IsSent;
         if (isStillSo && job.IsRead)
             HasOthersOldFiles = !job.IsLocked && job.HasOthersOldFiles;
         // Timed from when all of it was sent.
@@ -920,9 +924,15 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             }
             else if (head is not null && !keys.ContainsKey(head.Key))
             {
-                // One from before has nothing new: who wrote it sends all of it again with the key there is now.
                 if (Seal is not null && !SyncSeal.Expected(head.Number, head.Key).IsAfter(Seal))
-                    HasOthersOldFiles = true;
+                {
+                    // Who follows a new key sends everything again, so nothing is missing once that PC has a later file with it. Until then its
+                    // last changes can be in this one only, as after it was offline.
+                    if (files.Any(f => Path.GetDirectoryName(f) == Path.GetDirectoryName(file) && string.CompareOrdinal(f, file) > 0 && TryHeadOf(NameOf(f), f, out var later) && later?.Key == Seal.Key))
+                        HasOthersOldFiles = true;
+                    else
+                        Waiting ??= "Something from another PC can't be read yet. Open and unlock the app there.";
+                }
                 else
                     Waiting ??= NotHereYet;
             }

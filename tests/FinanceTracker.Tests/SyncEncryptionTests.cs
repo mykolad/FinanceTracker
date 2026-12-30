@@ -1792,6 +1792,7 @@ public sealed class SyncEncryptionTests : IDisposable
     public void A_locked_app_waits_for_its_old_files_only_until_it_has_tried_once()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
         Assert.Null(a.Sync.RemovesOldFilesAt);
         Encrypt(a);
         Assert.True(a.Sync.RemovesOldFilesAt > _now);
@@ -1803,7 +1804,10 @@ public sealed class SyncEncryptionTests : IDisposable
         File.WriteAllLines(Path.Combine(other, "000001-aaaaaaaa.jsonl"), SyncEncryption.Encrypt("made up", SyncEncryption.Create(Passphrase, 0).Key, 0).Split('\n', StringSplitOptions.RemoveEmptyEntries));
         _now += SyncFolder.CleanupDelay;
         Sync(a);
-        Assert.True(a.Sync.HasOldFiles && a.Sync.HasOthersOldFiles);
+        Assert.True(a.Sync.HasOldFiles && a.Sync.CouldSend);
+        // Nobody knows whether something is in it that was never sent again.
+        Assert.False(a.Sync.HasOthersOldFiles);
+        Assert.Contains("unlock the app there", Sync(a), StringComparison.Ordinal);
         Assert.Null(a.Sync.RemovesOldFilesAt);
         File.Delete(Path.Combine(other, "000001-aaaaaaaa.jsonl"));
         LetTimePass(a);
@@ -1813,6 +1817,59 @@ public sealed class SyncEncryptionTests : IDisposable
         a.Sync.Disconnect();
         Assert.Null(a.Sync.RemovesOldFilesAt);
         Assert.False(a.Sync.HasUnsent);
+    }
+
+    [Fact]
+    public void A_locked_app_does_not_wait_where_there_are_no_old_files()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(a);
+        Sync(a, a);
+        using var fresh = Pc();
+        Sync(fresh);
+        Assert.False(fresh.Sync.CouldSend);
+        Assert.True(Unlock(fresh));
+        Sync(fresh, fresh);
+        Assert.True(fresh.Sync.CouldSend);
+        Assert.Null(fresh.Sync.RemovesOldFilesAt);
+    }
+
+    // It was offline when the passphrase was changed, and a PC that is new since then can't open what it wrote.
+    [Fact]
+    public void A_change_written_with_the_old_key_is_waited_for_until_it_is_sent_again()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var late = Pc();
+        Encrypt(a);
+        Sync(a, late);
+        Unlock(late);
+        Sync(late, a, late);
+        late.SetTag([late.Rows[0].Id], Tags.Private);
+        var job = late.Sync.Prepare()!;
+        Encrypt(a, "another passphrase");
+        Sync(a);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").MaxBy(f => SyncSeal.Expected(f)!.Number)!;
+        var text = File.ReadAllText(note);
+        var files = Files.Where(f => f.Contains(a.Sync.OwnName, StringComparison.Ordinal)).ToDictionary(f => f, File.ReadAllText);
+        // Not there yet for the late one.
+        File.Delete(note);
+        foreach (var f in files.Keys)
+            File.Delete(f);
+        job.Run();
+        late.FinishSync(job);
+        File.WriteAllText(note, text);
+        foreach (var (name, data) in files)
+            File.WriteAllText(name, data);
+        using var fresh = Pc();
+        Sync(fresh);
+        Assert.True(Unlock(fresh, "another passphrase"));
+        Assert.Contains("unlock the app there", Sync(fresh), StringComparison.Ordinal);
+        Sync(late);
+        Assert.True(Unlock(late, "another passphrase"));
+        Sync(late);
+        Assert.Null(Sync(fresh));
+        Assert.True(fresh.Sync.HasOthersOldFiles);
+        Assert.Equal(Tags.Private, fresh.Rows.Single().Tag);
     }
 
     [Fact]
