@@ -64,6 +64,11 @@ struct ImportPage: View {
             case .failure(let error): ledger.error = error.localizedDescription
             }
         } onCancellation: { isForBank = false }
+        .onChange(of: ledger.opening, initial: true) {
+            guard ledger.opening == .bank else { return }
+            ledger.opening = nil
+            setUpBank()
+        }
         .sheet(item: $rowsOf) { RowsSheet(file: $0) }
         .sheet(item: $settingUp) { BankSheet(file: $0) }
         .alert("Which account is it?", isPresented: Binding { naming != nil } set: { if !$0 { naming = nil } }, presenting: naming) { file in

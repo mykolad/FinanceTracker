@@ -10,12 +10,18 @@ actor Core {
         return String(cString: answer)
     }
 
-    private struct State: Decodable { let ok: Bool; let error: String? }
+    private struct State: Decodable { let ok: Bool; let error, kind, at: String? }
+    /// Where in the code the last error was, for a report. Never its message, which can hold a merchant.
+    private(set) var lastProblem: String?
     private struct Nothing: Decodable {}
 
     func ask<T: Decodable & Sendable>(_ question: Question, as type: T.Type) throws -> T {
         let answer = Data(Core.ask(String(decoding: try JSONEncoder().encode(question), as: UTF8.self)).utf8)
         let state = try JSONDecoder().decode(State.self, from: answer)
+        if let kind = state.kind {
+            let places = (state.at ?? "").split(separator: "\n").prefix(5).map { $0.components(separatedBy: " in ")[0].trimmingCharacters(in: .whitespaces) }
+            lastProblem = ([question.do, kind] + places).joined(separator: "\n")
+        }
         guard state.ok else { throw CoreError(message: state.error ?? "") }
         return try JSONDecoder().decode(type, from: answer)
     }
@@ -61,6 +67,8 @@ struct Question: Encodable, Sendable {
     var search: EventSearch?
     var every, other, range: String?
     var varies, mine: Bool?
+    var next: String?
+    var share: ShareWish?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)

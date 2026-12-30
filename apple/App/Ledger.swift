@@ -33,7 +33,7 @@ final class Ledger {
     /// What that page is to open, which takes it and forgets it.
     var opening: Opening?
 
-    enum Opening: Equatable { case payment(String), rule(String), ruleFrom(payment: String), rules(String), category(String), event(String), regular(String) }
+    enum Opening: Equatable { case payment(String), rule(String), ruleFrom(payment: String), rules(String), category(String), event(String), regular(String), bank }
 
     func open(_ what: Opening, on place: Place) { (opening, goTo) = (what, place) }
 
@@ -155,7 +155,7 @@ final class Ledger {
         if !state.months.isEmpty { goTo = .summary }
     }
 
-    private func answer(_ question: Question) async -> Bool {
+    func answer(_ question: Question) async -> Bool {
         var isDone = false
         await attempt { self.setup = try await Core.shared.ask(question, as: SetupAnswer.self); isDone = true }
         return isDone
@@ -175,6 +175,19 @@ final class Ledger {
 
     // MARK: The shared folder
 
+    private(set) var syncedAt: Date?
+
+    /// Later, in Settings. Nil is for this device only.
+    func move(to folder: URL?, passphrase: String?) async -> Bool {
+        if let folder { Folders.hold(folder); await Folders.fetch(folder) }
+        var question = Question("moveData", folder: folder?.path)
+        question.passphrase = passphrase
+        guard await answer(question) else { return false }
+        await attempt { try await self.keepBookmark(folder); try await self.load() }
+        syncedAt = folder == nil ? nil : .now
+        return true
+    }
+
     /// Every 15 seconds, as nothing says when a cloud service has brought a file.
     private func keepInSync() async {
         while !Task.isCancelled {
@@ -188,6 +201,7 @@ final class Ledger {
         await Folders.fetch(URL(filePath: path))
         guard let received = await Core.sync() else { return }
         setup = try? await Core.shared.ask(Question("setup"), as: SetupAnswer.self)
+        if setup?.data.waiting == nil { syncedAt = .now }
         if received > 0, phase == .ready { await attempt { try await self.load() } }
     }
 
@@ -509,6 +523,10 @@ enum Folders {
         get { UserDefaults.standard.bool(forKey: "asksForOwner") }
         set { UserDefaults.standard.set(newValue, forKey: "asksForOwner") }
     }
+
+    /// How many seconds another app may be in front before this one asks again.
+    static let patienceKey = "patience", usualPatience = 300
+    static var patience: TimeInterval { TimeInterval(UserDefaults.standard.object(forKey: patienceKey) as? Int ?? usualPatience) }
 
     /// Until the app ends: it writes there all the time.
     static func hold(_ folder: URL) { _ = folder.startAccessingSecurityScopedResource() }

@@ -13,9 +13,6 @@ struct OffworldApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var leftAt: Date?
 
-    /// How long another app may be in front before this one asks again.
-    private static let patience: TimeInterval = 5 * 60
-
     private func left(_ phase: ScenePhase) {
         #if !os(macOS)
         // Only where somebody would be asked. Otherwise whoever has the iPad can look anyway.
@@ -23,7 +20,7 @@ struct OffworldApp: App {
         #endif
         if phase == .background { leftAt = .now; Task { await ledger.sync() } }
         if phase == .active {
-            let isLong = leftAt.map { Date.now.timeIntervalSince($0) > Self.patience } ?? false
+            let isLong = leftAt.map { Date.now.timeIntervalSince($0) >= Folders.patience } ?? false
             leftAt = nil
             if isLong { Task { await ledger.lock() } }
         }
@@ -130,7 +127,7 @@ struct RootView: View {
             TabSection("Manage") {
                 tab(.rules) { RulesPage() }
                 tab(.categories) { CategoriesPage() }
-                later(.settings)
+                tab(.settings) { SettingsPage() }
             }
             .defaultVisibility(.hidden, for: .tabBar)
         }
@@ -144,17 +141,6 @@ struct RootView: View {
         Tab(place.title(partner: ledger.state.partner), systemImage: place.symbol, value: place) { NavigationStack { page() } }
     }
 
-    private func later(_ place: Place) -> some TabContent<Place> { tab(place) { ComingPage(place: place) } }
-}
-
-struct ComingPage: View {
-    @Environment(Ledger.self) private var ledger
-    let place: Place
-
-    var body: some View {
-        ContentUnavailableView("Not here yet", systemImage: place.symbol, description: Text("This page comes in a later version."))
-            .navigationTitle(place.title(partner: ledger.state.partner))
-    }
 }
 
 /// The month and Undo, in the toolbar of every page that has a month.
