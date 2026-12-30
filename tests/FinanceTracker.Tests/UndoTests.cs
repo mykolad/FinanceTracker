@@ -782,6 +782,27 @@ public class UndoTests
     }
 
     [Fact]
+    public void What_another_PC_chose_since_stays_also_when_it_was_chosen_here_on_the_way()
+    {
+        InTwo((a, b, sync) =>
+        {
+            a.SetCategory(["r0"], Restaurant);
+            a.Gather();
+            a.SetNoteAndFiles("r0", "A note", [], [], new(2026, 1, 20));
+            a.SetCategory(["r0"], Supermarket);
+            a.SetCategory(["r0"], Takeaway);
+            var all = a.KeepGathered()!;
+            sync();
+            b.SetCategory(["r0"], Supermarket);
+            sync();
+            Assert.Equal(UndoResult.Part, a.Undo(all));
+            Assert.Equal((Supermarket, null), (a.Row(0).CategoryId, a.NoteOf("r0")));
+            sync();
+            Assert.Equal((Supermarket, null), (b.Row(0).CategoryId, b.NoteOf("r0")));
+        });
+    }
+
+    [Fact]
     public void Gathering_costs_no_earlier_change_its_place_unless_something_is_kept()
     {
         using var w = With(Tx(-10, "QUIBBLE"));
