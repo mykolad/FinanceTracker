@@ -858,7 +858,8 @@ public sealed partial class Workspace : IDisposable
         {
             var stored = _store.Get(entry);
             // A choice that says the same as the row's other version is still written: the two can come apart again.
-            if (alsoUnchanged?.Invoke(entry) == true ? false : keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry))
+            // So is one that says the same as what was only written down, or an earlier choice from another PC would beat it.
+            if (alsoUnchanged?.Invoke(entry) == true ? false : keepsPlace(entry) ? Own(entry) == value : Current(entry) == value && !IsInherited(entry) && !_store.IsAsItWas(entry))
                 continue;
             if (_store.StampOf(entry) is { } before)
                 undo.Replaced[entry] = before;
