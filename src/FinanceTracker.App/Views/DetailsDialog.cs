@@ -35,13 +35,13 @@ internal sealed class DetailsDialog
     private string _sides = "";
     private LedgerRow? _noted;
 
-    // All that was changed since it was opened, as one change, and what to say of each part of it.
-    private UndoStep? _all;
+    // What to say of each part that was changed since it was opened.
     private readonly List<(string Part, string Text)> _done = [];
 
     // What needs a dialog of its own, as there can be only one: this one closes for it, and comes back after it.
     private Func<Task>? _next;
 
+    private bool _isCancelled;
     private static DetailsDialog? _open;
 
     private DetailsDialog(LedgerRow row, LedgerRow? other)
@@ -60,41 +60,53 @@ internal sealed class DetailsDialog
     }
 
     /// <summary>Takes back what wasn't saved yet, as the app is closing.</summary>
-    public static void CancelOpen() => _open?.TakeBack();
+    public static void CancelOpen()
+    {
+        if (_open is not null)
+            Data.TakeBackGathered();
+    }
 
     /// <returns>What was saved, or null.</returns>
     /// <param name="other">For a transfer on one line, the side where the money arrived.</param>
     /// <param name="showsLine">With the bank's own line open, for pictures of it.</param>
     public static async Task<EventDone?> ShowAsync(LedgerRow row, LedgerRow? other, bool showsLine = false)
     {
-        if (Ui.IsDialogOpen)
+        if (Ui.IsDialogOpen || _open is not null)
             return null;
         var details = _open = new DetailsDialog(row, other);
+        // Also what is done in the dialogs it opens, such as a category made for a split.
+        Data.Gather();
+        UndoStep? all = null;
         try
         {
             do
             {
                 details._next = null;
                 await details.ShowOnceAsync(showsLine);
-                if (details._next is { } next)
-                    await next();
+                if (details._next is not { } next)
+                    continue;
+                AppServices.Sync.IsHeld = true;
+                await next();
             }
             while (details._next is not null && details.Read());
         }
         finally
         {
             _open = null;
+            if (details._isCancelled)
+                Data.TakeBackGathered();
+            else
+                all = Data.KeepGathered();
             AppServices.Sync.IsHeld = false;
         }
-        return details._all is { } all ? new EventDone(string.Join(" ", details._done.Select(d => d.Text)), all) : null;
-    }
-
-    private void TakeBack()
-    {
-        if (_all is { } all)
-            Data.TakeBack(all);
-        _all = null;
-        _done.Clear();
+        if (all is null)
+            return null;
+        // Of a split that was cancelled, a category made for it is there.
+        if (details._done.Count == 0)
+            details._done.Add(("categories", "Added a category."));
+        var (parts, text) = (details._done.Select(d => d.Part).ToList(), string.Join(" ", details._done.Select(d => d.Text)));
+        Data.Describe(all, details._row.Named(parts.Count == 1 ? text : $"Changed the {string.Join(", ", parts[..^1])} and {parts[^1]}."));
+        return new EventDone(text, all);
     }
 
     private async Task ShowOnceAsync(bool showsLine)
@@ -149,18 +161,21 @@ internal sealed class DetailsDialog
             return;
         // What was written so far goes along to the next dialog, and is taken back with the rest there.
         if (!isSaved && _next is null)
-            TakeBack();
+            _isCancelled = true;
         else if (editor.Save() is { } done)
             Keep("note", done.Text, done.Undo);
     }
 
     private Func<bool> _hasTyped = () => false;
 
-    // Only while there is something to save.
+    // Only while there is something to save. Until it is saved it stays on this PC, and nothing from another one changes the payment meanwhile.
     private void ShowSave()
     {
-        if (_dialog is not null)
-            _dialog.IsPrimaryButtonEnabled = !_isReading && (_all is not null || _hasTyped());
+        if (_dialog is null)
+            return;
+        var hasChanges = Data.HasGathered || _hasTyped();
+        _dialog.IsPrimaryButtonEnabled = !_isReading && hasChanges;
+        AppServices.Sync.IsHeld = hasChanges || _isReading;
     }
 
     private static bool Exists(string id) => Data.Rows.Any(r => r.Id == id);
@@ -266,18 +281,14 @@ internal sealed class DetailsDialog
 
     // -------------------------------------------------------------------- what can be changed
 
-    /// <summary>For Undo, and for the page to say when the payment isn't in its list any more.</summary>
+    /// <summary>What to say once it is saved.</summary>
     /// <param name="part">What of the payment was changed. Of several changes to it, the last one counts.</param>
     private void Keep(string part, string text, UndoStep undo)
     {
         if (undo.IsEmpty)
             return;
-        _all = Data.Join(_all, undo);
         _done.RemoveAll(d => d.Part == part);
         _done.Add((part, text));
-        var parts = _done.Select(d => d.Part).ToList();
-        Data.Describe(_all, _row.Named(parts.Count == 1 ? text : $"Changed the {string.Join(", ", parts[..^1])} and {parts[^1]}."));
-        AppServices.Sync.IsHeld = true;
         ShowSave();
     }
 

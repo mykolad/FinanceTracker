@@ -713,60 +713,100 @@ public class UndoTests
         }
     }
 
-    // As with all that is changed in a payment's details, which Cancel takes back.
-    [Fact]
-    public void Changes_joined_into_one_are_taken_back_together()
+    // As with all that is changed in a payment's details.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Gathered_changes_are_taken_back_together(bool areKept)
     {
-        for (var seed = 0; seed < 60; seed++)
+        for (var seed = 0; seed < 40; seed++)
         {
             var random = new Random(seed);
             using var w = With(Rows());
             w.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
             for (var i = 0; i < 5; i++)
                 ChangeSomething(w, random, i);
-            var (before, changes) = (Look(w), w.Changes.Count);
-            UndoStep? all = null;
+            var (before, changes) = (Look(w), w.Changes.ToList());
+            w.Gather();
+            Assert.False(w.HasGathered);
             for (var i = 5; i < 12; i++)
-            {
-                var last = w.LastChange;
                 ChangeSomething(w, random, i);
-                if (w.LastChange != last)
-                    all = w.Join(all, w.LastChange!);
+            Assert.True(w.HasGathered);
+            if (areKept)
+            {
+                var all = w.KeepGathered();
+                Assert.Same(all, w.LastChange);
+                Assert.Equal([.. changes, all!], w.Changes);
+                Assert.Equal(UndoResult.All, w.TakeBack(all!));
             }
-            Assert.Equal(changes + 1, w.Changes.Count);
-            Assert.Same(all, w.LastChange);
-            Assert.Equal(UndoResult.All, w.TakeBack(all!));
+            else
+            {
+                w.TakeBackGathered();
+            }
             Assert.True(before == Look(w), $"Seed {seed}");
-            Assert.Equal(changes, w.Changes.Count);
+            Assert.Equal(changes, w.Changes);
+            // Those before can still be taken back.
+            while (w.LastChange is { } last)
+                Assert.Equal(UndoResult.All, w.Undo(last));
         }
     }
 
     [Fact]
-    public void A_rule_that_two_joined_changes_trimmed_goes_back_to_what_it_was()
-    {
-        using var w = With(Tx(-10, "QUIBBLE"), Tx(-20, "ZORBLE"), Tx(-30, "WIMBLE"));
-        var rule = Rule("QUIBBLE, ZORBLE, WIMBLE", Supermarket);
-        w.SaveRules([rule]);
-        var before = Look(w);
-        var first = w.TrimRules([w.Rules.Single(r => r.Id == rule.Id) with { Conditions = Rule("QUIBBLE, ZORBLE", null).Conditions }], []);
-        var both = w.Join(first, w.TrimRules([w.Rules.Single(r => r.Id == rule.Id) with { Conditions = Rule("QUIBBLE", null).Conditions }], []));
-        Assert.Equal(UndoResult.All, w.Undo(both));
-        Assert.Equal(before, Look(w));
-        Assert.Equal(Supermarket, w.Row(1).CategoryId);
-    }
-
-    [Fact]
-    public void Only_a_change_that_is_still_there_is_joined_with_the_next()
+    public void Gathering_costs_no_earlier_change_its_place_unless_something_is_kept()
     {
         using var w = With(Tx(-10, "QUIBBLE"));
-        var first = w.SetCategory(["r0"], Supermarket);
-        Assert.Same(first, w.Join(first, w.SetCategory([], Restaurant)));
-        w.Undo(first);
-        var second = w.Join(first, w.SetCategory(["r0"], Restaurant));
-        w.SetTag(["r0"], Tags.Private);
-        w.Undo(w.LastChange!);
-        w.Undo(second);
+        for (var i = 0; i < Workspace.ChangesKept; i++)
+            w.RenameNode(Supermarket, $"Shops {i}");
+        var before = w.Changes.ToList();
+        List<UndoStep> expired = [];
+        w.Expired += expired.Add;
+        void Change()
+        {
+            w.Gather();
+            for (var i = 0; i < 25; i++)
+                w.SetTag(["r0"], i % 2 == 0 ? Tags.Private : Tags.Shared);
+            var (added, id) = w.AddNode(EatingOut, "Café", isForNow: true);
+            w.Confirm(added);
+            w.SetCategory(["r0"], id);
+        }
+        Change();
+        w.TakeBackGathered();
+        Assert.Equal(before, w.Changes);
+        Assert.Empty(expired);
         Assert.Null(w.Row(0).CategoryId);
+        Change();
+        w.KeepGathered();
+        Assert.Equal([before[0]], expired);
+        w.Undo(w.LastChange!);
+        Assert.DoesNotContain(w.Tree.LeavesUnder(EatingOut), l => l.Name == "Café");
+        Assert.Equal(before[1..], w.Changes);
+        w.Gather();
+        Assert.Null(w.KeepGathered());
+        Assert.Equal(before[1..], w.Changes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_rule_that_two_gathered_changes_trimmed_goes_back_to_what_it_was(bool areKept)
+    {
+        using var w = With(Tx(-10, "QUIBBLE"), Tx(-20, "ZORBLE"), Tx(-30, "WIMBLE"), Tx(-40, "FRIMBLE"));
+        var rule = Rule("QUIBBLE, ZORBLE, WIMBLE, FRIMBLE", Supermarket);
+        w.SaveRules([rule]);
+        void Trim(string words) => w.TrimRules([w.Rules.Single(r => r.Id == rule.Id) with { Conditions = Rule(words, null).Conditions }], []);
+        var first = Look(w);
+        Trim("QUIBBLE, ZORBLE, WIMBLE");
+        var before = Look(w);
+        w.Gather();
+        Trim("QUIBBLE, ZORBLE");
+        Trim("QUIBBLE");
+        if (areKept)
+            Assert.Equal(UndoResult.All, w.Undo(w.KeepGathered()!));
+        else
+            w.TakeBackGathered();
+        Assert.Equal(before, Look(w));
+        Assert.Equal(UndoResult.All, w.Undo(w.LastChange!));
+        Assert.Equal(first, Look(w));
     }
 
     private static Models.Transaction[] Rows() => [.. Enumerable.Range(0, 12).Select(i => Tx(i == 11 ? 40 : -10 - i, new[] { "QUIBBLE", "ZORBLE", "WIMBLE" }[i % 3], counterparty: i == 11 ? "FRIEND EXAMPLE" : "", date: new(2026, 1, 1 + i)).WithIbans("EE000000000000000001", $"EE00000000000000000{i % 5}"))];
