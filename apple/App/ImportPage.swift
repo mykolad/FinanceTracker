@@ -170,8 +170,13 @@ struct FileRow: View {
             }
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         }
+        #if os(macOS)
+        // A Mac's form leaves the background of a row out.
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(file.needsLook ? Color.decide : .clear, in: .rect(cornerRadius: 8))
+        #else
         .padding(.vertical, 3)
         .listRowBackground(file.needsLook ? Color.decide : nil)
+        #endif
     }
 
     private var hasActions: Bool { !file.isIn || file.needsLook }

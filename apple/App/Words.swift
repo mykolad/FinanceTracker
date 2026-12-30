@@ -17,7 +17,9 @@ enum Words {
         let day = style.day().month(.abbreviated)
         if from == to { return first.formatted(day) }
         if from.prefix(4) != to.prefix(4) { return "\(first.formatted(day.year())) to \(last.formatted(day.year()))" }
-        return "\(first.formatted(from.prefix(7) == to.prefix(7) ? style.day() : day)) to \(last.formatted(day))"
+        // Where the month is written first, "15 to Dec 23" would read wrong.
+        let isDayFirst = last.formatted(day).first?.isNumber == true
+        return "\(first.formatted(isDayFirst && from.prefix(7) == to.prefix(7) ? style.day() : day)) to \(last.formatted(day))"
     }
 
     static func amount(_ text: String, _ currency: String, signed: Bool = false) -> String {
