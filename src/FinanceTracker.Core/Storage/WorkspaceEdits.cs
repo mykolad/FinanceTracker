@@ -574,17 +574,24 @@ public sealed partial class Workspace
     /// <param name="number">The account's number, where that says which account it is. Without it, it can't be for investing.</param>
     public UndoStep SetRole(string bank, string account, string? number, AccountRole role)
     {
-        if (role == RoleOf(bank, account, number))
+        var isMarked = number is not null && InvestingAccounts.ContainsKey(number);
+        // Nothing changes when it can't be done, or the account would lose the role it has.
+        if (role == RoleOf(bank, account, number) || (role == AccountRole.Investing && !isMarked && (number is null || InvestingLeaf is null)))
             return new UndoStep();
         var undo = Sharing.JointAccounts.Contains((bank, account)) != (role == AccountRole.Joint) ? SetJoint(bank, account, role == AccountRole.Joint) : null;
-        var isMarked = number is not null && InvestingAccounts.ContainsKey(number);
         // The category it had stays, where it is marked already.
         return number is null || isMarked == (role == AccountRole.Investing) ? undo ?? new UndoStep()
             : After(undo, () => SetInvestingAccounts(new Dictionary<string, string?> { [number] = role == AccountRole.Investing ? InvestingLeaf : null }));
     }
 
-    // Securities, or the first there is where the user deleted that.
-    private string InvestingLeaf => Tree.Leaf(CategoryTree.Securities)?.Id ?? Tree.LeavesUnder(CategoryTree.Investments).First().Id;
+    /// <summary>Where money counts that goes to an account newly marked for investing: Securities, or the first under Investments where the user deleted or moved that. Null when nothing is left there.</summary>
+    public string? InvestingLeaf => Tree.LeavesUnder(CategoryTree.Investments).OrderBy(l => l.Id != CategoryTree.Securities).FirstOrDefault()?.Id;
+
+    /// <summary>Account numbers that several imported accounts have, also those whose payments are left out. None of them can be for investing.</summary>
+    public IReadOnlySet<string> SharedNumbers => AccountSeen.SharedNumbers(Imported);
+
+    /// <summary>Every account that is or could be for investing.</summary>
+    public IReadOnlyList<AccountSeen> AccountsSeen => AccountSeen.All(Rows, InvestingAccounts, SharedNumbers);
 
     /// <summary>Adds something the partner paid, or changes it when there is one with its id.</summary>
     public UndoStep SavePartnerPayment(PartnerPayment payment)

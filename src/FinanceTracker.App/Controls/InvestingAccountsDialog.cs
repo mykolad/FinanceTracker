@@ -25,7 +25,7 @@ internal static class InvestingAccountsDialog
     public static async Task<EventDone?> AskAsync(string? first = null)
     {
         var tree = Data.Tree;
-        var accounts = AccountSeen.All(Data.Rows, Data.InvestingAccounts).OrderBy(a => a.Number != first).ToList();
+        var accounts = Data.AccountsSeen.OrderBy(a => a.Number != first).ToList();
         var leaves = tree.LeavesUnder(CategoryTree.Investments).Select(l => l.Id).ToList();
         var chosen = new Dictionary<string, string?>();
         var lines = new StackPanel { Spacing = 12, Margin = new Thickness(4, 4, 16, 4) };

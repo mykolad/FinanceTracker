@@ -65,12 +65,11 @@ internal sealed partial class AccountSettings : SettingsGroup
     // Those with a statement or typed in, and after them the marked ones that only other statements name.
     private static List<Account> Accounts()
     {
-        var marked = Data.InvestingAccounts;
-        var seen = AccountSeen.All(Data.Rows, marked);
+        var (marked, seen, shared) = (Data.InvestingAccounts, Data.AccountsSeen, Data.SharedNumbers);
         var known = Data.Rows.GroupBy(r => (r.Tx.Bank, r.Tx.Account)).OrderBy(g => g.Key).Select(g =>
         {
             var numbers = g.Where(r => !r.Tx.IsCard).Select(r => r.Tx.AccountIban).Where(n => n != "").Distinct().ToList();
-            var its = numbers.Count == 1 ? seen.FirstOrDefault(s => s.Number == numbers[0] && s.Name == g.Key.Account) : null;
+            var its = numbers.Count == 1 && !shared.Contains(numbers[0]) ? seen.FirstOrDefault(s => s.Number == numbers[0] && s.Name == g.Key.Account) : null;
             return new Account(g.Key.Bank, g.Key.Account, its?.Number, its);
         }).ToList();
         return [.. known, .. seen.Where(s => marked.ContainsKey(s.Number) && known.All(k => k.Number != s.Number)).Select(s => new Account("", "", s.Number, s))];
@@ -80,7 +79,7 @@ internal sealed partial class AccountSettings : SettingsGroup
     {
         var accounts = Accounts();
         var isJointOffered = Data.Sharing.HasRatio;
-        var shown = string.Join("|", accounts.Select(a => $"{a.Bank},{a.Name},{a.Number}")) + $"|{isJointOffered}|{SharingText.Partner}";
+        var shown = string.Join("|", accounts.Select(a => $"{a.Bank},{a.Name},{a.Number},{CanInvest(a)}")) + $"|{isJointOffered}|{SharingText.Partner}";
         if (shown != _shown)
         {
             _shown = shown;
@@ -103,9 +102,12 @@ internal sealed partial class AccountSettings : SettingsGroup
         _rates.Text = RatesDialog.Status();
     }
 
+    // With nothing left under Investments there is no category for it to count in.
+    private static bool CanInvest(Account account) => account.Number is { } number && (Data.InvestingLeaf is not null || Data.InvestingAccounts.ContainsKey(number));
+
     private Border Row(Account account, bool isJointOffered)
     {
-        List<AccountRole> roles = [.. account.HasStatement ? [AccountRole.Mine] : Array.Empty<AccountRole>(), .. account.HasStatement && isJointOffered ? [AccountRole.Joint] : Array.Empty<AccountRole>(), .. account.Number is null ? Array.Empty<AccountRole>() : [AccountRole.Investing]];
+        List<AccountRole> roles = [.. account.HasStatement ? [AccountRole.Mine] : Array.Empty<AccountRole>(), .. account.HasStatement && isJointOffered ? [AccountRole.Joint] : Array.Empty<AccountRole>(), .. CanInvest(account) ? [AccountRole.Investing] : Array.Empty<AccountRole>()];
         var names = roles.Select(r => r switch { AccountRole.Joint => $"Joint with {SharingText.Partner}", AccountRole.Investing => "For investing", _ => "Mine" }).ToList();
         // Without a statement there is nothing to say of it but that.
         if (!account.HasStatement)
@@ -163,20 +165,24 @@ internal sealed partial class AccountSettings : SettingsGroup
 
     // --------------------------------------------------------------------- names
 
-    private void FillNames()
+    // What the box started from stays while the user is in it, as saving compares with that: a name from another PC would otherwise count as taken out.
+    private void FillNames(bool isSaved = false)
     {
-        _names = Data.OwnNames;
-        if (_name.FocusState == FocusState.Unfocused)
-            _name.Text = _names.FirstOrDefault() ?? "";
-        var unused = _names.Where(n => !new OwnName(n).IsUsable).ToList();
+        var names = Data.OwnNames;
+        if (isSaved || _name.FocusState == FocusState.Unfocused)
+        {
+            _names = names;
+            _name.Text = names.FirstOrDefault() ?? "";
+        }
+        var unused = names.Where(n => !new OwnName(n).IsUsable).ToList();
         _nameRow.Text = unused.Count == 0 ? "First and last name. A payment to or from it is a transfer between your own accounts, not spending or income."
             : $"Not used yet: {string.Join(", ", unused)}. Type both your first and last name, as one alone can be somebody else's.";
-        var others = string.Join("|", _names.Skip(1));
+        var others = string.Join("|", names.Skip(1));
         if (others == _shownSpellings)
             return;
         _shownSpellings = others;
         _spellings.Children.Clear();
-        foreach (var name in _names.Skip(1))
+        foreach (var name in names.Skip(1))
             _spellings.Children.Add(new SettingRow(name, "", SettingRow.Button("Remove", () => ChangeNames([.. Data.OwnNames.Where(n => n != name)]), $"Remove {name}")).View);
     }
 
@@ -184,12 +190,16 @@ internal sealed partial class AccountSettings : SettingsGroup
     {
         var typed = _name.Text.Trim();
         if (typed != (_names.FirstOrDefault() ?? ""))
-            ChangeNames([typed, .. _names.Skip(1)]);
+        {
+            Data.ChangeOwnNames(_names, OwnName.Distinct([typed, .. _names.Skip(1)]));
+            Show();
+        }
+        FillNames(isSaved: true);
     }
 
     private void ChangeNames(IReadOnlyList<string> names)
     {
-        Data.ChangeOwnNames(_names, OwnName.Distinct(names));
+        Data.ChangeOwnNames(Data.OwnNames, OwnName.Distinct(names));
         Show();
     }
 

@@ -578,6 +578,32 @@ public class InvestingAccountTests
         Assert.Equal(AccountRole.Joint, Role());
     }
 
+    [Fact]
+    public void An_account_marked_for_investing_counts_under_Investments_or_keeps_its_role()
+    {
+        using var w = TestWorkspace.With(MainRows);
+        w.StartSharing("Anna", new Ratio(3, 5));
+        w.SetRole("QUIBBLE", "Main", Main, AccountRole.Joint);
+        // Securities is somewhere else now, so it isn't what money for investing counts in.
+        w.MoveNode(CategoryTree.Securities, w.Tree.Leaf(Fees)!.ParentId!);
+        Assert.Equal(CategoryTree.Investments, w.Tree.SectionOf(w.InvestingLeaf!));
+        foreach (var leaf in w.Tree.LeavesUnder(CategoryTree.Investments).ToList())
+            w.MoveNode(leaf.Id, w.Tree.Leaf(Fees)!.ParentId!);
+        Assert.Null(w.InvestingLeaf);
+        Assert.True(w.SetRole("QUIBBLE", "Main", Main, AccountRole.Investing).IsEmpty);
+        Assert.Equal(AccountRole.Joint, w.RoleOf("QUIBBLE", "Main", Main));
+    }
+
+    [Fact]
+    public void A_number_two_accounts_have_is_not_offered_when_the_payments_of_one_are_left_out()
+    {
+        using var w = TestWorkspace.With([Row(-9, "Main", Main, "", "ZORBLE", 4, "ZORBLE"), Row(-5, "Pocket", Main, "", "ZORBLE", 5, "ZORBLE")]);
+        w.SetLeftOut([w.Rows.Single(r => r.Tx.Account == "Pocket").Id], true);
+        Assert.Single(w.Rows);
+        Assert.Contains(Main, w.SharedNumbers);
+        Assert.DoesNotContain(w.AccountsSeen, a => a.Number == Main);
+    }
+
     [Theory]
     // Everyday accounts, one of which only passes money on, one that got money back, and one for savings.
     [InlineData(false, "Salary", "Transfer to investment account", "Transfer to investment account")]
