@@ -815,12 +815,12 @@ public sealed partial class Workspace : IDisposable
     internal static (Entry, string?) Set<T>(string kind, string id, string field, T? value) =>
         (new Entry(kind, id, field), value is null ? null : JsonSerializer.Serialize(value, Json));
 
-    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes)
+    internal UndoStep Commit(IEnumerable<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null)
     {
         // A decision that is about the category says so, also when that stays the same.
         var all = writes.ToList();
         var categories = all.Where(w => w.Entry is { Kind: Assign, Field: "category" }).Select(w => w.Entry.Id).ToHashSet();
-        return Commit([.. all, .. all.Where(w => w.Entry is { Kind: Assign, Field: DecidedAt } && categories.Contains(w.Entry.Id)).Select(w => (w.Entry with { Field = CategoryAt }, w.Value))], _ => false);
+        return Commit([.. all, .. all.Where(w => w.Entry is { Kind: Assign, Field: DecidedAt } && categories.Contains(w.Entry.Id)).Select(w => (w.Entry with { Field = CategoryAt }, w.Value))], keepsPlace ?? (_ => false), isQuiet: false);
     }
 
     /// <summary>For what isn't among the <see cref="Changes"/>: what the app does by itself, imports, and settings that are as easily set back.</summary>

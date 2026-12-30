@@ -1,0 +1,142 @@
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using FinanceTracker.Suggestions;
+using static FinanceTracker.Tests.TestData;
+using static FinanceTracker.Tests.TestWorkspace;
+
+namespace FinanceTracker.Tests;
+
+/// <summary>
+/// A tag chosen by hand on one PC, and a category chosen a little later on another that hasn't heard of it. The tag that comes with a category is worked
+/// out and never stored, so it must not count as a newer choice.
+/// </summary>
+public sealed class TagAndCategoryOnTwoPcsTests : IDisposable
+{
+    private readonly string _folder = Directory.CreateTempSubdirectory("ft-tag").FullName;
+    private DateTimeOffset _now = DateTimeOffset.Parse("2026-12-30T08:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+
+    public void Dispose() => Directory.Delete(_folder, true);
+
+    // r0 is an earlier payment to the shop, r1 the one it is about.
+    private Workspace Pc()
+    {
+        var w = new Workspace(new StateStore(":memory:", () => _now));
+        Add(w, Tx(-10, "QUIBBLE"), Tx(-12, "QUIBBLE"));
+        w.Sync.Connect(_folder);
+        return w;
+    }
+
+    private void Sync(params Workspace[] pcs)
+    {
+        // Twice, so that the first one has what the second one sent.
+        foreach (var w in pcs.Concat(pcs))
+        {
+            _now = _now.AddSeconds(1);
+            var job = w.Sync.Prepare()!;
+            job.Run();
+            w.FinishSync(job);
+        }
+    }
+
+    private static readonly Dictionary<string, Action<Workspace>> Setups = new()
+    {
+        ["nothing"] = _ => { },
+        ["suggested"] = w => w.SetSuggestions([("r1", new Suggestion(Restaurant, Confidence.High, "", []))]),
+        ["learned"] = w => w.SetCategory(["r0"], Restaurant),
+        ["rule"] = w => w.SaveRules([Rule("QUIBBLE", Restaurant)]),
+        ["filed"] = w => w.SetCategory(["r1"], Takeaway),
+    };
+
+    private static readonly Dictionary<string, Func<Workspace, UndoStep>> Ways = new()
+    {
+        ["category button"] = w => w.SetCategory(["r1"], Restaurant),
+        ["group"] = w => w.FileAlike(w.Rows, Restaurant, null, false).Undo,
+        ["merchant"] = w => w.FileAlike(w.Rows, Restaurant, null, true).Undo,
+        ["see summary"] = w => w.AcceptReview(["r0", "r1"]),
+        ["mark as reviewed"] = w => w.MarkReviewed(["r0", "r1"]),
+        ["rule"] = w => w.SaveRules([Rule("QUIBBLE", Restaurant)]),
+    };
+
+    public static TheoryData<string, string, string?, string> Cases()
+    {
+        var cases = new TheoryData<string, string, string?, string>();
+        foreach (var setup in Setups.Keys)
+            foreach (var way in Ways.Keys)
+                foreach (var earlier in new[] { null, Tags.Shared })
+                    foreach (var undo in new[] { "no undo", "undo before sync", "undo after sync" })
+                        cases.Add(setup, way, earlier, undo);
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void A_category_chosen_later_leaves_a_tag_from_the_other_pc(string setup, string way, string? earlier, string undo)
+    {
+        using var a = Pc();
+        using var b = Pc();
+        Setups[setup](a);
+        if (earlier is not null)
+            a.SetTag(["r1"], earlier);
+        Sync(a, b);
+
+        _now = _now.AddMinutes(5);
+        a.SetTag(["r1"], Tags.Private);
+        _now = _now.AddMinutes(5);
+        var step = Ways[way](b);
+        if (undo == "undo before sync")
+            b.Undo(step);
+        Sync(a, b);
+        if (undo == "undo after sync")
+        {
+            b.Undo(step);
+            Sync(b, a);
+        }
+
+        Assert.Equal((Tags.Private, true), (a.Row(1).Tag, a.Row(1).IsUserTag));
+        Assert.Equal((Tags.Private, true), (b.Row(1).Tag, b.Row(1).IsUserTag));
+        Assert.Equal(a.Row(1).CategoryId, b.Row(1).CategoryId);
+    }
+
+    // An investment shows no tag. One that is still stored goes when the row becomes a cost, which nobody chose.
+    [Fact]
+    public void An_investment_that_both_make_a_cost_keeps_the_tag_from_the_other_pc()
+    {
+        using var a = Pc();
+        using var b = Pc();
+        a.SetTag(["r1"], Tags.Shared);
+        a.SetCategory(["r1"], CategoryTree.SeedId("Investments", "Investments", "Securities"));
+        Sync(a, b);
+        Assert.Equal(CategoryTree.Investments, b.Row(1).SectionId);
+        _now = _now.AddMinutes(5);
+        a.SetCategory(["r1"], Supermarket);
+        a.SetTag(["r1"], Tags.Private);
+        _now = _now.AddMinutes(5);
+        b.SetCategory(["r1"], Restaurant);
+        // The old tag doesn't come back with it.
+        Assert.False(b.Row(1).IsUserTag);
+        Sync(a, b);
+        Assert.Equal((Restaurant, Tags.Private), (a.Row(1).CategoryId, a.Row(1).Tag));
+        Assert.Equal((Restaurant, Tags.Private), (b.Row(1).CategoryId, b.Row(1).Tag));
+    }
+
+    // The other way round. Not yet for a payment that is filed as earlier ones were: a tag writes that category down, as chosen just then.
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("suggested")]
+    [InlineData("rule")]
+    [InlineData("filed")]
+    public void A_tag_chosen_later_leaves_a_category_from_the_other_pc(string setup)
+    {
+        using var a = Pc();
+        using var b = Pc();
+        Setups[setup](a);
+        Sync(a, b);
+        _now = _now.AddMinutes(5);
+        b.SetCategory(["r1"], Supermarket);
+        _now = _now.AddMinutes(5);
+        a.SetTag(["r1"], Tags.Private);
+        Sync(a, b);
+        Assert.Equal((Supermarket, Tags.Private), (a.Row(1).CategoryId, a.Row(1).Tag));
+        Assert.Equal((Supermarket, Tags.Private), (b.Row(1).CategoryId, b.Row(1).Tag));
+    }
+}
