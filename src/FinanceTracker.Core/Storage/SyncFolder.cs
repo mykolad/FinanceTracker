@@ -929,14 +929,15 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             Unclear.Remove(name);
             WaitFor(SyncSeal.Expected(head.Number, head.Key));
         }
-        else if (_areNotesGone && !IsLocked && Seal?.Key is not null && SyncEncryption.IsUnclear(firstLine))
+        else if ((_areNotesGone || Seal?.Key is null) && SyncEncryption.IsUnclear(firstLine))
         {
-            WaitForReset();
-        }
-        else if (Seal?.Key is null && SyncEncryption.IsUnclear(firstLine))
-        {
-            if (SyncEncryption.IsMarked(firstLine))
+            if (Seal?.Key is null && SyncEncryption.IsMarked(firstLine))
                 Unclear.Add(name);
+            // Also where the files were readable: they may not be any more, and this can be out of sight again next time.
+            if (_areNotesGone && !IsLocked)
+                WaitForReset();
+            if (Seal?.Key is not null)
+                return;
             IsLocked = true;
             Waiting ??= "Some changes from another PC haven't arrived yet.";
         }

@@ -357,6 +357,48 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.Equal(home.Sync.InUse, laptop.Sync.Locked);
     }
 
+    // The first PC's folder was made readable. Another one starts over there with encryption, and of that only one file is seen, by its name or its beginning.
+    [Theory]
+    [InlineData("")]
+    [InlineData("{\"encr")]
+    [InlineData("{\"encrypted\":1")]
+    public void Nothing_readable_goes_to_a_folder_that_may_be_encrypted_again(string beginning)
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        laptop.Sync.StopEncrypting();
+        Sync(laptop, laptop);
+        foreach (var d in Directory.GetDirectories(_folder))
+            Directory.Delete(d, true);
+        foreach (var f in Directory.GetFiles(_folder))
+            File.Delete(f);
+        using var home = Pc(Tx(-10, "QUIBBLE"), Tx(-20, "OTHER"));
+        Encrypt(home);
+        Sync(home);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        var (noteText, file) = (File.ReadAllText(note), Files.Single());
+        var data = File.ReadAllText(file);
+        File.Delete(note);
+        File.WriteAllText(file, beginning);
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+        Assert.NotNull(Sync(laptop));
+        // Out of sight again.
+        File.Delete(file);
+        for (var i = 0; i < 3; i++)
+            Assert.NotNull(Sync(laptop));
+        Assert.Equal("", AllText);
+
+        File.WriteAllText(note, noteText);
+        File.WriteAllText(file, data);
+        Sync(laptop);
+        Assert.Equal(home.Sync.InUse, laptop.Sync.Locked);
+        Assert.True(Unlock(laptop));
+        Assert.Null(Sync(laptop, home));
+        Assert.DoesNotContain("QUIBBLE", AllText, StringComparison.Ordinal);
+        Assert.Equal((2, 2), (laptop.Rows.Count, home.Rows.Count));
+    }
+
     [Fact]
     public void A_PC_goes_on_by_itself_when_its_own_note_was_only_out_of_sight()
     {
