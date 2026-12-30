@@ -213,6 +213,8 @@ public sealed class SyncEncryptionTests : IDisposable
     [Theory]
     [InlineData("note")]
     [InlineData("file")]
+    [InlineData("note and end of the file")]
+    [InlineData("all but the file's name")]
     public void Nothing_goes_to_a_folder_that_was_set_up_again_while_only_a_part_of_it_is_there(string missing)
     {
         using var laptop = Pc(Tx(-10, "QUIBBLE"));
@@ -222,8 +224,13 @@ public sealed class SyncEncryptionTests : IDisposable
         var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
         var text = File.ReadAllText(note);
         // Not there at all, or only by its name.
-        if (missing == "note")
+        var file = Files.Single();
+        var data = File.ReadAllText(file);
+        if (missing != "file")
+        {
             File.Delete(note);
+            File.WriteAllText(file, missing == "note" ? data : missing == "note and end of the file" ? data[..12] : "");
+        }
         else
         {
             File.WriteAllText(note, "");
@@ -234,11 +241,90 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.NotNull(Sync(laptop));
         Assert.Null(laptop.Sync.Locked);
         Assert.Equal(before, AllText);
+        // Nor once that is out of sight again.
+        foreach (var f in Directory.GetFiles(_folder, "*.json*", SearchOption.AllDirectories))
+            File.Delete(f);
+        Assert.NotNull(Sync(laptop));
+        Assert.Equal("", AllText);
 
         File.WriteAllText(note, text);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, data);
         Sync(laptop);
         Assert.True(Unlock(laptop));
         Assert.Null(Sync(laptop));
+        Assert.Equal(2, laptop.Rows.Count);
+    }
+
+    [Fact]
+    public void A_folder_set_up_again_while_a_sync_runs_gets_nothing_either()
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+        Workspace? home = null;
+        var before = "";
+        var job = laptop.Sync.Prepare()!;
+        job.Received = () => (home, before) = (SetUpAgain(laptop, true), AllText);
+        job.Run();
+        Assert.NotNull(laptop.FinishSync(job).Waiting);
+        Assert.Equal(before, AllText);
+        Sync(laptop);
+        Assert.True(Unlock(laptop));
+        Assert.Null(Sync(laptop, home!));
+        home!.Dispose();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_PC_that_waited_for_the_passphrase_from_before_asks_for_the_new_one(bool hadAKey)
+    {
+        using var first = Pc(Tx(-10, "QUIBBLE"));
+        using var laptop = Pc();
+        Encrypt(first);
+        Sync(first, first, laptop);
+        if (hadAKey)
+        {
+            Unlock(laptop);
+            Sync(laptop);
+        }
+        Encrypt(first, "another passphrase");
+        Encrypt(first, "yet another passphrase");
+        Sync(first, laptop);
+        Assert.Equal(first.Sync.InUse, laptop.Sync.Locked);
+        using var home = SetUpAgain(first, true);
+        Sync(laptop);
+        Assert.Equal(home.Sync.InUse, laptop.Sync.Locked);
+        Assert.True(Unlock(laptop));
+        Assert.Null(Sync(laptop, home, laptop));
+        Assert.Equal((2, 2), (laptop.Rows.Count, home.Rows.Count));
+        home.Sync.StopEncrypting();
+        Assert.Null(Sync(home, laptop));
+        Assert.Null(laptop.Sync.Locked);
+    }
+
+    [Fact]
+    public void A_PC_from_when_the_folder_was_readable_again_asks_too()
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        laptop.Sync.StopEncrypting();
+        Sync(laptop, laptop);
+        foreach (var d in Directory.GetDirectories(_folder))
+            Directory.Delete(d, true);
+        foreach (var f in Directory.GetFiles(_folder))
+            File.Delete(f);
+        using var home = Pc(Tx(-20, "OTHER"));
+        Encrypt(home);
+        Sync(home);
+        var before = AllText;
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+        Sync(laptop);
+        Assert.Equal(before, AllText);
+        Assert.Equal(home.Sync.InUse, laptop.Sync.Locked);
     }
 
     [Fact]
