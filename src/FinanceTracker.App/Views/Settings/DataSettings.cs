@@ -73,7 +73,7 @@ internal sealed partial class DataSettings : SettingsGroup
 
         // One switch is for both. Here is only what the folder needs an answer to, or where the two differ.
         var isOnlyFolder = !file.IsEncrypted && sync is { IsEncrypted: true, Locked: null };
-        _folder.IsShown = folder is not null && (sync.Locked is not null || sync.IsHeld || sync.IsSwitching || sync.TellsOfOldFiles || isOnlyFolder || (file.IsEncrypted && !sync.IsEncrypted));
+        _folder.IsShown = folder is not null && (sync.Locked is not null || sync.IsHeld || sync.IsSwitching || sync.TellsOfOldFiles || sync.HasOthersOldFiles || isOnlyFolder || (file.IsEncrypted && !sync.IsEncrypted));
         _folderAnswer.Visibility = Ui.Show(isOnlyFolder || sync.Locked is { NeedsNewerApp: false } || (sync.Locked is null && !sync.IsEncrypted && (sync.IsHeld || file.IsEncrypted)));
         _folderAnswer.Content = sync.Locked is { Key: null } || (sync.Locked is null && sync.IsHeld) ? "Answer…" : sync.Locked is not null ? "Enter passphrase…" : isOnlyFolder ? "Turn off…" : "Encrypt too…";
         _folderAnswer.Style = Ui.Style(sync.Locked is not null || sync.IsHeld ? "AccentButtonStyle" : "DefaultButtonStyle");
@@ -83,7 +83,8 @@ internal sealed partial class DataSettings : SettingsGroup
             : sync.IsHeldUnknown ? "The folder isn't encrypted as far as this PC can see. Until you say whether to encrypt it, nothing goes there."
             : sync.IsHeld ? "The folder you used before is encrypted, and this one isn't. Until you answer, nothing goes there."
             : (sync.IsEncrypted ? sync.TellsOfOldFiles ? "On. New files can only be read with your passphrase." : "On. The files in the folder can only be read with your passphrase." : "Off. Whoever can open the folder can read your transactions.")
-                + (sync.IsSwitching ? " The files haven't been written anew yet." : sync.TellsOfOldFiles ? " The files from before are still there. The app removes them once it has read them all." : "");
+                + (sync.IsSwitching ? " The files haven't been written anew yet."
+                    : sync.HasOthersOldFiles ? " Sync works. Old files from another PC are still there, and that PC removes them once the app is open and unlocked there." : sync.TellsOfOldFiles ? " The files from before are still there. The app removes them once it has read them all." : "");
 
         _encrypt.IsOn = file.IsEncrypted;
         _encryption.Text = DataEncryptionDialogs.Status() + (file.IsEncrypted ? " Nobody can reset the passphrase for you." : "");

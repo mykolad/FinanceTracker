@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Views;
 using FinanceTracker.Importing;
+using FinanceTracker.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -27,7 +28,15 @@ internal static class AppLock
     public const int Usual = 5, WithWindows = 0, Never = -1;
 
     private const int WindowsLocked = 7;
-    private const uint SessionChange = 0x02B1, Activated = 0x0006;
+    private const uint SessionChange = 0x02B1, Activated = 0x0006, PowerChange = 0x0218;
+    private const int Suspends = 4;
+
+    // For how long a locked app stays at most to finish with the sync folder: a little more than the old files there have to wait.
+    private static readonly TimeSpan StaysForSync = SyncFolder.CleanupDelay + TimeSpan.FromMinutes(2);
+
+    private static long _lockedAt;
+    private static bool _isSuspending;
+    private static string? _staysFor;
 
     private static long _lastUsed;
     private static DispatcherTimer? _timer;
@@ -84,6 +93,16 @@ internal static class AppLock
                 if (After != Never)
                     Lock();
             });
+        // The PC goes to sleep: the key shouldn't be in memory all that time just for old files. They go after the next unlock.
+        if (message == PowerChange && wParam == Suspends)
+            App.MainWindow.DispatcherQueue.Later(() =>
+            {
+                if (IsLocked && App.Unlock is { IsUntouched: true })
+                {
+                    _isSuspending = true;
+                    Restart();
+                }
+            });
         return DefSubclassProc(window, message, wParam, lParam);
     };
 
@@ -132,7 +151,7 @@ internal static class AppLock
     {
         if (IsLocked || !CanLock || App.MainWindow.IsClosed)
             return;
-        IsLocked = true;
+        (IsLocked, _lockedAt, _isSuspending, _staysFor) = (true, Environment.TickCount64, false, null);
         Problems.Log.Note("Locked");
         _window = !IsInFront() ? App.MainWindow.IsMinimized ? Minimized : Behind : InFront;
         // Menus and tooltips are windows of their own. A dialog goes with its window and is there again afterwards.
@@ -162,7 +181,10 @@ internal static class AppLock
     {
         if (WhatIsGoingOn() is { } what)
         {
-            Problems.Log.Note($"Stays open: {what}");
+            // It is asked every few seconds.
+            if (what != _staysFor)
+                Problems.Log.Note($"Stays open: {what}");
+            _staysFor = what;
             return false;
         }
         try
@@ -202,7 +224,14 @@ internal static class AppLock
         : App.MainWindow.CurrentPage is IKeepsViewState { HasUnsaved: true } ? "a choice that waits"
         // The others write down what was typed when they are left.
         : App.MainWindow.CurrentPage is not IKeepsViewState and { } page && HasTyped(page) ? "typing"
+        : IsFinishingSync() ? "the sync folder"
         : null;
+
+    // Changes that aren't sent yet, and old files that go a while after the encryption was changed: other PCs may wait for either. Not where the folder
+    // can't be reached, and never for long, as the key is in memory meanwhile. Once the time has come, the last sync before the end removes the files.
+    private static bool IsFinishingSync() =>
+        !_isSuspending && AppServices.Sync.Waiting is null && Environment.TickCount64 - _lockedAt < StaysForSync.TotalMilliseconds
+        && AppServices.Workspace.Sync is var sync && (sync.HasUnsent || sync.RemovesOldFilesAt > DateTimeOffset.UtcNow);
 
     /// <summary>Whether something was typed in a box on this page, which the next process wouldn't know of.</summary>
     public static bool HasTyped(DependencyObject under) =>

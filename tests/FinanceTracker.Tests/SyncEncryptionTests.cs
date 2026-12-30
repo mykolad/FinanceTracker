@@ -1761,6 +1761,60 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.False(File.Exists(note) || a.Sync.HasOldFiles);
     }
 
+    // The laptop put its old note back in a folder that was set up again, and the other PC followed. Only that one can open its old file.
+    [Fact]
+    public void Old_files_of_another_PC_are_no_reason_to_wait()
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        using var home = SetUpAgain(laptop, true);
+        var first = home.Sync.InUse;
+        SyncJob.Write(_folder, laptop.Sync.InUse!);
+        Sync(home);
+        Assert.True(Unlock(home));
+        Assert.NotEqual(first, home.Sync.InUse);
+        Sync(home);
+        Assert.Null(Sync(laptop));
+        Assert.True(laptop.Sync.HasOthersOldFiles && !home.Sync.HasOthersOldFiles);
+        Assert.Equal(2, laptop.Rows.Count);
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+        Assert.True(laptop.Sync.HasUnsent);
+        Assert.Null(Sync(laptop, home, laptop));
+        Assert.False(laptop.Sync.HasUnsent);
+        Assert.Equal(Tags.Private, home.Row(int.Parse(laptop.Rows[0].Id[1..], System.Globalization.CultureInfo.InvariantCulture)).Tag);
+        LetTimePass(home);
+        Assert.Null(Sync(laptop));
+        Assert.False(laptop.Sync.HasOthersOldFiles);
+    }
+
+    [Fact]
+    public void A_locked_app_waits_for_its_old_files_only_until_it_has_tried_once()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Assert.Null(a.Sync.RemovesOldFilesAt);
+        Encrypt(a);
+        Assert.True(a.Sync.RemovesOldFilesAt > _now);
+        Assert.True(a.Sync.HasUnsent);
+        Sync(a);
+        Assert.Equal(_now + SyncFolder.CleanupDelay, a.Sync.RemovesOldFilesAt);
+        // A file that nobody can open is left, so it is tried again later, but without anybody waiting for it.
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "device-other")).FullName;
+        File.WriteAllLines(Path.Combine(other, "000001-aaaaaaaa.jsonl"), SyncEncryption.Encrypt("made up", SyncEncryption.Create(Passphrase, 0).Key, 0).Split('\n', StringSplitOptions.RemoveEmptyEntries));
+        _now += SyncFolder.CleanupDelay;
+        Sync(a);
+        Assert.True(a.Sync.HasOldFiles && a.Sync.HasOthersOldFiles);
+        Assert.Null(a.Sync.RemovesOldFilesAt);
+        File.Delete(Path.Combine(other, "000001-aaaaaaaa.jsonl"));
+        LetTimePass(a);
+        Assert.False(a.Sync.HasOldFiles);
+        Encrypt(a, "another passphrase");
+        Assert.NotNull(a.Sync.RemovesOldFilesAt);
+        a.Sync.Disconnect();
+        Assert.Null(a.Sync.RemovesOldFilesAt);
+        Assert.False(a.Sync.HasUnsent);
+    }
+
     [Fact]
     public void One_old_file_that_can_not_be_opened_holds_nothing_up()
     {

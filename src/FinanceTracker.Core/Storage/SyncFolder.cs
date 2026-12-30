@@ -27,7 +27,7 @@ public sealed record SyncFolderLook(bool HasData, bool IsEncrypted);
 /// </summary>
 public sealed class SyncFolder(StateStore store)
 {
-    private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CoveredMeta = "syncCovered", CleanupMeta = "syncCleanup", ResetMeta = "syncReset", NoOldFilesMeta = "syncNoOldFiles";
+    private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CoveredMeta = "syncCovered", CleanupMeta = "syncCleanup", ResetMeta = "syncReset", NoOldFilesMeta = "syncNoOldFiles", TriedMeta = "syncCleanupTried";
     private const string DevicePrefix = "device-";
 
     /// <summary>How long the new files are there before the old ones go, so that OneDrive has had time to send them.</summary>
@@ -64,6 +64,22 @@ public sealed class SyncFolder(StateStore store)
 
     /// <summary>Encrypted, or readable again, but the files written anew for it aren't there yet.</summary>
     public bool IsSwitching => store.GetMeta(CleanupMeta) == "";
+
+    /// <summary>Old files are there that this PC can't open, with a key it never had. Everything else is synced, and the PC that wrote them removes them.</summary>
+    public bool HasOthersOldFiles { get; private set; }
+
+    /// <summary>Changes wait to be sent, and nothing that only the user can settle keeps them here.</summary>
+    public bool HasUnsent => Path is not null && Locked is null && !IsHeld && store.HasOutbox;
+
+    /// <summary>
+    /// When this PC removes the old files at the earliest, for a locked app that waits for it. Null when there is nothing to wait for, also when it was tried
+    /// and something was left, as that can stay so for good.
+    /// </summary>
+    public DateTimeOffset? RemovesOldFilesAt =>
+        Path is null || Locked is not null || IsHeld || store.GetMeta(CleanupMeta) is not { } saved || saved == store.GetMeta(TriedMeta) ? null
+        : long.TryParse(saved, CultureInfo.InvariantCulture, out var since) ? DateTimeOffset.FromUnixTimeSeconds(since) + CleanupDelay
+        // Everything has to be written anew first.
+        : store.Now + CleanupDelay;
 
     // How the files are encrypted that were looked at since the app started, so that each is opened once.
     private Dictionary<string, SyncEncryption.Head?> _headOfFile = [];
@@ -215,6 +231,7 @@ public sealed class SyncFolder(StateStore store)
         store.SetMeta(CoveredMeta, null);
         store.SetMeta(CleanupMeta, null);
         Locked = null;
+        HasOthersOldFiles = false;
         _headOfFile = [];
     }
 
@@ -486,6 +503,8 @@ public sealed class SyncFolder(StateStore store)
         // Looked at anew each time, as one can arrive later.
         if (isStillSo && job.IsRead && !job.IsLocked)
             store.SetMeta(NoOldFilesMeta, job.HasOldFiles || job.HasOther ? null : "1");
+        if (isStillSo && job.IsRead)
+            HasOthersOldFiles = !job.IsLocked && job.HasOthersOldFiles;
         // Timed from when all of it was sent.
         if (hasOld || (isStillSo && job.HasOldFiles && !HasOldFiles))
             store.SetMeta(CleanupMeta, "");
@@ -493,8 +512,12 @@ public sealed class SyncFolder(StateStore store)
             store.SetMeta(CleanupMeta, null);
         // With a new file gone the time starts once all of it was sent again.
         else if (isStillSo && job.HasCleaned && !job.IsNewFileGone)
+        {
             // Something is left that can't be read here. Another look in a while.
-            store.SetMeta(CleanupMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
+            var now = store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+            store.SetMeta(CleanupMeta, now);
+            store.SetMeta(TriedMeta, now);
+        }
         else if (store.GetMeta(CleanupMeta) == "" && job.IsSent && !store.HasOutbox)
             store.SetMeta(CleanupMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
         return new SyncResult(received, job.Waiting, (files.Count > 0 && job.IsMore) || (job.IsSent && store.HasOutbox));
@@ -565,6 +588,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     /// <summary>Files of the kind from before are there whose changes were taken in long ago. OneDrive can bring one back.</summary>
     internal bool HasOldFiles { get; private set; }
+
+    /// <summary>As <see cref="SyncFolder.HasOthersOldFiles"/>.</summary>
+    internal bool HasOthersOldFiles { get; private set; }
 
     /// <summary>There is a file that isn't of the kind the folder's files are now, or that doesn't say which kind it is, such as one still on its way.</summary>
     internal bool HasOther { get; private set; }
@@ -894,7 +920,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             }
             else if (head is not null && !keys.ContainsKey(head.Key))
             {
-                Waiting ??= NotHereYet;
+                // One from before has nothing new: who wrote it sends all of it again with the key there is now.
+                if (Seal is not null && !SyncSeal.Expected(head.Number, head.Key).IsAfter(Seal))
+                    HasOthersOldFiles = true;
+                else
+                    Waiting ??= NotHereYet;
             }
             else
             {
