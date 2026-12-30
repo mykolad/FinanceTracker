@@ -829,7 +829,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             (IsLocked, IsUnproven, Ahead, Waiting) = (true, true, Seal, Unproven);
         // One seen earlier, of which nothing more has come since. A note that is new here settles it.
         if (!IsLocked && Seal?.Key is null && Seal == _lastSeal && Unclear.Count > 0)
-            (IsLocked, Waiting) = (true, Waiting ?? "Some changes from another PC haven't arrived yet.");
+            (IsLocked, Waiting) = (true, Waiting ?? "An encrypted file from another PC hasn't arrived yet. If this stays after OneDrive has finished, encrypt the sync folder in Settings.");
         // OneDrive can bring an old note back too.
         HasOldFiles |= Seal is not null && seals.Any(s => Seal.IsAfter(s));
         if (!IsLocked && _areNotesGone && WasSetUpAgain)

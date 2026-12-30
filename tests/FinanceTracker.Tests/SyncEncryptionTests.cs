@@ -399,6 +399,39 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.Equal((2, 2), (laptop.Rows.Count, home.Rows.Count));
     }
 
+    // Choosing the same folder again isn't enough here, as something in it was encrypted for certain. Then the user is told to encrypt it.
+    [Fact]
+    public void A_readable_folder_where_an_encrypted_file_never_arrives_can_be_encrypted_to_go_on()
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        laptop.Sync.StopEncrypting();
+        Sync(laptop, laptop);
+        foreach (var f in Directory.GetFiles(_folder, "*.json*", SearchOption.AllDirectories))
+            File.Delete(f);
+        var other = Directory.CreateDirectory(Path.Combine(_folder, "device-other")).FullName;
+        File.WriteAllText(Path.Combine(other, "000001-aaaaaaaa.jsonl"), "{\"encrypted\":1");
+        Sync(laptop);
+        Directory.Delete(other, true);
+        Assert.Contains("encrypt the sync folder in Settings", Sync(laptop), StringComparison.Ordinal);
+        laptop.Sync.Connect(_folder, asks: true);
+        Assert.Contains("encrypt the sync folder in Settings", Sync(laptop), StringComparison.Ordinal);
+        Assert.Equal("", AllText);
+
+        var (seal, key) = SyncEncryption.Create(Passphrase, laptop.Sync.NextNumber());
+        var job = laptop.Sync.PrepareEncrypting(seal, key, isAnyway: true);
+        job.Run();
+        Assert.True(laptop.Sync.Finish(job));
+        Assert.Null(Sync(laptop));
+        using var fresh = Pc();
+        Sync(fresh);
+        Assert.True(Unlock(fresh));
+        Assert.Null(Sync(fresh));
+        Assert.Single(fresh.Rows);
+        Assert.DoesNotContain("QUIBBLE", AllText, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_PC_goes_on_by_itself_when_its_own_note_was_only_out_of_sight()
     {
