@@ -12,6 +12,9 @@ public sealed record InvestingAccount(string CategoryId, string MarkedAt)
     public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
 }
 
+/// <summary>What an account is for: the user's own money, both partners', or investing.</summary>
+public enum AccountRole { Mine, Joint, Investing }
+
 /// <summary>An account of the user's, by its number, whether or not its statement was imported.</summary>
 /// <param name="Name">What the app calls it, or "" when only the number is known.</param>
 /// <param name="Example">What the latest payment to or from it says.</param>

@@ -66,6 +66,8 @@ internal static class RowChanges
                 KeyboardAcceleratorTextOverride = string.Join(" · ", new[] { kind.Id == Sharing.ForPartner ? $"{SharingText.Partner} pays all" : date is { } day ? $"You {kind.On(day).Mine}" : "", Data.Sharing.HasKinds && kind == Data.Sharing.Usual ? "usual" : "" }.Where(t => t != "")),
             };
             item.Click += (_, _) => pick(kind.Id);
+            if (kind.Id == Sharing.ForPartner)
+                ToolTipService.SetToolTip(item, $"For what you buy for {SharingText.Partner} alone. All of it is theirs, and none of it yours.");
             menu.Items.Add(item);
         }
         // It leaves the page, so not from inside a dialog.
@@ -73,7 +75,7 @@ internal static class RowChanges
             return menu;
         menu.Items.Add(new MenuFlyoutSeparator());
         var settings = new MenuFlyoutItem { Text = "Kinds and ratios…" };
-        settings.Click += (_, _) => App.MainWindow.Go("settings", new SharingRequest());
+        settings.Click += (_, _) => App.MainWindow.Go(SettingsPage.Sharing);
         menu.Items.Add(settings);
         return menu;
     }

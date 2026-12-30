@@ -209,7 +209,7 @@
                     <StackPanel x:Name="Step4" Padding="32,22,32,26" Spacing="14">
                         <TextBlock Text="How much do you invest?" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock Text="Optional. Summary shows the total you invested each month and how close you are to your goal. You can also set this later in Settings." Style="{StaticResource BodyTextBlockStyle}" />
-                        <controls:InvestingSettings x:Name="Investing" />
+                        <controls:InvestingSettings x:Name="Investing" IsSetup="True" />
                         <!-- A card like the two above, or it is overlooked. There is nothing to choose from before the first import. -->
                         <Border Style="{StaticResource SettingCardStyle}" Margin="0,-14,0,0">
                             <Grid ColumnSpacing="16">

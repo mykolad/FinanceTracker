@@ -215,6 +215,8 @@ internal static class OwesDialogs
         return new EventDone($"Deleted {payment.What}, {Money.Format(payment.Amount, payment.Currency)} that {Partner} paid.{OwesText.Now()}", undo);
     }
 
+    public static EventDone Stop() => new("Who owes whom isn't counted any more. What you added and marked is kept. You can start again in Settings › Sharing costs.", Data.SetOweStart(null));
+
     /// <summary>Where the count starts, or that there is none.</summary>
     /// <param name="owed">What to fill in as already owed on that day, for the user to check.</param>
     public static async Task<EventDone?> StartAsync(decimal owed = 0)
@@ -276,7 +278,7 @@ internal static class OwesDialogs
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || !Data.Sharing.HasRatio)
             return null;
         if (none.IsChecked == true)
-            return new EventDone("Who owes whom isn't counted any more. You can start again in Settings › Shared and private.", Data.SetOweStart(null));
+            return Stop();
         if (Typed() is not { } chosen)
             return null;
         var undo = Data.SetOweStart(chosen);

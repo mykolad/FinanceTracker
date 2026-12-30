@@ -551,6 +551,33 @@ public class InvestingAccountTests
         Assert.Equal([Invest], Hints(mixed));
     }
 
+    [Fact]
+    public void An_account_has_one_role_and_changing_it_is_undone_at_once()
+    {
+        using var w = TestWorkspace.With(MainRows);
+        w.StartSharing("Anna", new Ratio(3, 5));
+        AccountRole Role() => w.RoleOf("QUIBBLE", "Main", Main);
+        Assert.Equal(AccountRole.Mine, Role());
+        w.SetRole("QUIBBLE", "Main", Main, AccountRole.Joint);
+        Assert.Equal((AccountRole.Joint, 0), (Role(), w.InvestingAccounts.Count));
+
+        var undo = w.SetRole("QUIBBLE", "Main", Main, AccountRole.Investing);
+        Assert.Equal((AccountRole.Investing, CategoryTree.Securities, 0), (Role(), w.InvestingAccounts[Main].CategoryId, w.Sharing.JointAccounts.Count));
+        Assert.True(w.SetRole("QUIBBLE", "Main", Main, AccountRole.Investing).IsEmpty);
+        w.Undo(undo);
+        Assert.Equal((AccountRole.Joint, 0), (Role(), w.InvestingAccounts.Count));
+
+        // Marked both ways it counts both ways, and stays so while nothing is shared.
+        w.SetInvestingAccounts(new Dictionary<string, string?> { [Main] = Savings });
+        Assert.Equal(AccountRole.Joint, Role());
+        w.SharesCosts = false;
+        Assert.Equal(AccountRole.Investing, Role());
+        w.SetRole("QUIBBLE", "Main", Main, AccountRole.Mine);
+        Assert.Equal((AccountRole.Mine, 0), (Role(), w.InvestingAccounts.Count));
+        w.SharesCosts = true;
+        Assert.Equal(AccountRole.Joint, Role());
+    }
+
     [Theory]
     // Everyday accounts, one of which only passes money on, one that got money back, and one for savings.
     [InlineData(false, "Salary", "Transfer to investment account", "Transfer to investment account")]

@@ -109,7 +109,7 @@ internal static class InvestingGoals
                 Ui.Text("It counts toward your goal and in what you invested on Summary. Income, spending and what is left over stay as your statements have them, and so do History and the Excel report.", "MutedCaptionStyle"),
             },
         }, "Save");
-        decimal? Read() => amount.Text.Trim() == "" ? 0 : Money.TryParse(amount.Text, out var value) && decimal.Round(value, 2) is >= 0 and <= Most and var rounded ? rounded : null;
+        decimal? Read() => ReadOutside(amount.Text);
         void Check()
         {
             dialog.IsPrimaryButtonEnabled = Read() is { } value && (value > 0 || hasOne);
@@ -123,6 +123,12 @@ internal static class InvestingGoals
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || Read() is not { } chosen)
             return;
         currency = pick.SelectedItem as string ?? currency;
-        Data.Describe(Data.SetInvestedOutside(chosen, months[from.SelectedIndex], currency), $"Invested outside your bank accounts: {Money.Format(chosen, currency)} a month");
+        SetOutside(chosen, months[from.SelectedIndex], currency);
     }
+
+    /// <summary>The amount that was typed, nothing for an empty box, or null for something else.</summary>
+    public static decimal? ReadOutside(string text) => text.Trim() == "" ? 0 : Money.TryParse(text, out var value) && decimal.Round(value, 2) is >= 0 and <= Most and var rounded ? rounded : null;
+
+    public static void SetOutside(decimal amount, YearMonth? from, string currency) =>
+        Data.Describe(Data.SetInvestedOutside(amount, from, currency), $"Invested outside your bank accounts: {Money.Format(amount, currency)} a month");
 }

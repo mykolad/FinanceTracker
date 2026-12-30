@@ -17,7 +17,9 @@ public sealed partial class MainWindow : Window
     private string? _pendingPage;
 
     // Pages without an item of their own, and the one that stands for them.
-    private static readonly Dictionary<string, string> Under = new() { ["event"] = "events", ["event.edit"] = "events", ["regular.one"] = "regular" };
+    private static readonly Dictionary<string, string> Under = new() { ["event"] = "events", ["event.edit"] = "events", ["regular.one"] = "regular",
+        [SettingsPage.DataPage] = SettingsPage.First, [SettingsPage.Accounts] = SettingsPage.First, [SettingsPage.Sorting] = SettingsPage.First,
+        [SettingsPage.Sharing] = SettingsPage.First, [SettingsPage.Summary] = SettingsPage.First, [SettingsPage.AppPage] = SettingsPage.First };
 
     // Where the user has been, for the mouse's back and forward buttons and Alt+Left/Right.
     private sealed class Visit(string page, object? parameter)
@@ -140,6 +142,15 @@ public sealed partial class MainWindow : Window
         SizeAfterSetup();
         ShowUndo();
         Go("import");
+    }
+
+    /// <summary>To the page that this one is under: back, where the user came from there.</summary>
+    public void GoUp(string page, object? parameter = null)
+    {
+        if (_back.TryPeek(out var last) && last.Page == page)
+            GoBack();
+        else
+            Go(page, parameter);
     }
 
     /// <summary>Opens a page by its tag, with what it should show.</summary>
@@ -396,7 +407,7 @@ public sealed partial class MainWindow : Window
         _isForgotten = false;
         _current = _returningTo ?? new Visit(page, parameter) { Month = AppServices.Month };
         BackButton.Visibility = Ui.Show(_back.Count > 0);
-        PageFrame.Navigate(type, parameter, new SuppressNavigationTransitionInfo());
+        PageFrame.Navigate(type, type == typeof(SettingsPage) ? new SettingsRequest(page, parameter as string) : parameter, new SuppressNavigationTransitionInfo());
         var asLeft = _returningTo is null && page == "review" && parameter is null ? _review : null;
         if ((_returningTo?.State ?? asLeft?.State) is { } state && PageFrame.Content is IKeepsViewState restored)
             restored.RestoreViewState(state);
@@ -464,7 +475,7 @@ public sealed partial class MainWindow : Window
         SyncNoticeLink.Visibility = Ui.Show(locked is { NeedsNewerApp: false } || (locked is null && AppServices.Workspace.Sync.IsHeld));
     }
 
-    private void OnSyncNotice(object sender, RoutedEventArgs e) => Go("settings");
+    private void OnSyncNotice(object sender, RoutedEventArgs e) => Go(SettingsPage.DataPage);
 
     public bool IsMinimized => AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
 

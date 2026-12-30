@@ -192,7 +192,7 @@ internal static class SharingDialogs
                 Ui.Labelled("Your share of shared costs", ratio),
                 new StackPanel { Spacing = 4, Children = { count, from }, Visibility = Ui.Show(canCount) },
                 owed,
-                Ui.Text("You can change all of this in Settings › Shared and private. A new share can apply from a date, and what was before it stays as it is.", "MutedCaptionStyle"),
+                Ui.Text("You can change all of this in Settings › Sharing costs. A new share can apply from a date, and what was before it stays as it is.", "MutedCaptionStyle"),
             },
         };
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } mine)
@@ -292,7 +292,7 @@ internal static class SharingDialogs
                 Side(Ui.Labelled("Your share", ratio), new StackPanel { Children = { sinceBox, all, fromBox } }),
                 always,
                 Framed(preview),
-                Ui.Text(isSetup ? "If your share changes one day, you can add that then in Settings › Shared and private." : "You can undo this, and see every ratio in the history.", "MutedCaptionStyle"),
+                Ui.Text(isSetup ? "If your share changes one day, you can add that then in Settings › Sharing costs." : "You can undo this, and see every ratio in the history.", "MutedCaptionStyle"),
             },
         };
         if (await Ui.ShowAsync(dialog) != ContentDialogResult.Primary || ratio.Chosen is not { } chosen)

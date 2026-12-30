@@ -567,6 +567,25 @@ public sealed partial class Workspace
         return isCard ? Commit([joint, Set(Setting, $"{Mine}{bank}|{account}", "value", isJoint ? null : "yes")], _ => false, alsoUnchanged: _ => true) : Commit([joint]);
     }
 
+    /// <summary>What an account is for. One that was marked both ways counts both ways, and is called joint. While nothing is shared, joint isn't mentioned, but stays stored.</summary>
+    public AccountRole RoleOf(string bank, string account, string? number) =>
+        Sharing.JointAccounts.Contains((bank, account)) ? AccountRole.Joint : number is not null && InvestingAccounts.ContainsKey(number) ? AccountRole.Investing : AccountRole.Mine;
+
+    /// <param name="number">The account's number, where that says which account it is. Without it, it can't be for investing.</param>
+    public UndoStep SetRole(string bank, string account, string? number, AccountRole role)
+    {
+        if (role == RoleOf(bank, account, number))
+            return new UndoStep();
+        var undo = Sharing.JointAccounts.Contains((bank, account)) != (role == AccountRole.Joint) ? SetJoint(bank, account, role == AccountRole.Joint) : null;
+        var isMarked = number is not null && InvestingAccounts.ContainsKey(number);
+        // The category it had stays, where it is marked already.
+        return number is null || isMarked == (role == AccountRole.Investing) ? undo ?? new UndoStep()
+            : After(undo, () => SetInvestingAccounts(new Dictionary<string, string?> { [number] = role == AccountRole.Investing ? InvestingLeaf : null }));
+    }
+
+    // Securities, or the first there is where the user deleted that.
+    private string InvestingLeaf => Tree.Leaf(CategoryTree.Securities)?.Id ?? Tree.LeavesUnder(CategoryTree.Investments).First().Id;
+
     /// <summary>Adds something the partner paid, or changes it when there is one with its id.</summary>
     public UndoStep SavePartnerPayment(PartnerPayment payment)
     {
