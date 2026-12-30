@@ -98,7 +98,7 @@ struct SheetFrame<Content: View>: View {
                 }
         }
         .onAppear { ledger.openSheets += 1 }
-        .onDisappear { ledger.openSheets -= 1 }
+        .onDisappear { ledger.openSheets = max(0, ledger.openSheets - 1) }
         .alert("That didn’t work", isPresented: Binding { ledger.error != nil } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 380)

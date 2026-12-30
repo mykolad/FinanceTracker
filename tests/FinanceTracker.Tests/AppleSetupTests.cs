@@ -1,0 +1,189 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using FinanceTracker.Apple;
+using FinanceTracker.Categorization;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+
+namespace FinanceTracker.Tests;
+
+/// <summary>The iPad's setup, and where it puts the data. Two devices share a folder of this PC.</summary>
+[Collection("Bridge")]
+public sealed class AppleSetupTests : IDisposable
+{
+    private const string Good = "correct horse battery";
+    private readonly string _folder = Directory.CreateTempSubdirectory("apple").FullName;
+    private readonly List<Workspace> _opened = [];
+    private readonly string _key = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)), _secret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+
+    private string Shared => Directory.CreateDirectory(Path.Combine(_folder, "shared")).FullName;
+
+    public void Dispose()
+    {
+        Bridge.Handle("""{"do":"close"}""");
+        foreach (var data in _opened)
+            data.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private (DataFile File, Workspace Data) Device(string name, string? passphrase = null, string? secret = null)
+    {
+        var (protect, unprotect) = SetupPage.KeptWith(_key);
+        var file = new DataFile(Directory.CreateDirectory(Path.Combine(_folder, name)).FullName) { Protect = protect, Unprotect = unprotect };
+        if (!file.IsOpen)
+            file.Unlock(SetupPage.Key(file.Note!, passphrase, secret)!);
+        var data = new Workspace(file.Open());
+        (data.Sync.Protect, data.Sync.Unprotect) = (protect, unprotect);
+        _opened.Add(data);
+        return (file, data);
+    }
+
+    private void Close(Workspace data)
+    {
+        _opened.Remove(data);
+        data.Dispose();
+    }
+
+    private bool IsReadable(string text) => Directory.EnumerateFiles(_folder, "*", SearchOption.AllDirectories).Any(f => File.ReadAllBytes(f).AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0);
+
+    private static DataWish Wish(string? folder = null, string? passphrase = null, string? secret = null, bool isKnown = false) => new(folder, passphrase, secret, isKnown);
+
+    [Fact]
+    public void TheQuestionsAreKept()
+    {
+        var (file, data) = Device("one");
+        var asked = SetupPage.Answer(file, data);
+        Assert.Equal((false, false, null, null, null), (asked.IsDone, asked.IsAnswered, asked.Shares, asked.Mine, asked.Goal));
+        Assert.Contains(asked.Categories, c => c is { Name: "Groceries", IsShared: true });
+        Assert.Contains(asked.Categories, c => c is { Name: "Shopping", IsShared: false });
+
+        SetupPage.SaveNames(data, ["YOUR NAME", " ", "Y. NAME"]);
+        var shared = asked.Categories.Where(c => c.Name is "Groceries" or "Shopping").Select(c => c.Id).ToList();
+        SetupPage.SaveSharing(data, new(true, "Maya", "3/5", shared));
+        SetupPage.SaveGoal(data, 10);
+        var answered = SetupPage.Answer(file, data);
+        Assert.Equal(["Y. NAME", "YOUR NAME"], answered.Names.Order(StringComparer.Ordinal));
+        Assert.Equal((true, "Maya", "3/5", 10), (answered.Shares, answered.Partner, answered.Mine, answered.Goal));
+        Assert.Equal(shared, answered.Categories.Where(c => c.IsShared).Select(c => c.Id));
+        Assert.Equal(Tags.Private, data.Tree.DefaultTag(data.Tree.Children(CategoryTree.Spending).First(c => c.Name == "Kids").Id));
+
+        // Going back changes the answers, and doesn't add a second ratio.
+        SetupPage.SaveSharing(data, new(true, "Maya", "1/2", shared[..1]));
+        Assert.Equal(new Ratio(1, 2), Assert.Single(Assert.Single(data.Sharing.Kinds).Steps).Mine);
+        Assert.Equal(shared[..1], SetupPage.Answer(file, data).Categories.Where(c => c.IsShared).Select(c => c.Id));
+        SetupPage.SaveGoal(data, null);
+        SetupPage.Finish(data);
+        Assert.Equal((true, null), (SetupPage.Answer(file, data).IsDone, data.LastChange));
+        // Who owes whom is only counted once the user says from when.
+        Assert.Null(data.Sharing.Start);
+    }
+
+    [Fact]
+    public void WhoBudgetsAloneSharesNothing()
+    {
+        var (file, data) = Device("one");
+        SetupPage.SaveSharing(data, new(false, null, null, []));
+        Assert.Equal((false, false), (SetupPage.Answer(file, data).Shares, data.SharesCosts));
+        SetupPage.SaveSharing(data, new(true, "Maya", "1/2", []));
+        Assert.True(data.SharesCosts);
+        Assert.Throws<RefusedException>(() => SetupPage.SaveSharing(data, new(true, "Maya", "5/3", [])));
+    }
+
+    [Fact]
+    public void OnThisDeviceAloneWithFaceAndPassphrase()
+    {
+        var (file, data) = Device("one");
+        Assert.Throws<RefusedException>(() => SetupPage.Place(file, data, Wish(passphrase: "short")));
+        Assert.False(file.IsEncrypted);
+        SetupPage.Place(file, data, Wish(passphrase: Good, secret: _secret));
+        SetupPage.SaveNames(data, ["YOUR NAME"]);
+        Assert.Equal((null, true, "face"), (SetupPage.State(file, data).Folder, SetupPage.State(file, data).IsEncrypted, SetupPage.State(file, data).Way));
+        Close(data);
+        Assert.False(IsReadable("YOUR NAME"));
+
+        var note = new DataFile(Path.Combine(_folder, "one")).Note!;
+        Assert.Null(SetupPage.Key(note, "another passphrase", null));
+        Assert.Null(SetupPage.Key(note, null, Convert.ToBase64String(new byte[32])));
+        Assert.Null(SetupPage.Key(note, null, null));
+        Close(Device("one", secret: _secret).Data);
+        (file, data) = Device("one", passphrase: Good);
+        Assert.Equal(["YOUR NAME"], data.OwnNames);
+        // Whoever finds the app open can't change how it opens.
+        Assert.Throws<RefusedException>(() => SetupPage.SetWay(file, "another passphrase", null));
+        SetupPage.SetWay(file, Good, null);
+        Assert.Equal("passphrase", SetupPage.State(file, data).Way);
+        Assert.Null(SetupPage.Key(file.Note!, null, _secret));
+    }
+
+    [Fact]
+    public void ASecondDeviceTakesWhatTheFirstHas()
+    {
+        var (file, data) = Device("one");
+        SetupPage.Place(file, data, Wish(Shared, Good));
+        SampleData.Fill(data, Path.Combine(_folder, "files"));
+        Assert.Throws<RefusedException>(() => SetupPage.UnlockFolder(file, data, Good));
+        data.Sync.Sync();
+        Assert.Equal((true, true, null), (SetupPage.State(file, data).IsEncrypted, SetupPage.State(file, data).IsFolderEncrypted, SetupPage.State(file, data).Needs));
+
+        var (other, its) = Device("two");
+        Assert.Equal((true, true), SyncFolder.Look(Shared, its.Sync.OwnName) is { } look ? (look.HasData, look.IsEncrypted) : default);
+        Assert.Contains("Enter its passphrase", Assert.Throws<RefusedException>(() => SetupPage.Place(other, its, Wish(Shared, isKnown: true))).Message);
+        Assert.Contains("isn’t the passphrase", Assert.Throws<RefusedException>(() => SetupPage.Place(other, its, Wish(Shared, "another passphrase", isKnown: true))).Message);
+        Assert.Equal((false, 0), (other.IsEncrypted, its.Rows.Count));
+        SetupPage.Place(other, its, Wish(Shared, Good, _secret, isKnown: true));
+        var answer = SetupPage.Answer(other, its);
+        Assert.Equal((true, true, "Maya", "face"), (answer.IsDone, answer.IsAnswered, answer.Partner, answer.Data.Way));
+        Assert.Equal(data.Rows.Count, its.Rows.Count);
+        Assert.Equal("473.33", PartnerPage.Answer(its, "2026-12").Now);
+    }
+
+    [Fact]
+    public void AFolderWithoutDataIsSaidToHaveNone()
+    {
+        var (file, data) = Device("one");
+        Assert.Contains("no data", Assert.Throws<RefusedException>(() => SetupPage.Place(file, data, Wish(Shared, isKnown: true))).Message);
+        Assert.Null(data.Sync.Path);
+        // Without a passphrase it is readable, which is what the user chose.
+        SetupPage.Place(file, data, Wish(Shared));
+        SetupPage.SaveNames(data, ["YOUR NAME"]);
+        data.Sync.Sync();
+        Assert.Equal((Shared, false, null), (SetupPage.State(file, data).Folder, SetupPage.State(file, data).IsFolderEncrypted, SetupPage.State(file, data).Needs));
+        Assert.True(IsReadable("YOUR NAME"));
+        SetupPage.Place(file, data, Wish());
+        Assert.Null(data.Sync.Path);
+    }
+
+    [Fact]
+    public void TheKeyOfTheDeviceIsNeededToReadWhatItKeeps()
+    {
+        var (protect, unprotect) = SetupPage.KeptWith(_key);
+        var kept = protect([1, 2, 3]);
+        Assert.Equal([1, 2, 3], unprotect(kept));
+        Assert.Throws<AuthenticationTagMismatchException>(() => SetupPage.KeptWith(_secret).Unprotect(kept));
+        Assert.Throws<CryptographicException>(() => SetupPage.KeptWith(null).Protect([1]));
+    }
+
+    [Fact]
+    public void AnswersThroughTheBridge()
+    {
+        JsonObject Ask(JsonObject asked) => JsonNode.Parse(Bridge.Handle(asked.ToJsonString()))!.AsObject();
+        JsonObject Open(string? passphrase = null, string? secret = null) => Ask(new() { ["do"] = "open", ["folder"] = Path.Combine(_folder, "one"), ["deviceKey"] = _key, ["passphrase"] = passphrase, ["secret"] = secret });
+        Assert.False((bool)Open()["isLocked"]!);
+        Assert.False((bool)Ask(new() { ["do"] = "setup" })["isDone"]!);
+        Assert.False((bool)Ask(new() { ["do"] = "lookAt", ["folder"] = Shared })["hasData"]!);
+        var placed = Ask(new() { ["do"] = "placeData", ["place"] = new JsonObject { ["folder"] = Shared, ["passphrase"] = Good, ["secret"] = _secret, ["isKnown"] = false } });
+        Assert.Equal((true, "face"), ((bool)placed["ok"]!, (string?)placed["data"]!["way"]));
+        Assert.True((bool)Ask(new() { ["do"] = "saveNames", ["names"] = new JsonArray("YOUR NAME") })["ok"]!);
+        Assert.True((bool)Ask(new() { ["do"] = "saveSharing", ["sharing"] = new JsonObject { ["shares"] = true, ["partner"] = "Maya", ["mine"] = "3/5", ["categories"] = new JsonArray() } })["ok"]!);
+        Assert.Equal(15, (int?)Ask(new() { ["do"] = "saveGoal", ["percent"] = 15 })["goal"]);
+        Assert.True((bool)Ask(new() { ["do"] = "finishSetup" })["isDone"]!);
+        Assert.Equal(0, (int?)Ask(new() { ["do"] = "syncNow" })["received"]);
+        Assert.Null((string?)Ask(new() { ["do"] = "setup" })["data"]!["waiting"]);
+        Ask(new() { ["do"] = "close" });
+        Assert.Equal((true, "face"), Open() is var locked ? ((bool)locked["isLocked"]!, (string?)locked["way"]) : default);
+        Assert.True((bool)Open(passphrase: "another passphrase")["isLocked"]!);
+        Assert.False((bool)Open(secret: _secret)["isLocked"]!);
+        Assert.True((bool)Ask(new() { ["do"] = "setup" })["isDone"]!);
+    }
+}

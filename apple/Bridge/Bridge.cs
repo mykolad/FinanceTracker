@@ -25,19 +25,58 @@ public static class Bridge
 
     public static string Handle(string request)
     {
-        lock (Gate)
+        try
         {
-            try
+            var asked = JsonNode.Parse(request)!.AsObject();
+            var what = (string)asked["do"]!;
+            // The folder can take its time, and the app is used meanwhile.
+            if (what == "syncNow")
+                return Said(SyncNow());
+            lock (Gate)
+                return Said(Answer(what, asked));
+        }
+        catch (Exception ex)
+        {
+            return new JsonObject { ["ok"] = false, ["error"] = ex is RefusedException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}", ["at"] = ex.StackTrace }.ToJsonString();
+        }
+    }
+
+    private static string Said(JsonObject answer)
+    {
+        answer["ok"] = true;
+        return answer.ToJsonString();
+    }
+
+    private static readonly Lock OneSync = new();
+
+    // Only taking in and handing over what goes there holds up the questions of the screens.
+    private static JsonObject SyncNow()
+    {
+        lock (OneSync)
+        {
+            var received = 0;
+            while (true)
             {
-                var asked = JsonNode.Parse(request)!.AsObject();
-                var answer = Answer((string)asked["do"]!, asked);
-                answer["ok"] = true;
-                return answer.ToJsonString();
+                SyncJob? job;
+                Workspace data;
+                lock (Gate)
+                    job = (data = Data).Sync.Prepare();
+                if (job is null)
+                    break;
+                job.Run();
+                lock (Gate)
+                {
+                    // Locked or closed meanwhile. It is taken in at the next start.
+                    if (_data != data)
+                        break;
+                    var result = data.FinishSync(job);
+                    received += result.Received.Count;
+                    data.SetLocal(SetupPage.WaitingFor, result.Waiting);
+                    if (!result.IsMore)
+                        break;
+                }
             }
-            catch (Exception ex)
-            {
-                return new JsonObject { ["ok"] = false, ["error"] = ex is RefusedException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}", ["at"] = ex.StackTrace }.ToJsonString();
-            }
+            return new() { ["received"] = received };
         }
     }
 
@@ -50,14 +89,17 @@ public static class Bridge
             case "open":
                 Close();
                 Directory.CreateDirectory(Text("folder"));
-                _file = new DataFile(Text("folder"));
+                var (protect, unprotect) = SetupPage.KeptWith((string?)asked["deviceKey"]);
+                _file = new DataFile(Text("folder")) { Protect = protect, Unprotect = unprotect };
                 if (!_file.IsOpen)
                 {
-                    if ((string?)asked["passphrase"] is not { } typed || DataFile.Try(_file.Note!, typed) is not { } key)
-                        return new() { ["isLocked"] = true };
+                    if (SetupPage.Key(_file.Note!, (string?)asked["passphrase"], (string?)asked["secret"]) is not { } key)
+                        return new() { ["isLocked"] = true, ["way"] = SetupPage.WayName(_file.Way) };
                     _file.Unlock(key);
                 }
                 _data = new Workspace(_file.Open());
+                (_data.Sync.Protect, _data.Sync.Unprotect) = (protect, unprotect);
+                _data.EmptyRemovedFiles();
                 return new() { ["isLocked"] = false, ["isEncrypted"] = _file.IsEncrypted, ["rows"] = Data.Rows.Count };
             case "close":
                 Close();
@@ -182,6 +224,36 @@ public static class Bridge
                 return JsonSerializer.SerializeToNode(SummaryPage.Payments(Data, Text("month"), Text("name"), (bool?)asked["yes"] == true), AppleJson.Default.SummaryPayments)!.AsObject();
             case "exportReport":
                 return new() { ["path"] = SummaryPage.Export(Data, asked["export"].Deserialize(AppleJson.Default.ExportWish)!, Text("folder")) };
+            case "setup":
+                return Setup();
+            case "saveNames":
+                SetupPage.SaveNames(Data, [.. asked["names"]!.AsArray().Select(n => (string)n!)]);
+                return Setup();
+            case "saveSharing":
+                SetupPage.SaveSharing(Data, asked["sharing"].Deserialize(AppleJson.Default.SharingWish)!);
+                return Setup();
+            case "saveGoal":
+                SetupPage.SaveGoal(Data, (int?)asked["percent"]);
+                return Setup();
+            case "finishSetup":
+                SetupPage.Finish(Data);
+                return Setup();
+            case "placeData":
+                SetupPage.Place(_file!, Data, asked["place"].Deserialize(AppleJson.Default.DataWish)!);
+                return Setup();
+            case "lookAt":
+                return SyncFolder.Look(Text("folder"), Data.Sync.OwnName) is { } look ? new() { ["hasData"] = look.HasData, ["isEncrypted"] = look.IsEncrypted } : throw new RefusedException("Offworld Budget can’t read this folder. Choose another one.");
+            case "unlockFolder":
+                SetupPage.UnlockFolder(_file!, Data, Text("passphrase"));
+                return Setup();
+            case "setWay":
+                SetupPage.SetWay(_file!, Text("passphrase"), (string?)asked["secret"]);
+                return Setup();
+            case "keepLocal":
+                Data.SetLocal(Text("name"), (string?)asked["note"]);
+                return [];
+            case "local":
+                return new() { ["value"] = Data.GetLocal(Text("name")) };
             case "partnerPage":
                 return JsonSerializer.SerializeToNode(PartnerPage.Answer(Data, Text("month")), AppleJson.Default.PartnerAnswer)!.AsObject();
             case "partnerPayments":
@@ -251,6 +323,8 @@ public static class Bridge
                 throw new ArgumentException($"Nobody knows '{what}'.");
         }
     }
+
+    private static JsonObject Setup() => JsonSerializer.SerializeToNode(SetupPage.Answer(_file!, Data), AppleJson.Default.SetupAnswer)!.AsObject();
 
     private static JsonObject Imports() => JsonSerializer.SerializeToNode(Import.Answer(), AppleJson.Default.ImportAnswer)!.AsObject();
 

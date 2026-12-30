@@ -10,6 +10,25 @@ struct OffworldApp: App {
         #endif
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var leftAt: Date?
+
+    /// How long another app may be in front before this one asks again.
+    private static let patience: TimeInterval = 5 * 60
+
+    private func left(_ phase: ScenePhase) {
+        #if !os(macOS)
+        // Only where somebody would be asked. Otherwise whoever has the iPad can look anyway.
+        if phase != .active, ledger.canLock { Cover.show() } else { Cover.hide() }
+        #endif
+        if phase == .background { leftAt = .now; Task { await ledger.sync() } }
+        if phase == .active {
+            let isLong = leftAt.map { Date.now.timeIntervalSince($0) > Self.patience } ?? false
+            leftAt = nil
+            if isLong { Task { await ledger.lock() } }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView().environment(ledger).tint(.accent).task { await ledger.start() }
@@ -22,6 +41,7 @@ struct OffworldApp: App {
                         await ledger.add(statements: [file])
                     }
                 }
+                .onChange(of: scenePhase) { left(scenePhase) }
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
         .commands {
@@ -77,7 +97,14 @@ struct RootView: View {
 
     var body: some View {
         // Nothing before there is a month: a subtitle that comes later leaves the large title half under the toolbar.
-        Group { if ledger.page == nil { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) } else { tabs } }
+        Group {
+            switch ledger.phase {
+            case .locked(let way): LockedPage(way: way)
+            case .setup: SetupPage()
+            case .ready where ledger.page != nil: tabs
+            default: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
             .environment(\.isWide, isWide)
             .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
             .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (place, ledger.goTo) = (next, nil) } }

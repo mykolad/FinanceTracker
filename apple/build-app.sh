@@ -46,7 +46,8 @@ P
 }
 # So that Files, Mail and the Finder can open a statement with the app. A copy is enough, and it never comes first for these files.
 documents='<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Bank statement</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>public.comma-separated-values-text</string><string>public.tab-separated-values-text</string><string>public.xml</string><string>public.plain-text</string></array></dict></array><key>LSSupportsOpeningDocumentsInPlace</key><false/>'
-info "$root/Info.plist" OffworldBudget com.example.offworldbudget APPL "$documents"
+face='<key>NSFaceIDUsageDescription</key><string>To open your budget, which nobody else should see.</string>'
+info "$root/Info.plist" OffworldBudget com.example.offworldbudget APPL "$documents$face"
 info "$fw/Info.plist" FinanceCore com.example.offworldbudget.core FMWK
 
 cp "$here/questions.jsonl" "$res/Check/"

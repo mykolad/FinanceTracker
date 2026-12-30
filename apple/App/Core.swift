@@ -20,6 +20,12 @@ actor Core {
         return try JSONDecoder().decode(type, from: answer)
     }
 
+    /// Away from this actor, as the shared folder can take its time. The C# code holds up the other questions only while it takes in what came.
+    @concurrent static func sync() async -> Int? {
+        struct Answer: Decodable { let ok: Bool; let received: Int? }
+        return try? JSONDecoder().decode(Answer.self, from: Data(ask(#"{"do":"syncNow"}"#).utf8)).received
+    }
+
     func tell(_ question: Question) throws { _ = try ask(question, as: Nothing.self) }
 }
 
@@ -45,6 +51,11 @@ struct Question: Encodable, Sendable {
     var paid: PartnerWish?
     var date, owed: String?
     var always: Bool?
+    var deviceKey, passphrase, secret: String?
+    var names: [String]?
+    var sharing: SharingWish?
+    var percent: Int?
+    var place: DataWish?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -92,6 +103,18 @@ struct ExportWish: Encodable, Hashable, Sendable {
     let mine: Bool
 }
 
+struct SharingWish: Encodable, Sendable {
+    let shares: Bool
+    let partner, mine: String?
+    let categories: [String]
+}
+
+/// Where the data is to be. The secret is what the device's own lock opens.
+struct DataWish: Encodable, Sendable {
+    let folder, passphrase, secret: String?
+    let isKnown: Bool
+}
+
 /// Something the partner paid. Without a kind it gets the usual one of its category.
 struct PartnerWish: Encodable, Hashable, Sendable {
     let id: String?
@@ -99,7 +122,7 @@ struct PartnerWish: Encodable, Hashable, Sendable {
     let kind, category: String?
 }
 
-// What the C# code answers: ImportPage.cs, SummaryPage.cs, PartnerPage.cs, TransactionsPage.cs says what each of them means.
+// What the C# code answers: ImportPage.cs, SetupPage.cs, SummaryPage.cs, PartnerPage.cs, TransactionsPage.cs says what each of them means.
 
 struct AppState: Decodable, Sendable {
     struct Tag: Decodable, Identifiable, Hashable, Sendable { let id, name, kind: String }
@@ -233,6 +256,21 @@ struct PartnerTry: Decodable, Sendable {
     let yours, kind, then, why: String?
     let kinds: [PartnerKind]
 }
+
+struct SetupAnswer: Decodable, Sendable {
+    struct Category: Decodable, Identifiable, Sendable { let id, name, icon: String; let isShared: Bool }
+    struct Place: Decodable, Sendable { let folder, way, needs, waiting: String?; let isEncrypted, isFolderEncrypted: Bool }
+    let isDone, isAnswered: Bool
+    let names: [String]
+    let shares: Bool?
+    let partner: String
+    let mine: String?
+    let categories: [Category]
+    let goal: Int?
+    let data: Place
+}
+
+struct FolderLook: Decodable, Sendable { let hasData, isEncrypted: Bool }
 
 struct Imports: Decodable, Sendable {
     let files: [StatementFile]

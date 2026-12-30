@@ -69,6 +69,13 @@ enum Words {
         return Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) ?? .now
     }
 
+    /// What the user has in front of them.
+    #if os(macOS)
+    static let device = "Mac"
+    #else
+    static let device = "iPad"
+    #endif
+
     static func count(_ count: Int, _ one: String, _ many: String) -> String { count == 1 ? "1 \(one)" : "\(count.formatted()) \(many)" }
 }
 

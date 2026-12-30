@@ -4,6 +4,11 @@ import SwiftUI
 @MainActor @Observable
 final class Ledger {
     enum Tab: String { case money, transfers }
+    enum Phase: Equatable { case opening, locked(way: String), setup, ready }
+
+    private(set) var phase = Phase.opening
+    /// What the setup asks, and where the data is.
+    private(set) var setup: SetupAnswer?
 
     private(set) var state = AppState(months: [], undo: nil, partner: nil, tags: [], toReview: 0, events: [])
     private(set) var page: TransactionsAnswer?
@@ -36,32 +41,169 @@ final class Ledger {
     func start() async {
         await attempt {
             for folder in [Folders.copies, Folders.statements, Folders.reports] { try? FileManager.default.removeItem(at: folder) }
-            let folder = Folders.data.path
-            try await Core.shared.tell(Question("open", folder: folder))
+        }
+        await open()
+        await keepInSync()
+    }
+
+    /// Opens the data, or says how it is locked.
+    /// - Parameter isOwner: The device has just recognised its owner, which is all there is to ask where the data isn't encrypted.
+    /// - Returns: False when what was given doesn't open it.
+    @discardableResult func open(passphrase: String? = nil, secret: String? = nil, isOwner: Bool = false) async -> Bool {
+        struct Opened: Decodable { let isLocked: Bool; let way: String? }
+        #if TRIAL
+        if let way = SelfCheck.word(after: "--locked") { phase = .locked(way: way); return false }
+        #endif
+        if Folders.asksForOwner, !isOwner, passphrase == nil, secret == nil { phase = .locked(way: "owner"); return false }
+        var isOpen = false
+        await attempt {
+            var question = Question("open", folder: Folders.data.path)
+            (question.deviceKey, question.passphrase, question.secret) = (Keys.device(), passphrase, secret)
+            let opened = try await Core.shared.ask(question, as: Opened.self)
+            if opened.isLocked { self.phase = .locked(way: opened.way ?? "passphrase"); return }
+            isOpen = true
             #if TRIAL
             // For the pictures: the months that the design was drawn with.
-            if SelfCheck.has("--sample") { try await Core.shared.tell(Question("sample", folder: folder)) }
+            if SelfCheck.has("--sample") { try await Core.shared.tell(Question("sample", folder: Folders.data.path)) }
+            if SelfCheck.has("--ready") { try await Core.shared.tell(Question("finishSetup")) }
             #endif
-            let newest = try await Core.shared.ask(Question("state", month: "2026-01"), as: AppState.self).months.last
-            self.month = newest ?? String(Words.stored(.now).prefix(7))
-            // Nothing to look at yet. Setup comes here one day.
-            if newest == nil { self.goTo = .importing }
-            self.banks = try await Core.shared.ask(Question("banks"), as: Banks.self).banks
-            self.groups = try await Core.shared.ask(Question("categoriesFor"), as: Categories.self).groups
-            try await self.open()
+            let setup = try await Core.shared.ask(Question("setup"), as: SetupAnswer.self)
+            self.setup = setup
+            if setup.data.folder != nil { try await self.reopenFolder() }
+            if setup.isDone { try await self.begin() } else { self.phase = .setup }
         }
+        return isOpen
+    }
+
+    private func begin() async throws {
+        let newest = try await Core.shared.ask(Question("state", month: "2026-01"), as: AppState.self).months.last
+        // After it was locked, it goes on where it was left.
+        if month.isEmpty { month = newest ?? String(Words.stored(.now).prefix(7)) }
+        if newest == nil { goTo = .importing }
+        banks = try await Core.shared.ask(Question("banks"), as: Banks.self).banks
+        groups = try await Core.shared.ask(Question("categoriesFor"), as: Categories.self).groups
+        try await openMonth()
+        phase = .ready
+    }
+
+    // MARK: Setup and lock
+
+    /// The setup asks again only once this went well, so what is wrong is thrown.
+    func place(at folder: URL?, isKnown: Bool, passphrase: String?, usesFace: Bool) async throws {
+        // Only made now, as an earlier one opens the data that is encrypted already.
+        let isNew = setup?.data.isEncrypted != true && passphrase != nil
+        let secret = isNew && usesFace && Keys.face != nil ? Keys.makeFace() : nil
+        if isNew, usesFace, Keys.face != nil, secret == nil { throw CoreError(message: "This \(Words.device) didn’t keep a key for \(Keys.face ?? "Face ID"). Turn that off to go on.") }
+        if let folder { Folders.hold(folder); await Folders.fetch(folder) }
+        var question = Question("placeData")
+        question.place = DataWish(folder: folder?.path, passphrase: passphrase, secret: secret, isKnown: isKnown)
+        setup = try await Core.shared.ask(question, as: SetupAnswer.self)
+        try await keepBookmark(folder)
+        // Encrypted data is opened by the key itself. Otherwise the device's own lock is asked.
+        Folders.asksForOwner = usesFace && setup?.data.isEncrypted == false && Keys.face != nil
+    }
+
+    func look(at folder: URL) async throws -> FolderLook {
+        Folders.hold(folder)
+        return try await Core.shared.ask(Question("lookAt", folder: folder.path), as: FolderLook.self)
+    }
+
+    func lookAtCloud() async -> FolderLook? {
+        guard let cloud = Folders.cloud else { return nil }
+        return try? await look(at: cloud)
+    }
+
+    func save(names: [String]) async -> Bool {
+        var question = Question("saveNames")
+        question.names = names
+        return await answer(question)
+    }
+
+    func save(sharing: SharingWish) async -> Bool {
+        var question = Question("saveSharing")
+        question.sharing = sharing
+        return await answer(question)
+    }
+
+    func save(goal percent: Int?) async -> Bool {
+        var question = Question("saveGoal")
+        question.percent = percent
+        return await answer(question)
+    }
+
+    func finishSetup() async {
+        guard await answer(Question("finishSetup")) else { return }
+        month = ""
+        await attempt { try await self.begin() }
+        if !state.months.isEmpty { goTo = .summary }
+    }
+
+    private func answer(_ question: Question) async -> Bool {
+        var isDone = false
+        await attempt { self.setup = try await Core.shared.ask(question, as: SetupAnswer.self); isDone = true }
+        return isDone
+    }
+
+    /// Whether something is asked for before the data shows.
+    var canLock: Bool { phase == .ready && (Folders.asksForOwner || ["face", "passphrase"].contains(setup?.data.way)) }
+
+    /// Neither the key nor a payment stays in the memory. Not while files are read, which would be cut off.
+    func lock() async {
+        guard canLock, reading == 0 else { return }
+        let way = Folders.asksForOwner ? "owner" : setup?.data.way ?? "passphrase"
+        await attempt { try await Core.shared.tell(Question("close")) }
+        (page, phase) = (nil, .locked(way: way))
+        imports = Imports(files: [], new: 0, toReview: 0, suggested: 0, reviewMonths: [], reviewTab: "", newestMonth: nil)
+    }
+
+    // MARK: The shared folder
+
+    /// Every 15 seconds, as nothing says when a cloud service has brought a file.
+    private func keepInSync() async {
+        while !Task.isCancelled {
+            if phase == .ready { await sync() }
+            try? await Task.sleep(for: .seconds(15))
+        }
+    }
+
+    func sync() async {
+        guard let path = setup?.data.folder else { return }
+        await Folders.fetch(URL(filePath: path))
+        guard let received = await Core.sync() else { return }
+        setup = try? await Core.shared.ask(Question("setup"), as: SetupAnswer.self)
+        if received > 0, phase == .ready { await attempt { try await self.load() } }
+    }
+
+    private func keepBookmark(_ folder: URL?) async throws {
+        var question = Question("keepLocal")
+        (question.name, question.note) = ("folderBookmark", try folder?.bookmarkData().base64EncodedString())
+        try await Core.shared.tell(question)
+    }
+
+    // The app may use a folder outside its own only by the bookmark, and it can have moved.
+    private func reopenFolder() async throws {
+        struct Kept: Decodable { let value: String? }
+        var question = Question("local"), isStale = false
+        question.name = "folderBookmark"
+        guard let kept = try await Core.shared.ask(question, as: Kept.self).value, let data = Data(base64Encoded: kept), let folder = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &isStale) else { return }
+        Folders.hold(folder)
+        if folder.path != setup?.data.folder {
+            try await Core.shared.tell(Question("connect", folder: folder.path))
+            setup = try await Core.shared.ask(Question("setup"), as: SetupAnswer.self)
+        }
+        if isStale { try await keepBookmark(folder) }
     }
 
     // MARK: What is shown
 
     func show(month: String) async {
         self.month = month
-        await attempt { try await self.open() }
+        await attempt { try await self.openMonth() }
     }
 
     func show(_ tab: Tab) async {
         self.tab = tab
-        await attempt { try await self.open() }
+        await attempt { try await self.openMonth() }
     }
 
     func show(onlyReview: Bool) async {
@@ -76,7 +218,7 @@ final class Ledger {
 
     func show(only filter: Filter?) async {
         self.filter = filter
-        await attempt { try await self.open() }
+        await attempt { try await self.openMonth() }
     }
 
     /// The month before or after, also one without a statement between two that have one.
@@ -311,7 +453,7 @@ final class Ledger {
     }
 
     // A month or a tab opens with what waits for the user, or with everything when nothing does.
-    private func open() async throws {
+    private func openMonth() async throws {
         onlyReview = true
         try await load()
         if page?.days.isEmpty == true {
@@ -337,6 +479,28 @@ final class Ledger {
 }
 
 enum Folders {
+    /// Needs the app's own place in iCloud, which Apple gives only to an app that is registered with it.
+    static var cloud: URL? { nil }
+    static let whyNoCloud = "Not in this test version yet."
+
+    /// Whether the device asks for its owner before the app shows data that isn't encrypted. Says nothing about the data, so it may be outside it.
+    static var asksForOwner: Bool {
+        get { UserDefaults.standard.bool(forKey: "asksForOwner") }
+        set { UserDefaults.standard.set(newValue, forKey: "asksForOwner") }
+    }
+
+    /// Until the app ends: it writes there all the time.
+    static func hold(_ folder: URL) { _ = folder.startAccessingSecurityScopedResource() }
+
+    /// Asks a cloud service for the files that it only shows. They come later, and the next look finds them.
+    @concurrent static func fetch(_ folder: URL) async {
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.ubiquitousItemDownloadingStatusKey])
+        while let file = files?.nextObject() as? URL {
+            guard let status = try? file.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus, status != .current else { continue }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+        }
+    }
+
     /// Not in Documents, which Files can show.
     static let copies = URL.temporaryDirectory.appending(path: "Receipts")
     static let reports = URL.temporaryDirectory.appending(path: "Reports")

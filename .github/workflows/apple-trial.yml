@@ -65,6 +65,10 @@ jobs:
           picture portrait --all
           picture portrait-summary --go summary --month 2026-11
           picture portrait-partner --go partner
+          sample=$months; months="--data empty"
+          picture portrait-setup --step 0
+          picture portrait-setup-sharing --step 3
+          months=$sample
           picture portrait-summary-flow --go summary --month 2026-11 --view flow --bottom
           # A simulator can't be turned from here, so this is the same app that only knows lying down.
           lying=$RUNNER_TEMP/lying/OffworldBudget.app; mkdir -p "$RUNNER_TEMP/lying"; cp -R "$RUNNER_TEMP/app/OffworldBudget.app" "$lying"
@@ -94,6 +98,16 @@ jobs:
           picture landscape-partner-start --go partner --start
           picture landscape-partner-even --data even --go partner --settled
           picture landscape-partner-off --data off --go partner --stop
+          sample=$months; months="--data empty"
+          picture landscape-setup --step 0
+          picture landscape-setup-data --step 1 --encrypt
+          picture landscape-setup-known --step 5
+          picture landscape-setup-name --step 2
+          picture landscape-setup-sharing --step 3
+          picture landscape-setup-goal --step 4
+          picture landscape-locked --locked face
+          picture landscape-locked-passphrase --locked passphrase
+          months=$sample
           xcrun simctl ui "$id" appearance dark
           picture landscape-summary-dark --go summary --month 2026-11
           picture landscape-partner-dark --go partner --month 2026-11
@@ -116,8 +130,9 @@ jobs:
           run --go summary --month 2026-11 --export; picture mac-summary-export
           run --go partner --month 2026-11; picture mac-partner
           run --go partner --paid; picture mac-partner-paid
+          "$app/Contents/MacOS/OffworldBudget" -NSTreatUnknownArgumentsAsOpen NO --data empty --step 1 --encrypt & pid=$!; picture mac-setup-data
           # As the Finder does it with a statement, while the app isn't open.
-          open -a "$app" tests/FinanceTracker.Tests/Fixtures/seb-sample.csv --args -NSTreatUnknownArgumentsAsOpen NO --data opened
+          open -a "$app" tests/FinanceTracker.Tests/Fixtures/seb-sample.csv --args -NSTreatUnknownArgumentsAsOpen NO --data opened --ready
           sleep 10; screencapture -x results/mac-opened.png || true; pkill -x OffworldBudget || true
           cp "$home/answers.txt" "$home/speed.txt" results/
       - name: Compare
