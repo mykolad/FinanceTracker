@@ -6,6 +6,8 @@ using FinanceTracker.Storage;
 namespace FinanceTracker.Tests;
 
 /// <summary>The iPad's Transactions page, and the figures of the design (its handovers' lists of tests) worked out by the app from the same payments.</summary>
+// The bridge has one set of data open at a time, so these two may not run side by side.
+[Collection("Bridge")]
 public sealed class AppleTransactionsTests : IDisposable
 {
     private static readonly YearMonth December = new(2026, 12), November = new(2026, 11);

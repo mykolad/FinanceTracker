@@ -7,6 +7,8 @@ using FinanceTracker.Storage;
 namespace FinanceTracker.Tests;
 
 /// <summary>What the iPad does with one payment or with several selected ones, on the design's December.</summary>
+// The bridge has one set of data open at a time, so these two may not run side by side.
+[Collection("Bridge")]
 public sealed class ApplePaymentTests : IDisposable
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("apple").FullName;
