@@ -310,7 +310,8 @@ public sealed partial class FirstRunPage : Page
     // Encrypted in this setup, so there is no other PC whose answer could still come.
     private bool _isBusy, _skipsAnswers, _encryptedHere;
 
-    // On another PC, whose answers are here. A statement is only imported once the setup is done, so with payments there is nothing left to ask.
+    // On another PC, whose answers are here. A statement is only imported once the setup is done, so with payments, also ones left out, there is nothing left to ask.
+    // The answers themselves can still be on their way, and one given here would replace them.
     // One that was left halfway goes on here, with what was answered filled in.
     private bool _isAnswered;
 
@@ -335,7 +336,7 @@ public sealed partial class FirstRunPage : Page
                 // A folder that another PC encrypted has its data for certain, and its files can arrive in any order.
                 var data = AppServices.Workspace;
                 _skipsAnswers = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !_encryptedHere && !data.HasSaidSharesCosts));
-                _isAnswered = !_skipsAnswers && data.Sync.Path is not null && data.HasSaidSharesCosts && data.Rows.Count > 0;
+                _isAnswered = !_skipsAnswers && data.Sync.Path is not null && data.HasBaseCurrency;
                 if (!_skipsAnswers && !_isAnswered)
                     FillSharing();
                 break;
