@@ -197,6 +197,7 @@ struct SummaryPage: View {
                 }
             }
         }
+        .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Summary")
         .toolbar { LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing) }
     }

@@ -27,6 +27,7 @@ struct TransactionsPage: View {
             }
         }
         .overlay { if ledger.page?.days.isEmpty == true { empty } }
+        .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Transactions")
         .navigationSubtitle(subtitle)
         .toolbar {
@@ -62,7 +63,7 @@ struct TransactionsPage: View {
 
     @ViewBuilder private var details: some View {
         if let payment = ledger.payment(opened) {
-            NavigationStack { PaymentDetails(payment: payment) { opened = nil } }
+            PaymentDetails(payment: payment) { opened = nil }
         }
     }
 
@@ -186,6 +187,9 @@ struct PaymentRow: View {
         }
         .frame(minHeight: 52)
         .contentShape(.rect)
+        // The row whose details are open has a light background, so its text stays dark.
+        .foregroundStyle(Color.primary, Color.secondary)
+        .environment(\.backgroundProminence, .standard)
     }
 
     @ViewBuilder private var secondLine: some View {
@@ -282,11 +286,21 @@ struct CategoryPicker: View {
                 }
             }
             .overlay { if let categories, !search.isEmpty, found(categories).isEmpty { ContentUnavailableView.search(text: search) } }
+            #if os(macOS)
+            // In a popover on a Mac, a title and .searchable end up in the window's own toolbar.
+            .safeAreaInset(edge: .top) {
+                TextField("Search categories", text: $search).textFieldStyle(.roundedBorder).padding([.horizontal, .top], 12).onSubmit { fileFirst() }
+            }
+            #else
             .searchable(text: $search, prompt: "Search categories")
-            .onSubmit(of: .search) { if let first = categories.map(found)?.first { file(first) } }
+            .onSubmit(of: .search) { fileFirst() }
             .navigationTitle("Category")
+            #endif
             .navigationDestination(for: Categories.Group.self) { group in
-                List(group.categories) { choice($0) }.navigationTitle(group.name)
+                List(group.categories) { choice($0) }
+                    #if !os(macOS)
+                    .navigationTitle(group.name)
+                    #endif
             }
             #if !os(macOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -305,6 +319,10 @@ struct CategoryPicker: View {
         return all.filter { $0.name.localizedStandardContains(search) } + all.filter { !$0.name.localizedStandardContains(search) }
     }
 
+    private func fileFirst() {
+        if let first = categories.map(found)?.first { file(first) }
+    }
+
     private func choice(_ choice: CategoryChoice) -> some View {
         Button { file(choice) } label: {
             HStack(spacing: 12) {
@@ -318,7 +336,11 @@ struct CategoryPicker: View {
                 if choice.strength > 0 { StrengthBars(strength: choice.strength).foregroundStyle(Color.secondary) }
                 if choice.id == payment.categoryId { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
             }
+            .contentShape(.rect)
         }
+        #if os(macOS)
+        .buttonStyle(.plain)
+        #endif
     }
 
     private func file(_ choice: CategoryChoice) {
@@ -337,12 +359,17 @@ struct PaymentDetails: View {
         Form {
             Section {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(payment.title).font(.title3.bold())
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(payment.title).font(.title3.bold())
+                        Spacer()
+                        // Not in a toolbar: beside the list, that would be the page's own.
+                        Button("Close", systemImage: "xmark", action: done).labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(Color.secondary).keyboardShortcut(.cancelAction)
+                    }
                     if !payment.second.isEmpty { Text(payment.second).foregroundStyle(.secondary) }
                     Text(Words.amount(payment.amount, payment.currency, signed: true)).font(.title2.bold()).monospacedDigit().foregroundStyle(payment.amount.hasPrefix("-") ? Color.primary : .moneyIn)
                     Text("\(Words.longDay(payment.date)), \(payment.account)").font(.subheadline).foregroundStyle(.secondary)
                 }
-                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
             }
             Section("Category") {
                 Button { picking = true } label: {
@@ -379,9 +406,5 @@ struct PaymentDetails: View {
             }
         }
         .formStyle(.grouped)
-        .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark", action: done) } }
-        #if !os(macOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
     }
 }

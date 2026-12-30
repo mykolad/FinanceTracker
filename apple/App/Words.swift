@@ -26,6 +26,11 @@ extension Color {
     static let accent = adaptive(0x0962CE, 0x5AA9FF)
     static let mainButton = adaptive(0x0A66D6, 0x1670DF)
 
+    #if os(macOS)
+    static let page = Color(nsColor: .windowBackgroundColor)
+    #else
+    static let page = Color(uiColor: .systemGroupedBackground)
+    #endif
     static let guess = adaptive(0xFFFFFF, 0x1C1C1E)
     static let guessEdge = adaptive(0xE8D28A, 0x6B5A24)
 
