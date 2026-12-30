@@ -31,13 +31,32 @@ struct DataSettings: View {
     private var opensWithFace: Bool { isEncrypted ? data?.way == "face" : asksForOwner }
 
     var body: some View {
-        Section {
-            choice("iCloud", Folders.cloud == nil ? Folders.whyNoCloud : "The same data on your iPad and Mac", isChosen: false) {}.disabled(Folders.cloud == nil)
-            choice(folder.map { "\(URL(filePath: $0).lastPathComponent), the folder you chose" } ?? "A folder you choose", folder == nil ? "In OneDrive, for example, to share it with a Windows PC" : "\(Words.tap) to choose another one", isChosen: folder != nil) { isPicking = true }
-            choice("Only on this \(Words.device)", "", isChosen: folder == nil) { if folder != nil { isLeaving = true } }
-            if let needs = data?.needs { ask(needs) }
-        } header: { Text("Where your data lives") } footer: { Text(whereNote) }
-        .disabled(isBusy)
+        SettingsForm {
+            Section {
+                choice("iCloud", Folders.cloud == nil ? Folders.whyNoCloud : "The same data on your iPad and Mac", isChosen: false) {}.disabled(Folders.cloud == nil)
+                choice(folder.map { "\(URL(filePath: $0).lastPathComponent), the folder you chose" } ?? "A folder you choose", folder == nil ? "In OneDrive, for example, to share it with a Windows PC" : "\(Words.tap) to choose another one", isChosen: folder != nil) { isPicking = true }
+                choice("Only on this \(Words.device)", "", isChosen: folder == nil) { if folder != nil { isLeaving = true } }
+                if let needs = data?.needs { ask(needs) }
+            } header: { Text("Where your data lives") } footer: { Text(whereNote) }
+            .disabled(isBusy)
+            Section {
+                Toggle("Encrypt with a passphrase", isOn: Binding { isEncrypted } set: { dialog = $0 ? .encrypt : .turnOff })
+                if isEncrypted { Button("Change passphrase…") { dialog = .change } }
+                if let face = Keys.face ?? (opensWithFace ? "Face ID" : nil) { Toggle("Open with \(face)", isOn: Binding { opensWithFace } set: { setFace($0) }) }
+                if isEncrypted || asksForOwner {
+                    Picker("Ask again", selection: $patience) {
+                        Text("Right away").tag(0)
+                        Text("After 1 minute").tag(60)
+                        Text("After 5 minutes").tag(300)
+                        Text("After 15 minutes").tag(900)
+                    }
+                    Button("Lock now") { Task { await ledger.lock() } }
+                }
+            } header: { Text("Lock") } footer: {
+                Text(isEncrypted ? "Nobody can reset the passphrase for you. Keep it somewhere safe." : "Without it, whoever can read this \(Words.device)’s files\(folder == nil ? "" : " or the folder") can read your payments.")
+            }
+            .disabled(isBusy)
+        }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             Task { await use(url) }
@@ -49,23 +68,6 @@ struct DataSettings: View {
         #if TRIAL
         .onAppear { if SelfCheck.has("--pass") { dialog = .change } }
         #endif
-        Section {
-            Toggle("Encrypt with a passphrase", isOn: Binding { isEncrypted } set: { dialog = $0 ? .encrypt : .turnOff })
-            if isEncrypted { Button("Change passphrase…") { dialog = .change } }
-            if let face = Keys.face ?? (opensWithFace ? "Face ID" : nil) { Toggle("Open with \(face)", isOn: Binding { opensWithFace } set: { setFace($0) }) }
-            if isEncrypted || asksForOwner {
-                Picker("Ask again", selection: $patience) {
-                    Text("Right away").tag(0)
-                    Text("After 1 minute").tag(60)
-                    Text("After 5 minutes").tag(300)
-                    Text("After 15 minutes").tag(900)
-                }
-                Button("Lock now") { Task { await ledger.lock() } }
-            }
-        } header: { Text("Lock") } footer: {
-            Text(isEncrypted ? "Nobody can reset the passphrase for you. Keep it somewhere safe." : "Without it, whoever can read this \(Words.device)’s files\(folder == nil ? "" : " or the folder") can read your payments.")
-        }
-        .disabled(isBusy)
     }
 
     private func choice(_ title: String, _ detail: String, isChosen: Bool, choose: @escaping () -> Void) -> some View {

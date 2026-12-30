@@ -28,16 +28,25 @@ struct SharingSettings: View {
     private var sharing: Settings.Sharing { settings.sharing }
 
     var body: some View {
-        Section {
-            Toggle("Share costs with somebody", isOn: Binding { sharing.isOn } set: { isOn in
-                Task {
-                    // Without a share there is nothing to turn on yet.
-                    await ledger.set("setShares", yes: isOn)
-                    if isOn, ledger.state.partner == nil { dialog = .first }
-                }
-            })
-        } footer: {
-            if !sharing.isOn { Text("The tags and You and \(sharing.name) are hidden. Your choices are kept in case you turn it on again.") }
+        SettingsForm {
+            Section {
+                Toggle("Share costs with somebody", isOn: Binding { sharing.isOn } set: { isOn in
+                    Task {
+                        // Without a share there is nothing to turn on yet.
+                        await ledger.set("setShares", yes: isOn)
+                        if isOn, ledger.state.partner == nil { dialog = .first }
+                    }
+                })
+            } footer: {
+                if !sharing.isOn { Text("The tags and You and \(sharing.name) are hidden. Your choices are kept in case you turn it on again.") }
+            }
+            if sharing.isOn, sharing.kinds.isEmpty { Section { Button("Set your share…") { dialog = .first } } }
+            if sharing.isOn, !sharing.kinds.isEmpty {
+                shares
+                if let kind = sharing.kinds.first, sharing.kinds.count == 1, kind.steps.count > 1 { history(kind, title: "Your share over time") }
+                ForEach(sharing.kinds.count > 1 ? sharing.kinds.filter { $0.steps.count > 1 } : []) { history($0, title: "\($0.name) over time") }
+                counting
+            }
         }
         .onAppear { (partner, payee) = (sharing.partner, sharing.payee) }
         .onChange(of: sharing.partner) { if focus != .partner { partner = sharing.partner } }
@@ -50,13 +59,6 @@ struct SharingSettings: View {
             if SelfCheck.has("--kind") { dialog = .kind }
         }
         #endif
-        if sharing.isOn, sharing.kinds.isEmpty { Section { Button("Set your share…") { dialog = .first } } }
-        if sharing.isOn, !sharing.kinds.isEmpty {
-            shares
-            if let kind = sharing.kinds.first, sharing.kinds.count == 1, kind.steps.count > 1 { history(kind, title: "Your share over time") }
-            ForEach(sharing.kinds.count > 1 ? sharing.kinds.filter { $0.steps.count > 1 } : []) { history($0, title: "\($0.name) over time") }
-            counting
-        }
     }
 
     // MARK: Who with, and the shares

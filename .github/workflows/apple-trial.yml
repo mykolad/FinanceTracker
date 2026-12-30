@@ -130,7 +130,6 @@ jobs:
           picture landscape-settings-share --go settings --settings sharing --share
           picture landscape-settings-kind --go settings --settings sharing --kind
           picture landscape-settings-passphrase --go settings --settings data --pass
-          picture landscape-settings-rates --go settings --settings accounts --rates
           picture landscape-settings-report --go settings --settings help --report
           sample=$months; months="--data empty"
           picture landscape-setup --step 0

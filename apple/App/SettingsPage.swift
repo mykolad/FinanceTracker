@@ -30,7 +30,9 @@ struct SettingsPage: View {
     }
 
     @Environment(Ledger.self) private var ledger
-    @Environment(\.isWide) private var isWide
+    @State private var width: CGFloat = 1000
+    /// The list stands beside its page, also on an iPad that is held upright.
+    private var hasTwo: Bool { width >= 700 }
     @State private var settings: Settings?
     /// Nil only in a narrow window, where the list is a page of its own.
     @State private var group: Group?
@@ -38,14 +40,15 @@ struct SettingsPage: View {
     var body: some View {
         SwiftUI.Group {
             if let settings {
-                if isWide { HStack(spacing: 0) { list(settings).frame(width: 340); Divider(); page(group ?? .data, settings) } } else { list(settings) }
+                if hasTwo { HStack(spacing: 0) { list(settings).frame(width: width < 1000 ? 290 : 340); Divider(); page(group ?? .data, settings) } } else { list(settings) }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Settings")
-        .navigationDestination(item: Binding { isWide ? nil : group } set: { if !isWide { group = $0 } }) { group in
+        .navigationDestination(item: Binding { hasTwo ? nil : group } set: { if !hasTwo { group = $0 } }) { group in
             if let settings { page(group, settings).background(Color.page, ignoresSafeAreaEdges: .all).navigationTitle(group.name).toolbar { undo } }
         }
         .toolbar { undo }
@@ -61,7 +64,7 @@ struct SettingsPage: View {
         Form {
             Section {
                 ForEach(Group.allCases) { one in
-                    let isOpen = isWide && one == (group ?? .data)
+                    let isOpen = hasTwo && one == (group ?? .data)
                     Button { group = one } label: {
                         HStack(spacing: 14) {
                             Image(systemName: one.symbol).font(.title3).foregroundStyle(Color.accent).frame(width: 28).accessibilityHidden(true)
@@ -70,7 +73,7 @@ struct SettingsPage: View {
                                 Text(status(of: one, settings)).font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 4)
-                            if !isWide { Chevron() }
+                            if !hasTwo { Chevron() }
                         }
                         .padding(.vertical, 2).contentShape(.rect)
                     }
@@ -87,8 +90,7 @@ struct SettingsPage: View {
     }
 
     @ViewBuilder private func page(_ group: Group, _ settings: Settings) -> some View {
-        Form {
-            if isWide { Section {} header: { Text(group.name).font(.title3.bold()).foregroundStyle(Color.primary).textCase(nil).accessibilityAddTraits(.isHeader) } }
+        SwiftUI.Group {
             switch group {
             case .data: DataSettings()
             case .accounts: AccountSettings(settings: settings)
@@ -98,8 +100,7 @@ struct SettingsPage: View {
             case .help: HelpSettings()
             }
         }
-        .formStyle(.grouped).scrollContentBackground(.hidden)
-        .frame(maxWidth: 760).frame(maxWidth: .infinity)
+        .environment(\.settingsTitle, hasTwo ? group.name : nil)
         // Nothing of the group before is left in its boxes.
         .id(group)
     }
@@ -123,6 +124,25 @@ struct SettingsPage: View {
 }
 
 // MARK: - What the C# code answers
+
+extension EnvironmentValues {
+    @Entry var settingsTitle: String?
+}
+
+/// One group's page. What a group opens, such as a sheet, belongs on this and never on a Section: that hands it to each of its rows, and then none opens.
+struct SettingsForm<Content: View>: View {
+    @Environment(\.settingsTitle) private var title
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        Form {
+            if let title { Section {} header: { Text(title).font(.title3.bold()).foregroundStyle(Color.primary).textCase(nil).accessibilityAddTraits(.isHeader) } }
+            content()
+        }
+        .formStyle(.grouped).scrollContentBackground(.hidden)
+        .frame(maxWidth: 760).frame(maxWidth: .infinity)
+    }
+}
 
 struct Settings: Decodable, Sendable {
     struct Account: Decodable, Identifiable, Sendable { let id, label, role: String; let roles: [String]; let categoryId, example: String? }
@@ -218,67 +238,66 @@ private struct AccountSettings: View {
     private var name: String { settings.names.max { $0.count < $1.count } ?? "" }
 
     var body: some View {
-        Section {
-            ForEach(settings.accounts) { account(_: $0) }
-            if settings.accounts.isEmpty { Text("They are listed here once you import a statement.").foregroundStyle(.secondary) }
-            if !settings.others.isEmpty {
-                Menu("Add an account for investing…") {
-                    ForEach(settings.others) { other in
-                        Button { Task { await ledger.set("setInvesting", id: other.id) } } label: { Text(other.label); Text("“\(other.example)”, \(Words.count(other.payments, "payment", "payments"))") }
+        SettingsForm {
+            Section {
+                ForEach(settings.accounts) { account(_: $0) }
+                if settings.accounts.isEmpty { Text("They are listed here once you import a statement.").foregroundStyle(.secondary) }
+                if !settings.others.isEmpty {
+                    Menu("Add an account for investing…") {
+                        ForEach(settings.others) { other in
+                            Button { Task { await ledger.set("setInvesting", id: other.id) } } label: { Text(other.label); Text("“\(other.example)”, \(Words.count(other.payments, "payment", "payments"))") }
+                        }
                     }
                 }
+            } header: { Text("Your accounts") } footer: {
+                Text("\(settings.sharing.kinds.isEmpty ? "" : "Joint: shared costs paid from it don’t make anyone owe anything. ")For investing: money you put in counts as invested, not as a transfer.")
             }
-        } header: { Text("Your accounts") } footer: {
-            Text("\(settings.sharing.kinds.isEmpty ? "" : "Joint: shared costs paid from it don’t make anyone owe anything. ")For investing: money you put in counts as invested, not as a transfer.")
-        }
-        Section {
-            LabeledContent("Name") {
-                TextField("Name", text: $typed, prompt: Text("First and last name")).labelsHidden().multilineTextAlignment(.trailing).autocorrectionDisabled().focused($isNaming).onSubmit(save)
+            Section {
+                LabeledContent("Name") {
+                    TextField("Name", text: $typed, prompt: Text("First and last name")).labelsHidden().multilineTextAlignment(.trailing).autocorrectionDisabled().focused($isNaming).onSubmit(save)
+                }
+                ForEach(settings.names.filter { $0 != name }, id: \.self) { other in
+                    LabeledContent("Also written") {
+                        HStack { Text(other); Button("Remove \(other)", systemImage: "minus.circle") { change(settings.names.filter { $0 != other }) }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+                    }
+                }
+                if !settings.names.isEmpty { Button("Add another spelling…") { isAdding = true } }
+            } header: { Text("Your name on bank statements") } footer: {
+                Text(settings.unusedNames.isEmpty ? "A payment to or from this name is a transfer between your own accounts."
+                    : "Not used yet: \(settings.unusedNames.joined(separator: ", ")). Type both your first and last name, as one alone can be somebody else’s.")
             }
-            ForEach(settings.names.filter { $0 != name }, id: \.self) { other in
-                LabeledContent("Also written") {
-                    HStack { Text(other); Button("Remove \(other)", systemImage: "minus.circle") { change(settings.names.filter { $0 != other }) }.labelStyle(.iconOnly).buttonStyle(.borderless) }
+            Section {
+                LabeledContent(settings.banks.formatted(.list(type: .and)), value: "Built in")
+                ForEach(settings.formats) { format in
+                    LabeledContent(format.name) { Button("Remove") { Task { await ledger.set("deleteFormat", id: format.id) } }.buttonStyle(.borderless) }
+                }
+                Button("Set up another bank…") { ledger.open(.bank, on: .importing) }
+            } header: { Text("Banks") } footer: {
+                Text("Standard XML files of any other bank work as they are." + (settings.formats.isEmpty ? "" : " Payments that are imported stay when a format is removed.") + (settings.rates == nil ? " Exchange rates show here once there is another currency." : ""))
+            }
+            if let rates = settings.rates {
+                Section("Other currencies") {
+                    Button { isShowingRates = true } label: {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Exchange rates").foregroundStyle(Color.primary)
+                                Text(rates.currencies.joined(separator: ", ") + (rates.without > 0 ? ", \(Words.count(rates.without, "payment", "payments")) not in your totals yet" : rates.latest.map { ", rates up to \(Words.longDay($0))" } ?? ""))
+                                    .font(.subheadline).foregroundStyle(rates.without > 0 ? Color.decideText : .secondary)
+                            }
+                            Spacer()
+                            Chevron()
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            if !settings.names.isEmpty { Button("Add another spelling…") { isAdding = true } }
-        } header: { Text("Your name on bank statements") } footer: {
-            Text(settings.unusedNames.isEmpty ? "A payment to or from this name is a transfer between your own accounts."
-                : "Not used yet: \(settings.unusedNames.joined(separator: ", ")). Type both your first and last name, as one alone can be somebody else’s.")
         }
         .onAppear { typed = name }
         .onChange(of: name) { if !isNaming { typed = name } }
         .onChange(of: isNaming) { if !isNaming { save() } }
+        .sheet(isPresented: $isShowingRates) { if let rates = settings.rates { RatesSheet(first: rates) } }
         .sheet(isPresented: $isAdding) { SpellingSheet { change(settings.names + [$0]) } }
-        Section {
-            LabeledContent(settings.banks.formatted(.list(type: .and)), value: "Built in")
-            ForEach(settings.formats) { format in
-                LabeledContent(format.name) { Button("Remove") { Task { await ledger.set("deleteFormat", id: format.id) } }.buttonStyle(.borderless) }
-            }
-            Button("Set up another bank…") { ledger.open(.bank, on: .importing) }
-        } header: { Text("Banks") } footer: {
-            Text("Standard XML files of any other bank work as they are." + (settings.formats.isEmpty ? "" : " Payments that are imported stay when a format is removed.") + (settings.rates == nil ? " Exchange rates show here once there is another currency." : ""))
-        }
-        if let rates = settings.rates {
-            Section("Other currencies") {
-                Button { isShowingRates = true } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Exchange rates").foregroundStyle(Color.primary)
-                            Text(rates.currencies.joined(separator: ", ") + (rates.without > 0 ? ", \(Words.count(rates.without, "payment", "payments")) not in your totals yet" : rates.latest.map { ", rates up to \(Words.longDay($0))" } ?? ""))
-                                .font(.subheadline).foregroundStyle(rates.without > 0 ? Color.decideText : .secondary)
-                        }
-                        Spacer()
-                        Chevron()
-                    }
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-            }
-            .sheet(isPresented: $isShowingRates) { RatesSheet(first: rates) }
-            #if TRIAL
-            .onAppear { isShowingRates = SelfCheck.has("--rates") }
-            #endif
-        }
     }
 
     @ViewBuilder private func account(_ account: Settings.Account) -> some View {
@@ -426,12 +445,14 @@ private struct SortingSettings: View {
     let settings: Settings
 
     var body: some View {
-        Section {
-            Toggle(isOn: Binding { settings.splitsLikeBefore } set: { isOn in Task { await ledger.set("splitLikeBefore", yes: isOn) } }) {
-                Text("Split like before")
-                Text("When the merchant and the amount are the same as a payment you split")
-            }
-        } footer: { Text("Your rules and past choices sort payments. All of it happens on this \(Words.device), and your payments aren’t sent anywhere.") }
+        SettingsForm {
+            Section {
+                Toggle(isOn: Binding { settings.splitsLikeBefore } set: { isOn in Task { await ledger.set("splitLikeBefore", yes: isOn) } }) {
+                    Text("Split like before")
+                    Text("When the merchant and the amount are the same as a payment you split")
+                }
+            } footer: { Text("Your rules and past choices sort payments. All of it happens on this \(Words.device), and your payments aren’t sent anywhere.") }
+        }
     }
 }
 
@@ -448,21 +469,28 @@ private struct InvestingSettings: View {
     private var outside: Settings.Outside? { settings.outside.last }
 
     var body: some View {
-        Section {
-            Menu {
-                choice("No goal", isChosen: !settings.goal.isSet) { set(nil) }
-                ForEach(Self.shares, id: \.self) { share in choice("\(share)% of income", isChosen: settings.goal.percent == share) { set(share) } }
-                if settings.goal.isSet, !Self.shares.contains(settings.goal.percent ?? 0) { choice(settings.goal.text, isChosen: true) {} }
-                Divider()
-                Button("Another amount…") { dialog = .goal }
-            } label: { ValueLabel(name: "Goal each month", value: settings.goal.text, symbol: "chevron.up.chevron.down") }
-            .buttonStyle(.plain)
-            Button { dialog = .outside } label: {
-                ValueLabel(name: "Invested outside your accounts", value: outside.map { "\(Words.amount($0.amount, $0.currency))\($0.month.map { " from \(Words.month($0))" } ?? "")" } ?? "", symbol: "chevron.right")
+        SettingsForm {
+            Section {
+                Menu {
+                    choice("No goal", isChosen: !settings.goal.isSet) { set(nil) }
+                    ForEach(Self.shares, id: \.self) { share in choice("\(share)% of income", isChosen: settings.goal.percent == share) { set(share) } }
+                    if settings.goal.isSet, !Self.shares.contains(settings.goal.percent ?? 0) { choice(settings.goal.text, isChosen: true) {} }
+                    Divider()
+                    Button("Another amount…") { dialog = .goal }
+                } label: { ValueLabel(name: "Goal each month", value: settings.goal.text, symbol: "chevron.up.chevron.down") }
+                .buttonStyle(.plain)
+                Button { dialog = .outside } label: {
+                    ValueLabel(name: "Invested outside your accounts", value: outside.map { "\(Words.amount($0.amount, $0.currency))\($0.month.map { " from \(Words.month($0))" } ?? "")" } ?? "", symbol: "chevron.right")
+                }
+                .buttonStyle(.plain)
+            } header: { Text("Investing") } footer: {
+                Text(outside.map { Words.number($0.amount) != 0 && $0.currency != settings.currency } == true ? "It isn’t counted, as your totals are in \(settings.currency)." : "A fixed amount each month that no statement shows, such as pension taken from your salary.")
             }
-            .buttonStyle(.plain)
-        } header: { Text("Investing") } footer: {
-            Text(outside.map { Words.number($0.amount) != 0 && $0.currency != settings.currency } == true ? "It isn’t counted, as your totals are in \(settings.currency)." : "A fixed amount each month that no statement shows, such as pension taken from your salary.")
+            Section {
+                ForEach(Settings.allFacts, id: \.0) { fact in
+                    Toggle(fact.1, isOn: Binding { settings.facts.contains(fact.0) } set: { isOn in Task { await ledger.set("setFact", name: fact.0, yes: isOn) } })
+                }
+            } header: { Text("Noticed this month") } footer: { Text("At most four facts show on Summary.") }
         }
         .sheet(item: $dialog) { which in
             switch which {
@@ -470,11 +498,6 @@ private struct InvestingSettings: View {
             case .outside: OutsideSheet(settings: settings)
             }
         }
-        Section {
-            ForEach(Settings.allFacts, id: \.0) { fact in
-                Toggle(fact.1, isOn: Binding { settings.facts.contains(fact.0) } set: { isOn in Task { await ledger.set("setFact", name: fact.0, yes: isOn) } })
-            }
-        } header: { Text("Noticed this month") } footer: { Text("At most four facts show on Summary.") }
     }
 
     private func choice(_ name: String, isChosen: Bool, choose: @escaping () -> Void) -> some View {
@@ -577,9 +600,14 @@ private struct HelpSettings: View {
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
 
     var body: some View {
-        Section {
-            Button("Report a problem…") { dialog = .report }
-            Button("How to export from your bank") { dialog = .export }
+        SettingsForm {
+            Section {
+                Button("Report a problem…") { dialog = .report }
+                Button("How to export from your bank") { dialog = .export }
+            }
+            Section { LabeledContent("Version", value: Self.version) } footer: {
+                Text("No account and no tracking. Your data stays on your devices\(ledger.setup?.data.folder == nil ? "" : " and in the folder you chose").")
+            }
         }
         .sheet(item: $dialog) { which in
             switch which {
@@ -590,9 +618,6 @@ private struct HelpSettings: View {
         #if TRIAL
         .onAppear { if SelfCheck.has("--report") { dialog = .report } }
         #endif
-        Section { LabeledContent("Version", value: Self.version) } footer: {
-            Text("No account and no tracking. Your data stays on your devices\(ledger.setup?.data.folder == nil ? "" : " and in the folder you chose").")
-        }
     }
 }
 
