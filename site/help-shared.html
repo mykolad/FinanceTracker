@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Shared and private costs: Offworld Budget</title>
-  <meta name="description" content="Why a payment is Shared or Private in Offworld Budget, how to make an exception, and how to set your share.">
+  <meta name="description" content="Why a payment is Shared or Private in Offworld Budget, how to set your share, and how to see who owes whom.">
   <link rel="icon" href="images/icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -48,25 +48,51 @@
 
       <h2>Your share</h2>
       <p>The setup asks who you share with and suggests half each. Change your share there, or later in Settings › Sharing costs, for
-        example to 1/3 or 2/3. Summary shows whole costs at first. Press “Your share” there to see what is yours: private payments in full,
-        and your part of the shared ones. What is left over is always worked out from your share.</p>
+        example to 1/3 or 2/3.</p>
       <ul>
         <li><strong>To correct it,</strong> press “Change…”. It opens the share as you set it, with the date it started.</li>
         <li><strong>If your share changes,</strong> choose “Set a new share from a date on”. Earlier months stay as they are.</li>
         <li><strong>If you divide some costs differently,</strong> such as holidays, add another kind of shared with a share of its own.</li>
-        <li><strong>If you buy something for your partner alone,</strong> press the arrow next to Shared in Transactions and choose “For” with their name.
-          They owe you all of it, and it isn't part of your own spending.</li>
       </ul>
 
-      <h2>Who owes whom</h2>
-      <p>Once your share is set, the app can count who owes whom for shared costs. Choose the day to count from in the setup, or later in
-        Settings › Sharing costs. If one of you already owed something on that day, enter it as the starting balance.</p>
+      <h2 id="whole-cost">Whole cost or your share</h2>
+      <p>Summary and History have two buttons for this. Suppose you paid 100 € for groceries, and your share is 60%:</p>
+      <ul>
+        <li><strong>Whole cost</strong> counts 100 €. It shows what your household spends, together with what you added that your partner paid.</li>
+        <li><strong>Your share</strong> counts 60 €. It shows what is really yours: private payments in full, and your part of the shared ones.</li>
+      </ul>
+      <p>The amount left over at the end of the month is always worked out from your share.</p>
+      <figure class="shot">
+        <img src="images/guide-your-share.png" width="1542" height="537" loading="lazy" alt="Summary with the buttons Whole cost and Your share, showing your share">
+        <figcaption>Summary, showing your share. All data shown is made up.</figcaption>
+      </figure>
+
+      <h2 id="for-partner">Something you bought for your partner alone</h2>
+      <p>Press the arrow next to Shared in Transactions and choose “For” with their name. They owe you all of it, and it isn't part of your own spending.</p>
+
+      <h2 id="who-owes-whom">Who owes whom</h2>
+      <p>The app can keep count of who owes whom for shared costs. The page for it, such as “You and Maya”, is in the menu only once you have
+        started the count. Marking payments as Shared isn't enough.</p>
+      <ol>
+        <li>Open Settings › Sharing costs and set your share, if you haven't yet.</li>
+        <li>Next to “Who owes whom” press “Start counting…”.</li>
+        <li>Choose the day to count from. Earlier payments don't count. If one of you already owed something on that day, enter it as the starting balance.</li>
+      </ol>
+      <figure class="shot">
+        <img src="images/guide-start-counting.png" width="1344" height="833" loading="lazy" alt="Settings, Sharing costs, with the button Start counting next to Who owes whom">
+        <figcaption>Settings › Sharing costs, before the count is started.</figcaption>
+      </figure>
+      <p>The setup offers this too. From then on:</p>
       <ul>
         <li><strong>Your shared payments</strong> are counted by themselves, from your own statements.</li>
         <li><strong>What your partner paid</strong> isn't in your statements, so you add it yourself.</li>
         <li><strong>When your partner pays you back,</strong> the app asks about that money in Transactions. Paying back is neither income nor
           spending.</li>
       </ul>
+      <figure class="shot">
+        <img src="images/guide-who-owes.png" width="1875" height="1081" loading="lazy" alt="The page You and Maya, with what Maya owes for the month">
+        <figcaption>“You and Maya”, for one month.</figcaption>
+      </figure>
       <p>The page shows one month at a time, which you choose at the top, as on Summary. It starts with what was left of the months before, so nothing
         that is still owed gets lost. “By month” lists them all. Choose “Year” next to the month
         to see a whole year instead.</p>

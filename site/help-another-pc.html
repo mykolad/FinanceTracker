@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Use the app on another PC: Offworld Budget</title>
+  <meta name="description" content="How to use Offworld Budget on two or more PCs, and what to do when a change does not show up on the other one.">
+  <link rel="icon" href="images/icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="images/icon.png" alt="">Offworld Budget</a>
+      <nav>
+        <a href="./#features">Features</a>
+        <a href="help.html">Help</a>
+        <a href="privacy.html">Privacy policy</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <article class="doc">
+      <h1>Use the app on another PC</h1>
+      <p class="note"><a href="help.html">Help</a></p>
+      <p>Your PCs share data through a folder that OneDrive, or another cloud service, keeps in sync. Each PC has a full copy, so you can
+        use the app offline too.</p>
+
+      <h2>On the PC you already use</h2>
+      <ol>
+        <li>Open Settings › Data and lock.</li>
+        <li>Look at <strong>Sync folder</strong>. If it is off, press “Choose a folder…”. The app suggests one in your OneDrive.</li>
+        <li>Wait until it says “Synced just now”, and until OneDrive has finished uploading.</li>
+      </ol>
+      <figure class="shot">
+        <img src="images/guide-data-and-lock.png" width="1331" height="870" loading="lazy" alt="Settings, Data and lock: the sync folder in OneDrive, encryption, and how the app is unlocked">
+        <figcaption>Settings › Data and lock. All data shown is made up.</figcaption>
+      </figure>
+
+      <h2>On the new PC</h2>
+      <ol>
+        <li>Sign in to the same OneDrive, install Offworld Budget and start the setup.</li>
+        <li>At <strong>Where should your data live?</strong> choose “Sync between my PCs”. When the app finds your data in the folder, it says so.
+          If you use another folder than the suggested one, press “Pick folder…”.</li>
+        <li>If the data is encrypted, enter the passphrase you chose on the first PC. Then choose how to unlock the app on this PC, which can be a different way.</li>
+        <li>Choose whether to download the AI model. Each PC needs its own.</li>
+      </ol>
+      <figure class="shot dialog">
+        <img src="images/guide-setup-found.png" width="962" height="977" loading="lazy" alt="Setup on a new PC: your data is already in this folder, and the folder is encrypted">
+        <figcaption>The setup has found the data from the other PC.</figcaption>
+      </figure>
+      <p>The setup doesn't ask again about your name, sharing and investing, as your other PC has the answers. Only if no statement was imported there yet, it can show these steps with the answers filled in. You can change them in Settings.</p>
+      <p>If nothing is found, OneDrive may still be downloading. Leave the step open, as the app keeps looking. If the setup asks for your name although you have
+        imported statements on another PC, go back a step and check the folder.</p>
+
+      <h2>A change doesn't show up on the other PC</h2>
+      <ul>
+        <li>Give it a minute. OneDrive has to upload the change on one PC and download it on the other.</li>
+        <li>Check on both PCs that Settings › Data and lock shows the same folder and says when it last synced.</li>
+        <li>Check that OneDrive is running, signed in and not paused.</li>
+      </ul>
+      <p>If you change the same thing on two PCs, the latest change counts. You can import the same statement on both: nothing is
+        counted twice.</p>
+
+      <h2>What stays on each PC</h2>
+      <p>The AI model, light or dark, which columns you see and how you unlock the app are chosen for each PC.</p>
+    </article>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>Offworld Budget</span>
+      <a href="help.html">Help</a>
+      <a href="privacy.html">Privacy policy</a>
+      <a href="https://github.com/mykolad/FinanceTracker/issues">Support and feedback</a>
+      <a href="https://github.com/mykolad/FinanceTracker">Source on GitHub</a>
+    </div>
+  </footer>
+</body>
+</html>
