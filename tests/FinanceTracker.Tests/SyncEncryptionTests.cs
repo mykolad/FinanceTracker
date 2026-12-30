@@ -145,6 +145,119 @@ public sealed class SyncEncryptionTests : IDisposable
         Assert.True(fresh.Sync.IsKeyMissing);
     }
 
+    // Two PCs with the same data in an encrypted folder. It is emptied, and the first one starts over there with a new key, as after a new installation.
+    private Workspace SetUpAgain(Workspace old, bool isOldFirst)
+    {
+        foreach (var folder in Directory.GetDirectories(_folder))
+            Directory.Delete(folder, true);
+        foreach (var file in Directory.GetFiles(_folder))
+            File.Delete(file);
+        var w = Pc(Tx(-10, "QUIBBLE"), Tx(-20, "OTHER"));
+        // Of two notes with the same number, the name of the key decides, and that is random.
+        while (true)
+        {
+            var (seal, key) = SyncEncryption.Create(Passphrase, 1);
+            if (old.Sync.InUse!.IsAfter(seal) != isOldFirst)
+                continue;
+            w.Sync.Encrypt(seal, key);
+            Sync(w, w);
+            return w;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_PC_with_the_key_from_before_asks_when_the_folder_was_set_up_again(bool isOldFirst, bool isPassphraseChanged)
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        // Its own note then has a higher number than the new one.
+        if (isPassphraseChanged)
+            Encrypt(laptop);
+        Sync(laptop, laptop);
+        using var home = SetUpAgain(laptop, isOldFirst || isPassphraseChanged);
+        var before = AllText;
+        _now = _now.AddMinutes(1);
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+
+        Sync(laptop);
+        LetTimePass(laptop);
+        Assert.Equal(home.Sync.InUse, laptop.Sync.Locked);
+        // Nothing of it bothers the other PC, such as the note from before.
+        Assert.Equal(before, AllText);
+        Assert.Null(Sync(home));
+
+        Assert.False(Unlock(laptop, "another passphrase"));
+        Assert.True(Unlock(laptop));
+        Assert.Null(Sync(laptop, home, laptop));
+        Assert.Null(home.Sync.Locked);
+        foreach (var w in new[] { home, laptop })
+        {
+            Assert.Equal(2, w.Rows.Count);
+            Assert.Equal(Tags.Private, w.Rows.Single(r => r.Tx.Amount == -10).Tag);
+        }
+        LetTimePass(laptop, home);
+        Assert.Null(Sync(laptop, home));
+        Assert.Equal((1, home.Sync.InUse), (SealCount, laptop.Sync.InUse));
+
+        // The keys from before are no part of it any more: turning it off needs no question.
+        home.Sync.StopEncrypting();
+        Assert.Null(Sync(home, laptop));
+        Assert.Null(laptop.Sync.Locked);
+        Assert.False(laptop.Sync.IsEncrypted);
+    }
+
+    [Theory]
+    [InlineData("note")]
+    [InlineData("file")]
+    public void Nothing_goes_to_a_folder_that_was_set_up_again_while_only_a_part_of_it_is_there(string missing)
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        using var home = SetUpAgain(laptop, true);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        var text = File.ReadAllText(note);
+        // Not there at all, or only by its name.
+        if (missing == "note")
+            File.Delete(note);
+        else
+        {
+            File.WriteAllText(note, "");
+            Directory.Delete(Path.Combine(_folder, home.Sync.OwnName), true);
+        }
+        var before = AllText;
+        laptop.SetTag([laptop.Rows[0].Id], Tags.Private);
+        Assert.NotNull(Sync(laptop));
+        Assert.Null(laptop.Sync.Locked);
+        Assert.Equal(before, AllText);
+
+        File.WriteAllText(note, text);
+        Sync(laptop);
+        Assert.True(Unlock(laptop));
+        Assert.Null(Sync(laptop));
+    }
+
+    [Fact]
+    public void A_PC_goes_on_by_itself_when_its_own_note_was_only_out_of_sight()
+    {
+        using var laptop = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(laptop);
+        Sync(laptop, laptop);
+        var note = Directory.GetFiles(_folder, "encryption-*.json").Single();
+        var text = File.ReadAllText(note);
+        using var home = SetUpAgain(laptop, true);
+        Sync(laptop);
+        Assert.NotNull(laptop.Sync.Locked);
+        File.WriteAllText(note, text);
+        Sync(laptop);
+        Assert.Null(laptop.Sync.Locked);
+        Assert.True(laptop.Sync.IsEncrypted);
+    }
+
     [Fact]
     public void A_key_is_missing_when_the_files_come_before_the_note()
     {

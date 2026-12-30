@@ -299,6 +299,9 @@ public sealed class SyncFolder(StateStore store)
     public void Unlock(SyncSeal seal, SyncKey key)
     {
         Keep(key);
+        // Of a folder that was set up again. What was known of the one before says nothing about it.
+        if (!seal.IsAfter(Seal))
+            Save(LastKeyMeta, seal);
         Switch(seal);
     }
 
@@ -415,7 +418,7 @@ public sealed class SyncFolder(StateStore store)
         if (job.Folder != Path)
             return new SyncResult(received, null);
         // Encrypted, or something else, here while the job ran: that is newer than what the job found.
-        var isStillSo = job.Seal == Seal || (job.Seal is { } found && found.IsAfter(Seal));
+        var isStillSo = job.Seal == Seal || (job.Seal is { } found && found.IsAfter(Seal)) || (job.IsSetUpAgain && job.LastSeal == Seal);
         // What came in a file of the old kind goes on in a new one, so that the old one can be removed.
         var keyNow = isStillSo ? job.Seal?.Key : Seal?.Key;
         // Nothing from a folder that waits for a passphrase or an answer, whatever the files look like. They are read again once that is settled.
@@ -566,6 +569,18 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     /// <summary>It says that the files are readable again, but not with a key that this PC has.</summary>
     internal bool IsUnproven { get; private set; }
+
+    /// <summary>
+    /// The folder was emptied and encrypted anew by another PC, so its note counts here although this PC's own has a higher number, or the same one.
+    /// Putting that back instead would have the others ask for it.
+    /// </summary>
+    internal bool IsSetUpAgain { get; private set; }
+
+    // This PC's note is gone from the folder.
+    private bool _isOwnNoteGone;
+
+    /// <summary>The note that the job began with.</summary>
+    internal SyncSeal? LastSeal => _lastSeal;
 
     /// <summary>The last key that the folder was encrypted with, as far as this PC has seen.</summary>
     internal SyncSeal? LastKey { get; private set; } = SyncSeal.Last(new[] { lastKey, lastSeal, ahead }.Where(s => s?.Key is not null));
@@ -728,6 +743,10 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         // Otherwise older than what is known already, which hasn't arrived here in the folder or was removed.
         if (newest is not null && newest.IsAfter(_lastSeal))
             Seal = newest;
+        // OneDrive can be about to show it again, which settles it. Until then nothing goes there.
+        _isOwnNoteGone = _lastSeal is { Key: { } own } && next is null && !seals.Concat(coming).Any(s => s.Key == own);
+        if (_isOwnNoteGone && Seal == _lastSeal && SyncSeal.Last(seals.Where(IsUnknown)) is { } anew)
+            (Seal, IsSetUpAgain) = (anew, true);
         // That files are readable again has to come from somebody who could read them, and with the last key there was: whoever knows only one from
         // before may have been shut out since. A PC that doesn't have that key can't tell, and the user is asked. One that went along with
         // "readable again" once needs no proof for what was before that.
@@ -738,13 +757,17 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         {
             Ahead = Seal;
             Waiting = Seal!.NeedsNewerApp ? "A newer version of the app encrypted the sync folder. Update the app on this PC."
-                : IsUnproven ? Unproven : "The sync folder is encrypted. Enter its passphrase in Settings.";
+                : IsUnproven ? Unproven : IsSetUpAgain ? "The sync folder was set up again on another PC. Enter its passphrase in Settings." : "The sync folder is encrypted. Enter its passphrase in Settings.";
         }
         foreach (var expected in coming)
             WaitFor(expected);
     }
 
+    private bool IsUnknown(SyncSeal seal) => seal.Key is { } key && !keys.ContainsKey(key);
+
     private const string Unproven = "The sync folder may not be encrypted any more. Settings asks you about it.";
+
+    private const string NotHereYet = "The sync folder is encrypted, and what is needed to read it hasn't arrived yet.";
 
     private bool NeedsAnswer() => Seal is { NeedsNewerApp: false, Key: null } && Seal != _lastSeal && LastKey is { Key: { } last } && (_lastSeal is null || _lastSeal.Key is not null || LastKey.IsAfter(_lastSeal))
             && !(keys.TryGetValue(last, out var signer) && SyncEncryption.IsSigned(Seal, [signer]));
@@ -840,7 +863,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             }
             else if (head is not null && !keys.ContainsKey(head.Key))
             {
-                Waiting ??= "The sync folder is encrypted, and what is needed to read it hasn't arrived yet.";
+                Waiting ??= NotHereYet;
             }
             else
             {
@@ -906,14 +929,19 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         if (expected.Key is not null && expected.IsAfter(LastKey))
             LastKey = expected;
         if (!expected.IsAfter(Seal) || !expected.IsAfter(Ahead))
+        {
+            // The first sign that the folder was set up again: a file, or a note that isn't here in full.
+            if (_isOwnNoteGone && !IsLocked && IsUnknown(expected))
+                (IsLocked, Waiting) = (true, NotHereYet);
             return;
+        }
         // Written here, before the app was stopped: GoOn puts the note back.
         if (next is not null && expected.IsSameKey(next) && keys.ContainsKey(next.Key!))
             return;
         Ahead = expected;
         // When it waits for the user already, that can be answered meanwhile.
         if (!IsLocked)
-            Waiting = "The sync folder is encrypted, and what is needed to read it hasn't arrived yet.";
+            Waiting = NotHereYet;
         IsLocked = true;
     }
 
