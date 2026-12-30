@@ -79,7 +79,7 @@ public static class MonthExport
                 MatchedTagRule = row.TagRuleName,
                 Notes = notes?.GetValueOrDefault(row.Id) ?? "",
                 Event = events?.Find(part.EventId)?.Name ?? "",
-                Ratio = sharing?.Find(part.KindId)?.On(row.Tx.Date).Mine.ToString() ?? "",
+                Ratio = part.KindId == Sharing.ForUser ? "All yours" : sharing?.Find(part.KindId)?.On(row.Tx.Date).Mine.ToString() ?? "",
                 RatioIfShared = RatioIfShared(part, tree, events, sharing),
                 WholeAmount = part.KindId is null ? null : hasNoRate ? 0 : part.Whole,
             };
