@@ -41,7 +41,7 @@ internal sealed class DetailsDialog
     // What needs a dialog of its own, as there can be only one: this one closes for it, and comes back after it.
     private Func<Task>? _next;
 
-    private bool _isCancelled;
+    private bool _isSaved;
     private static DetailsDialog? _open;
 
     private DetailsDialog(LedgerRow row, LedgerRow? other)
@@ -93,10 +93,11 @@ internal sealed class DetailsDialog
         finally
         {
             _open = null;
-            if (details._isCancelled)
-                Data.TakeBackGathered();
-            else
+            // Also after an error, as the app goes on then.
+            if (details._isSaved)
                 all = Data.KeepGathered();
+            else
+                Data.TakeBackGathered();
             AppServices.Sync.IsHeld = false;
         }
         if (all is null)
@@ -115,16 +116,8 @@ internal sealed class DetailsDialog
         Grid.SetColumn(_amount, 1);
         _name = Ui.Text("", "SubtitleTextBlockStyle");
         _name.IsTextSelectionEnabled = true;
+        var editor = Editor();
         _sides = Sides();
-        var noted = _noted = _row.WithNote;
-        var editor = new NoteEditor(noted) { NoteHeight = 60 };
-        editor.Changed += () =>
-        {
-            _isReading = editor.IsReading;
-            ShowSave();
-            Turn();
-        };
-        _hasTyped = () => editor.HasChanges;
         // Another one each time, as it is shown once more after a split.
         _facts = new Grid { ColumnSpacing = 16, RowSpacing = 6, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(120) }, new ColumnDefinition() } };
         Fill();
@@ -146,34 +139,55 @@ internal sealed class DetailsDialog
 #if DEBUG
         TryFile = id => File(id, null);
 #endif
-        var isSaved = false;
         try
         {
-            isSaved = await Ui.ShowAsync(_dialog) == ContentDialogResult.Primary;
+            _isSaved = await Ui.ShowAsync(_dialog) == ContentDialogResult.Primary;
         }
         finally
         {
             Data.Changed -= OnDataChanged;
             _dialog = null;
+            // For the next one, when it comes back.
+            content.Children.Remove(editor);
         }
+        if (_isSaved)
+            SaveNote();
+    }
+
+    // Kept while another dialog is open, with what was written so far. Only when it goes on about the other side of a transfer, that is saved with the side it
+    // was written for, and is taken back with the rest.
+    private NoteEditor Editor()
+    {
+        if (_editor is not null && _noted?.Id == _row.WithNote.Id)
+            return _editor;
+        SaveNote();
+        Read();
+        _noted = _row.WithNote;
+        var editor = _editor = new NoteEditor(_noted) { NoteHeight = 60 };
+        editor.Changed += () =>
+        {
+            _isReading = editor.IsReading;
+            ShowSave();
+            Turn();
+        };
+        return editor;
+    }
+
+    private void SaveNote()
+    {
         // It can have been deleted on another PC meanwhile.
-        if (!Exists(noted.Id))
-            return;
-        // What was written so far goes along to the next dialog, and is taken back with the rest there.
-        if (!isSaved && _next is null)
-            _isCancelled = true;
-        else if (editor.Save() is { } done)
+        if (_editor is not null && _noted is not null && Exists(_noted.Id) && _editor.Save() is { } done)
             Keep("note", done.Text, done.Undo);
     }
 
-    private Func<bool> _hasTyped = () => false;
+    private NoteEditor? _editor;
 
     // Only while there is something to save. Until it is saved it stays on this PC, and nothing from another one changes the payment meanwhile.
     private void ShowSave()
     {
         if (_dialog is null)
             return;
-        var hasChanges = Data.HasGathered || _hasTyped();
+        var hasChanges = Data.HasGathered || _editor?.HasChanges == true;
         _dialog.IsPrimaryButtonEnabled = !_isReading && hasChanges;
         AppServices.Sync.IsHeld = hasChanges || _isReading;
     }

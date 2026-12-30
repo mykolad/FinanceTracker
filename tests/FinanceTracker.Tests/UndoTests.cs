@@ -752,6 +752,21 @@ public class UndoTests
     }
 
     [Fact]
+    public void What_was_gathered_before_a_category_that_is_needed_by_now_is_taken_back_too()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"), Tx(-20, "ZORBLE"));
+        w.Gather();
+        w.SetNoteAndFiles("r0", "A note", [], [], new(2026, 1, 20));
+        var (added, id) = w.AddNode(EatingOut, "Café", isForNow: true);
+        w.After(added, () => w.SetCategory(["r0"], id));
+        var all = w.KeepGathered()!;
+        w.SetCategory(["r1"], id);
+        Assert.Equal(UndoResult.Part, w.Undo(all));
+        Assert.Equal((null, null, id), (w.NoteOf("r0"), w.Row(0).IsUserCategory ? "chosen" : null, w.Row(1).CategoryId));
+        Assert.NotNull(w.Tree.Leaf(id));
+    }
+
+    [Fact]
     public void Gathering_costs_no_earlier_change_its_place_unless_something_is_kept()
     {
         using var w = With(Tx(-10, "QUIBBLE"));

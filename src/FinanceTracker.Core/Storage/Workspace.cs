@@ -996,7 +996,11 @@ public sealed partial class Workspace : IDisposable
         // The list has rows again, though nothing about them was written.
         if (written.Count == 0 && step.Accepted.Count > 0)
             Changed?.Invoke(this, EventArgs.Empty);
-        if (step.Earlier is { } first && UndoUnlessUsed(first) != result)
+        // One that made something which is needed by now stays, but not what was done before it.
+        var first = step.Earlier;
+        while (first is not null && InUse(first, []).Count > 0)
+            (first, result) = (first.Earlier, UndoResult.Part);
+        if (first is not null && Undo(first) != result)
             result = UndoResult.Part;
         Undone?.Invoke(step);
         return result;
