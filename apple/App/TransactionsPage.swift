@@ -40,7 +40,7 @@ struct TransactionsPage: View {
         .overlay { if ledger.page?.days.isEmpty == true { empty } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Transactions")
-        .navigationSubtitle(subtitle)
+        .navigationSubtitle(trialSubtitle)
         .toolbar {
             LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosingMonth)
             if chosen == nil {
@@ -61,7 +61,7 @@ struct TransactionsPage: View {
         .paymentDialogs($dialog)
         .onChange(of: ledger.month) { if chosen != nil { chosen = [] } }
         .onChange(of: ledger.tab) { if chosen != nil { chosen = [] } }
-        .inspector(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details.inspectorColumnWidth(336) }
+        .modifier(DetailsBeside(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }, isWide: isWide) { details })
         .sheet(isPresented: Binding { !isWide && opened != nil } set: { if !$0, !isWide { opened = nil } }) { details }
         #if TRIAL
         .task {
@@ -81,6 +81,13 @@ struct TransactionsPage: View {
         if let payment = ledger.payment(opened) {
             PaymentDetails(payment: payment) { opened = nil }.id(payment.id)
         }
+    }
+
+    private var trialSubtitle: String {
+        #if TRIAL
+        if SelfCheck.has("--try-plain") { return "" }
+        #endif
+        return subtitle
     }
 
     // MARK: Above the list
@@ -254,19 +261,27 @@ struct BottomBar<Bar: View>: ViewModifier {
     @ViewBuilder let bar: () -> Bar
 
     func body(content: Content) -> some View {
+        content.safeAreaBar(edge: .bottom) { if isShown { bar() } }
+    }
+}
+
+struct DetailsBeside<Details: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    let isWide: Bool
+    @ViewBuilder let details: () -> Details
+
+    func body(content: Content) -> some View {
         #if TRIAL
         // Which of these leaves the white band at the top?
-        if SelfCheck.has("--try-inset") {
-            content.safeAreaInset(edge: .bottom) { if isShown { bar() } }
-        } else if SelfCheck.has("--try-none") {
+        if SelfCheck.has("--try-without") {
             content
-        } else if SelfCheck.has("--try-colour") {
-            content.safeAreaBar(edge: .bottom) { if isShown { bar() } }.toolbarBackground(Color.page, for: .automatic)
+        } else if SelfCheck.has("--try-container") {
+            content.inspector(isPresented: $isPresented) { details().inspectorColumnWidth(336) }.containerBackground(Color.page, for: .navigation)
         } else {
-            content.safeAreaBar(edge: .bottom) { if isShown { bar() } }
+            content.inspector(isPresented: $isPresented) { details().inspectorColumnWidth(336) }.background(Color.page, ignoresSafeAreaEdges: .all)
         }
         #else
-        content.safeAreaBar(edge: .bottom) { if isShown { bar() } }
+        content.inspector(isPresented: $isPresented) { details().inspectorColumnWidth(336) }.background(Color.page, ignoresSafeAreaEdges: .all)
         #endif
     }
 }

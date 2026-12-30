@@ -54,16 +54,25 @@ struct PaymentRow: View {
         case "payingBack":
             question(payment.amount.hasPrefix("-") ? "Is it you paying \(ledger.state.partner ?? "") back?" : "Is it \(ledger.state.partner ?? "") paying you back?", "Paying back", "Something else") { await ledger.answer(payment, isPayingBack: $0) }
         default:
-            HStack(spacing: 14) {
-                categoryButton
-                if let tag = payment.tag, let name = payment.tagName { small(name, AppState.Tag.symbol(tag)) }
-                if payment.how == "suggested" { HStack(spacing: 5) { Text("Suggested"); StrengthBars(strength: payment.strength) } }
-                if payment.how == "you" { small("You", "person") }
-                if payment.how == "confirmed" { small("Confirmed", "checkmark") }
-                if let event = payment.event { small(event, "airplane") }
-                if let to = payment.toAccount { Text("\(payment.account) → \(to)").lineLimit(1) }
+            // Beside the details there is less room: first the category's group goes, then the word before the bars.
+            ViewThatFits(in: .horizontal) {
+                facts(hasGroup: true, hasWord: true)
+                facts(hasGroup: false, hasWord: true)
+                facts(hasGroup: false, hasWord: false)
             }
             .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    private func facts(hasGroup: Bool, hasWord: Bool) -> some View {
+        HStack(spacing: 14) {
+            categoryButton(hasGroup: hasGroup)
+            if let tag = payment.tag, let name = payment.tagName { small(name, AppState.Tag.symbol(tag)) }
+            if payment.how == "suggested" { HStack(spacing: 5) { if hasWord { Text("Suggested") }; StrengthBars(strength: payment.strength) } }
+            if payment.how == "you" { small("You", "person") }
+            if payment.how == "confirmed" { small("Confirmed", "checkmark") }
+            if let event = payment.event { small(event, "airplane") }
+            if let to = payment.toAccount { Text("\(payment.account) → \(to)").lineLimit(1) }
         }
     }
 
@@ -71,17 +80,15 @@ struct PaymentRow: View {
         HStack(spacing: 4) { Image(systemName: symbol).imageScale(.small); Text(text).lineLimit(1) }
     }
 
-    private var categoryButton: some View {
+    private func categoryButton(hasGroup: Bool) -> some View {
         Button { picking = payment.id } label: {
             HStack(spacing: 4) {
-                if !payment.group.isEmpty { Text(payment.group + " ›").foregroundStyle(Color.secondary) }
-                // The category is what the row is about, so its group gives way first.
-                Text(payment.category).layoutPriority(1).foregroundStyle(Color.primary).fontWeight(.medium)
+                if hasGroup, !payment.group.isEmpty { Text(payment.group + " ›").foregroundStyle(Color.secondary) }
+                Text(payment.category).foregroundStyle(Color.primary).fontWeight(.medium)
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Color.secondary)
             }
             .lineLimit(1)
         }
-        .layoutPriority(1)
         .buttonStyle(.borderless).disabled(payment.lines > 0 || payment.isPayingBack)
         .popover(isPresented: isPicking) { CategoryPicker(payment: payment) { choice in
             picking = nil
