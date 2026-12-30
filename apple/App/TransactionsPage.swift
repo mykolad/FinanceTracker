@@ -37,16 +37,7 @@ struct TransactionsPage: View {
                 ToolbarItem(placement: .primaryAction) { mainButton }
             }
         }
-        .safeAreaBar(edge: .bottom) {
-            if !isWide {
-                HStack {
-                    if ledger.onlyReview, !quietLine.isEmpty { Text(quietLine).font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).glassEffect() }
-                    Spacer()
-                    mainButton.controlSize(.large)
-                }
-                .padding(.horizontal, 20).padding(.bottom, 8)
-            }
-        }
+        .modifier(BottomBar(isWide: isWide) { bottomBar })
         .inspector(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details.inspectorColumnWidth(336) }
         .sheet(isPresented: Binding { !isWide && opened != nil } set: { if !$0, !isWide { opened = nil } }) { details }
         #if TRIAL
@@ -113,6 +104,15 @@ struct TransactionsPage: View {
         .listSectionSeparator(.hidden)
     }
 
+    private var bottomBar: some View {
+        HStack {
+            if ledger.onlyReview, !quietLine.isEmpty { Text(quietLine).font(.subheadline).padding(.horizontal, 18).padding(.vertical, 12).glassEffect() }
+            Spacer()
+            mainButton.controlSize(.large)
+        }
+        .padding(.horizontal, 20).padding(.bottom, 8)
+    }
+
     private var mainButton: some View {
         let suggested = ledger.page?.suggested ?? 0
         return Button(suggested > 0 ? "Confirm \(suggested) and see summary" : "See summary") {
@@ -153,6 +153,29 @@ struct TransactionsPage: View {
         .disabled(!payment.hasTag)
         Divider()
         Button("Leave out", systemImage: "eye.slash") { Task { await ledger.leaveOut(payment) } }
+    }
+}
+
+/// Upright, the main button is within reach at the bottom.
+struct BottomBar<Bar: View>: ViewModifier {
+    let isWide: Bool
+    @ViewBuilder let bar: () -> Bar
+
+    func body(content: Content) -> some View {
+        #if TRIAL
+        // Which of these leaves the white band at the top?
+        if SelfCheck.has("--try-inset") {
+            content.safeAreaInset(edge: .bottom) { if !isWide { bar() } }
+        } else if SelfCheck.has("--try-none") {
+            content
+        } else if SelfCheck.has("--try-colour") {
+            content.safeAreaBar(edge: .bottom) { if !isWide { bar() } }.toolbarBackground(Color.page, for: .automatic)
+        } else {
+            content.safeAreaBar(edge: .bottom) { if !isWide { bar() } }
+        }
+        #else
+        content.safeAreaBar(edge: .bottom) { if !isWide { bar() } }
+        #endif
     }
 }
 

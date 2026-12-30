@@ -24,6 +24,10 @@ enum SelfCheck {
         let missing = (Array(CategoryIcon.symbols.values) + Place.allCases.map(\.symbol)).filter { UIImage(systemName: $0) == nil }
         #endif
         write([#"{"do":"device"}"#, #"{"do":"speed","rows":5000,"folder":""# + home.appending(path: "speed").path + #""}"#].map(Core.ask) + ["Symbols that don't exist: \(missing)"], "speed.txt")
+        #if !os(macOS)
+        // Or the app would be stopped while it fills in the sample months, and the pictures would miss some.
+        exit(0)
+        #endif
     }
 
     private static func write(_ lines: [String], _ name: String) {
@@ -35,6 +39,8 @@ enum SelfCheck {
         guard let at = words.firstIndex(of: word), words.indices.contains(at + 1) else { return nil }
         return ledger.page?.days.flatMap(\.rows).first { $0.title == words[at + 1] }?.id
     }
+
+    static func has(_ word: String) -> Bool { words.contains(word) }
 
     static func open(_ ledger: Ledger, go: (Place) -> Void) async {
         while ledger.page == nil, ledger.error == nil { try? await Task.sleep(for: .milliseconds(50)) }
