@@ -19,10 +19,10 @@ public sealed record ImportRecord(string Id, string FileName, string Bank, strin
     /// The card payments that couldn't be read in it (<see cref="CardGaps"/>). Also here, and not only with its rows: two PCs can each
     /// have imported another file with the same rows, and of a row only what one of them wrote is kept.
     /// </summary>
-    public List<string>? Unread { get; init; }
+    public List<string>? Unread { get; set; }
 
     /// <summary>Up to which day it has everything, by account, where the bank says so: the last days can be without a payment.</summary>
-    public Dictionary<string, DateOnly>? Until { get; init; }
+    public Dictionary<string, DateOnly>? Until { get; set; }
 }
 
 public enum ImportStatus { Imported, ImportedWithWarnings, Blocked, NeedsAccount, Unrecognised, Unreadable, Repeated }

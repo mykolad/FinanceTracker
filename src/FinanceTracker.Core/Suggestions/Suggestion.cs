@@ -12,7 +12,7 @@ public enum Confidence { Low = 1, Medium = 2, High = 3 }
 public sealed record Suggestion(string CategoryId, Confidence Confidence, string Reason, IReadOnlyList<string> Alternatives)
 {
     /// <summary>Which payment it was made for, where that can be changed: one typed in. Null for those of a bank.</summary>
-    public string? For { get; init; }
+    public string? For { get; set; }
 
     /// <summary>The same suggestion, made for this transaction as it is now.</summary>
     public Suggestion MadeFor(Transaction tx) => this with { For = Of(tx) };

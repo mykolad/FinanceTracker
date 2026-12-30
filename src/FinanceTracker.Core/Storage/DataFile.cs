@@ -48,7 +48,7 @@ public sealed class DataFile(string folder)
     private const string Switching = "data.switch";
     private const int Known = 1, KeySize = 32;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default, WriteIndented = true };
 
     private byte[]? _key;
     private StateStore? _store;

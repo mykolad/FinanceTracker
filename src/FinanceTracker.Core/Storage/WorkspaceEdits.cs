@@ -495,10 +495,10 @@ public sealed partial class Workspace
 
     private const string Search = "search:";
 
-    private sealed record StoredSearch(string Name, RowSearch Search)
+    internal sealed record StoredSearch(string Name, RowSearch Search)
     {
         [System.Text.Json.Serialization.JsonExtensionData]
-        public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+        public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; set; }
     }
 
     /// <summary>The searches the user keeps, by name.</summary>

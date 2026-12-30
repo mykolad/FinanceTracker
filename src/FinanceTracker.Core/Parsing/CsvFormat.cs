@@ -16,28 +16,28 @@ public sealed record CsvFormat
     public required string Account { get; init; }
 
     /// <summary>The column that says which account a row belongs to. Without one the user is asked for each file.</summary>
-    public int? AccountColumn { get; init; }
+    public int? AccountColumn { get; set; }
 
     /// <summary>The header line, which is how files of this format are recognised later.</summary>
     public required string Header { get; init; }
 
-    public char Delimiter { get; init; } = ';';
-    public string DateFormat { get; init; } = "dd.MM.yyyy";
-    public char DecimalSeparator { get; init; } = ',';
+    public char Delimiter { get; set; } = ';';
+    public string DateFormat { get; set; } = "dd.MM.yyyy";
+    public char DecimalSeparator { get; set; } = ',';
     public required int DateColumn { get; init; }
     public required int DescriptionColumn { get; init; }
     public required int AmountColumn { get; init; }
-    public int? CounterpartyColumn { get; init; }
-    public int? CurrencyColumn { get; init; }
-    public int? BalanceColumn { get; init; }
-    public int? ReferenceColumn { get; init; }
+    public int? CounterpartyColumn { get; set; }
+    public int? CurrencyColumn { get; set; }
+    public int? BalanceColumn { get; set; }
+    public int? ReferenceColumn { get; set; }
 
     /// <summary>Used when the file has no currency column.</summary>
-    public string Currency { get; init; } = "EUR";
+    public string Currency { get; set; } = "EUR";
 
     /// <summary>What a newer version of the app, on another PC, put in the format that this one doesn't know. Kept and written back.</summary>
     [System.Text.Json.Serialization.JsonExtensionData]
-    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; set; }
 }
 
 /// <summary>What the first lines of an unknown file look like: a starting point for describing its format.</summary>

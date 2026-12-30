@@ -14,29 +14,29 @@ public sealed record RowSearch
     public const string None = "-", Any = "*";
 
     /// <summary>Words, each of which is somewhere in the row. A number also finds the amount.</summary>
-    public string Text { get; init; } = "";
+    public string Text { get; set; } = "";
 
     /// <summary>Without a sign: 10 finds what was paid and what came in.</summary>
-    public decimal? AmountFrom { get; init; }
-    public decimal? AmountTo { get; init; }
+    public decimal? AmountFrom { get; set; }
+    public decimal? AmountTo { get; set; }
 
-    public DateOnly? From { get; init; }
-    public DateOnly? To { get; init; }
+    public DateOnly? From { get; set; }
+    public DateOnly? To { get; set; }
 
-    public string? Account { get; init; }
+    public string? Account { get; set; }
 
     /// <summary>A category with its subcategories, one subcategory, or <see cref="None"/>.</summary>
-    public string? CategoryId { get; init; }
+    public string? CategoryId { get; set; }
 
     /// <summary>Shared, Private, or <see cref="None"/> for spending that is neither yet.</summary>
-    public string? Tag { get; init; }
+    public string? Tag { get; set; }
 
     /// <summary>An event, <see cref="Any"/> or <see cref="None"/>.</summary>
-    public string? EventId { get; init; }
+    public string? EventId { get; set; }
 
     /// <summary>Something a newer version of the app can look for and this one can't. Without it too much would be found.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Unknown { get; init; }
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
 
     [JsonIgnore]
     public bool NeedsNewerApp => Unknown is { Count: > 0 };

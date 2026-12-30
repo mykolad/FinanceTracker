@@ -80,7 +80,7 @@ public static class ModelServer
 
         while (await reader.ReadLineAsync() is { } line)
         {
-            var request = JsonSerializer.Deserialize<ModelRequest>(line)!;
+            var request = JsonSerializer.Deserialize(line, Storage.CoreJson.Default.ModelRequest)!;
             if (request.What == ModelRequest.Cancel)
             {
                 if (running.TryGetValue(request.Id, out var stop))
@@ -153,7 +153,7 @@ public static class ModelServer
             await writing.WaitAsync();
             try
             {
-                await writer.WriteLineAsync(JsonSerializer.Serialize(reply));
+                await writer.WriteLineAsync(JsonSerializer.Serialize(reply, Storage.CoreJson.Default.ModelReply));
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException)
             {
@@ -277,7 +277,7 @@ public sealed class ModelClient : IDisposable
         await _writing.WaitAsync();
         try
         {
-            await _writer.WriteLineAsync(JsonSerializer.Serialize(request));
+            await _writer.WriteLineAsync(JsonSerializer.Serialize(request, Storage.CoreJson.Default.ModelRequest));
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
@@ -297,7 +297,7 @@ public sealed class ModelClient : IDisposable
         {
             while (await _reader.ReadLineAsync() is { } line)
             {
-                var reply = JsonSerializer.Deserialize<ModelReply>(line)!;
+                var reply = JsonSerializer.Deserialize(line, Storage.CoreJson.Default.ModelReply)!;
                 if (!_waiting.TryGetValue(reply.Id, out var waiting))
                     continue;
                 if (reply.What == ModelReply.Progress)

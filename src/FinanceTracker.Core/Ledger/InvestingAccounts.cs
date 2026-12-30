@@ -9,7 +9,7 @@ public sealed record InvestingAccount(string CategoryId, string MarkedAt)
 {
     /// <summary>What a newer version of the app, on another PC, put in it that this one doesn't know. Kept and written back.</summary>
     [System.Text.Json.Serialization.JsonExtensionData]
-    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; set; }
 }
 
 /// <summary>What an account is for: the user's own money, both partners', or investing.</summary>

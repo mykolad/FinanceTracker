@@ -33,13 +33,13 @@ public abstract class RuleBase
 /// <summary>"description contains any of X, Y". Fields and operators are the names in <see cref="RuleFields"/> and <see cref="RuleOps"/>.</summary>
 public sealed record RuleCondition
 {
-    public string Field { get; init; } = RuleFields.Text;
-    public string Op { get; init; } = RuleOps.ContainsAny;
-    public List<string> Values { get; init; } = [];
+    public string Field { get; set; } = RuleFields.Text;
+    public string Op { get; set; } = RuleOps.ContainsAny;
+    public List<string> Values { get; set; } = [];
 
     /// <summary>What a newer version of the app added to the condition. Kept, so it isn't lost here.</summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Unknown { get; init; }
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
 }
 
 public static class RuleFields
@@ -149,5 +149,6 @@ public static class ConfigJson
         AllowTrailingCommas = true,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = true,
+        TypeInfoResolver = Storage.CoreJson.Default,
     };
 }

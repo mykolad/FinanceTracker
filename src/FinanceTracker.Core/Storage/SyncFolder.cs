@@ -36,7 +36,7 @@ public sealed class SyncFolder(StateStore store)
     /// <summary>About how many characters go in one file, and are taken in at once.</summary>
     internal long FileLimit { get; set; } = 8_000_000;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
 
     public string? Path => store.GetMeta(FolderMeta);
 
@@ -217,7 +217,7 @@ public sealed class SyncFolder(StateStore store)
         _headOfFile = [];
     }
 
-    private sealed record KnownFolder(SyncSeal? Seal, SyncSeal? Ahead, SyncSeal? LastKey, HashSet<string>? Unclear, SyncSeal? Next);
+    internal sealed record KnownFolder(SyncSeal? Seal, SyncSeal? Ahead, SyncSeal? LastKey, HashSet<string>? Unclear, SyncSeal? Next);
 
     private Dictionary<string, KnownFolder> KnownFolders() => store.GetMeta(FoldersMeta) is { } saved ? JsonSerializer.Deserialize<Dictionary<string, KnownFolder>>(saved, Json)! : [];
 
@@ -539,7 +539,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     private readonly SyncSeal? _lastSeal = lastSeal;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
 
     internal string Folder => folder;
     internal long LastNumber => lastNumber;
@@ -1026,5 +1026,5 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private bool IsDamaged(string file) => File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromHours(1)
         && TryRead(file, out var head) is null && (head is null || keys.ContainsKey(head.Key));
 
-    private sealed record EndMark(int? End);
+    internal sealed record EndMark(int? End);
 }

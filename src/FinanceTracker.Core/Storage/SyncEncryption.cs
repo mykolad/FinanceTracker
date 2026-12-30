@@ -79,7 +79,7 @@ public static class SyncEncryption
     /// <summary>Shorter ones can be found by trying.</summary>
     public const int ShortestPassphrase = 10;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
 
     /// <param name="Number">That of the note it was written under. It tells a file from before from one whose note hasn't arrived yet.</param>
     public sealed record Head(int Encrypted, string Key, int Number, string Nonce);
