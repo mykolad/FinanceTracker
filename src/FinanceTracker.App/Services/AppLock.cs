@@ -35,6 +35,10 @@ internal static class AppLock
     private static readonly TimeSpan StaysForSync = SyncFolder.CleanupDelay + TimeSpan.FromMinutes(2);
 
     private static long _lockedAt;
+    private static bool IsTimeOver => Environment.TickCount64 - _lockedAt >= StaysForSync.TotalMilliseconds;
+
+    // Started here for the old files. Unlike any other sync it may be cut off: what is left goes after the next unlock.
+    private static bool _isRemovingOldFiles;
     private static string? _staysFor;
 
     private static long _lastUsed;
@@ -117,13 +121,27 @@ internal static class AppLock
         {
             // The time for the old files has come. They go in a sync of its own, as the last one before the end has only a few seconds.
             if (AppServices.Workspace.Sync.RemovesOldFilesAt <= DateTimeOffset.UtcNow && IsFinishingSync() && !AppServices.Sync.IsRunning)
-                _ = AppServices.Sync.SyncAsync();
-            if (App.Unlock is { IsUntouched: true })
+                _ = RemoveOldFilesAsync();
+            // Half a passphrase that nobody goes on with doesn't keep the key in memory either.
+            if (App.Unlock is { IsUntouched: true } || (IsTimeOver && App.Unlock is { IsAtWork: false } && Environment.TickCount64 - _lastUsed > 60_000))
                 Restart();
         }
         else if (After > 0 && TimeSpan.FromMilliseconds(Environment.TickCount64 - _lastUsed) >= TimeSpan.FromMinutes(After))
         {
             Lock();
+        }
+    }
+
+    private static async Task RemoveOldFilesAsync()
+    {
+        _isRemovingOldFiles = true;
+        try
+        {
+            await AppServices.Sync.SyncAsync();
+        }
+        finally
+        {
+            _isRemovingOldFiles = false;
         }
     }
 
@@ -223,7 +241,7 @@ internal static class AppLock
         : _held > 0 ? "work of its own"
         : Pickers.IsOpen ? "a file dialog"
         : AppServices.Sorting.IsRunning || AppServices.Model.IsBusy || AppServices.Model.IsDownloading ? "the model"
-        : AppServices.Sync.IsRunning || AppServices.Sync.IsReadOnly ? "sync"
+        : (AppServices.Sync.IsRunning && !(_isRemovingOldFiles && (IsSuspending || IsTimeOver))) || AppServices.Sync.IsReadOnly ? "sync"
         : AppServices.ImportSession.Any(f => f.Status is not (ImportStatus.Imported or ImportStatus.ImportedWithWarnings or ImportStatus.Unreadable)) ? "an import"
         : App.MainWindow.CurrentPage is FirstRunPage ? "the setup"
         : App.MainWindow.CurrentPage is IKeepsViewState { HasUnsaved: true } ? "a choice that waits"
@@ -235,7 +253,7 @@ internal static class AppLock
     // Changes that aren't sent yet, and old files that go a while after the encryption was changed: other PCs may wait for either. Not where the folder
     // can't be written to, and never for long, as the key is in memory meanwhile. The files are tried once.
     private static bool IsFinishingSync() =>
-        !IsSuspending && Environment.TickCount64 - _lockedAt < StaysForSync.TotalMilliseconds
+        !IsSuspending && !IsTimeOver
         && AppServices.Workspace.Sync is { CouldSend: true } sync && (sync.HasUnsent || sync.RemovesOldFilesAt is not null);
 
     /// <summary>Whether something was typed in a box on this page, which the next process wouldn't know of.</summary>
