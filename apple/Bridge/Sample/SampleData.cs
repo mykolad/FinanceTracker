@@ -60,6 +60,8 @@ public static class SampleData
             data.SetCategory(month.Select(p => RowOf(data, p).Id), Leaf(data, month.Key));
         foreach (var name in own.Where(p => p.Event != "").GroupBy(p => p.Event))
             data.SetEvent(name.Select(p => RowOf(data, p).Id), data.AddEvent(name.Key).Id);
+        // One to come has no payments yet. What the partner paid can't be in an event, so the design's sums of two are higher.
+        data.AddEvent("Christmas 2026");
         foreach (var paid in payments.Where(p => p.IsByPartner))
             data.SavePartnerPayment(new PartnerPayment(paid.Id, paid.Date, paid.Merchant, -paid.Amount, Sharing.FirstKind, Leaf(data, paid.Category)));
         data.AcceptReview(data.Rows.Select(r => r.Id));

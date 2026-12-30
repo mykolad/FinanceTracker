@@ -324,6 +324,16 @@ public sealed class LedgerRow
         return row;
     }
 
+    /// <summary>The same row with only some of its lines, such as those that are in an event.</summary>
+    public LedgerRow With(Func<LedgerPart, bool> isKept)
+    {
+        if (Parts.All(isKept))
+            return this;
+        var row = (LedgerRow)MemberwiseClone();
+        row.Parts = Parts.Where(isKept).ToList();
+        return row;
+    }
+
     /// <summary>The same row with only the user's share of what is shared in it.</summary>
     internal LedgerRow AsMine(Sharing sharing)
     {

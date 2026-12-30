@@ -118,13 +118,11 @@ public static class SummaryPage
         // At another ratio the user's share goes up or down while things cost the same.
         var isAlike = !isSoFar && before is not null && !(choices.Mine && sharing.Kinds.Any(k => k.Between(new DateOnly(before.Month.Year, before.Month.Month, 1), end).Count > 1));
         var outside = InvestingProgress.OutsideIn(data, shown);
-        var used = all.Parts.Select(p => p.KindId).OfType<string>().ToHashSet();
-        var ratios = sharing.Kinds.Where(k => used.Contains(k.Id)).SelectMany(k => k.Between(first, end)).Select(s => s.Mine).Distinct().ToList();
         var hasOther = sharing.HasRatio && choices.Tag != Tags.Private;
         var other = hasOther ? Of(data, period, choices with { Mine = !choices.Mine })!.SpendingByCategory.Total : 0;
         List<SummaryCheck> checks = [new("otherCurrency", shown.OtherCurrency.Count), new("cardTwice", shown.CardCountedTwice.Count), new("noTag", data.SharesCosts ? shown.UntaggedSpending.Count : 0), new("oneSided", shown.OneSidedTransfers.Count)];
-        return new(period, isYear, shown.Currency, true, choices, data.SharesCosts, sharing.HasRatio, ratios is [var only] ? $"{only}" : null, hasEvents,
-            Wholes(all.Parts.Where(p => p.KindId == Sharing.ForPartner)) is not 0 and var forPartner ? Text(forPartner) : null,
+        return new(period, isYear, shown.Currency, true, choices, data.SharesCosts, sharing.HasRatio, OneRatio(data, all.Parts, first, end), hasEvents,
+            ForPartnerAlone(all.Parts),
             isSoFar, rows.Count == 0 ? null : TransactionsPage.Day(rows.Min(r => r.Tx.Date)), rows.Count == 0 ? null : TransactionsPage.Day(rows.Max(r => r.Tx.Date)),
             TransferSides.Once(rows).Count, shown.Added.Count, shown.Covers.Count, Text(own.Income), Text(-all.Total), Text(own.Invested + outside), Text(own.Net),
             before is null ? null : isYear ? $"{month.Year - 1}" : TransactionsPage.Key(month.Add(-1)), before is null ? null : Text(before.Income), isAlike ? Text(-before!.SpendingByCategory.Total) : null,
@@ -132,6 +130,15 @@ public static class SummaryPage
             [.. shown.Events.Events.Select(e => new EventAmount(e.EventId, data.Events.Find(e.EventId)?.Name ?? "", Text(e.Amount)))], OwedToday(data), shown.Uncategorized.Count, Text(shown.UncategorizedAmount), shown.Uncategorized.Count == 0 ? null : TransactionsPage.Key(shown.Uncategorized.Max(r => r.Month)), [.. checks.Where(c => c.Count > 0)],
             Text(all.Shared), Text(all.Private), Text(all.Untagged), Lines(data, all), Calendar(data, shown), Flow(data, period, choices), isYear ? null : Facts(data, month, choices), InOut(data, month, isYear), investing);
     }
+
+    /// <summary>The user's share, where one is all there is to say.</summary>
+    internal static string? OneRatio(Workspace data, IEnumerable<LedgerPart> parts, DateOnly first, DateOnly last)
+    {
+        var used = parts.Select(p => p.KindId).OfType<string>().ToHashSet();
+        return data.Sharing.Kinds.Where(k => used.Contains(k.Id)).SelectMany(k => k.Between(first, last)).Select(s => s.Mine).Distinct().ToList() is [var only] ? $"{only}" : null;
+    }
+
+    internal static string? ForPartnerAlone(IEnumerable<LedgerPart> parts) => Wholes(parts.Where(p => p.KindId == Sharing.ForPartner)) is not 0 and var amount ? Text(amount) : null;
 
     public static SummaryChoices Choices(Workspace data)
     {
@@ -143,7 +150,7 @@ public static class SummaryPage
     public static void Keep(Workspace data, SummaryChoices choices) => data.SetLocal(Kept, $"{choices.Tag ?? "all"} {(choices.Mine ? "mine" : "whole")} {(choices.LeaveOutEvents ? "without" : "with")} {choices.View ?? "table"}");
 
     /// <param name="what">
-    /// "income", "spending", "invested", "uncategorized", "category Id", "day 2026-11-14", "event Id", "regular RowId", or the kind of a <see cref="SummaryCheck"/>.
+    /// "income", "spending", "invested", "uncategorized", "category Id", "account Name", "partner", "day 2026-11-14", "event Id", "regular RowId", or the kind of a <see cref="SummaryCheck"/>.
     /// </param>
     /// <param name="isFact">What a fact is about: at whole cost and of all spending, whatever the page shows.</param>
     public static SummaryPayments Payments(Workspace data, string period, string what, bool isFact = false)
@@ -159,6 +166,8 @@ public static class SummaryPage
             "spending" => ("", spending),
             "uncategorized" => ("", [.. shown.Uncategorized.SelectMany(r => r.Parts).Where(p => p.CategoryId is null)]),
             "category" => (data.Tree.Find(id)?.Name ?? "", [.. spending.Where(p => p.CategoryId == id || data.Tree.LeavesUnder(id).Any(l => l.Id == p.CategoryId))]),
+            "account" => (id, [.. spending.Where(p => HistoryPage.IsOf(data, p, what))]),
+            "partner" => ("", [.. spending.Where(p => HistoryPage.IsOf(data, p, what))]),
             "day" => (id, [.. spending.Where(p => TransactionsPage.Day(p.Row.Tx.Date) == id)]),
             "event" => (data.Events.Find(id)?.Name ?? "", [.. spending.Where(p => p.EventId == id)]),
             "regular" => data.Repeats.All.FirstOrDefault(r => r.Paid.Any(d => d.Rows.Any(row => row.Id == id))) is { } regular
@@ -226,7 +235,7 @@ public static class SummaryPage
         return [.. all.Children.Select(Line)];
     }
 
-    private static double Share(decimal amount, decimal of) => of <= 0 ? 0 : (double)Math.Clamp(amount / of, 0, 1);
+    internal static double Share(decimal amount, decimal of) => of <= 0 ? 0 : (double)Math.Clamp(amount / of, 0, 1);
 
     private static SummaryCalendar Calendar(Workspace data, MonthSummary shown)
     {
@@ -327,7 +336,7 @@ public static class SummaryPage
     }
 
     private static decimal Wholes(IEnumerable<LedgerPart> parts) => -parts.Sum(p => p.Whole);
-    private static DateOnly Day(string text) => DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+    internal static DateOnly Day(string text) => DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
     private static string Text(decimal amount) => TransactionsPage.Amount(amount);
 
     internal static (YearMonth Month, bool IsYear) Read(string period) =>

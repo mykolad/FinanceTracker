@@ -338,6 +338,52 @@ public static class Bridge
             case "deleteCategory":
                 CategoriesPage.Delete(Data, Text("id"), (string?)asked["category"], (bool?)asked["yes"] == true);
                 return [];
+            case "events":
+                return JsonSerializer.SerializeToNode(EventsPage.Answer(Data), AppleJson.Default.EventsAnswer)!.AsObject();
+            case "event":
+                return JsonSerializer.SerializeToNode(EventsPage.Details(Data, Text("id")), AppleJson.Default.EventDetail)!.AsObject();
+            case "findForEvent":
+                return JsonSerializer.SerializeToNode(EventsPage.Find(Data, asked["search"].Deserialize(AppleJson.Default.EventSearch)!, (string?)asked["name"]), AppleJson.Default.EventFound)!.AsObject();
+            case "saveEvent":
+                return new() { ["id"] = EventsPage.Save(Data, (string?)asked["event"], (string?)asked["name"], Ids()) };
+            case "renameEvent":
+                EventsPage.Rename(Data, Text("id"), Text("name"));
+                return [];
+            case "mergeEvent":
+                EventsPage.Merge(Data, Text("id"), Text("event"));
+                return [];
+            case "deleteEvent":
+                EventsPage.Delete(Data, Text("id"));
+                return [];
+            case "takeOut":
+                EventsPage.TakeOut(Data, Text("event"), Ids());
+                return [];
+            case "exportEvent":
+                return new() { ["path"] = EventsPage.Export(Data, Text("id"), (bool?)asked["mine"] == true, Text("folder")) };
+            case "regular":
+                return JsonSerializer.SerializeToNode(RegularPage.Answer(Data), AppleJson.Default.RegularAnswer)!.AsObject();
+            case "regularDetails":
+                return JsonSerializer.SerializeToNode(RegularPage.Details(Data, Text("id")), AppleJson.Default.RegularDetail)!.AsObject();
+            case "regularGuess":
+                return JsonSerializer.SerializeToNode(RegularPage.Guess(Data, Text("id")), AppleJson.Default.RegularGuess)!.AsObject();
+            case "regularChoices":
+                return JsonSerializer.SerializeToNode(RegularPage.Choices(Data, Text("name")), AppleJson.Default.RegularChoices)!.AsObject();
+            case "regularNames":
+                return JsonSerializer.SerializeToNode(RegularPage.Names(Data, Text("id"), Text("name")), AppleJson.Default.RegularNames)!.AsObject();
+            case "markRegular":
+                RegularPage.Mark(Data, Text("id"), Text("every"), (bool?)asked["varies"]);
+                return [];
+            case "sayRegular":
+                RegularPage.Say(Data, Text("id"), Text("name"));
+                return [];
+            case "joinRegular":
+                RegularPage.Join(Data, Text("id"), Ids());
+                return [];
+            case "answerJoin":
+                RegularPage.AnswerHint(Data, Text("id"), Text("other"), (bool)asked["yes"]!);
+                return [];
+            case "history":
+                return JsonSerializer.SerializeToNode(HistoryPage.Part(Data, (string?)asked["range"], (string?)asked["name"]), AppleJson.Default.HistoryAnswer)!.AsObject();
             case "imports":
                 return Imports();
             case "banks":
