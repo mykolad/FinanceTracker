@@ -232,6 +232,9 @@ for the account. `SyncEncryptionTests` runs three PCs in random order: run it wi
 **The setup says when the chosen folder has data already** (`SyncFolder.Look`), before anything is connected. It goes by names alone, so OneDrive downloads nothing for it, and looks
 again every few seconds while the step is open. Finding nothing is never said, as OneDrive may only not show it yet.
 
+**The setup asks nothing that was answered on another PC** (`FirstRunPage._isAnswered`): with payments in the data, that PC's setup was finished, so only the AI model is left, which is a choice of each PC.
+Without any, the steps are shown with what is known filled in.
+
 **The database on the PC can be encrypted too** (`DataFile`, SQLite3 Multiple Ciphers). While the note `data.key` is there, the database
 it names (`data-*.db`) is the data; without it, `data.db` is. Whichever way it is switched, the new database is written in full first and
 the note changes in one step, so a stop halfway leaves one that counts, and `Open` removes the other. An encrypted database without its note is an
