@@ -971,6 +971,13 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         CategoryPicker.Show((FrameworkElement)sender, row.Row.CategoryId, RowChanges.Offered(row.Row), (id, added) => SetCategory(row, id, added));
     }
 
+    // The same as choosing it from the list, so it is learned from in the same way.
+    private void OnGuess(object sender, RoutedEventArgs e)
+    {
+        var guess = (RowGuess)((FrameworkElement)sender).Tag;
+        SetCategory(guess.Row, guess.Id);
+    }
+
     private void SetCategory(ReviewRow row, string? categoryId, UndoStep? added = null)
     {
         if (categoryId is null)

@@ -101,6 +101,14 @@ for (var month = first; FirstDay(month) <= lastDay; month = month.Add(1))
         Add(Any(), "PAPER LANTERN BOOKS", Between(9, 35), Leaf("Leisure/Books & games"));
 }
 
+// Payments to people and by post, which is what the app goes by for the two rows at the end that nothing else says anything about.
+Add(new(2026, 3, 6), "SAM WILLOW", -30.00m, Leaf("Gifts/Gifts"), "Birthday", otherSide: "EE000000000000000004");
+Add(new(2026, 4, 11), "KIM ASPEN", -25.00m, Leaf("Gifts/Gifts"), "Birthday", otherSide: "EE000000000000000005");
+Add(new(2026, 3, 21), "ROBIN MOSS", -18.50m, Leaf("Eating out/Restaurant"), "Dinner", otherSide: "EE000000000000000006");
+Add(new(2026, 5, 2), "ALEX BIRCH", -22.00m, Leaf("Eating out/Restaurant"), "Dinner", otherSide: "EE000000000000000007");
+Add(new(2026, 4, 17), "PARCEL LOCKER", -4.90m, Leaf("Shopping/Other shopping"));
+Add(new(2026, 5, 9), "PARCEL HOUSE", -6.20m, Leaf("Gifts/Gifts"));
+
 var lisbon = rows.Count;
 Add(new(2026, 5, 14), "SKYLARK AIR", -386.40m, Leaf("Travel/Flights & ferries"));
 Add(new(2026, 7, 11), "HOTEL MIRADOURO", -612.00m, Leaf("Travel/Hotels"));
@@ -116,7 +124,7 @@ Add(new(2026, 11, 21), "BLACK CAT TAVERN", -46.40m, Leaf("Eating out/Restaurant"
 Add(new(2026, 11, 22), "ART NOUVEAU MUSEUM", -30.00m, Leaf("Travel/Activities"));
 var fresh = rows.Count;
 // What waits for the user in the newest month.
-Add(new(2026, 12, 18), "FRIEND EXAMPLE", -35.00m, text: "Mobile payment");
+Add(new(2026, 12, 18), "FRIEND EXAMPLE", -35.00m, text: "Mobile payment", otherSide: "EE000000000000000008");
 Add(new(2026, 12, 17), "FERN & FEATHER", -38.90m);
 Add(new(2026, 12, 17), "SUNDAY OVEN", -9.80m);
 Add(new(2026, 12, 16), "PUZZLE ATTIC", -27.50m);

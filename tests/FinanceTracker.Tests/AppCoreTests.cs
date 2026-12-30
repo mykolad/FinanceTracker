@@ -937,3 +937,65 @@ public class TrialAndJsonTests
         Assert.Equal("Offworld Budget 2026.xlsx", Excel.MonthExport.FileName(Period.OfYear(2026)));
     }
 }
+
+public class OfferedCategoryTests
+{
+    private static readonly string Gifts = CategoryTree.SeedId("Spending", "Gifts", "Gifts");
+
+    private static Transaction To(string name, decimal amount = -20m) => new()
+    {
+        Date = new DateOnly(2026, 1, 15), Bank = "SEB", Account = "SEB ...1", Description = "Mobile payment", Counterparty = name, CounterpartyIban = "EE000000000000000009", Amount = amount,
+    };
+
+    private static string[] Offered(Workspace w, int row) =>
+        [.. OfferedCategories.For(w.Row(row), new HistorySuggester(w.Tree, w.Rows), w.Tree, w.Sharing).Select(o => o.Id)];
+
+    [Fact]
+    public void Nothing_is_offered_where_nothing_speaks_for_it()
+    {
+        using var w = TestWorkspace.With(Tx(-1m, "BOOKNOOK"), Tx(-2m, "NEVER SEEN"), To("SAM WILLOW"), To("KIM ASPEN"));
+        w.SetCategory(["r0"], TestWorkspace.Supermarket);
+        w.SetCategory(["r2"], Gifts);
+        Assert.Empty(Offered(w, 1));
+        // What was paid to one other person says nothing about this one.
+        Assert.Empty(Offered(w, 3));
+    }
+
+    [Fact]
+    public void Rows_with_a_word_in_common_are_offered_the_most_frequent_first()
+    {
+        using var w = TestWorkspace.With(Tx(-1m, "QUIBBLE CORNER"), Tx(-2m, "QUIBBLE PLACE"), Tx(-3m, "QUIBBLE YARD"), Tx(-4m, "QUIBBLE HOUSE"));
+        w.SetCategory(["r0", "r1"], TestWorkspace.Takeaway);
+        w.SetCategory(["r2"], Gifts);
+        Assert.Equal([TestWorkspace.Takeaway, Gifts], Offered(w, 3));
+        // It is only offered.
+        Assert.Null(w.Row(3).CategoryId);
+    }
+
+    [Fact]
+    public void A_suggestion_for_a_person_counts_for_others_once_it_is_confirmed()
+    {
+        using var w = TestWorkspace.With(To("SAM WILLOW"), To("KIM ASPEN"), To("ROBIN MOSS"));
+        w.SetSuggestions([("r0", new Suggestion(Gifts, Confidence.Medium, "x", [])), ("r1", new Suggestion(Gifts, Confidence.Medium, "x", []))]);
+        Assert.Empty(Offered(w, 2));
+        w.MarkReviewed(["r0", "r1"]);
+        Assert.Equal([Gifts], Offered(w, 2));
+    }
+
+    [Fact]
+    public void A_person_is_offered_what_payments_to_several_others_were_for()
+    {
+        using var w = TestWorkspace.With(To("SAM WILLOW"), To("KIM ASPEN"), To("ROBIN MOSS"), To("ALEX BIRCH"), To("JO LINDEN"), To("NOA HAZEL"), To("SAM WILLOW", 20m), To("IDA ROWAN", 5m), To("To Sam Willow"));
+        w.SetCategory(["r0", "r1", "r2"], Gifts);
+        w.SetCategory(["r3", "r4"], TestWorkspace.Restaurant);
+        Assert.Equal([Gifts, TestWorkspace.Restaurant], Offered(w, 5));
+        // The same person as a bank writes it the other way is no second one.
+        w.SetCategory(["r1", "r2"], TestWorkspace.Restaurant);
+        w.SetCategory(["r8"], Gifts);
+        Assert.Equal([TestWorkspace.Restaurant], Offered(w, 5));
+        // Money that comes in is something else.
+        Assert.Empty(Offered(w, 7));
+        // A shop isn't a person.
+        Assert.Empty(new HistorySuggester(w.Tree, w.Rows).ForPeople(Tx(-5m, "CORNER SHOP")));
+    }
+}

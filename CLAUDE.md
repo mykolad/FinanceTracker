@@ -262,8 +262,12 @@ whole, give it `[JsonExtensionData]` like `AppRule`, or an older app drops it.
 
 **Transfers and Investments are never filed on a suggestion alone**
 (`Suggestion.IsOnlyAHint`). It would take a real payment out of spending
-unnoticed. The row stays without a category, and the category list has the guess at the top. Only a likely transfer has a
-button on its row. Any other guess is confirmed by See summary, together with the rest, or by "Mark as reviewed" in the row's menu.
+unnoticed. The row stays without a category, and offers the guess like any other. Only a likely transfer has a
+question on its row. Any other guess is confirmed by See summary, together with the rest, or by "Mark as reviewed" in the row's menu.
+
+**A row without a category offers up to three with one click** (`OfferedCategories`, `ReviewRow.Guesses`), the same that stand first in the category list: what the user chose for the
+merchant before, what the user's rows with a word in common are filed as, and for a person what payments to at least two other people were for. Each says why under the mouse. Where nothing speaks for a category there is none, and
+nothing is made up to fill the row. The model isn't asked for more than its one answer, as that takes 10 to 15 seconds a payment on a laptop. A click is the same as choosing it from the list, and is learned from in the same way.
 
 **"To investment account", as Revolut writes it, is Securities without a rule** (`LedgerBuilder.FileInvestmentAccount`), and "From investment
 account" too: the whole text and nothing else, after rules and what the user did before. The money counts once, as the parser

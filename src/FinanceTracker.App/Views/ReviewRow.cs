@@ -215,6 +215,26 @@ public sealed partial class ReviewLayout : ObservableObject
     }
 }
 
+/// <summary>A category that a row without one offers, to file it with one click.</summary>
+public sealed class RowGuess
+{
+    internal RowGuess(ReviewRow row, OfferedCategory offered)
+    {
+        (Row, Id) = (row, offered.Id);
+        var tree = AppServices.Workspace.Tree;
+        (Name, Icon) = (tree.Find(Id)!.Name, CategoryIcons.Of(tree, Id));
+        Tip = $"{tree.Path(Id)}{Environment.NewLine}{offered.Reason}";
+        SpokenName = $"File {row.Description} as {tree.Path(Id)}";
+    }
+
+    internal ReviewRow Row { get; }
+    internal string Id { get; }
+    public string Name { get; }
+    public string Icon { get; }
+    public string Tip { get; }
+    public string SpokenName { get; }
+}
+
 /// <summary>A row of the Review list. Kept while the data under it changes, so the list doesn't jump.</summary>
 public sealed partial class ReviewRow : ObservableObject
 {
@@ -238,7 +258,7 @@ public sealed partial class ReviewRow : ObservableObject
 
     internal void Update(LedgerRow row, LedgerRow? other)
     {
-        (Row, Other) = (row, other);
+        (Row, Other, _guesses) = (row, other, null);
         OnPropertyChanged(string.Empty);
     }
 
@@ -353,6 +373,11 @@ public sealed partial class ReviewRow : ObservableObject
     public string CategoryIcon => Row.IsPayingBack || Row.IsSplit ? "" : CategoryIcons.Of(Tree, Row.CategoryId);
     public Visibility HasCategoryIcon => Ui.Show(CategoryIcon != "");
     public Visibility IsUncategorized => Ui.Show(Row is { CategoryId: null, IsSplit: false, IsPayingBack: false, LikelyTransfer: null });
+
+    /// <summary>Up to three to file it with one click. None where nothing speaks for any.</summary>
+    public IReadOnlyList<RowGuess> Guesses => _guesses ??= IsUncategorized == Visibility.Visible && Row.NeedsReview && !OwesText.IsAsked(Row) ? RowChanges.Guesses(Row).Select(o => new RowGuess(this, o)).ToList() : [];
+    public Visibility HasGuesses => Ui.Show(Guesses.Count > 0);
+    private IReadOnlyList<RowGuess>? _guesses;
 
     public Visibility HasTag => Ui.Show(Layout.SharesCosts && CategoryTree.HasTags(Row.SectionId) && !Row.IsSplit && !Row.IsPayingBack);
     public Visibility HasNoTag => Ui.Show(Layout.SharesCosts && (!CategoryTree.HasTags(Row.SectionId) || Row.IsSplit || Row.IsPayingBack));

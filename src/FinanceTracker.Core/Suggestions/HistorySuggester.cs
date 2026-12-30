@@ -1,4 +1,5 @@
 using FinanceTracker.Ledger;
+using FinanceTracker.Matching;
 using FinanceTracker.Models;
 
 namespace FinanceTracker.Suggestions;
@@ -13,6 +14,7 @@ public sealed class HistorySuggester
     private readonly ILookup<string, LedgerRow> _byMerchant;
     private readonly ILookup<string, LedgerRow> _byWord;
     private readonly Lazy<List<LedgerRow>> _typical;
+    private readonly Lazy<List<LedgerRow>> _people;
 
     public HistorySuggester(CategoryTree tree, IEnumerable<LedgerRow> rows)
     {
@@ -29,7 +31,21 @@ public sealed class HistorySuggester
         _typical = new(() => filed.Where(r => (r.IsUserCategory || r.IsReviewed || r.RuleChangedAt != "") && tree.SectionOf(r.CategoryId!) != CategoryTree.Transfers)
             .GroupBy(r => (r.CategoryId, Merchant: Merchant.Key(r.Tx))).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(r => r.Tx.Date))
             .DistinctBy(g => g.Key.CategoryId).Select(g => g.MaxBy(r => r.Tx.Date)!).ToList());
+        // Only what the user said: a rule for one person says nothing about another. Nor does a move to the user's own account, or a row that only got a tag. A suggestion counts once the user confirmed it.
+        _people = new(() => rows.Where(r => r is { CategoryId: not null, IsSplit: false, IsPayingBack: false, IsKept: false } && (r.IsUserCategory || r.IsReviewed) && Merchant.IsNamed(r.Tx) && Merchant.IsPerson(r.Tx) && tree.SectionOf(r.CategoryId!) is CategoryTree.Income or CategoryTree.Spending).ToList());
     }
+
+    /// <summary>
+    /// For a payment to or from a person, what those of other people were for, the most people first. Only what holds for two of them or more, as
+    /// one says something about that person alone.
+    /// </summary>
+    public IReadOnlyList<(string CategoryId, int People)> ForPeople(Transaction tx) => !Merchant.IsPerson(tx) ? []
+        : _people.Value.Where(r => r.Tx.Amount < 0 == tx.Amount < 0 && Person(r.Tx) != Person(tx)).GroupBy(r => r.CategoryId!)
+            .Select(g => (Category: g.Key, People: g.Select(r => Person(r.Tx)).Distinct().Count(), Latest: g.Max(r => r.Tx.Date)))
+            .Where(g => g.People > 1).OrderByDescending(g => g.People).ThenByDescending(g => g.Latest).Select(g => (g.Category, g.People)).ToList();
+
+    // The same for "Sam Willow" and "To SAM WILLOW", as banks write one person.
+    private static string Person(Transaction tx) => OwnName.Key(OwnName.WithoutLead(Merchant.Text(tx)));
 
     /// <summary>
     /// What the model is shown of the user's own filing: rows like this one first, then one from each other
