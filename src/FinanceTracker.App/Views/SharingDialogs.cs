@@ -17,7 +17,7 @@ internal static class SharingText
     public static string Partner => Data.Sharing.Partner is { Length: > 0 } name ? name : "Partner";
 
     /// <summary>"You 1/3 · Anna 2/3".</summary>
-    public static string Pair(Ratio mine) => mine.Mine == 0 ? $"{Partner} pays all of it" : $"You {mine} · {Partner} {mine.Other}";
+    public static string Pair(Ratio mine) => mine.Mine == 0 ? $"{Partner} pays all of it" : mine.Mine == mine.Of ? "You pay all of it" : $"You {mine} · {Partner} {mine.Other}";
 
     /// <summary>"Holidays" where there are several kinds. With one it has no name.</summary>
     public static string Name(SharedKind kind) => Data.Sharing.HasKinds ? kind.Name : "The ratio";
@@ -31,6 +31,7 @@ internal static class SharingText
 
     /// <summary>What the figures on a page count, in one line.</summary>
     /// <param name="kinds">The kinds of shared there are in the figures.</param>
+    /// <param name="added">How many payments of the partner are in the figures.</param>
     public static string Showing(string? tag, bool mine, IReadOnlyCollection<string> kinds, DateOnly first, DateOnly last, int added = 0)
     {
         if (tag == Tags.Private)
@@ -408,7 +409,7 @@ internal static class SharingDialogs
 
     private static string? NameProblem(string name, string? exceptId = null) => string.IsNullOrWhiteSpace(name) ? "Enter a name."
         : name.Trim().Equals(Tags.Private, StringComparison.OrdinalIgnoreCase) || name.Trim().Equals(Tags.Shared, StringComparison.OrdinalIgnoreCase) ? "That name is taken by Shared and Private."
-        : Data.Sharing.Choices.Any(k => k.Id != exceptId && k.Name.Equals(name.Trim(), StringComparison.CurrentCultureIgnoreCase)) ? "There's already a kind with this name." : null;
+        : Data.Sharing.Choices.Concat(Data.Sharing.PartnerChoices).Any(k => k.Id != exceptId && k.Name.Equals(name.Trim(), StringComparison.CurrentCultureIgnoreCase)) ? "There's already a kind with this name." : null;
 
     public static async Task<EventDone?> AddKindAsync()
     {

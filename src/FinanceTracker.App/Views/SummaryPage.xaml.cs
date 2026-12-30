@@ -301,7 +301,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         Count.Show(_tag);
         Showing.Visibility = Ui.Show(Data.Sharing.HasRatio);
         ShowingText.Text = SharingText.Showing(_tag, s.IsMine, s.SpendingByCategory.Parts.Select(p => p.KindId).OfType<string>().ToHashSet(),
-            new DateOnly(s.Month.Year, s.Month.Month, 1), StatementCoverage.LastDay(s.Covers[^1]), s.Added.Count);
+            new DateOnly(s.Month.Year, s.Month.Month, 1), StatementCoverage.LastDay(s.Covers[^1]), s.Added.Count(r => _tag is null || r.Tag == _tag));
         PlaceControls();
         ToolTipService.SetToolTip(LeaveOutHolder, !hasEvents ? $"No event payments this {Unit}."
             : _leaveOut ? $"Show the payments of {EventNames(s)} again." : $"Leave out {EventNames(s)}{(s.AllEvents.Total == 0 ? "" : $" ({Money.Spent(s.AllEvents.Total)} this {Unit})")} to see an ordinary {Unit}.");
@@ -362,7 +362,7 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var p = Before(s, mine);
         var previous = !isYear ? month.Add(-1).Name : s.Covers.Count == 12 ? $"{month.Year - 1}" : $"the same months of {month.Year - 1}";
         // With Private only there is nothing to divide, and no column that says so.
-        var (hasRatio, sharesCosts, showsMine, showsAdded) = (Data.Sharing.HasRatio && _tag != Tags.Private, Data.SharesCosts && _tag is null, mine && _tag != Tags.Private, Data.Sharing.HasRatio && !mine && _tag == Tags.Shared && s.Added.Count > 0);
+        var (hasRatio, sharesCosts, showsMine, showsAdded) = (Data.Sharing.HasRatio && _tag != Tags.Private, Data.SharesCosts && _tag is null, mine && _tag != Tags.Private, Data.Sharing.HasRatio && !mine && _tag == Tags.Shared && s.Added.Any(r => r.Tag == Tags.Shared));
         _columns = new(sharesCosts, showsMine, showsAdded,
             showsAdded ? $"{SharingText.Partner} paid" : !hasRatio || !showsMine ? "Shared" : sharesCosts ? "Shared, whole cost" : "Whole cost",
             !hasRatio ? "Spent" : !showsMine ? "Whole cost" : sharesCosts ? "Yours" : "Your share");

@@ -406,6 +406,9 @@ screen mentions kinds at all.
 every total, who owes whom and the report get it right without knowing of it. Its name follows the partner's. It is in `Sharing.Choices`, which is what a payment, a line of a split
 and a category can get, and not in `Kinds`, which the user makes and whose number says whether screens speak of kinds. The export of shared spending leaves it out, as nobody shares it.
 
+**What the partner paid for the user alone is "For you alone"** (`Sharing.ForUser`), the same the other way round, with the ratio 1/1. It is only for a `PartnerPayment` (`Sharing.PartnerChoices`), as what the user
+pays for themselves is Private. So it is in the totals too: Private, in full, whole cost or not, while `Owed` counts all of it as owed to the partner.
+
 **Months at different ratios are compared at whole cost** in the sentences on Summary, or a new
 ratio would read as if the user spent more.
 

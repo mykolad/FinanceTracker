@@ -77,6 +77,9 @@ public sealed class Sharing
     /// <summary>What the user paid for the partner alone, who owes all of it. Always there and never stored, so its name follows the partner's.</summary>
     public const string ForPartner = "partner";
 
+    /// <summary>What the partner paid for the user alone, who owes all of it. The other way round of <see cref="ForPartner"/>, and only for a <see cref="PartnerPayment"/>: what the user pays for themselves is Private.</summary>
+    public const string ForUser = "user";
+
     /// <summary>On a subcategory: the usual kind, whichever that is, although its category has another.</summary>
     public const string AsUsual = "usual";
 
@@ -89,7 +92,8 @@ public sealed class Sharing
         Partner = partner;
         Kinds = kinds.Where(k => k.Steps.Count > 0).OrderBy(k => k.Id != usual).ThenBy(k => k.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(k => k.Id, StringComparer.Ordinal).ToList();
         Choices = Kinds.Count == 0 ? [] : [.. Kinds, new SharedKind(ForPartner, $"For {(string.IsNullOrWhiteSpace(partner) ? "partner" : partner)}", [new RatioStep(ForPartner, null, new Ratio(0, 1))])];
-        _kinds = Choices.ToDictionary(k => k.Id);
+        PartnerChoices = Kinds.Count == 0 ? [] : [.. Kinds, new SharedKind(ForUser, "For you alone", [new RatioStep(ForUser, null, new Ratio(1, 1))])];
+        _kinds = Choices.Union(PartnerChoices.TakeLast(1)).ToDictionary(k => k.Id);
         _into = into;
         Usual = Kinds.FirstOrDefault(k => k.Id == usual) ?? Kinds.FirstOrDefault();
     }
@@ -102,6 +106,9 @@ public sealed class Sharing
 
     /// <summary>What can be picked for a payment: the kinds, and last what is for the partner alone.</summary>
     public IReadOnlyList<SharedKind> Choices { get; }
+
+    /// <summary>What can be picked for something the partner paid: the kinds, and last what is for the user alone.</summary>
+    public IReadOnlyList<SharedKind> PartnerChoices { get; }
 
     public SharedKind? Usual { get; }
 

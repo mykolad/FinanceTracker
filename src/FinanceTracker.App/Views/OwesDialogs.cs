@@ -103,18 +103,18 @@ internal static class OwesDialogs
 
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.Today);
 
-    /// <summary>Something shared that the partner paid.</summary>
+    /// <summary>Something the partner paid that is shared, or for the user alone.</summary>
     /// <param name="payment">The one to change, or null for a new one.</param>
     /// <param name="month">The one being looked at. A new payment starts with its last day, or with today while it isn't over.</param>
     public static async Task<EventDone?> PaidAsync(PartnerPayment? payment = null, YearMonth? month = null)
     {
         var start = month is { } m && new DateOnly(m.Year, m.Month, DateTime.DaysInMonth(m.Year, m.Month)) is var last && last < Today ? last : Today;
         var sharing = Data.Sharing;
-        var kinds = sharing.Kinds.ToList();
+        var kinds = sharing.PartnerChoices.ToList();
         var what = new TextBox { Text = payment?.What ?? "", PlaceholderText = "Winter shoes", MaxLength = 100 };
         var date = SharingDialogs.Dates(payment?.Date ?? start);
         var amount = new TextBox { Text = payment is null ? "" : Money.ForBox(payment.Amount), PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
-        var kind = new ComboBox { ItemsSource = kinds.Select(k => k.Name).ToList(), SelectedIndex = kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId)), PlaceholderText = "Private, since its kind was deleted", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var kind = new ComboBox { ItemsSource = kinds.Select(SharingText.Label).ToList(), SelectedIndex = kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId)), PlaceholderText = "Private, since its kind was deleted", HorizontalAlignment = HorizontalAlignment.Stretch };
         var kindWas = kind.SelectedIndex;
         var category = new CategoryButton { SelectedId = Data.Tree.Leaf(payment?.CategoryId)?.Id, Options = new PickerOptions(AllowUncategorized: true), HorizontalAlignment = HorizontalAlignment.Stretch };
         // One that was typed in another currency stays in it.
@@ -153,7 +153,7 @@ internal static class OwesDialogs
             var countedIn = YearMonth.Of(typed.Date);
             var others = Data.PartnerPayments.Where(p => p.Id != id).Append(typed).ToList();
             SharingDialogs.Say(preview,
-                $"Your share: {Money.Format(sharing.Mine(typed.Amount, shared.Id, typed.Date), currency)} ({SharingText.Pair(shared.On(typed.Date).Mine)}). "
+                (shared.Id == Sharing.ForUser ? "All of it is yours. " : $"Your share: {Money.Format(sharing.Mine(typed.Amount, shared.Id, typed.Date), currency)} ({SharingText.Pair(shared.On(typed.Date).Mine)}). ")
                     + (typed.CategoryId is null ? "Without a category it isn't in Summary, only here."
                         // Summary is in the currency most statements are in, and the balance in the one it began with.
                         : currency != Data.BaseCurrency ? $"Summary counts {Data.BaseCurrency} only, so it isn't there."
@@ -188,13 +188,12 @@ internal static class OwesDialogs
             Width = 440,
             Children =
             {
-                Ui.Text($"For shared things {Partner} paid with their own money. It is marked as added by you."),
+                Ui.Text($"For what {Partner} paid with their own money that you share, or that is for you alone. It is marked as added by you."),
                 Ui.Labelled("What for", what),
                 SharingDialogs.Side(Ui.Labelled("Date", date), Ui.Labelled($"Amount ({currency})", amount)),
             },
         };
-        if (sharing.HasKinds || kindWas < 0)
-            content.Children.Add(Ui.Labelled("Kind", kind));
+        content.Children.Add(Ui.Labelled("Counts as", kind));
         content.Children.Add(Ui.Labelled("Category (optional)", category));
         content.Children.Add(SharingDialogs.Framed(preview));
         dialog.Content = content;
