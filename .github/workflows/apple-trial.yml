@@ -171,7 +171,10 @@ jobs:
         if: matrix.rid != 'ios-arm64'
         run: |
           cat results/speed.txt; wc -l results/answers.txt results/expected.txt
-          diff results/expected.txt results/answers.txt && echo "The same answers"
+          # Where an error came from is written differently, but none is expected besides the wrong passphrase.
+          for file in expected answers; do sed 's/,"at":.*//' results/$file.txt > $file.plain; done
+          [ "$(grep -c '"ok":false' expected.plain)" = 0 ]
+          diff expected.plain answers.plain && echo "The same answers"
       - uses: actions/upload-artifact@v5
         if: always() && matrix.rid != 'ios-arm64'
         with:
