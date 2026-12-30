@@ -65,6 +65,8 @@ powershell -ExecutionPolicy Bypass -File install.ps1            # installs the o
 powershell -ExecutionPolicy Bypass -File install.ps1 -Remove    # takes the app, its data and the certificate off again
 ```
 
+To go on to a newer test version, close the app and install that one over it, without `-Remove`: the data stays.
+
 **On a PC where the app has run from source, rename `%LOCALAPPDATA%\Offworld Budget` first.** Windows gives an installed app a
 place of its own for new files (`%LOCALAPPDATA%\Packages\53119mykolad.OffworldBudget_brc5zbkqaxtwe\LocalCache\Local\Offworld Budget`),
 but lets it change files that are in the usual one already. The database would then be in one and what belongs to it in the other. The script stops when that
@@ -72,7 +74,9 @@ folder is there. With a sync folder the data comes back by itself.
 
 Remove the test version before installing the one from the Store: both have the same identity and another signature.
 
-Raise `Version` in `Package.appxmanifest` for each upload. The fourth number has to stay 0.
+The workflow makes each package's version from the first two numbers of `Version` in `Package.appxmanifest` and the number of its
+run, such as 1.0.7.0, so a later one can always be uploaded, and installed over an earlier one. For a package built by hand, raise the
+third number yourself. The fourth has to stay 0.
 
 ## Pictures
 

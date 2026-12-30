@@ -33,11 +33,21 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # The third number is this run's, so that a later package is always the newer one: Windows and Partner Center refuse any other.
       - name: Build
         shell: pwsh
         run: |
+          $manifest = Resolve-Path src/FinanceTracker.App/Package.appxmanifest
+          $xml = [xml]::new()
+          $xml.PreserveWhitespace = $true
+          $xml.Load($manifest)
+          $set = [version]$xml.Package.Identity.Version
+          $version = "$($set.Major).$($set.Minor).${{ github.run_number }}"
+          $xml.Package.Identity.Version = "$version.0"
+          $xml.Save($manifest)
+          "Version $version.0"
           foreach ($platform in 'x64', 'ARM64') {
-            dotnet build src/FinanceTracker.App --configuration Release "-p:Platform=$platform" -p:FinanceTrackerPackage=true
+            dotnet build src/FinanceTracker.App --configuration Release "-p:Platform=$platform" -p:FinanceTrackerPackage=true "-p:Version=$version"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
 
