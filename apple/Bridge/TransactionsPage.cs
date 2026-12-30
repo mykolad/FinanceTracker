@@ -7,7 +7,10 @@ namespace FinanceTracker.Apple;
 
 /// <summary>What the page shows of a month: its tab, and whether only what waits for the user.</summary>
 /// <param name="Tab"><see cref="TransactionsPage.Money"/> or <see cref="TransactionsPage.Transfers"/>.</param>
-public sealed record TransactionsQuery(int Year, int Month, string Tab, bool OnlyReview);
+/// <param name="GroupBy">A <see cref="FinanceTracker.Ledger.GroupBy"/> in small letters, or null for the days.</param>
+/// <param name="Category">Only payments in it: the id of a section, a category or a subcategory.</param>
+/// <param name="Tag">Only payments with it: the id of a <see cref="TagChoice"/>.</param>
+public sealed record TransactionsQuery(int Year, int Month, string Tab, bool OnlyReview, string? GroupBy = null, string? Category = null, string? Tag = null);
 
 /// <summary>The whole page. The screen draws it and works nothing out itself, so what is counted is tested here.</summary>
 /// <param name="Transactions">In both tabs, a transfer with two sides once.</param>
@@ -17,7 +20,8 @@ public sealed record TransactionsQuery(int Year, int Month, string Tab, bool Onl
 /// <param name="ToConfirm">The rows that the main button settles: suggestions it confirms, and what is done.</param>
 public sealed record TransactionsAnswer(int Transactions, string? LastDay, int ToReview, int Done, int Suggested, int ToDecide, int PossibleTransfers, IReadOnlyList<string> ToConfirm, IReadOnlyList<DayOfPayments> Days);
 
-public sealed record DayOfPayments(string Date, IReadOnlyList<PaymentRow> Rows);
+/// <param name="Title">Of a group that is no day, which has no date.</param>
+public sealed record DayOfPayments(string Date, IReadOnlyList<PaymentRow> Rows, string? Title = null);
 
 /// <param name="Asks">What the row asks: <c>category</c>, <c>transfer</c>, <c>payingBack</c>, or null for nothing.</param>
 /// <param name="How">How it was sorted, where that helps: <c>suggested</c>, <c>you</c> or <c>confirmed</c>.</param>
@@ -40,7 +44,9 @@ public sealed record TagChoice(string Id, string Name, string Kind);
 
 /// <param name="Months">With statements, the oldest first, as "2026-12".</param>
 /// <param name="Undo">What Undo would take back, or null.</param>
-public sealed record AppState(IReadOnlyList<string> Months, string? Undo, string? Partner, IReadOnlyList<TagChoice> Tags, int ToReview);
+public sealed record AppState(IReadOnlyList<string> Months, string? Undo, string? Partner, IReadOnlyList<TagChoice> Tags, int ToReview, IReadOnlyList<EventChoice> Events);
+
+public sealed record EventChoice(string Id, string Name);
 
 /// <summary>
 /// The Transactions page, by the same rules as the Windows app: which rows wait, what the main button confirms, and that finished rows stay in the
@@ -53,10 +59,10 @@ public static class TransactionsPage
     public static AppState State(Workspace data, YearMonth month)
     {
         var sharing = data.Sharing;
-        IReadOnlyList<TagChoice> tags = !data.SharesCosts ? [] : [new(Tags.Shared, Tags.Shared, "shared"), new(Tags.Private, Tags.Private, "private"),
+        IReadOnlyList<TagChoice> tags = !data.SharesCosts ? [] : [.. sharing.HasKinds ? sharing.Kinds.Select(k => new TagChoice(k.Id, k.Name, "shared")) : [new(Tags.Shared, Tags.Shared, "shared")], new(Tags.Private, Tags.Private, "private"),
             .. sharing.Choices.Where(k => k.Id == Sharing.ForPartner).Select(k => new TagChoice(k.Id, k.Name, "partner"))];
         return new([.. data.Months.Reverse().Select(Key)], data.LastChange is { } last ? last.Text ?? "" : null, sharing.Kinds.Count > 0 && sharing.Partner != "" ? sharing.Partner : null, tags,
-            InTab(data, month, Money).Count(r => Waits(data, r)));
+            InTab(data, month, Money).Count(r => Waits(data, r)), [.. data.Events.All.Select(e => new EventChoice(e.Id, e.Name))]);
     }
 
     public static TransactionsAnswer Answer(Workspace data, TransactionsQuery query)
@@ -66,6 +72,11 @@ public static class TransactionsPage
         var tab = InTab(data, month, query.Tab);
         // What waits is kept in the list once it is filed, until the main button.
         data.KeepInReview(tab.Where(r => IsOpen(data, r)).Select(r => r.Id));
+        var filter = new RowFilter(query.Category, query.Tag is null or Tags.Private or Tags.Shared ? query.Tag : RowFilter.OfKind(query.Tag));
+        // With one kind of shared, "Shared" doesn't include what is for the partner alone, as the rows say something else.
+        if (query.Tag == Tags.Shared && data.Sharing.Usual is { } usual)
+            filter = filter with { Tag = RowFilter.OfKind(usual.Id) };
+        tab = tab.Where(r => filter.Has(r, data.Tree)).ToList();
         var listed = query.OnlyReview ? tab.Where(r => Waits(data, r) || data.InReview.Contains(r.Id)).ToList() : tab;
         var guesses = isTransfers ? [] : listed.Where(r => r.IsGuessToAccept && !data.AsksPayingBack(r)).ToList();
         var open = listed.Where(r => IsOpen(data, r)).ToList();
@@ -75,7 +86,9 @@ public static class TransactionsPage
         var all = data.Rows.Where(r => YearMonth.Of(r.Tx.Date) == month).ToList();
         return new(TransferSides.Once(all).Count, all.Count == 0 ? null : Day(all.Max(r => r.Tx.Date)), tab.Count(r => Waits(data, r) && !IsPossibleTransfer(r)), done.Count, guesses.Count,
             open.Count(r => !guesses.Contains(r)) - transfers, transfers, [.. done.Concat(guesses).Select(r => r.Id)],
-            [.. listed.GroupBy(r => r.Tx.Date).OrderByDescending(g => g.Key).Select(g => new DayOfPayments(Day(g.Key), [.. g.Select(r => Row(data, r, history))]))]);
+            Enum.TryParse<GroupBy>(query.GroupBy, true, out var by) && by != GroupBy.None
+                ? [.. RowGroups.Of(listed, by, data.Tree, data.Sharing).Select(g => new DayOfPayments("", [.. g.Rows.Select(r => Row(data, r, history))], TitleOf(data, by, g.Key, g.Rows[0])))]
+                : [.. listed.GroupBy(r => r.Tx.Date).OrderByDescending(g => g.Key).Select(g => new DayOfPayments(Day(g.Key), [.. g.Select(r => Row(data, r, history))]))]);
     }
 
     public static CategoriesAnswer Categories(Workspace data, string? rowId)
@@ -97,6 +110,20 @@ public static class TransactionsPage
         data.Describe(data.AcceptReview(rowIds), suggested == 0 ? $"{Count(rowIds.Count, "transaction")} reviewed" : $"{Count(suggested, "suggestion")} confirmed");
     }
 
+    private static string TitleOf(Workspace data, GroupBy by, string key, LedgerRow first) =>
+        by == GroupBy.Merchant ? first.Tx.Description
+        : by == GroupBy.Account ? first.Tx.Account
+        : key switch
+        {
+            RowGroups.Open => by == GroupBy.Category ? "No category yet" : "No tag yet",
+            RowGroups.Split => "Split",
+            RowGroups.PaysBack => "Paying back",
+            RowGroups.Transfers => "Transfers",
+            RowGroups.Invested => "Investments",
+            RowGroups.SharedIncome => "Shared income",
+            _ => by == GroupBy.Category ? data.Tree.PathInSection(key) : RowGroups.KindOf(key) is { } kind ? data.Sharing.Find(kind)?.Name ?? Tags.Shared : key,
+        };
+
     public static void SetCategory(Workspace data, string rowId, string categoryId)
     {
         var row = data.Rows.First(r => r.Id == rowId);
@@ -108,8 +135,8 @@ public static class TransactionsPage
     /// <param name="tag">The id of a <see cref="TagChoice"/>.</param>
     public static void SetTag(Workspace data, string rowId, string tag)
     {
-        var name = tag == Sharing.ForPartner ? data.Sharing.Choices.First(k => k.Id == tag).Name : tag;
-        data.Describe(tag == Sharing.ForPartner ? data.SetTag([rowId], Tags.Shared, tag) : data.SetTag([rowId], tag), $"{data.Rows.First(r => r.Id == rowId).Tx.Description} tagged {name}");
+        var (stored, kind) = Stored(tag);
+        data.Describe(data.SetTag([rowId], stored, kind), $"{data.Rows.First(r => r.Id == rowId).Tx.Description} tagged {TagName(data, tag)}");
     }
 
     /// <summary>The answer to "Looks like a transfer".</summary>
@@ -131,6 +158,15 @@ public static class TransactionsPage
         data.Describe(data.SetLeftOut([rowId], true), $"{name} left out");
     }
 
+    /// <summary>What is stored for the id of a <see cref="TagChoice"/>.</summary>
+    internal static (string Tag, string? Kind) Stored(string tag) => tag is Tags.Shared or Tags.Private ? (tag, null) : (Tags.Shared, tag);
+
+    /// <summary>The id of a <see cref="TagChoice"/> for what a payment or a line has.</summary>
+    internal static string? TagId(Workspace data, string? tag, string? kind) =>
+        tag == Tags.Shared && data.Sharing.HasRatio && (kind == Sharing.ForPartner || data.Sharing.HasKinds) ? kind ?? data.Sharing.Usual!.Id : tag;
+
+    internal static string TagName(Workspace data, string tag) => Stored(tag).Kind is { } kind ? data.Sharing.Find(kind)?.Name ?? Tags.Shared : tag;
+
     private static List<LedgerRow> InTab(Workspace data, YearMonth month, string tab)
     {
         var rows = data.Rows.Where(r => YearMonth.Of(r.Tx.Date) == month && r.IsTransfer == (tab == Transfers)).OrderByDescending(r => r.Tx.Date).ThenBy(r => r.Tx.SourceLine).ToList();
@@ -150,7 +186,7 @@ public static class TransactionsPage
         var isOwed = sharing.Start is { } start && tx.Date >= start.From && tx.Currency == start.Currency && !sharing.IsJoint(tx) && row.Parts.Any(p => p.KindId is not null);
         var (group, name) = row.IsPayingBack ? ("", "Paying back") : row.IsSplit ? ("", $"Split into {row.Split.Count}") : row.CategoryId is { } category ? Names(tree, category) : ("", "");
         return new(row.Id, Day(tx.Date), tx.Description, tx.Counterparty == tx.Description ? "" : tx.Counterparty, Amount(tx.Amount), tx.Currency, group, name, row.CategoryId,
-            row.IsPayingBack || row.IsSplit ? "" : IconName(CategoryIcons.Of(tree, row.CategoryId)), !hasTag ? null : kind?.Id == Sharing.ForPartner ? kind.Id : row.Tag,
+            row.IsPayingBack || row.IsSplit ? "" : IconName(CategoryIcons.Of(tree, row.CategoryId)), !hasTag ? null : kind is null ? row.Tag : TagId(data, row.Tag, kind.Id),
             !hasTag || row.Tag is null ? null : kind is not null && kind != sharing.Usual ? kind.Name : row.Tag, hasTag,
             row.Source == RowSource.Suggested && !row.IsReviewed ? "suggested" : !data.InReview.Contains(row.Id) ? null : row.IsUserCategory ? "you" : row.IsReviewed ? "confirmed" : null, (int)row.Confidence,
             row.EventIds.Count == 0 ? null : string.Join(", ", row.EventIds.Select(e => data.Events.Find(e)?.Name).OfType<string>()), tx.Account, row.IsTransfer ? row.OtherSide?.Tx.Account : null,
@@ -161,7 +197,7 @@ public static class TransactionsPage
     private static List<CategoryChoice> Offered(Workspace data, LedgerRow row, HistorySuggester history) =>
         OfferedCategories.For(row, history, data.Tree, data.Sharing).Select(o => Choice(data.Tree, o.Id) with { Strength = (int)o.Confidence }).ToList();
 
-    private static CategoryChoice Choice(CategoryTree tree, string id) => Names(tree, id) is var (group, name) ? new(id, group, name, IconName(CategoryIcons.Of(tree, id))) : null!;
+    internal static CategoryChoice Choice(CategoryTree tree, string id) => Names(tree, id) is var (group, name) ? new(id, group, name, IconName(CategoryIcons.Of(tree, id))) : null!;
 
     // "Groceries" and "Supermarket". One that only repeats its section isn't said.
     private static (string Group, string Name) Names(CategoryTree tree, string id)
@@ -173,7 +209,7 @@ public static class TransactionsPage
     private static readonly Dictionary<string, string> IconNames = CategoryIcons.Library.ToDictionary(i => i.Glyph, i => i.Name);
     private static string IconName(string icon) => IconNames.GetValueOrDefault(icon, icon);
 
-    private static string Count(int count, string what) => count == 1 ? $"1 {what}" : string.Create(CultureInfo.InvariantCulture, $"{count:N0} {what}s");
+    internal static string Count(int count, string what) => count == 1 ? $"1 {what}" : string.Create(CultureInfo.InvariantCulture, $"{count:N0} {what}s");
     internal static string Key(YearMonth month) => string.Create(CultureInfo.InvariantCulture, $"{month.Year}-{month.Month:00}");
     internal static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
     internal static string Amount(decimal amount) => amount.ToString("0.00", CultureInfo.InvariantCulture);

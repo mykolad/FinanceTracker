@@ -34,7 +34,7 @@ public static class Bridge
             }
             catch (Exception ex)
             {
-                return new JsonObject { ["ok"] = false, ["error"] = $"{ex.GetType().Name}: {ex.Message}", ["at"] = ex.StackTrace }.ToJsonString();
+                return new JsonObject { ["ok"] = false, ["error"] = ex is RefusedException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}", ["at"] = ex.StackTrace }.ToJsonString();
             }
         }
     }
@@ -42,6 +42,7 @@ public static class Bridge
     private static JsonObject Answer(string what, JsonObject asked)
     {
         string Text(string name) => (string?)asked[name] ?? throw new ArgumentException($"{name} is missing");
+        IReadOnlyCollection<string> Ids() => asked["ids"] is JsonArray ids ? ids.Select(i => (string)i!).ToHashSet() : [Text("id")];
         switch (what)
         {
             case "open":
@@ -124,10 +125,10 @@ public static class Bridge
             case "categoriesFor":
                 return JsonSerializer.SerializeToNode(TransactionsPage.Categories(Data, (string?)asked["id"]), AppleJson.Default.CategoriesAnswer)!.AsObject();
             case "setCategory":
-                TransactionsPage.SetCategory(Data, Text("id"), Text("category"));
+                PaymentPage.SetCategory(Data, Ids(), Text("category"));
                 return [];
             case "setTag":
-                TransactionsPage.SetTag(Data, Text("id"), Text("tag"));
+                PaymentPage.SetTag(Data, Ids(), Text("tag"));
                 return [];
             case "sayTransfer":
                 TransactionsPage.SayTransfer(Data, Text("id"), (bool)asked["yes"]!);
@@ -139,7 +140,36 @@ public static class Bridge
                 TransactionsPage.LeaveOut(Data, Text("id"));
                 return [];
             case "confirm":
-                TransactionsPage.Confirm(Data, asked["ids"]!.AsArray().Select(i => (string)i!).ToHashSet());
+                TransactionsPage.Confirm(Data, Ids());
+                return [];
+            case "details":
+                return JsonSerializer.SerializeToNode(PaymentPage.Details(Data, Text("id")), AppleJson.Default.PaymentDetails)!.AsObject();
+            case "setEvent":
+                PaymentPage.SetEvent(Data, Ids(), (string?)asked["event"], (string?)asked["name"]);
+                return [];
+            case "split":
+                PaymentPage.Split(Data, Text("id"), asked["lines"].Deserialize(AppleJson.Default.ListSplitWish)!);
+                return [];
+            case "join":
+                PaymentPage.Join(Data, Text("id"));
+                return [];
+            case "setNote":
+                PaymentPage.SetNote(Data, Text("id"), (string?)asked["note"]);
+                return [];
+            case "addFile":
+                PaymentPage.AddFile(Data, Text("id"), Text("path"), DateOnly.FromDateTime(DateTime.Today));
+                return [];
+            case "removeFile":
+                PaymentPage.RemoveFile(Data, Text("id"), Text("file"));
+                return [];
+            case "openFile":
+                return new() { ["path"] = PaymentPage.OpenFile(Data, Text("id"), Text("file"), Text("folder")) };
+            case "usualTag":
+                return new() { ["tag"] = PaymentPage.UsualTag(Data, asked["payment"].Deserialize(AppleJson.Default.TypedPayment)!) };
+            case "saveByHand":
+                return new() { ["id"] = PaymentPage.Save(Data, asked["payment"].Deserialize(AppleJson.Default.TypedPayment)!) };
+            case "deleteByHand":
+                PaymentPage.Delete(Data, Text("id"));
                 return [];
             case "takeBack":
                 if (Data.LastChange is { } last)

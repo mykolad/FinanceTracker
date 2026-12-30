@@ -248,11 +248,13 @@ struct PaymentRow: View {
         Button { picking = payment.id } label: {
             HStack(spacing: 4) {
                 if !payment.group.isEmpty { Text(payment.group + " ›").foregroundStyle(Color.secondary) }
-                Text(payment.category).foregroundStyle(Color.primary).fontWeight(.medium)
+                // The category is what the row is about, so its group gives way first.
+                Text(payment.category).layoutPriority(1).foregroundStyle(Color.primary).fontWeight(.medium)
                 Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Color.secondary)
             }
             .lineLimit(1)
         }
+        .layoutPriority(1)
         .buttonStyle(.borderless).disabled(payment.lines > 0 || payment.isPayingBack)
         .popover(isPresented: isPicking) { CategoryPicker(payment: payment) { picking = nil } }
     }
