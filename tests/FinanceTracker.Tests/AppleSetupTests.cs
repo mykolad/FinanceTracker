@@ -186,4 +186,81 @@ public sealed class AppleSetupTests : IDisposable
         Assert.False((bool)Open(secret: _secret)["isLocked"]!);
         Assert.True((bool)Ask(new() { ["do"] = "setup" })["isDone"]!);
     }
+
+    // ------------------------------------------------------------------ later, in Settings
+
+    [Fact]
+    public void EncryptedDataNeverGoesToAReadableFolder()
+    {
+        var (file, data) = Device("one");
+        SetupPage.TurnOn(file, data, Good, _secret);
+        data.OwnNames = ["YOUR NAME"];
+        Assert.Throws<RefusedException>(() => SetupPage.Move(file, data, Shared, null));
+        Assert.Throws<RefusedException>(() => SetupPage.Move(file, data, Shared, "another passphrase"));
+        Assert.Null(data.Sync.Path);
+        SetupPage.Move(file, data, Shared, Good);
+        Assert.Equal((true, true, "face", null), (SetupPage.State(file, data) is var s && s.IsEncrypted, s.IsFolderEncrypted, s.Way, s.Needs));
+        Assert.False(IsReadable("YOUR NAME"));
+        SetupPage.Move(file, data, null, null);
+        Assert.Null(SetupPage.State(file, data).Folder);
+    }
+
+    [Fact]
+    public void OnePassphraseIsChangedForBoth()
+    {
+        var (file, data) = Device("one");
+        SetupPage.Place(file, data, Wish(Shared, Good, _secret));
+        const string next = "another few words";
+        Assert.Throws<RefusedException>(() => SetupPage.ChangePassphrase(file, data, "wrong words here", next));
+        Assert.Throws<RefusedException>(() => SetupPage.ChangePassphrase(file, data, Good, "short"));
+        SetupPage.ChangePassphrase(file, data, Good, next);
+        Assert.Null(SetupPage.Key(file.Note!, Good, null));
+        Assert.NotNull(SetupPage.Key(file.Note!, next, null));
+        // The device's own lock goes on opening it.
+        Assert.NotNull(SetupPage.Key(file.Note!, null, _secret));
+        var (other, its) = Device("two");
+        Assert.Throws<RefusedException>(() => SetupPage.Place(other, its, Wish(Shared, Good)));
+        SetupPage.Place(other, its, Wish(Shared, next));
+        Assert.True(SetupPage.State(other, its).IsEncrypted);
+    }
+
+    [Fact]
+    public void ThePassphraseIsChangedWithoutAFolder()
+    {
+        var (file, data) = Device("one");
+        SetupPage.TurnOn(file, data, Good, null);
+        SetupPage.ChangePassphrase(file, data, Good, "another few words");
+        Assert.NotNull(SetupPage.Key(file.Note!, "another few words", null));
+    }
+
+    [Fact]
+    public void TurningItOffAsksForThePassphrase()
+    {
+        var (file, data) = Device("one");
+        SetupPage.Place(file, data, Wish(Shared, Good));
+        Assert.Throws<RefusedException>(() => SetupPage.TurnOff(file, data, "wrong words here"));
+        SetupPage.TurnOff(file, data, Good);
+        Assert.Equal((false, false, null), (SetupPage.State(file, data) is var s && s.IsEncrypted, s.IsFolderEncrypted, s.Needs));
+        data.OwnNames = ["YOUR NAME"];
+        SetupPage.TurnOn(file, data, Good, null);
+        Assert.Equal((true, true), (SetupPage.State(file, data) is var t && t.IsEncrypted, t.IsFolderEncrypted));
+    }
+
+    [Fact]
+    public void TheOtherDeviceIsAskedOnce()
+    {
+        var (file, data) = Device("one");
+        SetupPage.Place(file, data, Wish(Shared, Good));
+        var (other, its) = Device("two");
+        SetupPage.Place(other, its, Wish(Shared, Good));
+        SetupPage.ChangePassphrase(file, data, Good, "another few words");
+        var job = its.Sync.Prepare()!;
+        job.Run();
+        its.FinishSync(job);
+        Assert.Equal("passphrase", SetupPage.State(other, its).Needs);
+        Assert.Throws<RefusedException>(() => SetupPage.ChangePassphrase(other, its, Good, "yet another one"));
+        SetupPage.UnlockFolder(other, its, "another few words");
+        Assert.Null(SetupPage.State(other, its).Needs);
+        Assert.NotNull(SetupPage.Key(other.Note!, "another few words", null));
+    }
 }

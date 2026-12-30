@@ -163,6 +163,127 @@ public static class SetupPage
         Unlock(file, data, seal, passphrase, null);
     }
 
+    // ------------------------------------------------------------------ later, in Settings
+
+    /// <summary>Puts the data into a folder, or takes it out of the one it is in, whose files stay. What is encrypted on the device goes nowhere readable.</summary>
+    /// <param name="passphrase">That of the folder where it is encrypted, and otherwise that of the data.</param>
+    public static void Move(DataFile file, Workspace data, string? folder, string? passphrase)
+    {
+        if (folder is null)
+        {
+            data.Sync.Disconnect();
+            return;
+        }
+        if (file.IsEncrypted && SyncFolder.Look(folder, data.Sync.OwnName) is not { IsEncrypted: true })
+            Check(file, passphrase ?? throw new RefusedException("Enter your passphrase, so that the folder is encrypted too."));
+        Place(file, data, new(folder, passphrase, null, false));
+    }
+
+    /// <summary>For the data on the device and the folder with it. Where the folder is encrypted already, its passphrase is the one.</summary>
+    public static void TurnOn(DataFile file, Workspace data, string passphrase, string? secret)
+    {
+        var sync = data.Sync;
+        if (sync.Locked is { NeedsNewerApp: true } or { Key: not null })
+            throw new RefusedException("The folder waits for its passphrase. Enter that first.");
+        // Where the data is encrypted already, only the folder is left.
+        if (file.IsEncrypted)
+            Check(file, passphrase);
+        if (sync.InUse is { } inUse && SyncEncryption.Open(inUse, passphrase) is null)
+            throw new RefusedException("That isn’t the passphrase of the folder.");
+        if (sync.InUse is null)
+            Long(passphrase);
+        // The data first: whatever comes in between, this device is what the user asked about.
+        if (!file.IsEncrypted)
+            Encrypt(file, passphrase, secret, sync.InUse?.Key);
+        if (sync.Path is not null && sync.InUse is null)
+            Seal(file, data, passphrase);
+    }
+
+    /// <summary>For both, where the folder has the same passphrase. Otherwise only for the data on the device.</summary>
+    public static void TurnOff(DataFile file, Workspace data, string passphrase)
+    {
+        var sync = data.Sync;
+        var seal = sync.Locked is null ? sync.InUse : null;
+        if (file.IsEncrypted)
+            Check(file, passphrase);
+        else if (seal is null || SyncEncryption.Open(seal, passphrase) is null)
+            throw new RefusedException("That isn’t the passphrase.");
+        if (seal is not null && (!file.IsEncrypted || file.Note?.SyncKey == seal.Key))
+        {
+            InFolder(() =>
+            {
+                Sync(data);
+                if (sync.Locked is not null || sync.InUse != seal || !sync.StopEncrypting())
+                    throw new RefusedException(Another);
+                Sync(data);
+            });
+        }
+        if (file.IsEncrypted)
+            file.Decrypt();
+    }
+
+    /// <summary>One passphrase opens the data and the folder, so it is changed for both. The files in the folder are written anew.</summary>
+    public static void ChangePassphrase(DataFile file, Workspace data, string now, string next)
+    {
+        var sync = data.Sync;
+        if (sync.Locked is not null)
+            throw new RefusedException("The folder waits for your answer first.");
+        // Another device can have changed the folder's, which then opens this one as well.
+        if (sync.InUse is { } seal ? SyncEncryption.Open(seal, now) is null : DataFile.Try(file.Note!, now) is null)
+            throw new RefusedException("That isn’t the passphrase you have now.");
+        Long(next);
+        if (sync.InUse is null)
+            Follow(file, next, null, null);
+        else
+            Seal(file, data, next);
+    }
+
+    /// <summary>The user knows that the folder is readable, and goes on so.</summary>
+    public static void GoOnReadable(DataFile file, Workspace data)
+    {
+        if (data.Sync.Locked is { Key: null, NeedsNewerApp: false } seal)
+            data.Sync.AcceptReadable(seal);
+        else
+            data.Sync.SendReadable();
+        Sync(data);
+    }
+
+    private const string Another = "Another device has just changed this folder. Try again.";
+
+    private static void Check(DataFile file, string passphrase)
+    {
+        if (DataFile.Try(file.Note!, passphrase) is null)
+            throw new RefusedException("That isn’t the passphrase.");
+    }
+
+    // The folder gets a key of its own, and the data on the device the same passphrase.
+    private static void Seal(DataFile file, Workspace data, string passphrase) => InFolder(() =>
+    {
+        var before = data.Sync.InUse;
+        // What the folder holds first, so that nothing another device has just done is missed.
+        Sync(data);
+        if (data.Sync.InUse != before)
+            throw new RefusedException(Another);
+        var (made, key) = SyncEncryption.Create(passphrase, data.Sync.NextNumber());
+        if (!data.Sync.Encrypt(made, key))
+            throw new RefusedException(data.Sync.IsWaitingForFiles ? "Not all files of this folder are here yet. Wait for your cloud service, then try again." : Another);
+        if (file.IsEncrypted)
+            Follow(file, passphrase, null, made.Key);
+        Sync(data);
+    });
+
+    private static void InFolder(Action change)
+    {
+        try
+        {
+            change();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new RefusedException("Offworld Budget can’t write to the folder right now. Try again later.");
+        }
+    }
+
     // The data on the device goes by the same passphrase as the folder.
     private static void Follow(DataFile file, string passphrase, string? secret, string? syncKey)
     {

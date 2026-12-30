@@ -32,12 +32,20 @@ public static class Bridge
             // The folder can take its time, and the app is used meanwhile.
             if (what == "syncNow")
                 return Said(SyncNow());
+            // Not while a sync is on its way in the folder that this is about.
+            if (what is "placeData" or "moveData" or "unlockFolder" or "encryptData" or "stopEncrypting" or "changePassphrase" or "goOnReadable")
+            {
+                lock (OneSync)
+                lock (Gate)
+                    return Said(Answer(what, asked));
+            }
             lock (Gate)
                 return Said(Answer(what, asked));
         }
         catch (Exception ex)
         {
-            return new JsonObject { ["ok"] = false, ["error"] = ex is RefusedException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}", ["at"] = ex.StackTrace }.ToJsonString();
+            // The kind of error goes into a report of a problem. Its message can hold a merchant and doesn't.
+            return new JsonObject { ["ok"] = false, ["error"] = ex is RefusedException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}", ["kind"] = ex is RefusedException ? null : ex.GetType().Name, ["at"] = ex.StackTrace }.ToJsonString();
         }
     }
 
@@ -249,6 +257,81 @@ public static class Bridge
             case "setWay":
                 SetupPage.SetWay(_file!, Text("passphrase"), (string?)asked["secret"]);
                 return Setup();
+            case "moveData":
+                SetupPage.Move(_file!, Data, (string?)asked["folder"], (string?)asked["passphrase"]);
+                return Setup();
+            case "encryptData":
+                SetupPage.TurnOn(_file!, Data, Text("passphrase"), (string?)asked["secret"]);
+                return Setup();
+            case "stopEncrypting":
+                SetupPage.TurnOff(_file!, Data, Text("passphrase"));
+                return Setup();
+            case "changePassphrase":
+                SetupPage.ChangePassphrase(_file!, Data, Text("passphrase"), Text("next"));
+                return Setup();
+            case "goOnReadable":
+                SetupPage.GoOnReadable(_file!, Data);
+                return Setup();
+            case "settings":
+                return JsonSerializer.SerializeToNode(SettingsPage.Answer(Data), AppleJson.Default.SettingsAnswer)!.AsObject();
+            case "setRole":
+                SettingsPage.SetRole(Data, Text("id"), Text("name"));
+                return [];
+            case "setInvesting":
+                SettingsPage.SetInvesting(Data, Text("id"), (string?)asked["category"]);
+                return [];
+            case "changeNames":
+                SettingsPage.ChangeNames(Data, [.. asked["ids"]!.AsArray().Select(n => (string)n!)], [.. asked["names"]!.AsArray().Select(n => (string)n!)]);
+                return [];
+            case "deleteFormat":
+                SettingsPage.DeleteFormat(Data, Text("id"));
+                return [];
+            case "useRates":
+                return JsonSerializer.SerializeToNode(SettingsPage.UseRates(Data, Text("path")), AppleJson.Default.RatesUsed)!.AsObject();
+            case "splitLikeBefore":
+                Data.SplitsLikeBefore = (bool)asked["yes"]!;
+                return [];
+            case "setShares":
+                SettingsPage.SetShares(Data, (bool)asked["yes"]!);
+                return [];
+            case "startSharing":
+                SettingsPage.StartSharing(Data, Text("name"), Text("note"));
+                return [];
+            case "setPartner":
+                SettingsPage.SetPartner(Data, Text("name"));
+                return [];
+            case "setPayee":
+                SettingsPage.SetPayee(Data, Text("name"));
+                return [];
+            case "setPayeeSure":
+                SettingsPage.SetPayeeSure(Data, (bool)asked["yes"]!);
+                return [];
+            case "tryShare":
+                return JsonSerializer.SerializeToNode(SettingsPage.Try(Data, asked["share"].Deserialize(AppleJson.Default.ShareWish)!), AppleJson.Default.ShareTry)!.AsObject();
+            case "saveShare":
+                SettingsPage.Save(Data, asked["share"].Deserialize(AppleJson.Default.ShareWish)!);
+                return [];
+            case "addKind":
+                SettingsPage.AddKind(Data, Text("name"), Text("note"), (string?)asked["other"]);
+                return [];
+            case "renameKind":
+                SettingsPage.RenameKind(Data, Text("id"), Text("name"));
+                return [];
+            case "makeUsual":
+                SettingsPage.MakeUsual(Data, Text("id"));
+                return [];
+            case "deleteKind":
+                SettingsPage.DeleteKind(Data, Text("id"), Text("other"));
+                return [];
+            case "setGoal":
+                SettingsPage.SetGoal(Data, (int?)asked["percent"], (string?)asked["owed"]);
+                return [];
+            case "setOutside":
+                SettingsPage.SetOutside(Data, Text("owed"), (string?)asked["month"]);
+                return [];
+            case "setFact":
+                SettingsPage.SetFact(Data, Text("name"), (bool)asked["yes"]!);
+                return [];
             case "keepLocal":
                 Data.SetLocal(Text("name"), (string?)asked["note"]);
                 return [];
