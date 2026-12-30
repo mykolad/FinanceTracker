@@ -999,7 +999,7 @@ public sealed partial class Workspace : IDisposable
         // One that made something which is needed by now stays, but not what was done before it.
         var first = step.Earlier;
         while (first is not null && InUse(first, []).Count > 0)
-            (first, result) = (first.Earlier, UndoResult.Part);
+            (first, result) = (first.Earlier, result == UndoResult.Nothing ? result : UndoResult.Part);
         if (first is not null && Undo(first) != result)
             result = UndoResult.Part;
         Undone?.Invoke(step);

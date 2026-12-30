@@ -767,6 +767,21 @@ public class UndoTests
     }
 
     [Fact]
+    public void Where_another_PC_changed_all_of_it_nothing_is_taken_back_and_that_is_said()
+    {
+        InTwo((a, b, sync) =>
+        {
+            var (added, id) = a.AddNode(EatingOut, "Café", isForNow: true);
+            var both = a.After(added, () => a.SetCategory(["r0"], id));
+            sync();
+            b.SetCategory(["r0"], Supermarket);
+            b.SetCategory(["r1"], id);
+            sync();
+            Assert.Equal(UndoResult.Nothing, a.Undo(both));
+        });
+    }
+
+    [Fact]
     public void Gathering_costs_no_earlier_change_its_place_unless_something_is_kept()
     {
         using var w = With(Tx(-10, "QUIBBLE"));
