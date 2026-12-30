@@ -133,6 +133,8 @@ public sealed partial class FirstRunPage : Page
     private void ShowModel()
     {
         var model = AppServices.Model;
+        AnsweredBar.IsOpen = _isAnswered;
+        AnsweredBar.Visibility = Ui.Show(_isAnswered);
         // What was picked stays when the user goes back a step and returns.
         if (ModelBox.SelectedIndex < 0)
         {
@@ -185,7 +187,7 @@ public sealed partial class FirstRunPage : Page
         Steps.Children.Clear();
         for (var i = 1; i <= StepNames.Length; i++)
         {
-            var number = Ui.Text(i < _step && IsSkipped(i) ? "–" : i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
+            var number = Ui.Text(i < _step && IsSkipped(i) && !(_isAnswered && i is >= 2 and <= 4) ? "–" : i < _step ? "✓" : i.ToString(), i <= _step ? "StepOnTextStyle" : "MutedCaptionStyle");
             (number.HorizontalAlignment, number.VerticalAlignment) = (HorizontalAlignment.Center, VerticalAlignment.Center);
             var name = Ui.Text(StepNames[i - 1], i == _step ? "BodyStrongTextBlockStyle" : "MutedTextStyle");
             name.VerticalAlignment = VerticalAlignment.Center;
@@ -199,7 +201,7 @@ public sealed partial class FirstRunPage : Page
     }
 
     // What another PC may have answered, and how costs are divided where none are shared.
-    private bool IsSkipped(int step) => step switch { 2 or 3 or 4 when _skipsAnswers => true, 3 => !AppServices.Workspace.SharesCosts, _ => false };
+    private bool IsSkipped(int step) => step switch { 2 or 3 or 4 when _skipsAnswers || _isAnswered => true, 3 => !AppServices.Workspace.SharesCosts, _ => false };
 
     private void OnBankSearch(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
@@ -308,6 +310,11 @@ public sealed partial class FirstRunPage : Page
     // Encrypted in this setup, so there is no other PC whose answer could still come.
     private bool _isBusy, _skipsAnswers, _encryptedHere;
 
+    // On another PC, whose answers are here. A statement is only imported once the setup is done, so with payments, also ones left out, there is nothing left to ask.
+    // The answers themselves can still be on their way, and one given here would replace them.
+    // One that was left halfway goes on here, with what was answered filled in.
+    private bool _isAnswered;
+
     private async void OnNext(object sender, RoutedEventArgs e)
     {
         if (_isBusy)
@@ -329,7 +336,8 @@ public sealed partial class FirstRunPage : Page
                 // A folder that another PC encrypted has its data for certain, and its files can arrive in any order.
                 var data = AppServices.Workspace;
                 _skipsAnswers = data.Sync.Path is not null && (AppServices.Sync.Waiting is not null || (data.Sync.IsEncrypted && !_encryptedHere && !data.HasSaidSharesCosts));
-                if (!_skipsAnswers)
+                _isAnswered = !_skipsAnswers && data.Sync.Path is not null && data.HasBaseCurrency;
+                if (!_skipsAnswers && !_isAnswered)
                     FillSharing();
                 break;
             case 2:

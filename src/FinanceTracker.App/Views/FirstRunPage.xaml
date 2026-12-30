@@ -228,7 +228,8 @@
                         </Border>
                     </StackPanel>
 
-                    <StackPanel x:Name="Step5" Padding="32,22,32,26" Spacing="14">
+                    <StackPanel x:Name="Step5" Padding="32,22,32,8" Spacing="14">
+                        <InfoBar x:Name="AnsweredBar" IsOpen="False" IsClosable="False" Severity="Success" Visibility="Collapsed" Margin="0,-8,0,0" Message="Your answers came from your other PC. Change them in Settings or Categories." />
                         <TextBlock Text="Download the AI model?" Style="{StaticResource SubtitleTextBlockStyle}" />
                         <TextBlock Text="It suggests categories for payments your rules don't cover yet." Style="{StaticResource BodyTextBlockStyle}" />
                         <Grid ColumnSpacing="12" RowSpacing="8">
