@@ -1005,28 +1005,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
     private void OnKindClick(object sender, RoutedEventArgs e)
     {
         var row = RowOf(sender);
-        KindMenu(row.KindId, row.Row.Tx.Date, id => SetKind(row, id)).ShowAt((FrameworkElement)sender);
-    }
-
-    /// <summary>"Shared as": each kind, with its ratio on the day of the payment. Several payments can each have another.</summary>
-    private static MenuFlyout KindMenu(string? now, DateOnly? date, Action<string> pick)
-    {
-        var menu = new MenuFlyout();
-        foreach (var kind in Data.Sharing.Choices)
-        {
-            var item = new RadioMenuFlyoutItem
-            {
-                Text = kind.Id == Sharing.ForPartner || !Data.Sharing.HasKinds ? SharingText.Label(kind) : $"Shared as {kind.Name}", GroupName = "kind", IsChecked = kind.Id == now,
-                KeyboardAcceleratorTextOverride = string.Join(" · ", new[] { kind.Id == Sharing.ForPartner ? $"{SharingText.Partner} pays all" : date is { } day ? $"You {kind.On(day).Mine}" : "", Data.Sharing.HasKinds && kind == Data.Sharing.Usual ? "usual" : "" }.Where(t => t != "")),
-            };
-            item.Click += (_, _) => pick(kind.Id);
-            menu.Items.Add(item);
-        }
-        menu.Items.Add(new MenuFlyoutSeparator());
-        var settings = new MenuFlyoutItem { Text = "Kinds and ratios…" };
-        settings.Click += (_, _) => App.MainWindow.Go("settings", new SharingRequest());
-        menu.Items.Add(settings);
-        return menu;
+        RowChanges.KindMenu(row.KindId, row.Row.Tx.Date, id => SetKind(row, id)).ShowAt((FrameworkElement)sender);
     }
 
     // A kind is about this payment. For a whole category or event it is chosen there.
@@ -1079,7 +1058,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         ((ToggleButton)sender).IsChecked = pick.Tag == Tags.Shared;
         // Only spending has kinds.
         if (Data.Sharing.HasRatio && (pick.CategoryId is not { } id || Data.Tree.SectionOf(id) == CategoryTree.Spending))
-            KindMenu(pick.Kind, null, kind => Pick(key, p => p with { Tag = Tags.Shared, Kind = kind })).ShowAt((FrameworkElement)sender);
+            RowChanges.KindMenu(pick.Kind, null, kind => Pick(key, p => p with { Tag = Tags.Shared, Kind = kind })).ShowAt((FrameworkElement)sender);
         else
             PickTag(key, Tags.Shared);
     }

@@ -297,8 +297,21 @@ public sealed partial class Workspace
 
     /// <summary>Adds a transaction that is in no statement, such as cash.</summary>
     /// <param name="categoryId">Null to leave it to the rules and to Review. <see cref="Assignment.Uncategorized"/> keeps the rules out.</param>
-    public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null) =>
-        CommitDecision([typed.Id], [.. Writes(typed), .. categoryId is null ? [] : Decided(typed.Id, _store.NextStamp()).Append(Set(Assign, typed.Id, "category", categoryId))], typed.ToTransaction());
+    /// <param name="tag">Null for the tag of its category. Only with a category.</param>
+    /// <param name="kind">With Shared: the kind of it, or null for the usual one of its category.</param>
+    public UndoStep AddByHand(TransactionByHand typed, string? categoryId = null, string? tag = null, string? kind = null) =>
+        CommitDecision([typed.Id], [.. Writes(typed), .. categoryId is null ? [] : Decided(typed.Id, _store.NextStamp()).Append(Set(Assign, typed.Id, "category", categoryId)),
+            .. categoryId is null || tag is null ? [] : new[] { Set(Assign, typed.Id, "tag", tag), Set(Assign, typed.Id, "kind", kind) }], typed.ToTransaction());
+
+    /// <summary>The tag one that is typed in gets in a category while the user says nothing about it: that of a tag rule, or the category's.</summary>
+    /// <returns>With the kind it is of when it is Shared, also where it usually isn't.</returns>
+    public (string? Tag, string? Kind) UsualTag(TransactionByHand typed, string categoryId)
+    {
+        var kind = Sharing.Resolve(Tree.DefaultKind(categoryId));
+        var tag = LedgerBuilder.UsualTag(typed.ToTransaction(), categoryId, Input);
+        // A kind that was deleted can have made its payments private.
+        return kind == Tags.Private ? (tag == Tags.Shared ? Tags.Private : tag, Sharing.Usual?.Id) : (tag, kind);
+    }
 
     /// <summary>
     /// Changes one that was typed in. What was said about it stays, except a split: its lines don't add up to another
