@@ -11,6 +11,31 @@ enum Words {
     static func month(_ text: String, short: Bool = false) -> String { date(text + "-01")?.formatted(style.month(short ? .abbreviated : .wide).year()) ?? text }
     static func monthName(_ text: String) -> String { date(text + "-01")?.formatted(style.month(.abbreviated)) ?? text }
 
+    static func monthOnly(_ text: String) -> String { date(text + "-01")?.formatted(style.month(.wide)) ?? text }
+    /// "November 2026", or "2026".
+    static func period(_ text: String) -> String { text.count == 4 ? text : month(text) }
+    static func shortDate(_ text: String) -> String { date(text)?.formatted(style.day().month(.abbreviated)) ?? text }
+    /// Monday to Sunday.
+    static let weekdays = (19...25).map { date("2026-01-\($0)")?.formatted(style.weekday(.abbreviated)) ?? "" }
+
+    static func month(_ text: String, plus step: Int) -> String {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 2 else { return text }
+        let months = parts[0] * 12 + parts[1] - 1 + step
+        return String(format: "%04d-%02d", months / 12, months % 12 + 1)
+    }
+
+    static func lastDay(of month: String) -> String {
+        guard let first = date(self.month(month, plus: 1) + "-01") else { return month }
+        return first.addingTimeInterval(-86_400).formatted(.iso8601.year().month().day())
+    }
+
+    static func number(_ text: String) -> Double { Double(text) ?? 0 }
+    /// Without cents.
+    static func whole(_ text: String, _ currency: String) -> String { (Decimal(string: text) ?? 0).formatted(Decimal.FormatStyle.Currency(code: currency).precision(.fractionLength(0))) }
+    /// "€12.00", whichever way it went.
+    static func size(_ text: String, _ currency: String) -> String { amount(text.replacing("-", with: ""), currency) }
+
     /// "1 to 18 Dec".
     static func range(_ from: String, _ to: String) -> String {
         guard let first = date(from), let last = date(to) else { return "\(from) to \(to)" }
@@ -54,9 +79,17 @@ extension Color {
     static let accent = adaptive(0x0962CE, 0x5AA9FF)
     static let mainButton = adaptive(0x0A66D6, 0x1670DF)
 
+    /// Bars and links.
+    static let shared = adaptive(0x0B5CC2, 0x3F93F5)
+    static let own = adaptive(0x8DBDF3, 0xA9CFF8)
+    static let shades = [adaptive(0xE3EEFC, 0x1B2C40), adaptive(0xBFD8F8, 0x1F416A), adaptive(0x8FBBF1, 0x255B99), adaptive(0x0A5AC0, 0x1670DF)]
+    static let goingOut = Color(hex: 0x8E8E96)
+
     #if os(macOS)
+    static let card = Color(nsColor: .controlBackgroundColor)
     static let page = Color(nsColor: .windowBackgroundColor)
     #else
+    static let card = Color(uiColor: .secondarySystemGroupedBackground)
     static let page = Color(uiColor: .systemGroupedBackground)
     #endif
     static let guess = adaptive(0xFFFFFF, 0x1C1C1E)
@@ -137,4 +170,17 @@ struct StrengthBars: View {
 extension AppState.Tag {
     var symbol: String { Self.symbol(id) }
     static func symbol(_ id: String) -> String { id == "partner" ? "person.crop.circle" : id == "Private" ? "person" : "person.2" }
+}
+
+extension Words {
+    /// "Maya owes you €473.33".
+    static func owed(_ amount: String, _ currency: String, partner: String) -> String {
+        let value = number(amount)
+        return value == 0 ? "You and \(partner) are even" : value > 0 ? "\(partner) owes you \(size(amount, currency))" : "You owe \(partner) \(size(amount, currency))"
+    }
+}
+
+extension Ledger {
+    /// The partner's name in a sentence.
+    var partner: String { state.partner ?? "your partner" }
 }

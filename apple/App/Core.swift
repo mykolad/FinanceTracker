@@ -40,6 +40,8 @@ struct Question: Encodable, Sendable {
     var payment: TypedPayment?
     var paths: [String]?
     var format: FormatWish?
+    var choices: SummaryChoices?
+    var export: ExportWish?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -75,7 +77,19 @@ struct FormatWish: Codable, Hashable, Sendable {
     var counterparty, currency, balance, reference, accountColumn, direction, moneyIn: Int?
 }
 
-// What the C# code answers: ImportPage.cs, TransactionsPage.cs says what each of them means.
+/// What Summary counts, and how it shows it.
+struct SummaryChoices: Codable, Hashable, Sendable {
+    var tag: String?
+    var mine, leaveOutEvents: Bool
+    var view: String?
+}
+
+struct ExportWish: Encodable, Hashable, Sendable {
+    let from, to: String
+    let mine: Bool
+}
+
+// What the C# code answers: ImportPage.cs, SummaryPage.cs, TransactionsPage.cs says what each of them means.
 
 struct AppState: Decodable, Sendable {
     struct Tag: Decodable, Identifiable, Hashable, Sendable { let id, name, kind: String }
@@ -135,13 +149,55 @@ struct PaymentExtra: Decodable, Sendable {
     let bankLine: [Field]
 }
 
-struct Summary: Decodable, Sendable {
+struct SummaryAnswer: Decodable, Sendable {
+    struct Amount: Decodable, Identifiable, Sendable { let id, name, amount: String }
+    struct Check: Decodable, Identifiable, Sendable { let kind: String; let count: Int; var id: String { kind } }
     struct Line: Decodable, Identifiable, Sendable {
-        let name, total: String
-        var id: String { name }
+        let id, name, icon, total: String
+        let percent, payments: Int
+        let part, sharedPart: Double
+        let children: [Line]
     }
-    let income, spending, invested, net: String
-    let categories: [Line]
+    struct Calendar: Decodable, Sendable {
+        struct Cell: Decodable, Identifiable, Sendable { let id, spent: String; let level: Int; let isKnown: Bool }
+        let limits: [String]
+        let before: Int
+        let cells: [Cell]
+    }
+    struct Flow: Decodable, Sendable {
+        struct End: Decodable, Sendable { let kind: String; let id: String?; let name, amount: String; let isShared: Bool; let bands: [Double] }
+        let sources, targets: [End]
+    }
+    struct Facts: Decodable, Sendable {
+        struct Fact: Decodable, Sendable { let kind, name, amount: String; let before, date, opens: String?; let percent, count: Int }
+        struct Account: Decodable, Sendable { let account, date: String }
+        let facts: [Fact]
+        let isWhole, isWaiting: Bool
+        let behind: [Account]
+    }
+    struct Month: Decodable, Identifiable, Sendable { let month, income, out: String; let hasData: Bool; var id: String { month } }
+    struct Investing: Decodable, Sendable { let goal: String?; let percent: Int?; let missing: String; let reached: Double; let total, since: String }
+
+    let period, currency, income, spending, invested, net, uncategorizedAmount, shared, `private`, untagged: String
+    let isYear, hasData, hasTags, hasRatio, hasEvents, isSoFar: Bool
+    let choices: SummaryChoices
+    let ratio, forPartner, from, to, before, incomeBefore, spendingBefore, otherSpending, investedOutside, owed, uncategorizedMonth: String?
+    let transactions, byPartner, months, uncategorized: Int
+    let events: [Amount]
+    let checks: [Check]
+    let lines: [Line]
+    let calendar: Calendar
+    let flow: Flow
+    let facts: Facts?
+    let inOut: [Month]
+    let investing: Investing
+}
+
+/// The payments behind a figure.
+struct SummaryPayments: Decodable, Sendable {
+    struct Payment: Decodable, Identifiable, Sendable { let id, title, category, amount, currency, date: String; let isByPartner: Bool; let yours: String? }
+    let kind, name, sum, currency: String
+    let payments: [Payment]
 }
 
 struct Imports: Decodable, Sendable {

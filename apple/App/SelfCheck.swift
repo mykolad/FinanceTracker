@@ -55,6 +55,7 @@ enum SelfCheck {
 
     static func open(_ ledger: Ledger, go: (Place) -> Void) async {
         while ledger.page == nil, ledger.error == nil { try? await Task.sleep(for: .milliseconds(50)) }
+        if let month = word(after: "--month") { await ledger.show(month: month) }
         if words.contains("--transfers") { await ledger.show(.transfers) }
         if words.contains("--all") { await ledger.show(onlyReview: false) }
         if words.contains("--group") { await ledger.group(by: "category") }

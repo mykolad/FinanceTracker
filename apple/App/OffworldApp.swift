@@ -131,6 +131,8 @@ struct LedgerToolbar: ToolbarContent {
     let ledger: Ledger
     let isWide: Bool
     @Binding var isChoosing: Bool
+    /// Whether the page can show a year too.
+    var hasYear = false
 
     #if os(macOS)
     private static let leading = ToolbarItemPlacement.navigation
@@ -142,21 +144,24 @@ struct LedgerToolbar: ToolbarContent {
         // One item: upright there is so little room beside the tabs that its parts would go into the menu one by one.
         ToolbarItem(placement: Self.leading) {
             HStack(spacing: 0) {
-                step(-1, "Previous month", "chevron.left", "[")
-                Button(Words.month(ledger.month, short: !isWide)) { isChoosing = true }
+                step(-1, isYear ? "Previous year" : "Previous month", "chevron.left", "[")
+                Button(isYear ? ledger.period : Words.month(ledger.month, short: !isWide)) { isChoosing = true }
                     .fontWeight(.semibold).foregroundStyle(Color.primary).lineLimit(1).fixedSize()
-                    .popover(isPresented: $isChoosing) { MonthGrid(ledger: ledger) { isChoosing = false } }
-                step(1, "Next month", "chevron.right", "]")
+                    .popover(isPresented: $isChoosing) { MonthGrid(ledger: ledger, hasYear: hasYear) { isChoosing = false } }
+                step(1, isYear ? "Next year" : "Next month", "chevron.right", "]")
             }
             .buttonStyle(.borderless)
         }
         ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
     }
 
+    private var isYear: Bool { hasYear && ledger.isYear }
+
     private func step(_ by: Int, _ name: String, _ symbol: String, _ key: KeyEquivalent) -> some View {
-        Button(name, systemImage: symbol) { if let next = ledger.neighbour(by) { Task { await ledger.show(month: next) } } }
+        let next = isYear ? ledger.neighbour(year: by) : ledger.neighbour(by)
+        return Button(name, systemImage: symbol) { if let next { Task { await ledger.show(month: next) } } }
             .labelStyle(.iconOnly).frame(width: 32, height: 36).contentShape(.rect)
-            .keyboardShortcut(key).disabled(ledger.neighbour(by) == nil)
+            .keyboardShortcut(key).disabled(next == nil)
     }
 }
 
@@ -168,6 +173,22 @@ struct UndoButton: View {
             .keyboardShortcut("z")
             .disabled(ledger.state.undo == nil)
             .help(ledger.state.undo.map { "Undo: \($0)" } ?? "Undo")
+    }
+}
+
+/// A month between two others that has none.
+struct NoStatement: View {
+    let ledger: Ledger
+    let period: String
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("No payments in \(Words.period(period))", systemImage: "tray")
+        } description: {
+            Text("There is no statement for it.")
+        } actions: {
+            Button("Import statements") { ledger.goTo = .importing }
+        }
     }
 }
 
@@ -185,60 +206,55 @@ struct NoPaymentsYet: View {
 }
 
 struct MonthGrid: View {
-    let ledger: Ledger
+    @Bindable var ledger: Ledger
+    var hasYear = false
     let done: () -> Void
 
     private var years: [String] { Array(Set(ledger.state.months.map { String($0.prefix(4)) })).sorted(by: >) }
+    private var isYear: Bool { hasYear && ledger.isYear }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(years, id: \.self) { year in
+                if hasYear {
+                    Picker("Show", selection: $ledger.isYear) {
+                        Text("Month").tag(false)
+                        Text("Year").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                }
+                ForEach(isYear ? [] : years, id: \.self) { year in
                     Text(year).font(.headline)
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
                         ForEach(1...12, id: \.self) { number in
                             let month = year + (number < 10 ? "-0" : "-") + String(number)
-                            Button { Task { await ledger.show(month: month) }; done() } label: { Text(Words.monthName(month)).frame(maxWidth: .infinity, minHeight: 28) }
-                                .buttonStyle(.bordered)
-                                .tint(month == ledger.month ? .accent : .secondary)
-                                .disabled(!ledger.state.months.contains(month))
+                            // One without a statement between two others can be looked at too.
+                            choice(Words.monthName(month), month, isChosen: month == ledger.month)
+                                .opacity(ledger.state.months.contains(month) ? 1 : 0.5)
+                                .disabled(month < ledger.state.months.first ?? "" || month > ledger.state.months.last ?? "")
+                        }
+                    }
+                }
+                if isYear {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
+                        ForEach(years, id: \.self) { year in
+                            choice(year, nearest(in: year), isChosen: ledger.month.hasPrefix(year))
                         }
                     }
                 }
             }
             .padding(20)
         }
-        .frame(minWidth: 340, minHeight: 220)
-    }
-}
-
-/// Only the figures for now. The page of the design comes later.
-struct SummaryPage: View {
-    @Environment(Ledger.self) private var ledger
-    @Environment(\.isWide) private var isWide
-    @State private var isChoosing = false
-
-    var body: some View {
-        List {
-            if let summary = ledger.summary, !ledger.state.months.isEmpty {
-                Section {
-                    line("Income", summary.income, signed: true)
-                    line("Spending", summary.spending, signed: true)
-                    line("Invested", summary.invested)
-                    line("Net", summary.net, signed: true)
-                }
-                Section("Spending by category") {
-                    ForEach(summary.categories) { line($0.name, $0.total) }
-                }
-            }
-        }
-        .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } }
-        .background(Color.page, ignoresSafeAreaEdges: .all)
-        .navigationTitle("Summary")
-        .toolbar { LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing) }
+        .frame(minWidth: 340, minHeight: hasYear ? 260 : 220)
     }
 
-    private func line(_ name: String, _ amount: String, signed: Bool = false) -> some View {
-        LabeledContent(name) { Text(Words.amount(amount, "EUR", signed: signed)).monospacedDigit() }
+    private func choice(_ name: String, _ month: String, isChosen: Bool) -> some View {
+        Button { Task { await ledger.show(month: month) }; done() } label: { Text(name).frame(maxWidth: .infinity, minHeight: 28) }
+            .buttonStyle(.bordered).tint(isChosen ? .accent : .secondary)
+    }
+
+    private func nearest(in year: String) -> String {
+        let months = ledger.state.months.filter { $0.hasPrefix(year) }
+        return months.last { $0.suffix(2) <= ledger.month.suffix(2) } ?? months.first ?? ledger.month
     }
 }

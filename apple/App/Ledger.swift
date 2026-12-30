@@ -7,8 +7,9 @@ final class Ledger {
 
     private(set) var state = AppState(months: [], undo: nil, partner: nil, tags: [], toReview: 0, events: [])
     private(set) var page: TransactionsAnswer?
-    private(set) var summary: Summary?
     private(set) var month = ""
+    /// The pages that can show a year show the one that the month is in.
+    var isYear = false
     private(set) var tab = Tab.money
     private(set) var onlyReview = true
     /// What the list is put together by. Nil is by day.
@@ -32,7 +33,7 @@ final class Ledger {
 
     func start() async {
         await attempt {
-            for folder in [Folders.copies, Folders.statements] { try? FileManager.default.removeItem(at: folder) }
+            for folder in [Folders.copies, Folders.statements, Folders.reports] { try? FileManager.default.removeItem(at: folder) }
             let folder = Folders.data.path
             try await Core.shared.tell(Question("open", folder: folder))
             #if TRIAL
@@ -76,9 +77,58 @@ final class Ledger {
         await attempt { try await self.open() }
     }
 
+    /// The month before or after, also one without a statement between two that have one.
     func neighbour(_ step: Int) -> String? {
-        guard let at = state.months.firstIndex(of: month), state.months.indices.contains(at + step) else { return nil }
-        return state.months[at + step]
+        guard let first = state.months.first, let last = state.months.last else { return nil }
+        let next = Words.month(month, plus: step)
+        return next >= first && next <= last ? next : nil
+    }
+
+    /// "2026-11", or "2026" while a year is shown.
+    var period: String { isYear ? String(month.prefix(4)) : month }
+
+    /// The same for the year before or after: the month of it that is nearest to the one of now.
+    func neighbour(year step: Int) -> String? {
+        guard let year = Int(month.prefix(4)) else { return nil }
+        let months = state.months.filter { $0.hasPrefix("\(year + step)-") }
+        return months.last { $0.suffix(2) <= month.suffix(2) } ?? months.first
+    }
+
+    // MARK: Summary
+
+    func summary(_ period: String) async -> SummaryAnswer? {
+        var answer: SummaryAnswer?
+        await attempt { answer = try await Core.shared.ask(Question("summaryPage", month: period), as: SummaryAnswer.self) }
+        return answer
+    }
+
+    func keep(_ choices: SummaryChoices) async {
+        var question = Question("keepSummaryChoices")
+        question.choices = choices
+        await attempt { try await Core.shared.tell(question) }
+    }
+
+    /// What a figure is made of. A fact is about whole costs, whatever the page counts.
+    func payments(behind what: String, in period: String, isFact: Bool = false) async -> SummaryPayments? {
+        var question = Question("summaryPayments", month: period, yes: isFact)
+        question.name = what
+        // It can be gone after a change on the way.
+        return try? await Core.shared.ask(question, as: SummaryPayments.self)
+    }
+
+    /// Makes the workbook, and says where it is or why there is none.
+    func report(_ wish: ExportWish) async -> Result<URL, any Error> {
+        struct Answer: Decodable { let path: String }
+        var question = Question("exportReport", folder: Folders.reports.path)
+        question.export = wish
+        do { return .success(URL(filePath: try await Core.shared.ask(question, as: Answer.self).path)) } catch { return .failure(error) }
+    }
+
+    /// To what has no category yet.
+    func sort(month: String) async {
+        (tab, filter, groupBy) = (.money, nil, nil)
+        await show(month: month)
+        goTo = .transactions
     }
 
     func payment(_ id: String?) -> Payment? {
@@ -274,10 +324,9 @@ final class Ledger {
         let query = Question.Query(year: parts[0], month: parts[1], tab: tab.rawValue, onlyReview: onlyReview, groupBy: groupBy, category: filter?.category, tag: filter?.tag)
         let page = try await Core.shared.ask(Question("transactions", query: query), as: TransactionsAnswer.self)
         let state = try await Core.shared.ask(Question("state", month: month), as: AppState.self)
-        let summary = try await Core.shared.ask(Question("summary", month: month), as: Summary.self)
         let imports = try await Core.shared.ask(Question("imports"), as: Imports.self)
         version += 1
-        withAnimation(self.page == nil ? nil : .default) { (self.page, self.state, self.summary, self.imports) = (page, state, summary, imports) }
+        withAnimation(self.page == nil ? nil : .default) { (self.page, self.state, self.imports) = (page, state, imports) }
     }
 
     private func attempt(_ work: () async throws -> Void) async {
@@ -288,6 +337,7 @@ final class Ledger {
 enum Folders {
     /// Not in Documents, which Files can show.
     static let copies = URL.temporaryDirectory.appending(path: "Receipts")
+    static let reports = URL.temporaryDirectory.appending(path: "Reports")
     static let statements = URL.temporaryDirectory.appending(path: "Statements")
     #if TRIAL
     static let data = URL.applicationSupportDirectory.appending(path: SelfCheck.word(after: "--data") ?? "Offworld Budget")

@@ -1,0 +1,153 @@
+import SwiftUI
+
+/// The parts that the pages without a list share.
+struct Card<Content: View>: View {
+    var spacing: CGFloat = 0
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: spacing) { content() }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.card)
+            .clipShape(.rect(cornerRadius: 24))
+    }
+}
+
+struct CardTitle: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// "Something to do", in yellow, with the button that does it.
+struct AskRow<Actions: View>: View {
+    let text: String
+    @ViewBuilder let actions: () -> Actions
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) { words; Spacer(minLength: 8); HStack { actions() } }
+            VStack(alignment: .leading, spacing: 10) { words; HStack { actions() } }
+        }
+        .buttonStyle(GuessStyle()).foregroundStyle(Color.accent)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.decide)
+    }
+
+    private var words: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle").font(.title3).foregroundStyle(Color.decideText).accessibilityHidden(true)
+            Text(text).foregroundStyle(Color.primary)
+        }
+    }
+}
+
+/// What can be tapped in a card, all of its width.
+struct LineStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(.rect).background(configuration.isPressed ? Color.primary.opacity(0.08) : .clear).hoverEffect()
+    }
+}
+
+struct Chevron: View {
+    var isOpen = false
+    var body: some View {
+        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary).rotationEffect(.degrees(isOpen ? 90 : 0)).accessibilityHidden(true)
+    }
+}
+
+/// A coloured square and what it stands for.
+struct ColorKey: View {
+    let color: Color
+    let text: String
+
+    var body: some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 12, height: 12).accessibilityHidden(true)
+            Text(text).monospacedDigit()
+        }
+        .fixedSize()
+    }
+}
+
+/// Beside each other where there is room, and otherwise below.
+struct Keys<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 18) { content() }
+            VStack(alignment: .leading, spacing: 6) { content() }
+        }
+        .font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
+/// Payments behind something that was tapped.
+struct Peek: Identifiable {
+    let what: String
+    var isFact = false
+    var id: String { what }
+}
+
+struct PaymentsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(Ledger.self) private var ledger
+    let peek: Peek
+    let period: String
+    let title: String
+    @State private var found: SummaryPayments?
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let found { list(found) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
+            }
+            .navigationTitle(found.map(name) ?? title)
+            #if !os(macOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .task(id: ledger.version) { found = await ledger.payments(behind: peek.what, in: period, isFact: peek.isFact) }
+        #if os(macOS)
+        .frame(minWidth: 520, minHeight: 420)
+        #endif
+    }
+
+    private func list(_ found: SummaryPayments) -> some View {
+        List {
+            Section {
+                ForEach(found.payments) { payment in
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(payment.title)
+                            Text([payment.category, payment.isByPartner ? "\(ledger.partner) paid" : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 12)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(Words.amount(payment.amount, payment.currency, signed: true)).foregroundStyle(payment.amount.hasPrefix("-") ? Color.primary : .moneyIn)
+                            Text([payment.yours.map { "yours \(Words.amount($0, payment.currency))" }, Words.shortDate(payment.date)].compactMap { $0 }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .monospacedDigit().fixedSize()
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(found.sum.hasPrefix("-") || found.kind == "income" ? Words.size(found.sum, found.currency) : Words.amount(found.sum, found.currency, signed: true)).font(.title2.bold()).foregroundStyle(Color.primary)
+                    Spacer()
+                    Text(Words.count(found.payments.count, "payment", "payments")).font(.subheadline)
+                }
+                .monospacedDigit().textCase(nil).padding(.bottom, 6)
+            }
+        }
+    }
+
+    private func name(_ found: SummaryPayments) -> String { found.kind == "day" ? Words.day(found.name) : found.name.isEmpty ? title : found.name }
+}

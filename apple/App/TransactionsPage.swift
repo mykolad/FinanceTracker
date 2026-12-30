@@ -37,7 +37,7 @@ struct TransactionsPage: View {
                 }
             }
         }
-        .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } else if ledger.page?.days.isEmpty == true { empty } }
+        .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } else if !ledger.state.months.contains(ledger.month) { NoStatement(ledger: ledger, period: ledger.month) } else if ledger.page?.days.isEmpty == true { empty } }
         .navigationTitle("Transactions")
         .navigationSubtitle(subtitle)
         .toolbar {

@@ -61,11 +61,10 @@ jobs:
             xcrun simctl launch "$id" $app $months "$@" -AppleLocale en_IE; sleep 9
             xcrun simctl io "$id" screenshot "results/$name.png"; xcrun simctl terminate "$id" $app || true
           }
-          months=; picture portrait-import-empty --data nothing; months=--sample
-          picture portrait-import --data import --go importing --import
-          picture portrait
-          picture portrait-transfers --transfers
-          picture portrait-details --all --details "SUNDAY OVEN"
+          months=--sample
+          picture portrait --all
+          picture portrait-summary --go summary --month 2026-11
+          picture portrait-summary-flow --go summary --month 2026-11 --view flow --bottom
           # A simulator can't be turned from here, so this is the same app that only knows lying down.
           lying=$RUNNER_TEMP/lying/OffworldBudget.app; mkdir -p "$RUNNER_TEMP/lying"; cp -R "$RUNNER_TEMP/app/OffworldBudget.app" "$lying"
           plist() { /usr/libexec/PlistBuddy -c "$1" "$lying/Info.plist"; }
@@ -73,22 +72,21 @@ jobs:
           plist "Delete :UISupportedInterfaceOrientations"; plist "Add :UISupportedInterfaceOrientations array"
           plist "Add :UISupportedInterfaceOrientations:0 string UIInterfaceOrientationLandscapeRight"; plist "Add :UIRequiresFullScreen bool true"
           codesign --force --sign - "$lying"; xcrun simctl install "$id" "$lying"
-          picture landscape-import-empty --go importing
-          picture landscape-import-drop --go importing --drop
           picture landscape-import --data import --go importing --import
-          picture landscape-import-rows --data import2 --go importing --import --rows savings.csv
-          picture landscape-import-bank --data import3 --go importing --import --bank "export(3).csv" --name "Harbour Bank"
           picture landscape
-          picture landscape-category --category "Mobile payment"
           picture landscape-details --all --details "SUNDAY OVEN"
-          picture landscape-select --select
-          picture landscape-split --all --split "SUNDAY OVEN"
-          picture landscape-add --add
-          picture landscape-group --all --group category
+          picture landscape-summary --go summary --month 2026-11
+          picture landscape-summary-december --go summary
+          picture landscape-summary-mine --go summary --month 2026-11 --mine --open
+          picture landscape-summary-end --go summary --month 2026-11 --bottom
+          picture landscape-summary-calendar --go summary --month 2026-11 --view calendar --bottom
+          picture landscape-summary-flow --go summary --month 2026-11 --view flow --bottom
+          picture landscape-summary-year --go summary --year --view calendar
+          picture landscape-summary-event --go summary --month 2026-11 --peek
+          picture landscape-summary-export --go summary --month 2026-11 --export
           xcrun simctl ui "$id" appearance dark
-          picture landscape-dark
-          picture landscape-import-dark --data import4 --go importing --import
-          picture landscape-confirmed --confirm --go summary
+          picture landscape-summary-dark --go summary --month 2026-11
+          picture landscape-summary-flow-dark --go summary --month 2026-11 --view flow --bottom
       - name: Run it on the Mac
         if: matrix.rid == 'osx-arm64'
         run: |
@@ -102,7 +100,9 @@ jobs:
           picture mac
           run --data import --go importing --import; picture mac-import
           run --data import2 --go importing --import --bank "export(3).csv" --name "Harbour Bank"; picture mac-import-bank
-          run --category "PARCEL SHOP"; picture mac-category
+          run --go summary --month 2026-11; picture mac-summary
+          run --go summary --month 2026-11 --view flow --bottom; picture mac-summary-flow
+          run --go summary --month 2026-11 --export; picture mac-summary-export
           # As the Finder does it with a statement, while the app isn't open.
           open -a "$app" tests/FinanceTracker.Tests/Fixtures/seb-sample.csv --args -NSTreatUnknownArgumentsAsOpen NO --data opened
           sleep 10; screencapture -x results/mac-opened.png || true; pkill -x OffworldBudget || true

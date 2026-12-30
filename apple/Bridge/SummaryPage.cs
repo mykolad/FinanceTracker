@@ -26,10 +26,11 @@ public sealed record SummaryChoices(string? Tag, bool Mine, bool LeaveOutEvents,
 /// <param name="OtherSpending">Counted the other way: the user's share, or the whole cost. Null where the two are one.</param>
 /// <param name="Net">Always after the user's share of all spending, whatever is chosen.</param>
 /// <param name="Owed">Today, above zero when the partner owes the user. Null while nobody counts.</param>
+/// <param name="UncategorizedMonth">The newest month that has such payments.</param>
 /// <param name="Checks">What else isn't as it should be: otherCurrency, cardTwice, noTag, oneSided.</param>
 public sealed record SummaryAnswer(string Period, bool IsYear, string Currency, bool HasData, SummaryChoices Choices, bool HasTags, bool HasRatio, string? Ratio, bool HasEvents, string? ForPartner,
     bool IsSoFar, string? From, string? To, int Transactions, int ByPartner, int Months, string Income, string Spending, string Invested, string Net, string? Before, string? IncomeBefore, string? SpendingBefore,
-    string? OtherSpending, string? InvestedOutside, IReadOnlyList<EventAmount> Events, string? Owed, int Uncategorized, string UncategorizedAmount, IReadOnlyList<SummaryCheck> Checks,
+    string? OtherSpending, string? InvestedOutside, IReadOnlyList<EventAmount> Events, string? Owed, int Uncategorized, string UncategorizedAmount, string? UncategorizedMonth, IReadOnlyList<SummaryCheck> Checks,
     string Shared, string Private, string Untagged, IReadOnlyList<SummaryLine> Lines, SummaryCalendar Calendar, SummaryFlow Flow, SummaryFacts? Facts, IReadOnlyList<InOutMonth> InOut, SummaryInvesting Investing);
 
 public sealed record EventAmount(string Id, string Name, string Amount);
@@ -102,7 +103,7 @@ public static class SummaryPage
         var sharing = data.Sharing;
         var investing = InvestingOf(data, period);
         if (Of(data, period, choices) is not { } shown || Of(data, period, new(null, true, false)) is not { } own)
-            return new(period, isYear, data.BaseCurrency, false, choices, data.SharesCosts, sharing.HasRatio, null, false, null, false, null, null, 0, 0, 0, "0.00", "0.00", "0.00", "0.00", null, null, null, null, null, [], OwedToday(data), 0, "0.00", [],
+            return new(period, isYear, data.BaseCurrency, false, choices, data.SharesCosts, sharing.HasRatio, null, false, null, false, null, null, 0, 0, 0, "0.00", "0.00", "0.00", "0.00", null, null, null, null, null, [], OwedToday(data), 0, "0.00", null, [],
                 "0.00", "0.00", "0.00", [], new([], 0, []), new([], []), null, [], investing);
 
         var all = shown.SpendingByCategory;
@@ -127,7 +128,7 @@ public static class SummaryPage
             TransferSides.Once(rows).Count, shown.Added.Count, shown.Covers.Count, Text(own.Income), Text(-all.Total), Text(own.Invested + outside), Text(own.Net),
             before is null ? null : isYear ? $"{month.Year - 1}" : TransactionsPage.Key(month.Add(-1)), before is null ? null : Text(before.Income), isAlike ? Text(-before!.SpendingByCategory.Total) : null,
             hasOther && other != all.Total ? Text(other) : null, outside == 0 ? null : Text(outside),
-            [.. shown.Events.Events.Select(e => new EventAmount(e.EventId, data.Events.Find(e.EventId)?.Name ?? "", Text(e.Amount)))], OwedToday(data), shown.Uncategorized.Count, Text(shown.UncategorizedAmount), [.. checks.Where(c => c.Count > 0)],
+            [.. shown.Events.Events.Select(e => new EventAmount(e.EventId, data.Events.Find(e.EventId)?.Name ?? "", Text(e.Amount)))], OwedToday(data), shown.Uncategorized.Count, Text(shown.UncategorizedAmount), shown.Uncategorized.Count == 0 ? null : TransactionsPage.Key(shown.Uncategorized.Max(r => r.Month)), [.. checks.Where(c => c.Count > 0)],
             Text(all.Shared), Text(all.Private), Text(all.Untagged), Lines(data, all), Calendar(data, shown), Flow(data, period, choices), isYear ? null : Facts(data, month, choices), InOut(data, month, isYear), investing);
     }
 
