@@ -151,6 +151,7 @@ internal sealed class TagChoice
     private (string? Tag, string? Kind) _usual, _picked;
     private TransactionByHand? _typed;
     private string? _categoryId;
+    private bool _isShowing;
 
     public TagChoice()
     {
@@ -160,8 +161,9 @@ internal sealed class TagChoice
         AutomationProperties.SetName(_private, Tags.Private);
         AutomationProperties.SetName(_arrow, "Kind of shared");
         ToolTipService.SetToolTip(_arrow, "Choose how it is shared, or that it is for your partner alone");
-        _shared.Click += (_, _) => Pick(Tags.Shared, null);
-        _private.Click += (_, _) => Pick(Tags.Private, null);
+        // Not Click: a screen reader selects without one.
+        _shared.Checked += (_, _) => Pick(Tags.Shared, null);
+        _private.Checked += (_, _) => Pick(Tags.Private, null);
         _arrow.Click += (_, _) => RowChanges.KindMenu(Now.Tag == Tags.Shared ? Now.Kind : null, _typed?.Date, kind => Pick(Tags.Shared, kind)).ShowAt(_arrow);
         _share.Style = Ui.Style("MutedCaptionStyle");
         _share.VerticalAlignment = VerticalAlignment.Center;
@@ -186,7 +188,7 @@ internal sealed class TagChoice
                 return (null, null);
             // With one kind Shared names none, unless the category goes another way, as anywhere else.
             var isUsualKind = _picked.Kind is null || (!Data.Sharing.HasKinds && _picked.Kind == _usual.Kind);
-            return isUsualKind && _picked.Tag == _usual.Tag ? (null, null) : (_picked.Tag, isUsualKind ? KindToName : _picked.Kind);
+            return _picked.Tag == _usual.Tag && (isUsualKind || _picked.Kind == _usual.Kind) ? (null, null) : (_picked.Tag, isUsualKind ? KindToName : _picked.Kind);
         }
     }
 
@@ -195,6 +197,8 @@ internal sealed class TagChoice
 
     private void Pick(string tag, string? kind)
     {
+        if (_isShowing)
+            return;
         _picked = (tag, kind);
         Changed?.Invoke();
     }
@@ -211,7 +215,9 @@ internal sealed class TagChoice
         if (_usual.Tag is null)
             return;
         var (tag, kindId) = Now;
+        _isShowing = true;
         (_shared.IsChecked, _private.IsChecked) = (tag == Tags.Shared, tag == Tags.Private);
+        _isShowing = false;
         var kind = Data.Sharing.Find(kindId);
         _label.Shared = kind is null || kind == Data.Sharing.Usual ? Tags.Shared : kind.Name;
         AutomationProperties.SetName(_shared, _label.Shared);
