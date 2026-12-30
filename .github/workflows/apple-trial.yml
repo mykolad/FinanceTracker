@@ -9,7 +9,8 @@ on:
 
 concurrency:
   group: apple-trial-${{ github.ref }}
-  cancel-in-progress: true
+  # A run that has begun ends, so that its pictures are there. Of those that wait, only the newest is run.
+  cancel-in-progress: false
 
 permissions:
   contents: read
