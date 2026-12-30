@@ -202,7 +202,7 @@ public sealed class SyncFolder(StateStore store)
         if (Path is not null)
             {
             // Also where this PC never had the key, or saw no more than a first sign of it.
-            var isEncrypted = IsEncrypted || (IsHeld && !IsHeldUnknown) || Unclear.Count > 0 || Next?.Key is not null || (LastKey is { } seen && seen.IsAfter(Seal));
+            var isEncrypted = IsEncrypted || (IsHeld && !IsHeldUnknown) || Unclear.Count > 0 || Next?.Key is not null || store.GetMeta(ResetMeta) is not null || (LastKey is { } seen && seen.IsAfter(Seal));
             store.SetMeta(WasEncryptedMeta, isEncrypted ? "1" : null);
         }
         store.SetMeta(SealMeta, null);
@@ -791,6 +791,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     // It can stay like this, such as when that folder was emptied once more. Connecting it again is the way out, as that forgets the signs.
     private const string MaybeSetUpAgain = "The sync folder may have been set up again on another PC. If this stays after OneDrive has finished, choose the same folder again in Settings.";
 
+    // Encrypting it is the way out here, as what was seen of that file is remembered.
+    private const string EncryptedFileMissing = "An encrypted file from another PC hasn't arrived yet. If this stays after OneDrive has finished, encrypt the sync folder in Settings.";
+
     private const string NotHereYet = "The sync folder is encrypted, and what is needed to read it hasn't arrived yet.";
 
     private bool NeedsAnswer() => Seal is { NeedsNewerApp: false, Key: null } && Seal != _lastSeal && LastKey is { Key: { } last } && (_lastSeal is null || _lastSeal.Key is not null || LastKey.IsAfter(_lastSeal))
@@ -829,13 +832,14 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             (IsLocked, IsUnproven, Ahead, Waiting) = (true, true, Seal, Unproven);
         // One seen earlier, of which nothing more has come since. A note that is new here settles it.
         if (!IsLocked && Seal?.Key is null && Seal == _lastSeal && Unclear.Count > 0)
-            (IsLocked, Waiting) = (true, Waiting ?? "An encrypted file from another PC hasn't arrived yet. If this stays after OneDrive has finished, encrypt the sync folder in Settings.");
+            (IsLocked, Waiting) = (true, Waiting ?? EncryptedFileMissing);
         // OneDrive can bring an old note back too.
         HasOldFiles |= Seal is not null && seals.Any(s => Seal.IsAfter(s));
         if (!IsLocked && _areNotesGone && WasSetUpAgain)
             WaitForReset();
         // Removed by somebody. Without it no other PC could open the files.
-        if (!IsLocked && Seal is not null && Seal == _lastSeal && !seals.Contains(Seal))
+        // Not one that says "readable" while the user is asked about just that.
+        if (!IsLocked && Seal is not null && Seal == _lastSeal && !seals.Contains(Seal) && (!IsHeld || IsHeldUnknown))
             Write(folder, Seal);
     }
 
@@ -931,13 +935,16 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         }
         else if ((_areNotesGone || Seal?.Key is null) && SyncEncryption.IsUnclear(firstLine))
         {
-            if (Seal?.Key is null && SyncEncryption.IsMarked(firstLine))
+            var isMarked = Seal?.Key is null && SyncEncryption.IsMarked(firstLine);
+            if (isMarked)
                 Unclear.Add(name);
             // Also where the files were readable: they may not be any more, and this can be out of sight again next time.
             if (_areNotesGone && !IsLocked)
                 WaitForReset();
             if (Seal?.Key is not null)
                 return;
+            if (isMarked)
+                Waiting = EncryptedFileMissing;
             IsLocked = true;
             Waiting ??= "Some changes from another PC haven't arrived yet.";
         }
