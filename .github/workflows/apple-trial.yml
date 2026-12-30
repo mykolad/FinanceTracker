@@ -7,6 +7,10 @@ on:
     paths: [apple/**, src/FinanceTracker.Core/**, .github/workflows/apple-trial.yml]
   workflow_dispatch:
 
+concurrency:
+  group: apple-trial-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

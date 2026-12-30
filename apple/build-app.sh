@@ -9,6 +9,8 @@ case $rid in
 esac
 app=$out/OffworldTrial.app
 mkdir -p "$out"
+# First, as it takes seconds and the C# code minutes.
+xcrun -sdk $sdk swiftc -typecheck -swift-version 6 -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" "$here"/App/*.swift
 dotnet publish "$here/Bridge" -c Release -r "$rid" -p:PublishAot=true -p:TreatWarningsAsErrors=false -o "$out/lib" -v q
 
 if [ $rid = osx-arm64 ]; then

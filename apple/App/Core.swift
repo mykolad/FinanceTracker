@@ -53,7 +53,7 @@ enum SelfCheck {
         try? files.createDirectory(at: home.appending(path: "check/shared"), withIntermediateDirectories: true)
         let questions = (try? String(contentsOf: Demo.bundled.appending(path: "questions.jsonl"), encoding: .utf8)) ?? ""
         let answers = questions.split(separator: "\n").map {
-            Core.ask($0.replacing("$FILES", with: Demo.bundled.appending(path: "Fixtures").path).replacing("$DATA", with: home.appending(path: "check").path))
+            Core.ask(String($0).replacing("$FILES", with: Demo.bundled.appending(path: "Fixtures").path).replacing("$DATA", with: home.appending(path: "check").path))
         }
         try? (answers.joined(separator: "\n") + "\n").write(to: home.appending(path: "answers.txt"), atomically: true, encoding: .utf8)
         let rest = [#"{"do":"device"}"#, #"{"do":"speed","rows":5000,"folder":""# + home.appending(path: "speed").path + #""}"#].map(Core.ask)
