@@ -6,7 +6,7 @@ import SwiftUI
 enum SelfCheck {
     private static let home = URL.documentsDirectory.appending(path: "offworld-trial")
     private static let bundled = Bundle.main.resourceURL!.appending(path: "Check")
-    private static var words: [String] { CommandLine.arguments }
+    nonisolated private static var words: [String] { ProcessInfo.processInfo.arguments }
 
     static func runIfAsked() {
         guard words.contains("--check") else { return }
@@ -40,12 +40,12 @@ enum SelfCheck {
         return ledger.page?.days.flatMap(\.rows).first { $0.title == words[at + 1] }?.id
     }
 
-    static func word(after word: String) -> String? {
+    nonisolated static func word(after word: String) -> String? {
         guard let at = words.firstIndex(of: word), words.indices.contains(at + 1) else { return nil }
         return words[at + 1]
     }
 
-    static func has(_ word: String) -> Bool { words.contains(word) }
+    nonisolated static func has(_ word: String) -> Bool { words.contains(word) }
 
     /// Invented statements that show every state a file can be in.
     static func addStatements(to ledger: Ledger) async {

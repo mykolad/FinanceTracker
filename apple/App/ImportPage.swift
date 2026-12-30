@@ -204,11 +204,15 @@ struct FileRow: View {
         case "repeated": ("Not imported", "Most of these payments seem to be in \(file.otherAccount ?? "another account") already, from another kind of file. Importing them would count them twice.")
         case "account": ("Which account?", "The file doesn’t say which account of \(file.bank) it is from.")
         case "unknown": ("Bank not recognised", "Show once which column is which, and the app reads files from this bank from then on.")
-        default: ("Can’t be read", switch file.reason {
-            case "xml": "An XML file has to be a whole account statement, which banks call CAMT.053."
-            case "table": "There is no table of payments in it. Export the statement from your bank as CSV or XML."
-            default: "The file can’t be opened."
-            })
+        default: ("Can’t be read", unreadable)
+        }
+    }
+
+    private var unreadable: String {
+        switch file.reason {
+        case "xml": "An XML file has to be a whole account statement, which banks call CAMT.053."
+        case "table": "There is no table of payments in it. Export the statement from your bank as CSV or XML."
+        default: "The file can’t be opened."
         }
     }
 
