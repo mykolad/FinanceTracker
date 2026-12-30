@@ -7,6 +7,7 @@ using FinanceTracker.Suggestions;
 using FinanceTracker.Models;
 using FinanceTracker.Parsing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
@@ -179,6 +180,7 @@ public sealed partial class ImportCard : ObservableObject
 
     public void ImportAnyway()
     {
+        ImportPage.RemoveReviewed();
         new StatementImporter(AppServices.Workspace).ImportAnyway(_file);
         _page.Sort();
     }
@@ -353,8 +355,17 @@ public sealed partial class ImportPage : Page
         ShowProgress();
     }
 
+    // Before anything else comes in, or "Clear list" could take out payments that were reviewed long ago along with the new ones.
+    internal static void RemoveReviewed()
+    {
+        if (AppServices.IsImportReviewed)
+            AppServices.ImportSession.RemoveAll(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
+        AppServices.IsImportReviewed = false;
+    }
+
     internal void ReadAgain(ImportedFile file, string account)
     {
+        RemoveReviewed();
         var index = AppServices.ImportSession.IndexOf(file);
         AppServices.ImportSession[index] = new StatementImporter(AppServices.Workspace).Import(file.Path, account);
         ShowNewestMonth();
@@ -366,6 +377,7 @@ public sealed partial class ImportPage : Page
         // Cancelled: nothing came in, and an AI that was stopped stays stopped.
         if (chosen.ToList() is not { Count: > 0 } paths)
             return;
+        RemoveReviewed();
         var importer = new StatementImporter(AppServices.Workspace);
         foreach (var path in paths)
         {
@@ -457,7 +469,10 @@ public sealed partial class ImportPage : Page
     private void ShowProgress()
     {
         if (AppServices.ImportSession.Count == 0)
+        {
+            ShowOtherSorting();
             return;
+        }
         var sorting = AppServices.Sorting;
         var rows = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id)).ToList();
         var byRules = rows.Count(r => r.Source is RowSource.Rule or RowSource.Learned or RowSource.OwnAccount);
@@ -465,12 +480,10 @@ public sealed partial class ImportPage : Page
         var left = sorting.LeftOf(_ids);
         _merchants = Math.Max(_merchants, left);
         var isRunning = left > 0;
-        SortingCard.Visibility = Ui.Show(isRunning);
-        SortingTitle.Text = $"Sorting {rows.Count:N0} new {(rows.Count == 1 ? "row" : "rows")}.";
-        SortingText.Text = $" Your rules and past choices sorted {byRules:N0}; AI is looking at the other {rows.Count - byRules:N0}.";
-        SortingBar.Maximum = Math.Max(1, _merchants);
-        SortingBar.Value = _merchants - left;
-        SortingCount.Text = $"{_merchants - left:N0} of {(_merchants == 1 ? "1 merchant" : $"{_merchants:N0} merchants")} · you can keep working";
+        if (isRunning)
+            ShowSorting($"Sorting {rows.Count:N0} new {(rows.Count == 1 ? "row" : "rows")}.", $" Your rules and past choices sorted {byRules:N0}; AI is looking at the other {rows.Count - byRules:N0}.", _merchants, left);
+        else
+            ShowOtherSorting();
 
         // Not while a file waits for an answer and nothing else came in: its card says what to do.
         var hasAnswer = AppServices.ImportSession.Any(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
@@ -487,14 +500,37 @@ public sealed partial class ImportPage : Page
                 + (sorting.Problem is { } problem && review > 0 ? $" The AI model couldn't run ({problem}), so the rest is left for you." : "");
     }
 
+    // The AI can be busy with nothing of this list: after its download it looks at everything that is open, and the list can be empty by then.
+    private void ShowOtherSorting()
+    {
+        var left = AppServices.Sorting.LeftOfAll;
+        ShowSorting("Sorting your payments.", " AI is looking at those that your rules and past choices don't cover.", AppServices.Sorting.Done + left, left);
+    }
+
+    private void ShowSorting(string title, string text, int merchants, int left)
+    {
+        var isNew = left > 0 && SortingCard.Visibility == Visibility.Collapsed;
+        SortingCard.Visibility = Ui.Show(left > 0);
+        (SortingTitle.Text, SortingText.Text) = (title, text);
+        // Read out as it appears, and not again after every merchant.
+        if (isNew)
+            FrameworkElementAutomationPeer.FromElement(SortingStatus)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        SortingBar.Maximum = Math.Max(1, merchants);
+        SortingBar.Value = merchants - left;
+        SortingCount.Text = $"{merchants - left:N0} of {(merchants == 1 ? "1 merchant" : $"{merchants:N0} merchants")} · you can keep working";
+    }
+
     private void OnStop(object sender, RoutedEventArgs e) => AppServices.Sorting.Stop();
 
     private void OnSortingChanged(object? sender, EventArgs e) => ShowProgress();
 
     private void OnOpenReview(object sender, RoutedEventArgs e)
     {
-        // This import is done with; the next one starts with an empty list.
-        AppServices.ImportSession.RemoveAll(f => f.Status is ImportStatus.Imported or ImportStatus.ImportedWithWarnings);
+        // This import is done with; the next one starts with an empty list. Not while the AI model is still on its way to
+        // look at these payments: the user comes back to see how that goes.
+        AppServices.IsImportReviewed = true;
+        if (!AppServices.Model.IsDownloading || Sorter.Open(_ids).Count == 0)
+            RemoveReviewed();
         // After a whole year the quickest way is a merchant at a time, over all of it.
         var months = AppServices.Workspace.Rows.Where(r => _ids.Contains(r.Id) && OwesText.IsOpen(r)).Select(r => r.Month).Distinct().ToList();
         // What is left to review can all be in an earlier month than the newest one.

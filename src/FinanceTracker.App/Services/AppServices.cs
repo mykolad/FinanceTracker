@@ -53,6 +53,9 @@ internal static class AppServices
     /// <summary>The files on the Import screen. They stay there until the list is cleared.</summary>
     public static List<ImportedFile> ImportSession { get; } = [];
 
+    /// <summary>The files that came in were opened for review. They are only still listed to show how the AI gets on, and go before the next ones come in.</summary>
+    public static bool IsImportReviewed { get; set; }
+
     private static YearMonth? _month;
 
     /// <summary>The month Review and Summary show: the newest with data until the user picks another.</summary>

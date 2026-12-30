@@ -32,10 +32,13 @@ internal sealed class BackgroundSorter
     public int LeftOf(IReadOnlySet<string> rowIds) =>
         !IsRunning ? 0 : Open().Count(g => g.Any(r => rowIds.Contains(r.Id))) + (_current.Any(rowIds.Contains) ? 1 : 0);
 
+    /// <summary>The same for every row it was given.</summary>
+    public int LeftOfAll => !IsRunning ? 0 : Open().Count + (_current.Count > 0 ? 1 : 0);
+
     /// <summary>Why it stopped before the end, or null.</summary>
     public string? Problem { get; private set; }
 
-    /// <summary>After every merchant, and when it stops.</summary>
+    /// <summary>When it starts, after every merchant, and when it stops.</summary>
     public event EventHandler? Changed;
 
     /// <summary>Adds rows to look at, and starts if it isn't running.</summary>
@@ -60,6 +63,8 @@ internal sealed class BackgroundSorter
         Done = 0;
         _stop = new CancellationTokenSource();
         _run = RunAsync(_stop.Token);
+        // After a download nobody else says so, and the first answer can take a minute.
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Stops after the merchant being looked at. What was found is kept.</summary>
