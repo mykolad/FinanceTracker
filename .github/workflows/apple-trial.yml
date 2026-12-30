@@ -62,9 +62,6 @@ jobs:
           }
           picture portrait
           picture portrait-transfers --transfers
-          picture try-plain --try-plain
-          picture try-without --try-without
-          picture try-container --try-container
           picture portrait-details --all --details "SUNDAY OVEN"
           # A simulator can't be turned from here, so this is the same app that only knows lying down.
           lying=$RUNNER_TEMP/lying/OffworldBudget.app; mkdir -p "$RUNNER_TEMP/lying"; cp -R "$RUNNER_TEMP/app/OffworldBudget.app" "$lying"
