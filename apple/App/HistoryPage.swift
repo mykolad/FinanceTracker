@@ -55,9 +55,10 @@ struct HistoryPage: View {
         .navigationSubtitle(page.map(Words.time) ?? "")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
-            ToolbarItem(placement: .primaryAction) { Button("Export to Excel", systemImage: "square.and.arrow.up") { isExporting = true }.keyboardShortcut("e").disabled(page?.to == nil) }
+            ToolbarItem(placement: .primaryAction) { Button("Export to Excel", systemImage: "square.and.arrow.up") { isExporting = true }.disabled(page?.to == nil) }
         }
         .navigationDestination(item: $part) { HistoryPartPage(what: $0.what, name: $0.name).id($0.what) }
+        .onChange(of: ledger.requested, initial: true) { if ledger.place == .history, ledger.take([.export]) != nil { isExporting = true } }
         .sheet(isPresented: $isExporting) { ExportSheet(period: String((page?.to ?? ledger.month).prefix(4)), isMine: page?.choices.mine == true) }
         .task(id: Reading(range: range, version: ledger.version, choices: choices)) {
             if let choices { await ledger.keep(choices) }

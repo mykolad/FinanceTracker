@@ -45,7 +45,7 @@ struct RegularPage: View {
         .navigationSubtitle("What repeats at a regular interval, found in your statements")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
-            ToolbarItem(placement: .primaryAction) { Button("Mark a regular payment", systemImage: "plus") { dialog = .mark }.keyboardShortcut("n") }
+            ToolbarItem(placement: .primaryAction) { Button("Mark a regular payment", systemImage: "plus") { dialog = .mark } }
         }
         .sheet(item: Binding { isWide || !isOpen ? dialog : nil } set: { dialog = $0 }) { sheet($0) }
         .inspector(isPresented: Binding { isWide && isOpen } set: { if !$0, isWide { selected = nil } }) { form.inspectorColumnWidth(336) }

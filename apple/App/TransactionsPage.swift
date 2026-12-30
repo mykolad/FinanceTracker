@@ -9,6 +9,7 @@ struct TransactionsPage: View {
     /// The rows that are ticked, or nil while the user isn't selecting.
     @State private var chosen: Set<String>?
     @State private var isPickingForChosen = false
+    @State private var isPickingEvent = false
     @State private var dialog: PaymentDialog?
     let goToSummary: () -> Void
 
@@ -44,7 +45,7 @@ struct TransactionsPage: View {
             LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosingMonth)
             if chosen == nil {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button("Add a transaction", systemImage: "plus") { dialog = .add }.keyboardShortcut("n")
+                    Button("Add a transaction", systemImage: "plus") { dialog = .add }
                     filterMenu
                     Button("Select", systemImage: "checkmark.circle") { (opened, chosen) = (nil, []) }
                 }
@@ -58,6 +59,15 @@ struct TransactionsPage: View {
         }
         .modifier(BottomBar(isShown: !isWide || chosen != nil) { if chosen == nil { bottomBar } else { selectionBar } })
         .paymentDialogs($dialog)
+        .confirmationDialog("Add to event", isPresented: $isPickingEvent, titleVisibility: .visible) { EventChoices(ids: ledger.selected, isIn: false, dialog: $dialog) }
+        .onKeyPress(.return) { run(.category) }
+        .onKeyPress(.delete) {
+            guard chosen == nil, let payment = ledger.payment(opened), !payment.isByHand else { return .ignored }
+            Task { await ledger.leaveOut(payment) }
+            return .handled
+        }
+        .onChange(of: chosen ?? Set([opened].compactMap(\.self)), initial: true) { _, ids in ledger.selected = ids }
+        .onChange(of: ledger.requested, initial: true) { if let wanted = ledger.take([.add, .details, .category, .split, .event, .regular]) { _ = run(wanted) } }
         .onChange(of: ledger.opening, initial: true) { if case .payment(let id) = ledger.opening { (chosen, opened, ledger.opening) = (nil, id, nil) } }
         .onChange(of: ledger.month) { if chosen != nil { chosen = [] } }
         .onChange(of: ledger.tab) { if chosen != nil { chosen = [] } }
@@ -73,6 +83,22 @@ struct TransactionsPage: View {
             if SelfCheck.has("--select") { chosen = Set(ledger.page?.toConfirm ?? []) }
         }
         #endif
+    }
+
+    /// What the menu bar or a key asks for, about the payments that are open or ticked.
+    private func run(_ wanted: AppCommands.Request) -> KeyPress.Result {
+        if wanted == .add { dialog = .add; return .handled }
+        if wanted == .event { isPickingEvent = true; return .handled }
+        if wanted == .category, chosen?.isEmpty == false { isPickingForChosen = true; return .handled }
+        guard let payment = ledger.payment(chosen?.count == 1 ? chosen?.first : opened) else { return .ignored }
+        switch wanted {
+        case .category: picking = payment.id
+        case .details: (chosen, opened) = (nil, payment.id)
+        case .split: dialog = .split(payment)
+        case .regular: dialog = .regular(payment)
+        default: return .ignored
+        }
+        return .handled
     }
 
     private func background(_ payment: Payment) -> Color? {

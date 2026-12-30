@@ -42,9 +42,8 @@ struct OffworldApp: App {
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
         .commands {
-            CommandGroup(after: .newItem) {
-                Button("Import statements…") { (ledger.goTo, ledger.isChoosingFiles) = (.importing, true) }.keyboardShortcut("i")
-            }
+            SidebarCommands()
+            AppCommands(ledger: ledger)
         }
         #if os(macOS)
         .defaultSize(width: 1280, height: 800)
@@ -89,7 +88,6 @@ extension EnvironmentValues {
 
 struct RootView: View {
     @Environment(Ledger.self) private var ledger
-    @State private var place = Place.transactions
     @State private var isWide = true
 
     var body: some View {
@@ -104,17 +102,18 @@ struct RootView: View {
         }
             .environment(\.isWide, isWide)
             .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
-            .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (place, ledger.goTo) = (next, nil) } }
+            .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (ledger.place, ledger.goTo) = (next, nil) } }
             .alert("Something went wrong", isPresented: Binding { ledger.error != nil && ledger.openSheets == 0 } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
             #if TRIAL
-            .task { await SelfCheck.open(ledger) { place = $0 } }
+            .task { await SelfCheck.open(ledger) { ledger.place = $0 } }
             #endif
     }
 
     private var tabs: some View {
-        TabView(selection: $place) {
+        @Bindable var ledger = ledger
+        return TabView(selection: $ledger.place) {
             tab(.summary) { SummaryPage() }
-            tab(.transactions) { TransactionsPage(goToSummary: { place = .summary }) }.badge(ledger.state.toReview)
+            tab(.transactions) { TransactionsPage(goToSummary: { ledger.place = .summary }) }.badge(ledger.state.toReview)
             tab(.importing) { ImportPage() }
             if ledger.state.partner != nil { tab(.partner) { PartnerPage() } }
             Tab(value: Place.search, role: .search) { NavigationStack { SearchPage() } }
@@ -132,7 +131,10 @@ struct RootView: View {
             .defaultVisibility(.hidden, for: .tabBar)
         }
         .tabViewStyle(.sidebarAdaptable)
-        #if !os(macOS)
+        #if os(macOS)
+        // Wide enough for "Regular payments", which the system doesn't see to.
+        .tabViewSidebarBottomBar { Color.clear.frame(width: 190, height: 1) }
+        #else
         .defaultAdaptableTabBarPlacement(isWide ? .sidebar : .tabBar)
         #endif
     }
@@ -161,11 +163,11 @@ struct LedgerToolbar: ToolbarContent {
         // One item: upright there is so little room beside the tabs that its parts would go into the menu one by one.
         ToolbarItem(placement: Self.leading) {
             HStack(spacing: 0) {
-                step(-1, isYear ? "Previous year" : "Previous month", "chevron.left", "[")
+                step(-1, isYear ? "Previous year" : "Previous month", "chevron.left")
                 Button(isYear ? ledger.period : Words.month(ledger.month, short: !isWide)) { isChoosing = true }
                     .fontWeight(.semibold).foregroundStyle(Color.primary).lineLimit(1).fixedSize()
                     .popover(isPresented: $isChoosing) { MonthGrid(ledger: ledger, hasYear: hasYear) { isChoosing = false } }
-                step(1, isYear ? "Next year" : "Next month", "chevron.right", "]")
+                step(1, isYear ? "Next year" : "Next month", "chevron.right")
             }
             .buttonStyle(.borderless)
         }
@@ -174,11 +176,11 @@ struct LedgerToolbar: ToolbarContent {
 
     private var isYear: Bool { hasYear && ledger.isYear }
 
-    private func step(_ by: Int, _ name: String, _ symbol: String, _ key: KeyEquivalent) -> some View {
+    private func step(_ by: Int, _ name: String, _ symbol: String) -> some View {
         let next = isYear ? ledger.neighbour(year: by) : ledger.neighbour(by)
         return Button(name, systemImage: symbol) { if let next { Task { await ledger.show(month: next) } } }
             .labelStyle(.iconOnly).frame(width: 32, height: 36).contentShape(.rect)
-            .keyboardShortcut(key).disabled(next == nil)
+            .disabled(next == nil)
     }
 }
 
@@ -187,7 +189,6 @@ struct UndoButton: View {
 
     var body: some View {
         Button("Undo", systemImage: "arrow.uturn.backward") { Task { await ledger.undo() } }
-            .keyboardShortcut("z")
             .disabled(ledger.state.undo == nil)
             .help(ledger.state.undo.map { "Undo: \($0)" } ?? "Undo")
     }

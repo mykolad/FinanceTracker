@@ -44,7 +44,7 @@ struct PartnerPage: View {
             LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing, hasYear: true)
             if let page, page.countedFrom != nil {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    if isWide { Button("Add a payment \(partner) made", systemImage: "plus") { dialog = .add }.keyboardShortcut("n") }
+                    if isWide { Button("Add a payment \(partner) made", systemImage: "plus") { dialog = .add } }
                     Menu("More", systemImage: "ellipsis") {
                         if !isWide { Button("Add a payment \(partner) made…", systemImage: "plus") { dialog = .add } }
                         Button("Change the starting point…", systemImage: "flag") { dialog = .start }

@@ -45,12 +45,13 @@ struct SummaryPage: View {
         .toolbar {
             LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing, hasYear: true)
             ToolbarItem(placement: .primaryAction) {
-                Button("Export to Excel", systemImage: "square.and.arrow.up") { isExporting = true }.keyboardShortcut("e").disabled(page?.hasData != true)
+                Button("Export to Excel", systemImage: "square.and.arrow.up") { isExporting = true }.disabled(page?.hasData != true)
             }
         }
         .sheet(item: $peek) { peek in
             PaymentsSheet(peek: peek, period: ledger.period, title: title(of: peek.what)).presentationSizing(.form)
         }
+        .onChange(of: ledger.requested, initial: true) { if ledger.place == .summary, ledger.take([.export]) != nil { isExporting = true } }
         .sheet(isPresented: $isExporting) { ExportSheet(period: ledger.period, isMine: page?.choices.mine == true) }
         .task(id: Reading(period: ledger.period, version: ledger.version, choices: choices)) {
             if let choices { await ledger.keep(choices) }

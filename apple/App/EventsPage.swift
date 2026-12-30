@@ -34,12 +34,13 @@ struct EventsPage: View {
         .navigationSubtitle("Payments that belong together, such as a trip, even months apart")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
-            ToolbarItem(placement: .primaryAction) { Button("New event", systemImage: "plus") { isAdding = true }.keyboardShortcut("n") }
+            ToolbarItem(placement: .primaryAction) { Button("New event", systemImage: "plus") { isAdding = true } }
         }
         .navigationDestination(item: $shown) { id in EventPage(id: id) { shown = $0 }.id(id) }
         .sheet(isPresented: $isAdding) { EventSheet { shown = $0 }.presentationSizing(.form) }
         .task(id: ledger.version) { page = await ledger.read(Question("events"), as: EventsAnswer.self) ?? page; take() }
         .onChange(of: ledger.opening) { take() }
+        .onChange(of: ledger.requested, initial: true) { if ledger.take([.newEvent]) != nil { (shown, isAdding) = (nil, true) } }
         #if TRIAL
         .task {
             while page == nil { try? await Task.sleep(for: .milliseconds(100)) }
@@ -106,7 +107,7 @@ struct EventPage: View {
         .navigationSubtitle(event.map { Words.span($0.first?.date, $0.last?.date, $0.count, isLong: true) } ?? "")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
-            ToolbarItem(placement: .primaryAction) { Button("Add payments", systemImage: "plus") { dialog = .add }.keyboardShortcut("n") }
+            ToolbarItem(placement: .primaryAction) { Button("Add payments", systemImage: "plus") { dialog = .add } }
             ToolbarItem(placement: .primaryAction) { Menu("More", systemImage: "ellipsis") { more } }
         }
         .sheet(item: $dialog) { dialog in

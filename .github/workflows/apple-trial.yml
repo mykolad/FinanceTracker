@@ -70,6 +70,7 @@ jobs:
           picture portrait-event --go events --event "Summer at the lake"
           picture portrait-regular --go regular
           picture portrait-history --go history --range 6
+          picture portrait-settings --go settings
           picture portrait-categories --go categories --unfold "Eating out"
           sample=$months; months="--data empty"
           picture portrait-setup --step 0
@@ -124,6 +125,12 @@ jobs:
           picture landscape-partner-start --go partner --start
           picture landscape-partner-even --data even --go partner --settled
           picture landscape-partner-off --data off --go partner --stop
+          for group in data accounts sorting sharing summary help; do picture landscape-settings-$group --go settings --settings $group; done
+          picture landscape-settings-share --go settings --settings sharing --share
+          picture landscape-settings-kind --go settings --settings sharing --kind
+          picture landscape-settings-passphrase --go settings --settings data --pass
+          picture landscape-settings-rates --go settings --settings accounts --rates
+          picture landscape-settings-report --go settings --settings help --report
           sample=$months; months="--data empty"
           picture landscape-setup --step 0
           picture landscape-setup-data --step 1 --encrypt
@@ -162,6 +169,8 @@ jobs:
           run --go events --event "Summer at the lake"; picture mac-event
           run --go regular --regular "CLOUD DRAWER"; picture mac-regular
           run --go partner --paid; picture mac-partner-paid
+          run --go settings --settings data; picture mac-settings
+          run --go settings --settings sharing --share; picture mac-settings-share
           "$app/Contents/MacOS/OffworldBudget" -NSTreatUnknownArgumentsAsOpen NO --data empty --step 1 --encrypt & pid=$!; picture mac-setup-data
           # As the Finder does it with a statement, while the app isn't open.
           open -a "$app" tests/FinanceTracker.Tests/Fixtures/seb-sample.csv --args -NSTreatUnknownArgumentsAsOpen NO --data opened --ready

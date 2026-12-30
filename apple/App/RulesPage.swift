@@ -55,7 +55,7 @@ struct RulesPage: View {
                 ToolbarItem(placement: .primaryAction) { Button("Done") { withAnimation { isOrdering = false } }.buttonStyle(.glassProminent).tint(.mainButton).keyboardShortcut(.cancelAction) }
             } else {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button("New rule", systemImage: "plus") { dialog = .new }.keyboardShortcut("n")
+                    Button("New rule", systemImage: "plus") { dialog = .new }
                     Menu("More", systemImage: "ellipsis") {
                         Button("Change the order", systemImage: "arrow.up.arrow.down") { search = ""; withAnimation { isOrdering = true } }.disabled((answer?.rules.count ?? 0) < 2)
                         Divider()

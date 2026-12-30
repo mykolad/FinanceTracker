@@ -51,6 +51,11 @@ final class Ledger {
     var error: String?
     /// Says an error itself while it is open, as nothing can come up behind it.
     var openSheets = 0
+    /// The page that is open.
+    var place = Place.transactions
+    /// The payments in Transactions that are open or ticked, which the menu bar is about.
+    var selected: Set<String> = []
+    var requested: AppCommands.Request?
 
     /// One tag or one category, not both.
     struct Filter: Equatable { let name: String; var tag, category: String? }

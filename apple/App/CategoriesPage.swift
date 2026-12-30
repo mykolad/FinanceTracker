@@ -41,7 +41,7 @@ struct CategoriesPage: View {
         .navigationSubtitle("You can also add one in any category list")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
-            ToolbarItem(placement: .primaryAction) { Button("New category", systemImage: "plus") { dialog = .add(under: nil) }.keyboardShortcut("n") }
+            ToolbarItem(placement: .primaryAction) { Button("New category", systemImage: "plus") { dialog = .add(under: nil) } }
         }
         .sheet(item: Binding { isWide || selected == nil ? dialog : nil } set: { dialog = $0 }) { sheet($0) }
         .inspector(isPresented: Binding { isWide && node != nil } set: { if !$0, isWide { selected = nil } }) { details.inspectorColumnWidth(336) }
