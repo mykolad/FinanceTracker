@@ -92,17 +92,20 @@ jobs:
       - name: Run it on the Mac
         if: matrix.rid == 'osx-arm64'
         run: |
-          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --sample --check & pid=$!
+          app=$RUNNER_TEMP/app/OffworldBudget.app
+          # Or a Mac takes "importing" for a file to open.
+          run() { "$app/Contents/MacOS/OffworldBudget" -NSTreatUnknownArgumentsAsOpen NO --sample "$@" & pid=$!; }
+          picture() { sleep 10; screencapture -x "results/$1.png" || true; kill $pid || true; sleep 1; }
+          run --check
           home=$HOME/Documents/offworld-trial
           for i in $(seq 60); do [ -s "$home/speed.txt" ] && break; sleep 2; done
-          sleep 10; screencapture -x results/mac.png || true
-          kill $pid || true
-          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --sample --go importing --import --data import & pid=$!
-          sleep 12; screencapture -x results/mac-import.png || true
-          kill $pid || true
-          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" --sample --category "PARCEL SHOP" & pid=$!
-          sleep 8; screencapture -x results/mac-category.png || true
-          kill $pid || true
+          picture mac
+          run --data import --go importing --import; picture mac-import
+          run --data import2 --go importing --import --bank "export(3).csv" --name "Harbour Bank"; picture mac-import-bank
+          run --category "PARCEL SHOP"; picture mac-category
+          # As the Finder does it with a statement, while the app isn't open.
+          open -a "$app" tests/FinanceTracker.Tests/Fixtures/seb-sample.csv --args -NSTreatUnknownArgumentsAsOpen NO --data opened
+          sleep 10; screencapture -x results/mac-opened.png || true; pkill -x OffworldBudget || true
           cp "$home/answers.txt" "$home/speed.txt" results/
       - name: Compare
         if: matrix.rid != 'ios-arm64'

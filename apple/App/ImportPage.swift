@@ -126,7 +126,7 @@ struct ImportPage: View {
                 ProgressView().progressViewStyle(.linear).padding(.vertical, 6)
             } else {
                 Text(result.title).font(.headline)
-                Text(result.text).foregroundStyle(.secondary)
+                if !result.text.isEmpty { Text(result.text).foregroundStyle(.secondary) }
             }
         }
         .padding(.vertical, 4).accessibilityElement(children: .combine)
@@ -297,7 +297,7 @@ struct RowsSheet: View {
                             sum(account.count == account.rows.count { $0.missing == nil } ? "These \(account.count.formatted()) rows" : "All \(account.count.formatted()) rows of the file", gap.sum, gap.currency)
                             sum("The statement says", gap.stated, gap.currency)
                             LabeledContent { Text(Words.amount(gap.missing, gap.currency, signed: true)).fontWeight(.semibold).foregroundStyle(Color.primary).monospacedDigit() } label: {
-                                Label("Missing", systemImage: "exclamationmark.triangle")
+                                warning("Missing")
                             }
                             .listRowBackground(Color.decide)
                         } footer: { Text("A row may be missing from the file. Downloading the statement again often helps.") }
@@ -322,7 +322,7 @@ struct RowsSheet: View {
 
     @ViewBuilder private func line(_ row: StatementRows.Row) -> some View {
         if let missing = row.missing {
-            Label("\(Words.amount(missing, row.currency, signed: true)) missing here", systemImage: "exclamationmark.triangle").fontWeight(.semibold).listRowBackground(Color.decide)
+            warning("\(Words.amount(missing, row.currency, signed: true)) missing here").fontWeight(.semibold).listRowBackground(Color.decide)
         } else {
             HStack(spacing: 12) {
                 Text(Words.range(row.date, row.date)).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
@@ -332,6 +332,10 @@ struct RowsSheet: View {
             }
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private func warning(_ text: String) -> some View {
+        Label { Text(text) } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.decideText) }
     }
 
     private func sum(_ name: String, _ amount: String, _ currency: String) -> some View {
