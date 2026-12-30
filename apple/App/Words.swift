@@ -71,9 +71,9 @@ enum Words {
 
     /// What the user has in front of them.
     #if os(macOS)
-    static let device = "Mac"
+    static let device = "Mac", tap = "Click"
     #else
-    static let device = "iPad"
+    static let device = "iPad", tap = "Tap"
     #endif
 
     static func count(_ count: Int, _ one: String, _ many: String) -> String { count == 1 ? "1 \(one)" : "\(count.formatted()) \(many)" }

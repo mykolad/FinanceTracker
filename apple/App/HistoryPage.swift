@@ -34,7 +34,7 @@ struct HistoryPage: View {
                             Picker("Time", selection: Binding { page.range } set: { range = $0 }) { ForEach(page.ranges, id: \.self) { Text($0 == "6" ? "6 months" : $0 == "all" ? "All" : $0).tag($0) } }
                                 .pickerStyle(.segmented).labelsHidden().fixedSize()
                         }
-                        HistoryChart(page: page, hint: "Tap a month to open its Summary.") { bar in Task { await ledger.openSummary(bar.id) } }
+                        HistoryChart(page: page, hint: "\(Words.tap) a month to open its Summary.") { bar in Task { await ledger.openSummary(bar.id) } }
                     }
                     VStack(spacing: 14) {
                         HStack {
@@ -130,7 +130,7 @@ struct HistoryPartPage: View {
                     FigureStrip(figures: figures(page), isNarrow: width < 620)
                     VStack(spacing: 14) {
                         CardTitle(page.periods.first?.id.count == 4 ? "Year by year" : "Month by month")
-                        HistoryChart(page: page, hint: "Tap a month to see its payments.") { month = $0 }
+                        HistoryChart(page: page, hint: "\(Words.tap) a month to see its payments.") { month = $0 }
                     }
                     if !page.lines.isEmpty {
                         VStack(spacing: 14) {

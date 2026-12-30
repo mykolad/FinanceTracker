@@ -33,7 +33,7 @@ struct DataSettings: View {
     var body: some View {
         Section {
             choice("iCloud", Folders.cloud == nil ? Folders.whyNoCloud : "The same data on your iPad and Mac", isChosen: false) {}.disabled(Folders.cloud == nil)
-            choice(folder.map { "\(URL(filePath: $0).lastPathComponent), the folder you chose" } ?? "A folder you choose", folder == nil ? "In OneDrive, for example, to share it with a Windows PC" : "Tap to choose another one", isChosen: folder != nil) { isPicking = true }
+            choice(folder.map { "\(URL(filePath: $0).lastPathComponent), the folder you chose" } ?? "A folder you choose", folder == nil ? "In OneDrive, for example, to share it with a Windows PC" : "\(Words.tap) to choose another one", isChosen: folder != nil) { isPicking = true }
             choice("Only on this \(Words.device)", "", isChosen: folder == nil) { if folder != nil { isLeaving = true } }
             if let needs = data?.needs { ask(needs) }
         } header: { Text("Where your data lives") } footer: { Text(whereNote) }

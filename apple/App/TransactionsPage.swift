@@ -154,7 +154,7 @@ struct TransactionsPage: View {
                     }
                 }
                 if ledger.onlyReview, let page = ledger.page {
-                    let says = [isWide && !quietLine.isEmpty ? quietLine + "." : nil, page.suggested > 0 ? "Suggestions that look right need no tap." : nil].compactMap { $0 }
+                    let says = [isWide && !quietLine.isEmpty ? quietLine + "." : nil, page.suggested > 0 ? "Suggestions that look right need no \(Words.tap.lowercased())." : nil].compactMap { $0 }
                     if !says.isEmpty { Text(says.joined(separator: " ")).font(.subheadline).foregroundStyle(.secondary) }
                 }
             }
