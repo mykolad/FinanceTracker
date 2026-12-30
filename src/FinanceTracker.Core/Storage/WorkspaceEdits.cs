@@ -689,6 +689,19 @@ public sealed partial class Workspace
 
     public UndoStep SaveRules(IEnumerable<AppRule> rules) => CommitRules(rules.SelectMany(Writes).ToList());
 
+    /// <summary>Saves rules for later payments: one that is filed already stays as it is, with its tag. One without a category is filed all the same.</summary>
+    public UndoStep SaveRulesForLater(IEnumerable<AppRule> rules)
+    {
+        var writes = rules.SelectMany(Writes).ToList();
+        var before = Rows.Where(r => r is { IsPayingBack: false, IsUserCategory: false } && (r.CategoryId is not null || r.IsSplit)).ToDictionary(r => r.Id);
+        // After the rules' own time, or they would beat what it says.
+        var now = _store.NextStamp();
+        writes.AddRange(RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !IsFiledAlike(was, r)).Select(r => AsFiled(before[r.Id], now)).ToList());
+        writes.AddRange(RowsWith(writes).Where(r => r is { IsUserTag: false, Tag: not null } && before.TryGetValue(r.Id, out var was) && was.Tag is not null && was.Tag != r.Tag)
+            .Select(r => Set(Assign, r.Id, "tag", before[r.Id].Tag)).ToList());
+        return CommitRules(writes);
+    }
+
     // What was filed by earlier choices stays when a rule takes those over and says nothing of the row itself.
     private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null, Func<Entry, bool>? alsoUnchanged = null)
     {

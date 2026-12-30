@@ -26,4 +26,13 @@ namespace FinanceTracker.Apple;
 [JsonSerializable(typeof(SetupAnswer))]
 [JsonSerializable(typeof(SharingWish))]
 [JsonSerializable(typeof(DataWish))]
+[JsonSerializable(typeof(SearchAnswer))]
+[JsonSerializable(typeof(RulesAnswer))]
+[JsonSerializable(typeof(RuleSheet))]
+[JsonSerializable(typeof(RuleTry))]
+[JsonSerializable(typeof(RuleWish))]
+[JsonSerializable(typeof(RulesImported))]
+[JsonSerializable(typeof(TreeAnswer))]
+[JsonSerializable(typeof(TreeChoices))]
+[JsonSerializable(typeof(TreeWish))]
 internal sealed partial class AppleJson : JsonSerializerContext;

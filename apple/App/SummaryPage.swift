@@ -316,7 +316,7 @@ struct Figures: View {
     private func figure(_ name: String, _ amount: String, isGreen: Bool = false, opens: String?, @ViewBuilder notes: () -> some View) -> some View {
         let content = VStack(alignment: .leading, spacing: 3) {
             HStack { Text(name).font(.subheadline).foregroundStyle(.secondary); Spacer(); if opens != nil { Chevron() } }
-            Text(amount).font(.title2.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).foregroundStyle(isGreen ? Color.moneyIn : .primary)
+            Text(amount).font(.title2.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true).foregroundStyle(isGreen ? Color.moneyIn : .primary)
             VStack(alignment: .leading, spacing: 2) { notes() }.font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
         }
         .padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .topLeading)

@@ -281,6 +281,61 @@ public static class Bridge
             case "stopCounting":
                 PartnerPage.Stop(Data);
                 return [];
+            case "search":
+                return JsonSerializer.SerializeToNode(SearchPage.Answer(Data, Text("name"), (bool?)asked["yes"] == true), AppleJson.Default.SearchAnswer)!.AsObject();
+            case "paymentsBehind":
+                return JsonSerializer.SerializeToNode(SearchPage.Behind(Data, Text("name"), (bool?)asked["yes"] == true), AppleJson.Default.SearchAnswer)!.AsObject();
+            case "recentSearches":
+                return new() { ["recent"] = new JsonArray([.. SearchPage.Recent(Data).Select(r => (JsonNode)r!)]) };
+            case "keepSearch":
+                SearchPage.Keep(Data, Text("name"));
+                return [];
+            case "forgetSearches":
+                SearchPage.Forget(Data);
+                return [];
+            case "rules":
+                return JsonSerializer.SerializeToNode(RulesPage.Answer(Data), AppleJson.Default.RulesAnswer)!.AsObject();
+            case "openRule":
+                return JsonSerializer.SerializeToNode(RulesPage.Open(Data, Text("id")), AppleJson.Default.RuleSheet)!.AsObject();
+            case "ruleFromPayment":
+                return JsonSerializer.SerializeToNode(RulesPage.FromRow(Data, Text("id")), AppleJson.Default.RuleSheet)!.AsObject();
+            case "tryRule":
+                return JsonSerializer.SerializeToNode(RulesPage.Try(Data, asked["rule"].Deserialize(AppleJson.Default.RuleWish)!), AppleJson.Default.RuleTry)!.AsObject();
+            case "saveRule":
+                return new() { ["id"] = RulesPage.Save(Data, asked["rule"].Deserialize(AppleJson.Default.RuleWish)!) };
+            case "deleteRule":
+                RulesPage.Delete(Data, Text("id"));
+                return [];
+            case "orderRules":
+                RulesPage.Reorder(Data, [.. asked["ids"]!.AsArray().Select(i => (string)i!)]);
+                return [];
+            case "exportRules":
+                return new() { ["paths"] = new JsonArray([.. RulesPage.Export(Data, Text("folder")).Select(p => (JsonNode)p!)]) };
+            case "importRules":
+                return JsonSerializer.SerializeToNode(RulesPage.Import(Data, [.. asked["paths"]!.AsArray().Select(p => (string)p!)]), AppleJson.Default.RulesImported)!.AsObject();
+            case "tree":
+                return JsonSerializer.SerializeToNode(CategoriesPage.Answer(Data), AppleJson.Default.TreeAnswer)!.AsObject();
+            case "treeChoices":
+                return JsonSerializer.SerializeToNode(CategoriesPage.Choices(Data, Text("id")), AppleJson.Default.TreeChoices)!.AsObject();
+            case "categoryNameProblem":
+                return new() { ["problem"] = CategoriesPage.NameProblem(Data, Text("name"), Text("category"), (string?)asked["id"]) };
+            case "addCategory":
+                return new() { ["id"] = CategoriesPage.Add(Data, asked["node"].Deserialize(AppleJson.Default.TreeWish)!) };
+            case "renameCategory":
+                CategoriesPage.Rename(Data, Text("id"), Text("name"));
+                return [];
+            case "setCategoryIcon":
+                CategoriesPage.SetIcon(Data, Text("id"), (string?)asked["name"]);
+                return [];
+            case "setUsualTag":
+                CategoriesPage.SetUsual(Data, Text("id"), Text("tag"));
+                return [];
+            case "mergeCategory":
+                CategoriesPage.Merge(Data, Text("id"), Text("category"));
+                return [];
+            case "deleteCategory":
+                CategoriesPage.Delete(Data, Text("id"), (string?)asked["category"], (bool?)asked["yes"] == true);
+                return [];
             case "imports":
                 return Imports();
             case "banks":
