@@ -1,0 +1,191 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json.Nodes;
+using ClosedXML.Excel;
+using FinanceTracker.Excel;
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+
+namespace FinanceTracker.Apple;
+
+/// <summary>Answers for the Swift app. Every answer has "ok", and "error" when it is false.</summary>
+public static class Bridge
+{
+    private static readonly Lock Gate = new();
+    private static readonly Stack<UndoStep> Done = new();
+    private static DataFile? _file;
+    private static Workspace? _data;
+
+    private static Workspace Data => _data ?? throw new InvalidOperationException("Nothing is open.");
+
+    public static string Handle(string request)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                var asked = JsonNode.Parse(request)!.AsObject();
+                var answer = Answer((string)asked["do"]!, asked);
+                answer["ok"] = true;
+                return answer.ToJsonString();
+            }
+            catch (Exception ex)
+            {
+                return new JsonObject { ["ok"] = false, ["error"] = $"{ex.GetType().Name}: {ex.Message}", ["at"] = ex.StackTrace }.ToJsonString();
+            }
+        }
+    }
+
+    private static JsonObject Answer(string what, JsonObject asked)
+    {
+        string Text(string name) => (string?)asked[name] ?? throw new ArgumentException($"{name} is missing");
+        switch (what)
+        {
+            case "open":
+                Close();
+                Directory.CreateDirectory(Text("folder"));
+                _file = new DataFile(Text("folder"));
+                if (!_file.IsOpen)
+                {
+                    if ((string?)asked["passphrase"] is not { } typed || DataFile.Try(_file.Note!, typed) is not { } key)
+                        return new() { ["isLocked"] = true };
+                    _file.Unlock(key);
+                }
+                _data = new Workspace(_file.Open());
+                return new() { ["isLocked"] = false, ["isEncrypted"] = _file.IsEncrypted, ["rows"] = Data.Rows.Count };
+            case "close":
+                Close();
+                return [];
+            case "import":
+                var files = new JsonArray();
+                foreach (var path in asked["files"]!.AsArray().Select(f => (string)f!))
+                {
+                    var file = new StatementImporter(Data).Import(path);
+                    files.Add((JsonNode)new JsonObject
+                    {
+                        ["name"] = file.Name, ["status"] = file.Status.ToString(), ["bank"] = file.Bank, ["rows"] = file.Rows.Count, ["new"] = file.NewRowIds.Count, ["known"] = file.DuplicateRows,
+                    });
+                }
+                return new() { ["files"] = files, ["months"] = new JsonArray([.. Data.Months.Select(m => (JsonNode)$"{m.Year}-{m.Month:00}")]) };
+            case "rows":
+                return new() { ["rows"] = new JsonArray([.. Data.Rows.Where(r => asked["month"] is null || YearMonth.Of(r.Tx.Date) == Month(Text("month"))).OrderByDescending(r => r.Tx.Date).ThenBy(r => r.Id, StringComparer.Ordinal).Select(Row)]) };
+            case "summary":
+                var summary = MonthSummary.For(Data, Month(Text("month")), mine: (bool?)asked["mine"] == true);
+                return new()
+                {
+                    ["income"] = Amount(summary.Income), ["spending"] = Amount(summary.Spending), ["invested"] = Amount(summary.Invested), ["net"] = Amount(summary.Net), ["uncategorized"] = summary.Uncategorized.Count,
+                    ["categories"] = Lines(summary.SpendingByCategory),
+                };
+            case "file":
+                Done.Push(Data.SetCategory([Text("id")], Data.Tree.LeavesUnder(CategoryTree.Spending).Single(l => Data.Tree.Path(l.Id) == Text("category")).Id));
+                return [];
+            case "categories":
+                return new() { ["categories"] = new JsonArray([.. Data.Tree.LeavesUnder(CategoryTree.Spending).Select(l => (JsonNode)Data.Tree.Path(l.Id))]) };
+            case "undo":
+                Data.Undo(Done.Pop());
+                return [];
+            case "share":
+                Data.StartSharing(Text("partner"), Ratio.TryParse(Text("mine"), out var mine) ? mine : throw new ArgumentException("mine"), new OweStart(DateOnly.ParseExact(Text("from"), "yyyy-MM-dd", CultureInfo.InvariantCulture), 0));
+                return [];
+            case "owed":
+                return new() { ["total"] = Amount(Owed.For(Data)?.Total ?? 0) };
+            case "encrypt":
+                _file!.Encrypt(DataFile.Create(Text("passphrase")), Unlocking.Passphrase);
+                return [];
+            case "connect":
+                Data.Sync.Connect(Text("folder"));
+                return [];
+            case "encryptSync":
+                var (seal, syncKey) = SyncEncryption.Create(Text("passphrase"), Data.Sync.NextNumber());
+                Data.Sync.Encrypt(seal, syncKey);
+                return [];
+            case "unlockSync":
+                var locked = Data.Sync.Locked!;
+                Data.Sync.Unlock(locked, SyncEncryption.Open(locked, Text("passphrase")) ?? throw new InvalidOperationException("That isn't the passphrase."));
+                return [];
+            case "sync":
+                var job = Data.Sync.Prepare()!;
+                job.Run();
+                var result = Data.FinishSync(job);
+                return new() { ["waiting"] = result.Waiting, ["isLocked"] = Data.Sync.Locked is not null };
+            case "export":
+                return Export(Text("path"), Month(Text("month")));
+            case "speed":
+                return Speed((int)asked["rows"]!, Text("folder"));
+            case "device":
+                return new() { ["runtime"] = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, ["rid"] = System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, ["isCompiledAhead"] = !System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported };
+            default:
+                throw new ArgumentException($"Nobody knows '{what}'.");
+        }
+    }
+
+    private static void Close()
+    {
+        _data?.Dispose();
+        (_data, _file) = (null, null);
+        Done.Clear();
+    }
+
+    private static YearMonth Month(string text) => new(int.Parse(text[..4], CultureInfo.InvariantCulture), int.Parse(text[5..], CultureInfo.InvariantCulture));
+
+    private static string Amount(decimal amount) => amount.ToString("0.00", CultureInfo.InvariantCulture);
+
+    private static JsonNode Row(LedgerRow row) => new JsonObject
+    {
+        ["id"] = row.Id, ["date"] = row.Tx.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["description"] = row.Tx.Description, ["counterparty"] = row.Tx.Counterparty, ["account"] = row.Tx.Account,
+        ["amount"] = Amount(row.Tx.Amount), ["currency"] = row.Tx.Currency, ["category"] = row.CategoryId is { } id ? Data.Tree.Path(id) : null, ["tag"] = row.Tag, ["source"] = row.Source.ToString(), ["needsReview"] = row.NeedsReview,
+    };
+
+    private static JsonArray Lines(SpendingLine all) => new([.. all.Children.Select(l => (JsonNode)new JsonObject { ["name"] = l.Name, ["shared"] = Amount(l.Shared), ["private"] = Amount(l.Private), ["total"] = Amount(l.Total) })]);
+
+    // Written, and read again from the file.
+    private static JsonObject Export(string path, YearMonth month)
+    {
+        MonthExport.Write(path, Data.RowsAs(false), Data.Tree, Period.Of(month), Data.Events, Data.Sharing, currency: Data.BaseCurrency);
+        using var book = new XLWorkbook(path);
+        return new() { ["sheets"] = new JsonArray([.. book.Worksheets.Select(s => (JsonNode)$"{s.Name}: {s.LastRowUsed()?.RowNumber()} rows")]) };
+    }
+
+    /// <summary>Invented payments of some years, in a database of their own.</summary>
+    private static JsonObject Speed(int count, string folder)
+    {
+        Directory.CreateDirectory(folder);
+        string[] shops = ["LIDL TALLINN", "CIRCLE K", "QUIBBLE", "FERN AND FEATHER", "SUNDAY OVEN", "PUZZLE ATTIC", "PARCEL SHOP", "NETFLIX.COM", "BOLT.EU", "ORCHARD"];
+        var csv = new StringBuilder("\"Account\";\"Document No.\";\"Date\";\"Beneficiary's account\";\"Beneficiary's name\";\"Beneficiary's bank code\";\"Type\";\"(D/C)\";\"Amount\";\"Reference number\";\"Archive ID\";\"Description\";\"Fee\";\"Currency\";\"Personal code or register code\"\n");
+        for (var i = 0; i < count; i++)
+        {
+            var date = new DateOnly(2020, 1, 1).AddDays((int)(i * 2100L / count));
+            csv.Append(CultureInfo.InvariantCulture, $"\"EE000000000000000001\";\"{i}\";\"{date:dd.MM.yyyy}\";\"\";\"{shops[i * 7 % shops.Length]}\";\"\";\"MK\";\"D\";\"{3 + i * 37 % 90},{i * 13 % 100:00}\";\"\";\"{date:yyyyMMdd}{i:00000000}\";\"{shops[i * 7 % shops.Length]} card payment\";\"0,00\";\"EUR\";\"\"\n");
+        }
+        var path = Path.Combine(folder, "years.csv");
+        File.WriteAllText(path, csv.ToString());
+        foreach (var old in Directory.GetFiles(folder, "data*"))
+            File.Delete(old);
+        double Time(Action run)
+        {
+            var clock = Stopwatch.StartNew();
+            run();
+            return Math.Round(clock.Elapsed.TotalSeconds, 2);
+        }
+        Workspace? w = null;
+        ImportedFile? file = null;
+        try
+        {
+            var answer = new JsonObject();
+            answer["importSeconds"] = Time(() => { w = new Workspace(new DataFile(folder).Open()); file = new StatementImporter(w).Import(path); });
+            answer["rows"] = file!.NewRowIds.Count;
+            answer["workOutSeconds"] = Time(() => _ = w!.Rows.Count);
+            answer["summarySeconds"] = Time(() => MonthSummary.For(w!, w!.Months[0]));
+            answer["changeSeconds"] = Time(() => { w!.SetCategory([w.Rows[0].Id], w.Tree.LeavesUnder(CategoryTree.Spending).First().Id); _ = w.Rows.Count; });
+            w!.Dispose();
+            answer["openAgainSeconds"] = Time(() => { w = new Workspace(new DataFile(folder).Open()); _ = w.Rows.Count; });
+            return answer;
+        }
+        finally
+        {
+            w?.Dispose();
+        }
+    }
+}

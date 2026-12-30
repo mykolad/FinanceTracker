@@ -1,0 +1,47 @@
+#!/bin/bash
+# Builds the trial app without an Xcode project: apple/build-app.sh ios-arm64|iossimulator-arm64|osx-arm64 <output folder>
+set -euo pipefail
+rid=$1; out=$2; here=$(cd "$(dirname "$0")" && pwd)
+case $rid in
+  ios-arm64) sdk=iphoneos; target=arm64-apple-ios26.0; platform=iPhoneOS;;
+  iossimulator-arm64) sdk=iphonesimulator; target=arm64-apple-ios26.0-simulator; platform=iPhoneSimulator;;
+  osx-arm64) sdk=macosx; target=arm64-apple-macos26.0; platform=MacOSX;;
+esac
+app=$out/OffworldTrial.app
+mkdir -p "$out"
+dotnet publish "$here/Bridge" -c Release -r "$rid" -p:PublishAot=true -p:TreatWarningsAsErrors=false -o "$out/lib" -v q
+
+if [ $rid = osx-arm64 ]; then
+  root=$app/Contents; bin=$root/MacOS; res=$root/Resources; frameworks=$root/Frameworks; run=@executable_path/../Frameworks
+else
+  root=$app; bin=$app; res=$app; frameworks=$app/Frameworks; run=@executable_path/Frameworks
+fi
+fw=$frameworks/FinanceCore.framework
+mkdir -p "$bin" "$res/Check/Fixtures" "$fw"
+cp "$out/lib/FinanceTracker.Apple.dylib" "$fw/FinanceCore"
+install_name_tool -id @rpath/FinanceCore.framework/FinanceCore "$fw/FinanceCore"
+# On a Mac, SQLite is a library of its own next to ours.
+for lib in "$out"/lib/libsqlite3mc*.dylib; do [ -e "$lib" ] && cp "$lib" "$fw/"; done
+
+info() { # <file> <executable> <identifier> <kind>
+  cat > "$1" <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>$2</string><key>CFBundleIdentifier</key><string>$3</string><key>CFBundleName</key><string>$2</string>
+<key>CFBundlePackageType</key><string>$4</string><key>CFBundleShortVersionString</key><string>0.1</string><key>CFBundleVersion</key><string>1</string>
+<key>CFBundleSupportedPlatforms</key><array><string>$platform</string></array>
+$([ $rid = osx-arm64 ] && echo '<key>LSMinimumSystemVersion</key><string>26.0</string>' || echo '<key>MinimumOSVersion</key><string>26.0</string><key>UIDeviceFamily</key><array><integer>2</integer></array><key>UILaunchScreen</key><dict/><key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string></array>')
+</dict></plist>
+P
+}
+info "$root/Info.plist" OffworldTrial com.example.offworldtrial APPL
+info "$fw/Info.plist" FinanceCore com.example.offworldtrial.core FMWK
+
+cp "$here/questions.jsonl" "$res/Check/"
+cp "$here"/../tests/FinanceTracker.Tests/Fixtures/* "$res/Check/Fixtures/"
+xcrun -sdk $sdk swiftc -swift-version 6 -O -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" \
+  "$here"/App/*.swift -F "$frameworks" -framework FinanceCore -Xlinker -rpath -Xlinker $run -o "$bin/OffworldTrial"
+codesign --force --sign - "$fw"
+codesign --force --sign - "$app"
+du -sh "$app" "$fw/FinanceCore" "$bin/OffworldTrial"

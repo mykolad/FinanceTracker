@@ -1,0 +1,25 @@
+{"do":"open","folder":"$DATA/one"}
+{"do":"import","files":["$FILES/lhv-camt053-02.xml","$FILES/lhv-camt053-08.xml","$FILES/lhv-sample.csv","$FILES/revolut-account-sample.csv","$FILES/revolut-sample.csv","$FILES/seb-card-sample.csv","$FILES/seb-sample.csv","$FILES/spiir-advanced-sample.csv","$FILES/spiir-simple-sample.csv","$FILES/wise-eur-camt053-10.xml","$FILES/wise-eur-sample.csv","$FILES/wise-usd-camt053-10.xml","$FILES/wise-usd-sample.csv"]}
+{"do":"rows"}
+{"do":"categories"}
+{"do":"summary","month":"2026-01"}
+{"do":"share","partner":"Maya","mine":"3/5","from":"2026-01-01"}
+{"do":"summary","month":"2026-01","mine":true}
+{"do":"owed"}
+{"do":"export","path":"$DATA/january.xlsx","month":"2026-01"}
+{"do":"encrypt","passphrase":"correct horse battery"}
+{"do":"open","folder":"$DATA/one"}
+{"do":"open","folder":"$DATA/one","passphrase":"wrong"}
+{"do":"open","folder":"$DATA/one","passphrase":"correct horse battery"}
+{"do":"connect","folder":"$DATA/shared"}
+{"do":"sync"}
+{"do":"encryptSync","passphrase":"battery horse correct"}
+{"do":"sync"}
+{"do":"open","folder":"$DATA/two"}
+{"do":"connect","folder":"$DATA/shared"}
+{"do":"sync"}
+{"do":"unlockSync","passphrase":"battery horse correct"}
+{"do":"sync"}
+{"do":"summary","month":"2026-01","mine":true}
+{"do":"owed"}
+{"do":"rows"}
