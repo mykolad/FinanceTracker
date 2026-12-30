@@ -20,12 +20,16 @@ env:
 
 jobs:
   app:
-    runs-on: xcode-27
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        rid: [iossimulator-arm64, osx-arm64, ios-arm64]
+        include:
+          - { rid: iossimulator-arm64, mac: xcode-27 }
+          - { rid: iossimulator-arm64, mac: macos-26 }
+          - { rid: osx-arm64, mac: macos-26 }
+          - { rid: ios-arm64, mac: macos-26 }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v5
@@ -74,8 +78,8 @@ jobs:
       - uses: actions/upload-artifact@v5
         if: always() && matrix.rid != 'ios-arm64'
         with:
-          name: ${{ matrix.rid }}
+          name: ${{ matrix.rid }}-${{ matrix.mac }}
           path: results
       - name: Crash reports
         if: failure()
-        run: head -c 6000 ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null || true
+        run: head -c 6000 ~/Library/Logs/DiagnosticReports/Offworld*.ips 2>/dev/null || true
