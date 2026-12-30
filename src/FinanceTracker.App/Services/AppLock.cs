@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using FinanceTracker.App.Controls;
 using FinanceTracker.App.Views;
 using FinanceTracker.Importing;
+using FinanceTracker.Storage;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -27,13 +28,27 @@ internal static class AppLock
     public const int Usual = 5, WithWindows = 0, Never = -1;
 
     private const int WindowsLocked = 7;
-    private const uint SessionChange = 0x02B1, Activated = 0x0006;
+    private const uint SessionChange = 0x02B1, Activated = 0x0006, PowerChange = 0x0218;
+    private const int Suspends = 4;
+
+    // For how long a locked app stays at most to finish with the sync folder: a little more than the old files there have to wait.
+    private static readonly TimeSpan StaysForSync = SyncFolder.CleanupDelay + TimeSpan.FromMinutes(2);
+
+    private static long _lockedAt;
+    private static bool IsTimeOver => Environment.TickCount64 - _lockedAt >= StaysForSync.TotalMilliseconds;
+
+    // Started here for the old files. Unlike any other sync it may be cut off: what is left goes after the next unlock.
+    private static bool _isRemovingOldFiles;
+    private static string? _staysFor;
 
     private static long _lastUsed;
     private static DispatcherTimer? _timer;
 
     /// <summary>Its window is hidden and the data still open.</summary>
     public static bool IsLocked { get; private set; }
+
+    /// <summary>The PC goes to sleep, so the process ends without another sync.</summary>
+    public static bool IsSuspending { get; private set; }
 
     /// <summary>How this process was started, when it took over from a locked one.</summary>
     public static string? TookOver { get; private set; }
@@ -84,6 +99,16 @@ internal static class AppLock
                 if (After != Never)
                     Lock();
             });
+        // The PC goes to sleep: the key shouldn't be in memory all that time just for old files. They go after the next unlock. Right here, as
+        // Windows doesn't wait for what is done later.
+        if (message == PowerChange && wParam == Suspends && IsLocked && App.Unlock is { IsAtWork: false })
+            Problems.Guard(() =>
+            {
+                IsSuspending = true;
+                // Something else is half done, and goes on after the sleep.
+                if (!Restart())
+                    IsSuspending = false;
+            });
         return DefSubclassProc(window, message, wParam, lParam);
     };
 
@@ -94,12 +119,29 @@ internal static class AppLock
             _lastUsed = Math.Max(_lastUsed, LastInputAt());
         if (IsLocked)
         {
-            if (App.Unlock is { IsUntouched: true })
+            // The time for the old files has come. They go in a sync of its own, as the last one before the end has only a few seconds.
+            if (AppServices.Workspace.Sync.RemovesOldFilesAt <= DateTimeOffset.UtcNow && IsFinishingSync() && !AppServices.Sync.IsRunning)
+                _ = RemoveOldFilesAsync();
+            // Half a passphrase that nobody goes on with doesn't keep the key in memory either.
+            if (App.Unlock is { IsUntouched: true } || (IsTimeOver && App.Unlock is { IsAtWork: false } && Environment.TickCount64 - _lastUsed > 60_000))
                 Restart();
         }
         else if (After > 0 && TimeSpan.FromMilliseconds(Environment.TickCount64 - _lastUsed) >= TimeSpan.FromMinutes(After))
         {
             Lock();
+        }
+    }
+
+    private static async Task RemoveOldFilesAsync()
+    {
+        _isRemovingOldFiles = true;
+        try
+        {
+            await AppServices.Sync.SyncAsync();
+        }
+        finally
+        {
+            _isRemovingOldFiles = false;
         }
     }
 
@@ -132,7 +174,7 @@ internal static class AppLock
     {
         if (IsLocked || !CanLock || App.MainWindow.IsClosed)
             return;
-        IsLocked = true;
+        (IsLocked, _lockedAt, _staysFor) = (true, Environment.TickCount64, null);
         Problems.Log.Note("Locked");
         _window = !IsInFront() ? App.MainWindow.IsMinimized ? Minimized : Behind : InFront;
         // Menus and tooltips are windows of their own. A dialog goes with its window and is there again afterwards.
@@ -162,7 +204,10 @@ internal static class AppLock
     {
         if (WhatIsGoingOn() is { } what)
         {
-            Problems.Log.Note($"Stays open: {what}");
+            // It is asked every few seconds.
+            if (what != _staysFor)
+                Problems.Log.Note($"Stays open: {what}");
+            _staysFor = what;
             return false;
         }
         try
@@ -196,13 +241,20 @@ internal static class AppLock
         : _held > 0 ? "work of its own"
         : Pickers.IsOpen ? "a file dialog"
         : AppServices.Sorting.IsRunning || AppServices.Model.IsBusy || AppServices.Model.IsDownloading ? "the model"
-        : AppServices.Sync.IsRunning || AppServices.Sync.IsReadOnly ? "sync"
+        : (AppServices.Sync.IsRunning && !(_isRemovingOldFiles && (IsSuspending || IsTimeOver))) || AppServices.Sync.IsReadOnly ? "sync"
         : AppServices.ImportSession.Any(f => f.Status is not (ImportStatus.Imported or ImportStatus.ImportedWithWarnings or ImportStatus.Unreadable)) ? "an import"
         : App.MainWindow.CurrentPage is FirstRunPage ? "the setup"
         : App.MainWindow.CurrentPage is IKeepsViewState { HasUnsaved: true } ? "a choice that waits"
         // The others write down what was typed when they are left.
         : App.MainWindow.CurrentPage is not IKeepsViewState and { } page && HasTyped(page) ? "typing"
+        : IsFinishingSync() ? "the sync folder"
         : null;
+
+    // Changes that aren't sent yet, and old files that go a while after the encryption was changed: other PCs may wait for either. Not where the folder
+    // can't be written to, and never for long, as the key is in memory meanwhile. The files are tried once.
+    private static bool IsFinishingSync() =>
+        !IsSuspending && !IsTimeOver
+        && AppServices.Workspace.Sync is { CouldSend: true } sync && (sync.HasUnsent || sync.RemovesOldFilesAt is not null);
 
     /// <summary>Whether something was typed in a box on this page, which the next process wouldn't know of.</summary>
     public static bool HasTyped(DependencyObject under) =>

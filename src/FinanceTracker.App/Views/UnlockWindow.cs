@@ -141,6 +141,9 @@ internal sealed partial class UnlockWindow : Window
     /// <summary>Whether nobody is trying to get in just now.</summary>
     public bool IsUntouched => !_isBusy && !_isDone && _box.Password == "";
 
+    /// <summary>What was entered is being tried, or was right.</summary>
+    public bool IsAtWork => _isBusy || _isDone;
+
     /// <summary>Shows it the way the window it stands for was, without taking the keyboard from another app.</summary>
     public void Open()
     {
