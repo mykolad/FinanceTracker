@@ -27,7 +27,7 @@
                         </Grid.RowDefinitions>
                         <StackPanel Spacing="4" VerticalAlignment="Center">
                             <TextBlock x:Name="Headline" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2" />
-                            <TextBlock x:Name="Now" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="AtTheEnd" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                             <TextBlock x:Name="Basis" Style="{StaticResource MutedCaptionStyle}" />
                         </StackPanel>
                         <StackPanel x:Name="Actions" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">

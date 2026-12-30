@@ -179,6 +179,11 @@ internal static class Ui
 
     public static string Rows(int count) => count == 1 ? "1 row" : $"{count:N0} rows";
 
+    public static string Transfers(int count) => count == 1 ? "1 transfer" : $"{count:N0} transfers";
+
+    /// <summary>"35 transactions and 1 transfer".</summary>
+    public static string Transactions(int count, int transfers) => transfers == 0 ? Transactions(count) : count == 0 ? Transfers(transfers) : $"{Transactions(count)} and {Transfers(transfers)}";
+
     public static string Transactions(int count) => count == 1 ? "1 transaction" : $"{count:N0} transactions";
 
     public static string Rules(int count) => count == 1 ? "1 rule" : $"{count:N0} rules";

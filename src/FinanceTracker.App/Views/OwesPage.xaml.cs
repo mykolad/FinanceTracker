@@ -131,12 +131,12 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         // The balance is of all that came before as well, not only of this month.
         var until = all.Moves.Where(m => m.Date <= end).ToList();
         var settled = owed.Total == 0 ? until[0].Mark : null;
-        Headline.Text = _isLatest ? settled is null ? OwesText.Says(owed.Total) : $"You and {Partner} are settled"
-            : $"{(settled is null ? OwesText.Were(owed.Total) : $"You and {Partner} were settled")} at the end of {Months.ShownLabel}";
-        Now.Text = $"Now {OwesText.Inside(OwesText.Says(all))}.";
-        Now.Visibility = Ui.Show(!_isLatest && all.Total != owed.Total);
-        var added = until.Count(m => m.Added is not null);
-        Basis.Text = settled is { } mark
+        // What is owed today first, whatever month is shown, as that is what "Settled up" is about.
+        Headline.Text = OwesText.Says(all) + (_isLatest ? "" : " now");
+        AtTheEnd.Text = $"{(settled is null ? OwesText.Were(owed.Total) : $"You and {Partner} were settled")} at the end of {Months.ShownLabel}.";
+        AtTheEnd.Visibility = Ui.Show(!_isLatest);
+        var added = all.Moves.Count(m => m.Added is not null);
+        Basis.Text = all.Total == 0 && all.Moves[0].Mark is { } mark
             ? $"Settled up on {EventText.LongDate(mark.Date)}: {OwesText.HowSettled(mark)}. New shared costs count from here."
             : added == 0 ? $"From your statements only. Nothing added for {Partner} yet." : $"From your statements and {Count(added, "payment", "payments")} you added";
         AddText.Text = $"Add a payment {Partner} made";

@@ -228,11 +228,14 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         EmptyBar.Close();
 
         var openTransfers = rows.Where(r => r.IsTransfer && OwesText.IsOpen(r)).ToList();
-        var (openHere, openInTransfers) = (rows.Count(r => !r.IsTransfer && OwesText.IsOpen(r)), Count(openTransfers, isTransfers: true));
+        var (openHere, openInTransfers) = (rows.Count(r => !r.IsTransfer && Waits(r)), Count(openTransfers, isTransfers: true));
         // See summary leaves those alone, so this says where they are settled.
         var there = $"to {(Approvable(openTransfers).Count == openTransfers.Count ? "approve" : "check")} under Transfers";
         var needReview = openHere + openInTransfers;
-        Subtitle.Text = $"{(isAnyMonth ? _request?.Period ?? "All months" : Months.ShownLabel)} · {Count(rows.Count)} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? $", {there}" : $", {openInTransfers:N0} of them {there}")}";
+        // As the two tabs count them, unless the list has the transfers among the rest.
+        var moved = _request is { WithTransfers: true } ? 0 : Count(rows.Where(r => r.IsTransfer), isTransfers: true);
+        var counted = Ui.Transactions(moved == 0 ? rows.Count : rows.Count(r => !r.IsTransfer), moved);
+        Subtitle.Text = $"{(isAnyMonth ? _request?.Period ?? "All months" : Months.ShownLabel)} · {counted} · {(needReview == 0 ? "nothing needs your review" : $"{needReview:N0} need{(needReview == 1 ? "s" : "")} your review")}{(openInTransfers == 0 ? "" : openHere == 0 ? $", {there}" : $", {openInTransfers:N0} of them {there}")}";
 
         var isTransfers = TransfersView.IsChecked == true;
         var view = InTab(rows).ToList();
@@ -240,7 +243,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var isBetween = hidden.Count > 0 && !_showsHidden;
         ShowSides(isTransfers && _request is null, hidden);
         // Without anything to review there is no button. What is done stays in the list until See summary, and the button says so.
-        var (toReview, reviewed) = (Count(view.Where(OwesText.IsOpen), isTransfers), Count(view.Where(r => !OwesText.IsOpen(r) && Data.InReview.Contains(r.Id)), isTransfers));
+        var (toReview, reviewed) = (Count(view.Where(Waits), isTransfers), Count(view.Where(r => !Waits(r) && Data.InReview.Contains(r.Id)), isTransfers));
         if (OnlyReview.IsChecked == true && toReview + reviewed == 0)
             (OnlyReview.IsChecked, _isDoneHere) = (false, true);
         OnlyReview.Visibility = Ui.Show(toReview > 0 || OnlyReview.IsChecked == true);
@@ -271,10 +274,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var elsewhere = words.Length > 0 || !Filter.IsEverything || _request is not null ? 0 : isTransfers ? openHere : openInTransfers;
         NothingMark.Visibility = Ui.Show(elsewhere == 0 && !isBetween && Filter.IsEverything && OnlyReview.IsChecked == true);
         NothingTitle.Text = isBetween || (OnlyReview.IsChecked != true && _request is null && words.Length == 0 && Filter.IsEverything) ? isTransfers ? "No transfers" : "No money in or out" : elsewhere == 0 ? "Nothing left here" : $"Nothing left under {(isTransfers ? TransfersView : TransactionsView).Content}";
-        NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : elsewhere == 1 ? "1 transfer" : $"{elsewhere:N0} transfers")} that need{(elsewhere == 1 ? "s" : "")} your review";
+        NothingOther.Content = $"Show {(isTransfers ? Count(elsewhere) : Ui.Transfers(elsewhere))} that need{(elsewhere == 1 ? "s" : "")} your review";
         NothingOther.Visibility = Ui.Show(elsewhere > 0);
         var transfers = Count(view, isTransfers);
-        FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? transfers == 1 ? "1 transfer" : $"{transfers:N0} transfers" : Count(view.Count))}";
+        FootText.Text = $"{wanted.Count:N0} of {(isTransfers ? Ui.Transfers(transfers) : Count(view.Count))}";
         if (!isTransfers && wanted.Count > 0 && (!Filter.IsEverything || _request?.Period is not null))
             FootText.Text += TotalOf(wanted);
         var inScope = InScope(rows);
@@ -288,8 +291,8 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
             FootText.Text += $" · {done:N0} done, {guesses.Count:N0} suggested, {left:N0} for you to decide";
         else if (guesses.Count > 0)
             FootText.Text += $" · {guesses.Count:N0} suggested";
-        // The button says what it confirms, or nobody would know that this settles them.
-        SummaryButton.Content = guesses.Count > 0 ? $"Confirm {guesses.Count:N0} and see summary" : "See summary";
+        // The button says that it confirms them, or nobody would know that this settles them. How many is in the line beside it.
+        SummaryButton.Content = guesses.Count == 0 ? "See summary" : $"Confirm {(guesses.Count == 1 ? "suggestion" : "suggestions")} and see summary";
         FootHint.Visibility = Ui.Show(guesses.Count > 0);
         ToolTipService.SetToolTip(SummaryButton, isTransfers ? "Takes the finished transfers out of Needs review. Suggested ones stay until you approve them."
             : "The suggestions in this list count as right from now on, and the app learns from them. Rows that need an answer from you stay in the list. You can undo it.");
@@ -1632,6 +1635,10 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
         var count = Count(rows, TransfersView.IsChecked == true);
         TellAbove(count == 1 ? "1 suggested category approved." : $"{count:N0} suggested categories approved.", Data.MarkReviewed(rows.Select(r => r.Id)));
     }
+
+    // What the count on "Needs review" is of: suggested and for the user to decide, as at the bottom. A guess the app is sure of by now, for a row that waited
+    // before, is still in the list and still to be confirmed.
+    private static bool Waits(LedgerRow row) => OwesText.IsOpen(row) || (row.IsGuessToAccept && Data.InReview.Contains(row.Id));
 
     // What was settled since the user last pressed See summary, which stays in the list until then. A guess the app is sure of is still one to confirm.
     private static List<LedgerRow> Finished(IEnumerable<LedgerRow> rows) => rows.Where(r => !OwesText.IsOpen(r) && !r.IsGuessToAccept && Data.InReview.Contains(r.Id)).ToList();

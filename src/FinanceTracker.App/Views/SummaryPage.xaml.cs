@@ -330,7 +330,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var isLocked = isYear && ofYear.Count > 0 && !TrialAllowance.MayShowHistory(ofYear[0], months[0], StoreLicense.IsPurchased);
         var hasData = !isLocked && (isYear ? ofYear.Count > 0 : months.Contains(month));
         Empty.Visibility = Ui.Show(!hasData);
-        Body.Visibility = Foot.Visibility = Subtitle.Visibility = Ui.Show(hasData);
+        Body.Visibility = Subtitle.Visibility = ExportButton.Visibility = Ui.Show(hasData);
+        // It is shown again below, for a month that has something to say there.
+        Foot.Visibility = Visibility.Collapsed;
         ImportButton.Visibility = Ui.Show(!isLocked);
         if (isLocked)
         {
@@ -368,7 +370,11 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         // With a tag the spending is only that part. The rest of the cards have no tag, and stay.
         var spending = _tag is null ? s.Spending : -s.SpendingByCategory.Total;
         var isWithout = _leaveOut && s.EventIds.Count > 0;
-        Subtitle.Text = $"{(isYear ? YearMonth.Listed(s.Covers) : month.Label)} · {(s.Transactions == 1 ? "1 transaction" : $"{s.Transactions:N0} transactions")}" + (s.Added.Count == 0 ? "" : $" and {(s.Added.Count == 1 ? "1 payment" : $"{s.Added.Count:N0} payments")} {SharingText.Partner} made");
+        // As Transactions counts them, where a transfer is one line.
+        var moved = Data.Rows.Where(r => r.IsTransfer && s.Covers.Contains(r.Month)).ToList();
+        var (transactions, transfers) = (s.Transactions - moved.Count, TransferSides.Once(moved).Count);
+        Subtitle.Text = $"{(isYear ? YearMonth.Listed(s.Covers) : month.Label)} · " + (s.Added.Count == 0 ? Ui.Transactions(transactions, transfers)
+            : (transfers == 0 ? Ui.Transactions(transactions) : $"{Ui.Transactions(transactions)}, {Ui.Transfers(transfers)}") + $" and {(s.Added.Count == 1 ? "1 payment" : $"{s.Added.Count:N0} payments")} {SharingText.Partner} made");
         var (badge, detail) = Counted(s, spending);
         // Investing and what is left over are about what is the user's, also while the page shows whole costs.
         var own = s.IsMine || !Data.Sharing.HasRatio ? s : Of(mine: true);
@@ -381,6 +387,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         var opensSpending = Behind(s, CategoryTree.Spending, _tag is null ? "Spending" : $"{_tag} spending");
         // Of whole costs a part is the partner's, so nothing would be left over of them.
         var netBadge = isOwn ? "" : "Your share";
+        // How it comes about, where the other cards show something else than what it is made of.
+        var netSum = isOwn && _tag is null && outside == 0 ? "" : SumOf(own);
         Kpi[] kpis =
         [
             new Kpi("Income", s.Income, p?.Income, previous) { Open = Behind(s, CategoryTree.Income, "Income") },
@@ -389,9 +397,9 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
             new Kpi("Invested", Money.Base(invested), invested > 0, string.Join(" · ", ofInvested.Where(t => t != "")), isMarked: true)
                 { Open = Behind(s, CategoryTree.Investments, "Invested", outside > 0 ? $"The {Money.Base(outside)} outside your bank accounts isn't listed, as it is in no statement." : "") },
             Data.Sharing.HasRatio && _tag is not null ? new Kpi("Net (excl. transfers)", "–", false, "Shown with All, as it is about all of your money")
-                : own.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(own.Net), own.Net > 0, "Left over after spending and investing") { Badge = netBadge, IsYours = netBadge != "" }
+                : own.Net >= 0 ? new Kpi("Net (excl. transfers)", Money.Base(own.Net), own.Net > 0, "Left over after spending and investing") { Detail = netSum, Badge = netBadge, IsYours = netBadge != "" }
                 : new Kpi("Net (excl. transfers)", Money.Base(own.Net), false,
-                    $"{Money.Base(-own.Net)} more out than in." + (own.Invested > 0 ? $" That includes {Money.Base(own.Invested)} you invested{(outside > 0 ? " from your bank accounts" : "")}." : ""), isCaution: true) { Badge = netBadge, IsYours = netBadge != "" },
+                    $"{Money.Base(-own.Net)} more out than in." + (own.Invested > 0 ? $" That includes {Money.Base(own.Invested)} you invested{(outside > 0 ? " from your bank accounts" : "")}." : ""), isCaution: true) { Detail = netSum, Badge = netBadge, IsYours = netBadge != "" },
         ];
         Kpis.Children.Clear();
         foreach (var kpi in kpis)
@@ -424,10 +432,14 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         ConvertedNote.Visibility = Ui.Show(s.Converted.Count > 0);
         ConvertedNote.Text = $"Of these totals, {Ui.Transactions(s.Converted.Count)} {(s.Converted.Count == 1 ? "is" : "are")} converted to {s.Currency}{ConvertedAt(s.Converted)}.";
 
-        NotIncluded.Visibility = Ui.Show(s.Uncategorized.Count > 0);
+        Foot.Visibility = Ui.Show(s.Uncategorized.Count > 0);
         NotIncludedText.Text = $"Not included: {s.Uncategorized.Count:N0} Uncategorized {(s.Uncategorized.Count == 1 ? "row" : "rows")}, {Money.Base(s.UncategorizedAmount)} ·";
         ReviewLink.Content = s.Uncategorized.Count == 1 ? "Review it" : "Review them";
     }
+
+    /// <summary>"€3,180.00 − €1,436.10 − €380.00", with each sign on the line of its amount.</summary>
+    private static string SumOf(MonthSummary s) => Money.Base(s.Income)
+        + string.Concat(new[] { s.Spending, s.Investments }.Where(a => a != 0).Select(a => $" {(a < 0 ? "−" : "+")}\u00A0{Money.Base(Math.Abs(a))}"));
 
     private MonthSummary Of(bool mine) => AppServices.IsYear ? MonthSummary.ForYear(Data, AppServices.Month.Year, _tag, _leaveOut, mine)! : MonthSummary.For(Data, AppServices.Month, _tag, _leaveOut, mine);
 
@@ -473,6 +485,8 @@ public sealed partial class SummaryPage : Page, IKeepsViewState
         static decimal Part(decimal amount) => Math.Max(0, amount);
         var most = months.Months.Max(m => Math.Max(Part(m.Income), Part(m.Spent) + Part(m.Invested)));
         double Height(decimal amount) => most == 0 ? 0 : (double)(Part(amount) / most) * tall;
+        // A year has no amounts above its months.
+        InOutNote.Text = s.IsYear || months.Months.All(m => Part(m.Invested) == 0) ? "" : $"Above each month: {(_tag is null ? "spent" : $"{_tag} spending")} and invested together";
         InOutMonths.Children.Clear();
         InOutMonths.ColumnDefinitions.Clear();
         foreach (var m in months.Months)

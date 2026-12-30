@@ -154,12 +154,13 @@ takes away from the total.
 **Transfers can be shown between two accounts or banks only** (`TransferSides`), whichever way the money went. A side without its statement is known by the number that the
 payment names. The choice counts only in Transfers, where its buttons are, and See summary is then about just the rows it leaves.
 
-**There is no button to accept a review: See summary does it** (`ReviewPage.OnSeeSummary`), without a message, and Undo takes all of it back. While it would confirm suggestions it says how many, as in "Confirm 25 and see summary". Finished rows stay in
+**There is no button to accept a review: See summary does it** (`ReviewPage.OnSeeSummary`), without a message, and Undo takes all of it back. While it would confirm suggestions it says so, "Confirm suggestions and see summary", and the line beside it says how many. Finished rows stay in
 "Needs review" until then (`Workspace.InReview`, kept on this PC), so the user can still change them. What is only suggested is confirmed as it is shown
 (`LedgerRow.IsGuessToAccept`), so a row that looks right needs no click. Leaving Review in any other way confirms nothing, as the user may not have looked at the list. Rows
 without a category, and what may be a transfer or an investment, wait for an answer of their own. A group's buttons are about the rows that are left there, and do nothing before Apply.
 
-**See summary and Approve are only about the list that is open** (`ReviewPage.InScope`): what is done, suggested and to decide adds up to the rows it shows. Finished rows
+**See summary and Approve are only about the list that is open** (`ReviewPage.InScope`): what is done, suggested and to decide adds up to the rows it shows, and "Needs review" counts
+the last two (`ReviewPage.Waits`), also a suggestion that the app became sure of after the row began to wait. Finished rows
 under Transfers stay there until See summary is pressed there. Suggestions under Transfers are never confirmed by it, only by Approve, which is shown there alone.
 
 **Review opens as it was left** while the app runs (`MainWindow._review`), and what another page opens it with (`ReviewRequest`) doesn't change that. Only
@@ -346,7 +347,7 @@ no advice, and none that compares a month whose statements aren't complete
 (`MonthSentences.IsComplete`). What is worked out is in Core and tested there; the words are in
 `SentenceCard`. With Shared or Private chosen only spending is filtered, as income and
 investing have no tag: `MonthSummary.Spending` stays that of everything, and
-`SpendingByCategory` is the part shown.
+`SpendingByCategory` is the part shown. A difference is said as an amount, as a large percentage can be of very little money.
 
 **A rule that files payments goes by the words, not by the bank**, so the templates and built-in rules name none. Something more
 specific goes above it instead, as a car loan does above the home loan. Only the parsers, and what depends on a bank's format, know banks.
@@ -361,6 +362,7 @@ is insured, as an insurer's name doesn't.
 
 **"Money in and out" shows up to six months and follows the page's choices** (`MonthsInOut`). What went out is set against the income in words only
 where every amount is the user's own. The biggest change needs both months complete, and isn't told when the card above says it of the same category.
+The amount above a month is what was spent and invested together, and the card says so, as it isn't the figure on Spending.
 Checks that pass aren't shown.
 
 **How far a statement goes is what the bank says, where it does** (`StatementParseResult.Until`, `StatementCoverage`): the period in
@@ -374,7 +376,7 @@ first one is its own action. The user's share is rounded to the cent and the par
 rest. No share is stored: `Workspace.RowsAs(mine)` gives rows whose parts hold only the user's
 share, with `LedgerPart.Whole` for all of it, so every total counts one way or the other without
 knowing about ratios. Only spending is divided. Summary and History open with whole costs (`CountChoice.IsWhole`),
-and the report goes by the same choice. Net is always worked out from the user's share, and says so. The report says which it is in `Counted as` and adds the columns `Ratio` and
+and the report goes by the same choice. Net is always worked out from the user's share, and says so and how, as the other cards show whole costs. The report says which it is in `Counted as` and adds the columns `Ratio` and
 `Whole amount` only when a ratio is set.
 
 **"Change…" opens the latest ratio as it is set, with its date** (`SharingDialogs.ChangeAsync`), so what was saved can be seen, and the date alone can be corrected. A new share
@@ -398,7 +400,7 @@ ratio would read as if the user spent more.
 
 **"You and" the partner shows one month, the app's own as on Summary** (`Owed.ForMonth`): what was owed when it began, what it added and what was owed at its end, so the
 months join up into the one running balance. "By month", the messages above and what settling up goes by are about the whole count. The months are only those that are counted
-(`MonthPicker.Among`), and the nearest is shown for another. An older month says "owed", and what is owed now when that differs. A new payment of the partner starts with the last day of the month shown,
+(`MonthPicker.Among`), and the nearest is shown for another. What is owed now comes first in every month, as that is what "Settled up" is about, and an older month says below it what was "owed" at its end. A new payment of the partner starts with the last day of the month shown,
 or today while that isn't over.
 
 **Transactions, Summary and "You and" the partner can show a year** (`AppServices.IsYear`, `MonthSummary.ForYear`, `Owed.ForYear`), always the one that the app's month is in. A year is its months
@@ -462,7 +464,7 @@ where two PCs changed one each, the row waits for review (`LedgerRow.HasLostSpli
 it said then (`Suggestion.For`). Cash from an ATM that is spent and typed in counts twice unless the withdrawal is a transfer, and
 the dialog says so.
 
-**One button and one dialog export to Excel** (`ExportDialog`): the full report or shared spending, of a month, a year or any dates (`Period`), starting with what the page shows. The report is
+**One button, at the top of Summary, and one dialog export to Excel** (`ExportDialog`): the full report or shared spending, of a month, a year or any dates (`Period`), starting with what the page shows. The report is
 the same for each, as its Summary has a column for every month. In the trial the dialog says what is free before anything is chosen, and `TrialAllowance.MayExport` decides.
 
 **The export of shared spending is for two people to put together in Excel** (`SharedExport`): both export the same
