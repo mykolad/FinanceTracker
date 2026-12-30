@@ -13,7 +13,8 @@ namespace FinanceTracker.App.Controls;
 /// <summary>What can be done with the rows the picker is opened for.</summary>
 /// <param name="Add">With the event that was picked.</param>
 /// <param name="Create">With the name that was typed, or null to make it on a page of its own.</param>
-internal sealed record EventChoices(Action<string> Add, Action<string?> Create, Action<string> TakeOut);
+/// <param name="HasPage">Whether that page can be opened. It can't from a dialog, which would have to close with changes that aren't saved.</param>
+internal sealed record EventChoices(Action<string> Add, Action<string?> Create, Action<string> TakeOut, bool HasPage = true);
 
 /// <summary>The list of events behind "Add to event…", the one nearest in time first.</summary>
 internal static class EventPicker
@@ -110,6 +111,7 @@ internal static class EventPicker
                 list.Children.Add(Item(other, EventText.Span(other)));
             var rowsText = count == 1 ? "this row" : $"these {count:N0} rows";
             create.Content = TypedNow() == "" ? $"+ New event with {rowsText}" : $"+ Create “{TypedNow()}” with {rowsText}";
+            create.Visibility = Ui.Show(choices.HasPage || TypedNow() != "");
             create.IsEnabled = TypedNow() == "" || AppServices.Workspace.Events.NameProblem(TypedNow()) is null;
         }
 

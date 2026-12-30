@@ -980,7 +980,7 @@ public sealed partial class Workspace : IDisposable
             }
         }
         // The same for what kept its place in time: a step before this one still knows it as its own.
-        foreach (var other in _changes.SelectMany(AndEarlier))
+        foreach (var other in _changes.SelectMany(AndEarlier).Concat(AndEarlier(step).Skip(1)))
         {
             foreach (var change in written)
             {

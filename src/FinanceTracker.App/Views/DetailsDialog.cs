@@ -11,7 +11,8 @@ namespace FinanceTracker.App.Views;
 
 /// <summary>
 /// Everything about one payment in one place: what the bank says, how it is filed and why, the note, the files and the bank's own line. How it is filed can
-/// be changed here too, which counts at once, as in the list. The note is kept when the dialog closes, whichever way.
+/// be changed here too, through the same code as in the list, so that the dialog and the page behind it show what comes of it. Save keeps all of it as one
+/// change. Cancel, Esc and closing the app take all of it back, also a split and an event that was made here.
 /// </summary>
 internal sealed class DetailsDialog
 {
@@ -33,10 +34,15 @@ internal sealed class DetailsDialog
     // What the dialog was opened for, as the bank's lines, the note and the files are made only then, and the side that those two are kept with.
     private string _sides = "";
     private LedgerRow? _noted;
-    private EventDone? _last;
 
-    // What needs a dialog of its own, as there can be only one: this one closes for it, and comes back after it when that returns true.
-    private Func<Task<bool>>? _next;
+    // All that was changed since it was opened, as one change, and what to say of each part of it.
+    private UndoStep? _all;
+    private readonly List<(string Part, string Text)> _done = [];
+
+    // What needs a dialog of its own, as there can be only one: this one closes for it, and comes back after it.
+    private Func<Task>? _next;
+
+    private static DetailsDialog? _open;
 
     private DetailsDialog(LedgerRow row, LedgerRow? other)
     {
@@ -53,19 +59,42 @@ internal sealed class DetailsDialog
         await ShowAsync(row, row.OtherSide);
     }
 
-    /// <returns>What was done last, or null.</returns>
+    /// <summary>Takes back what wasn't saved yet, as the app is closing.</summary>
+    public static void CancelOpen() => _open?.TakeBack();
+
+    /// <returns>What was saved, or null.</returns>
     /// <param name="other">For a transfer on one line, the side where the money arrived.</param>
     /// <param name="showsLine">With the bank's own line open, for pictures of it.</param>
     public static async Task<EventDone?> ShowAsync(LedgerRow row, LedgerRow? other, bool showsLine = false)
     {
-        var details = new DetailsDialog(row, other);
-        do
+        if (Ui.IsDialogOpen)
+            return null;
+        var details = _open = new DetailsDialog(row, other);
+        try
         {
-            details._next = null;
-            await details.ShowOnceAsync(showsLine);
+            do
+            {
+                details._next = null;
+                await details.ShowOnceAsync(showsLine);
+                if (details._next is { } next)
+                    await next();
+            }
+            while (details._next is not null && details.Read());
         }
-        while (details._next is { } next && await next() && details.Read());
-        return details._last;
+        finally
+        {
+            _open = null;
+            AppServices.Sync.IsHeld = false;
+        }
+        return details._all is { } all ? new EventDone(string.Join(" ", details._done.Select(d => d.Text)), all) : null;
+    }
+
+    private void TakeBack()
+    {
+        if (_all is { } all)
+            Data.TakeBack(all);
+        _all = null;
+        _done.Clear();
     }
 
     private async Task ShowOnceAsync(bool showsLine)
@@ -80,8 +109,10 @@ internal sealed class DetailsDialog
         editor.Changed += () =>
         {
             _isReading = editor.IsReading;
+            ShowSave();
             Turn();
         };
+        _hasTyped = () => editor.HasChanges;
         // Another one each time, as it is shown once more after a split.
         _facts = new Grid { ColumnSpacing = 16, RowSpacing = 6, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(120) }, new ColumnDefinition() } };
         Fill();
@@ -93,9 +124,9 @@ internal sealed class DetailsDialog
         foreach (var side in _row.Both.Where(r => r.Tx.RawLine != ""))
             content.Children.Add(Line(side, _row.IsPair, showsLine));
         content.Children.Add(editor);
-        content.Children.Add(Ui.Text("What you change here is saved at once, and the note when you close this. Undo is at the top of the window.", "MutedCaptionStyle"));
 
-        _dialog = Ui.Dialog("Details", new ScrollViewer { Content = content }, close: "Done");
+        _dialog = Ui.Dialog("Details", new ScrollViewer { Content = content }, "Save");
+        ShowSave();
         _dialog.Resources["ContentDialogMaxWidth"] = 720.0;
         // Files that are still being read would be left out.
         _dialog.Closing += (_, e) => e.Cancel = _isReading && Exists(_row.Id);
@@ -103,9 +134,10 @@ internal sealed class DetailsDialog
 #if DEBUG
         TryFile = id => File(id, null);
 #endif
+        var isSaved = false;
         try
         {
-            await Ui.ShowAsync(_dialog);
+            isSaved = await Ui.ShowAsync(_dialog) == ContentDialogResult.Primary;
         }
         finally
         {
@@ -113,8 +145,22 @@ internal sealed class DetailsDialog
             _dialog = null;
         }
         // It can have been deleted on another PC meanwhile.
-        if (Exists(noted.Id) && editor.Save() is { } done)
-            Keep(done.Text, done.Undo);
+        if (!Exists(noted.Id))
+            return;
+        // What was written so far goes along to the next dialog, and is taken back with the rest there.
+        if (!isSaved && _next is null)
+            TakeBack();
+        else if (editor.Save() is { } done)
+            Keep("note", done.Text, done.Undo);
+    }
+
+    private Func<bool> _hasTyped = () => false;
+
+    // Only while there is something to save.
+    private void ShowSave()
+    {
+        if (_dialog is not null)
+            _dialog.IsPrimaryButtonEnabled = !_isReading && (_all is not null || _hasTyped());
     }
 
     private static bool Exists(string id) => Data.Rows.Any(r => r.Id == id);
@@ -149,7 +195,7 @@ internal sealed class DetailsDialog
     private void Turn()
     {
         if (_next is null && Sides() != _sides)
-            Leave(() => Task.FromResult(true));
+            Leave(() => Task.CompletedTask);
     }
 
     private string Shown() => string.Join('\n', _row.Layout.SharesCosts, _row.Row.Tx.Date, _row.Row.Tx.Description, _row.Amount, _row.Row.Tx.Currency, _row.Id, _row.Other?.Id, _row.Row.CategoryId, _row.CategoryPath, _row.Row.Tag, _row.KindId, Tag(_row), _row.EventName, _row.SourceLabel, _row.Reason, _row.Row.IsPayingBack);
@@ -221,12 +267,18 @@ internal sealed class DetailsDialog
     // -------------------------------------------------------------------- what can be changed
 
     /// <summary>For Undo, and for the page to say when the payment isn't in its list any more.</summary>
-    private void Keep(string text, UndoStep undo)
+    /// <param name="part">What of the payment was changed. Of several changes to it, the last one counts.</param>
+    private void Keep(string part, string text, UndoStep undo)
     {
         if (undo.IsEmpty)
             return;
-        Data.Describe(undo, _row.Named(text));
-        _last = new EventDone(text, undo);
+        _all = Data.Join(_all, undo);
+        _done.RemoveAll(d => d.Part == part);
+        _done.Add((part, text));
+        var parts = _done.Select(d => d.Part).ToList();
+        Data.Describe(_all, _row.Named(parts.Count == 1 ? text : $"Changed the {string.Join(", ", parts[..^1])} and {parts[^1]}."));
+        AppServices.Sync.IsHeld = true;
+        ShowSave();
     }
 
     // What was pressed is made anew with what it says now, so the cursor would be lost.
@@ -236,7 +288,7 @@ internal sealed class DetailsDialog
             now.Focus(FocusState.Programmatic);
     });
 
-    private void Leave(Func<Task<bool>> next)
+    private void Leave(Func<Task> next)
     {
         // The dialog doesn't close then, and it must not happen later either.
         if (_isReading || _dialog is null)
@@ -252,8 +304,7 @@ internal sealed class DetailsDialog
         split.Click += (_, _) => Leave(async () =>
         {
             if (await RowDialogs.SplitAsync(_row.Row) is { } done)
-                Keep(done.Text, done.Undo);
-            return true;
+                Keep("category", done.Text, done.Undo);
         });
         return split;
     }
@@ -270,7 +321,7 @@ internal sealed class DetailsDialog
                 button.Click += (_, _) =>
                 {
                     var done = OwesText.NotPayBack([_row.Row]);
-                    Keep(done.Text, done.Undo);
+                    Keep("category", done.Text, done.Undo);
                     Back("Category");
                 };
             }
@@ -310,7 +361,7 @@ internal sealed class DetailsDialog
         if (categoryId is null)
             return;
         var (undo, text, filed) = RowChanges.File(_row.Row, _row.Other, categoryId, added);
-        Keep(text ?? RowChanges.FiledAs(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed), undo);
+        Keep("category", text ?? RowChanges.FiledAs(Data.Rows.FirstOrDefault(r => r.Id == filed.Id) ?? filed), undo);
         if (text is not null)
         {
             // From here on it is about the side that was filed.
@@ -331,41 +382,34 @@ internal sealed class DetailsDialog
             Say("Tag", Tag(_row));
             return;
         }
-        // Only spending is divided, so only there a kind can be chosen.
-        var kinds = _row.HasKindArrow == Visibility.Visible ? Data.Sharing.Choices.Cast<SharedKind?>().ToList() : [null];
-        var tags = new ComboBox
-        {
-            ItemsSource = kinds.Select(k => k is null ? Tags.Shared : SharingText.Label(k)).Append(Tags.Private).ToList(),
-            MinWidth = 180, PlaceholderText = "Not tagged",
-            SelectedIndex = row.Tag == Tags.Private ? kinds.Count : row.Tag == Tags.Shared ? Math.Max(0, kinds.FindIndex(k => k?.Id == _row.KindId)) : -1,
-        };
-        AutomationProperties.SetName(tags, "Tag");
-        ToolTipService.SetToolTip(tags, "For this payment only. Later ones get the tag of their category.");
-        tags.SelectionChanged += (_, _) =>
-        {
-            if (tags.SelectedIndex < 0)
-                return;
-            var isPrivate = tags.SelectedIndex == kinds.Count;
-            var picked = isPrivate ? null : kinds[tags.SelectedIndex]?.Id;
-            // As in a split: with one kind Shared names none, unless the event or category goes another way, so it goes along when those change.
-            var usual = Data.Sharing.Resolve(Data.Events.Find(row.Events.Of(0, 1))?.Kind ?? (row.CategoryId is { } category ? Data.Tree.DefaultKind(category) : null));
-            if (!Data.Sharing.HasKinds && picked == Data.Sharing.Usual?.Id && picked == usual)
-                picked = null;
-            var undo = Data.SetTag([_row.Id], isPrivate ? Tags.Private : Tags.Shared, picked);
-            var now = Data.Rows.FirstOrDefault(r => r.Id == _row.Id) ?? _row.Row;
-            Keep(isPrivate || kinds[0] is null ? RowChanges.FiledAs(now, isTagOnly: true) : $"{RowChanges.SharedAs(now.Parts[0].KindId)}.", undo);
-            Back("Tag");
-        };
-        _controls["Tag"] = tags;
-        var line = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { tags } };
-        if (Tag(_row) is { Length: > 0 } parts)
-        {
-            var says = Ui.Text(parts, "MutedCaptionStyle");
-            says.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(says, 1);
-            line.Children.Add(says);
-        }
+        var tags = new TagButtons();
+        tags.Show(row.Tag, _row.KindId, row.Tx.Date, _row.HasKindArrow == Visibility.Visible);
+        // Not at once, as the buttons are made anew with what they say then.
+        tags.Picked += (tag, kindId) => _facts.DispatcherQueue.Later(() => SetTag(tag, kindId));
+        _controls["Tag"] = tags.Chosen;
+        var line = new Grid { ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { tags.View } };
+        var says = Ui.Text(Tag(_row) is { Length: > 0 } parts ? parts : row.Tag switch { Tags.Shared => "You pay for it together", Tags.Private => "Only yours", _ => "Not tagged" }, "MutedCaptionStyle");
+        says.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(says, 1);
+        line.Children.Add(says);
         Fact("Tag", line, isControl: true);
+    }
+
+    // For this payment only. Later ones get the tag of their category.
+    private void SetTag(string tag, string? picked)
+    {
+        // It can have closed meanwhile, or be about a split by now.
+        if (_dialog is null || _row.HasTag == Visibility.Collapsed)
+            return;
+        var row = _row.Row;
+        // As in a split: with one kind Shared names none, unless the event or category goes another way, so it goes along when those change.
+        var usual = Data.Sharing.Resolve(Data.Events.Find(row.Events.Of(0, 1))?.Kind ?? (row.CategoryId is { } category ? Data.Tree.DefaultKind(category) : null));
+        if (!Data.Sharing.HasKinds && picked == Data.Sharing.Usual?.Id && picked == usual)
+            picked = null;
+        var undo = Data.SetTag([_row.Id], tag, picked);
+        var now = Data.Rows.FirstOrDefault(r => r.Id == _row.Id) ?? row;
+        Keep("tag", picked is null ? RowChanges.FiledAs(now, isTagOnly: true) : $"{RowChanges.SharedAs(now.Parts[0].KindId)}.", undo);
+        Back("Tag");
     }
 
     private void ShowEvent()
@@ -384,20 +428,14 @@ internal sealed class DetailsDialog
             {
                 if (name is not null)
                     AddToEvent(null, name);
-                else
-                    Leave(() =>
-                    {
-                        App.MainWindow.Go("event.edit", new EventEditRequest(RowIds: [_row.Id]));
-                        return Task.FromResult(false);
-                    });
             },
             id =>
             {
                 // The list can have been open while a sync deleted the event or merged it.
                 if (Data.Events.Find(id) is { } now)
-                    Keep($"Taken out of {now.Name}.", Data.TakeOut([_row.Id], now.Id));
+                    Keep("event", $"Taken out of {now.Name}.", Data.TakeOut([_row.Id], now.Id));
                 Back("Event");
-            }));
+            }, HasPage: false));
         _controls["Event"] = pick;
         Fact("Event", pick, isControl: true);
     }
@@ -413,7 +451,6 @@ internal sealed class DetailsDialog
             {
                 if (await EventDialogs.MayMoveAsync([_row.Row], eventId, Data.Events.Find(eventId)?.Name ?? newName!))
                     Add();
-                return true;
             });
             return;
         }
@@ -426,7 +463,7 @@ internal sealed class DetailsDialog
             if (eventId is not null ? (eventId = Data.Events.Resolve(eventId)) is null : Data.Events.NameProblem(newName!) is not null)
                 return;
             var (made, id) = eventId is null ? Data.AddEvent(newName!) : (null, eventId);
-            Keep($"Added to {Data.Events.Find(id)!.Name}.", Data.After(made, () => Data.SetEvent([_row.Id], id)));
+            Keep("event", $"Added to {Data.Events.Find(id)!.Name}.", Data.After(made, () => Data.SetEvent([_row.Id], id)));
         }
     }
 

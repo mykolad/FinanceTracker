@@ -61,6 +61,22 @@ public sealed partial class Workspace
         return step;
     }
 
+    /// <summary>Makes the change that was made just now one with an earlier one, so that both are taken back together, such as all that was changed in one dialog.</summary>
+    /// <returns>What takes back both.</returns>
+    public UndoStep Join(UndoStep? earlier, UndoStep step)
+    {
+        if (earlier is null || ReferenceEquals(earlier, step))
+            return step;
+        if (step.IsEmpty)
+            return earlier;
+        // Taken back meanwhile.
+        if (!_changes.Remove(earlier))
+            return step;
+        AndEarlier(step).Last().Earlier = earlier;
+        LastChangeChanged?.Invoke(this, EventArgs.Empty);
+        return step;
+    }
+
     /// <summary>Says what a change did. Only the first sentence of a message is used: the rest is about what comes next.</summary>
     public UndoStep Describe(UndoStep step, string text)
     {

@@ -713,6 +713,62 @@ public class UndoTests
         }
     }
 
+    // As with all that is changed in a payment's details, which Cancel takes back.
+    [Fact]
+    public void Changes_joined_into_one_are_taken_back_together()
+    {
+        for (var seed = 0; seed < 60; seed++)
+        {
+            var random = new Random(seed);
+            using var w = With(Rows());
+            w.StartSharing("Partner", Ratio.Half, new OweStart(new(2026, 1, 1), 0));
+            for (var i = 0; i < 5; i++)
+                ChangeSomething(w, random, i);
+            var (before, changes) = (Look(w), w.Changes.Count);
+            UndoStep? all = null;
+            for (var i = 5; i < 12; i++)
+            {
+                var last = w.LastChange;
+                ChangeSomething(w, random, i);
+                if (w.LastChange != last)
+                    all = w.Join(all, w.LastChange!);
+            }
+            Assert.Equal(changes + 1, w.Changes.Count);
+            Assert.Same(all, w.LastChange);
+            Assert.Equal(UndoResult.All, w.TakeBack(all!));
+            Assert.True(before == Look(w), $"Seed {seed}");
+            Assert.Equal(changes, w.Changes.Count);
+        }
+    }
+
+    [Fact]
+    public void A_rule_that_two_joined_changes_trimmed_goes_back_to_what_it_was()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"), Tx(-20, "ZORBLE"), Tx(-30, "WIMBLE"));
+        var rule = Rule("QUIBBLE, ZORBLE, WIMBLE", Supermarket);
+        w.SaveRules([rule]);
+        var before = Look(w);
+        var first = w.TrimRules([w.Rules.Single(r => r.Id == rule.Id) with { Conditions = Rule("QUIBBLE, ZORBLE", null).Conditions }], []);
+        var both = w.Join(first, w.TrimRules([w.Rules.Single(r => r.Id == rule.Id) with { Conditions = Rule("QUIBBLE", null).Conditions }], []));
+        Assert.Equal(UndoResult.All, w.Undo(both));
+        Assert.Equal(before, Look(w));
+        Assert.Equal(Supermarket, w.Row(1).CategoryId);
+    }
+
+    [Fact]
+    public void Only_a_change_that_is_still_there_is_joined_with_the_next()
+    {
+        using var w = With(Tx(-10, "QUIBBLE"));
+        var first = w.SetCategory(["r0"], Supermarket);
+        Assert.Same(first, w.Join(first, w.SetCategory([], Restaurant)));
+        w.Undo(first);
+        var second = w.Join(first, w.SetCategory(["r0"], Restaurant));
+        w.SetTag(["r0"], Tags.Private);
+        w.Undo(w.LastChange!);
+        w.Undo(second);
+        Assert.Null(w.Row(0).CategoryId);
+    }
+
     private static Models.Transaction[] Rows() => [.. Enumerable.Range(0, 12).Select(i => Tx(i == 11 ? 40 : -10 - i, new[] { "QUIBBLE", "ZORBLE", "WIMBLE" }[i % 3], counterparty: i == 11 ? "FRIEND EXAMPLE" : "", date: new(2026, 1, 1 + i)).WithIbans("EE000000000000000001", $"EE00000000000000000{i % 5}"))];
 
     private static TransactionByHand ByHand(int number, decimal paid) => new($"cash{number}", new(2026, 1, 8), "FLEA MARKET", -paid, "EUR");
