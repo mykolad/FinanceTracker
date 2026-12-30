@@ -77,7 +77,7 @@ public sealed class Sharing
     /// <summary>What the user paid for the partner alone, who owes all of it. Always there and never stored, so its name follows the partner's.</summary>
     public const string ForPartner = "partner";
 
-    /// <summary>What the partner paid for the user alone, who owes all of it. The other way round of <see cref="ForPartner"/>, and only for a <see cref="PartnerPayment"/>: what the user pays for themselves is Private.</summary>
+    /// <summary>What the partner paid for the user alone, who owes all of it. The other way round of <see cref="ForPartner"/>, and only for a <see cref="PartnerPayment"/>: what the user pays for themselves is Private. It is stored as the kind of the payment, so no change of a ratio or a kind touches it.</summary>
     public const string ForUser = "user";
 
     /// <summary>On a subcategory: the usual kind, whichever that is, although its category has another.</summary>

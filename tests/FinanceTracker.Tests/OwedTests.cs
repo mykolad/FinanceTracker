@@ -52,14 +52,14 @@ public class OwedTests
         var now = Owed.For(w)!;
         Assert.Equal((owed - 40, 40m, 40m), (now.Total, now.Added, now.AddedMine));
         Assert.Equal((0m, 40m), now.Kinds.Where(k => k.Kind.Id == Sharing.ForUser).Select(k => (k.Theirs, k.Mine)).Single());
-        // The user's own spending, whether shared costs count whole or not, and no part of what is shared.
+        // A shared cost where the user's share is all of it, so it counts in full whichever way costs are shown.
         Assert.Equal((spent - 40, own - 40), (Of(null, false).Spending, Of(null, true).Spending));
-        Assert.Equal((shared, alone + 40), (Of(Tags.Shared, true).SpendingByCategory.Total, Of(Tags.Private, true).SpendingByCategory.Total));
-        Assert.Equal(alone + 40, Of(Tags.Private, false).SpendingByCategory.Total);
+        Assert.Equal((shared + 40, alone), (Of(Tags.Shared, true).SpendingByCategory.Total, Of(Tags.Private, true).SpendingByCategory.Total));
         Assert.Equal(own - 40, HistorySummary.For(w, new(2026, 11), new(2026, 11), mine: true).Spending);
-        // Private in the report too, with no ratio.
         var row = Assert.Single(Excel.MonthExport.ToTransactions(w.RowsAs(true), w.Tree, w.Events, w.Sharing), t => t.Description == "Shoes");
-        Assert.Equal((-40m, Tags.Private, "", null), (row.Amount, row.Tag, row.Ratio, row.WholeAmount));
+        Assert.Equal((-40m, -40m, Tags.Shared, "All yours", "1/1"), (row.Amount, row.WholeAmount, row.Tag, row.Ratio, row.RatioIfShared));
+        // The rows by kind still add up to what is owed.
+        Assert.Equal(now.Total, now.Start.Owed + now.Kinds.Sum(k => k.Theirs - k.Mine) + now.PaidPartner - now.PaidBack + now.Settled);
 
         // It isn't a kind and can't be picked for the user's own payments. Another ratio leaves it alone.
         Assert.Equal((hasKinds, false), (w.Sharing.HasKinds, w.Sharing.Choices.Any(k => k.Id == Sharing.ForUser)));

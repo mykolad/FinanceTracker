@@ -336,7 +336,7 @@ public sealed class ReportWriter
         ws.Column(ColEvent).Width = 22;
         if (_countedAs is not null)
         {
-            ws.Column(ColRatio).Width = 8;
+            ws.Column(ColRatio).Width = 10;
             ws.Column(ColWhole).Width = 14;
             ws.Column(ColWhole).Style.NumberFormat.Format = MoneyFormat;
         }

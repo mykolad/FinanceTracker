@@ -280,7 +280,7 @@ public sealed partial class HistoryPage : Page, IKeepsViewState
         _own = !HasNet || !Data.Sharing.HasRatio || CountChoice.IsMine ? history
             : HistorySummary.For(Data, range.From, range.To, _tag, compare: MayShow(range.From.Add(-12)), leaveOutEvents: _isWithoutEvents, mine: true);
         ShowingText.Text = SharingText.Showing(_tag, CountChoice.IsMine, history.Rows.SelectMany(r => r.Parts).Select(p => p.KindId).OfType<string>().ToHashSet(),
-            new DateOnly(range.From.Year, range.From.Month, 1), new DateOnly(range.To.Year, range.To.Month, DateTime.DaysInMonth(range.To.Year, range.To.Month)), history.Rows.Count(r => r.Added is not null && (_tag is null || r.Tag == _tag)));
+            new DateOnly(range.From.Year, range.From.Month, 1), new DateOnly(range.To.Year, range.To.Month, DateTime.DaysInMonth(range.To.Year, range.To.Month)), history.Rows.Count(r => r.Added is not null));
         ShowEvents(history);
         PlaceControls();
         if (_selected is { } id && history.Find(id) is null)

@@ -110,12 +110,20 @@ internal static class OwesDialogs
     {
         var start = month is { } m && new DateOnly(m.Year, m.Month, DateTime.DaysInMonth(m.Year, m.Month)) is var last && last < Today ? last : Today;
         var sharing = Data.Sharing;
-        var kinds = sharing.PartnerChoices.ToList();
+        var kinds = sharing.Kinds.ToList();
+        var wasAlone = sharing.Resolve(payment?.KindId) == Sharing.ForUser;
         var what = new TextBox { Text = payment?.What ?? "", PlaceholderText = "Winter shoes", MaxLength = 100 };
         var date = SharingDialogs.Dates(payment?.Date ?? start);
         var amount = new TextBox { Text = payment is null ? "" : Money.ForBox(payment.Amount), PlaceholderText = Money.ForBox(0), TextAlignment = TextAlignment.Right };
-        var kind = new ComboBox { ItemsSource = kinds.Select(SharingText.Label).ToList(), SelectedIndex = kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId)), PlaceholderText = "Private, since its kind was deleted", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var kind = new ComboBox { ItemsSource = kinds.Select(k => k.Name).ToList(), SelectedIndex = wasAlone ? 0 : kinds.FindIndex(k => k.Id == sharing.Resolve(payment?.KindId)), PlaceholderText = "Private, since its kind was deleted", HorizontalAlignment = HorizontalAlignment.Stretch };
         var kindWas = kind.SelectedIndex;
+        // A group of its own, as another dialog can still be there.
+        var group = Guid.NewGuid().ToString("N");
+        RadioButton Segment(string text, bool isOn) => new() { Content = text, GroupName = group, Style = Ui.Style("SegmentStyle"), IsChecked = isOn };
+        var (shared, alone) = (Segment(Tags.Shared, !wasAlone), Segment("You alone", wasAlone));
+        var paidFor = new Border { Style = Ui.Style("SegmentTrackStyle"), HorizontalAlignment = HorizontalAlignment.Left, Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { shared, alone } } };
+        AutomationProperties.SetName(paidFor.Child, "Paid for");
+        var ofKind = Ui.Labelled("Kind", kind);
         var category = new CategoryButton { SelectedId = Data.Tree.Leaf(payment?.CategoryId)?.Id, Options = new PickerOptions(AllowUncategorized: true), HorizontalAlignment = HorizontalAlignment.Stretch };
         // One that was typed in another currency stays in it.
         var currency = payment?.Currency ?? OwesText.Currency;
@@ -127,11 +135,12 @@ internal static class OwesDialogs
             if (what.Text.Trim() == "" || SharingDialogs.Day(date) is not { } day || !Money.TryParse(amount.Text, out var sum) || sum <= 0 || sum != Math.Round(sum, 2))
                 return null;
             // Left as it was, it stays as stored: a kind that was deleted can come back with an undo.
-            var kindId = payment is not null && kind.SelectedIndex == kindWas ? payment.KindId : kinds[kind.SelectedIndex].Id;
+            var kindId = alone.IsChecked == true ? Sharing.ForUser : payment is not null && !wasAlone && kind.SelectedIndex == kindWas ? payment.KindId : kinds[kind.SelectedIndex].Id;
             return new PartnerPayment(id, day, what.Text.Trim(), sum, kindId, category.SelectedId, currency);
         }
         void Check()
         {
+            ofKind.Visibility = Ui.Show(alone.IsChecked != true && (sharing.HasKinds || kindWas < 0));
             var isSpending = category.SelectedId is not { } c || Data.Tree.SectionOf(c) == CategoryTree.Spending;
             var typed = Typed();
             dialog.IsPrimaryButtonEnabled = typed is not null && isSpending;
@@ -145,7 +154,7 @@ internal static class OwesDialogs
                 SharingDialogs.Say(preview, "Fill in what it was for, the date and the amount.");
                 return;
             }
-            if (sharing.Find(sharing.Resolve(typed.KindId)) is not { } shared)
+            if (sharing.Find(sharing.Resolve(typed.KindId)) is not { } counts)
             {
                 SharingDialogs.Say(preview, "Its kind became Private, so it is in no total. Choose a kind to count it again.");
                 return;
@@ -153,7 +162,7 @@ internal static class OwesDialogs
             var countedIn = YearMonth.Of(typed.Date);
             var others = Data.PartnerPayments.Where(p => p.Id != id).Append(typed).ToList();
             SharingDialogs.Say(preview,
-                (shared.Id == Sharing.ForUser ? "All of it is yours. " : $"Your share: {Money.Format(sharing.Mine(typed.Amount, shared.Id, typed.Date), currency)} ({SharingText.Pair(shared.On(typed.Date).Mine)}). ")
+                (counts.Id == Sharing.ForUser ? $"All of it is yours: {Money.Format(typed.Amount, currency)}. " : $"Your share: {Money.Format(sharing.Mine(typed.Amount, counts.Id, typed.Date), currency)} ({SharingText.Pair(counts.On(typed.Date).Mine)}). ")
                     + (typed.CategoryId is null ? "Without a category it isn't in Summary, only here."
                         // Summary is in the currency most statements are in, and the balance in the one it began with.
                         : currency != Data.BaseCurrency ? $"Summary counts {Data.BaseCurrency} only, so it isn't there."
@@ -164,6 +173,8 @@ internal static class OwesDialogs
         what.TextChanged += (_, _) => Check();
         amount.TextChanged += (_, _) => Check();
         date.DateChanged += (_, _) => Check();
+        foreach (var choice in new[] { shared, alone })
+            choice.Checked += (_, _) => Check();
         var (isKindPicked, isFollowing) = (false, false);
         kind.SelectionChanged += (_, _) =>
         {
@@ -188,12 +199,12 @@ internal static class OwesDialogs
             Width = 440,
             Children =
             {
-                Ui.Text($"For what {Partner} paid with their own money that you share, or that is for you alone. It is marked as added by you."),
+                Ui.Text($"For what {Partner} paid from their own money, for both of you or only for you. It isn't in your statements, so it's marked as added by you."),
                 Ui.Labelled("What for", what),
                 SharingDialogs.Side(Ui.Labelled("Date", date), Ui.Labelled($"Amount ({currency})", amount)),
             },
         };
-        content.Children.Add(Ui.Labelled("Counts as", kind));
+        content.Children.Add(SharingDialogs.Side(Ui.Labelled("Paid for", paidFor), ofKind));
         content.Children.Add(Ui.Labelled("Category (optional)", category));
         content.Children.Add(SharingDialogs.Framed(preview));
         dialog.Content = content;

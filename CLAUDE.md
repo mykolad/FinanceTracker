@@ -410,7 +410,8 @@ every total, who owes whom and the report get it right without knowing of it. It
 and a category can get, and not in `Kinds`, which the user makes and whose number says whether screens speak of kinds. The export of shared spending leaves it out, as nobody shares it.
 
 **What the partner paid for the user alone is "For you alone"** (`Sharing.ForUser`), the same the other way round, with the ratio 1/1. It is only for a `PartnerPayment` (`Sharing.PartnerChoices`), as what the user
-pays for themselves is Private. So it is in the totals too: Private, in full, whole cost or not, while `Owed` counts all of it as owed to the partner.
+pays for themselves is Private. It is stored as the payment's `kind`, with the value "user", and never as a ratio, so no change of a ratio or a kind touches it. In the totals it is Shared and counts in full,
+as a whole cost and as the user's share. Every app that reads the data has to use the same value.
 
 **Months at different ratios are compared at whole cost** in the sentences on Summary, or a new
 ratio would read as if the user spent more.

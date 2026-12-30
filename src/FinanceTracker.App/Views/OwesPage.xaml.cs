@@ -414,7 +414,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
     {
         var (glyph, title, sub) = move switch
         {
-            { Added: { } p } => ("\uE70F", p.What, $"{Partner} paid · added by you" + (Data.Sharing.Find(Data.Sharing.Resolve(p.KindId)) is { } kind && (Data.Sharing.HasKinds || kind.Id == Sharing.ForUser) ? $" · {kind.Name}" : "") + (Data.Tree.Leaf(p.CategoryId) is { } leaf ? $" · {Data.Tree.ShortPath(leaf.Id)}" : " · no category, so not in Summary") + (why is null ? "" : $" · {why}")),
+            { Added: { } p } => ("\uE70F", p.What, $"{Partner} paid · added by you" + (Data.Sharing.Find(Data.Sharing.Resolve(p.KindId)) is { } kind && (Data.Sharing.HasKinds || kind.Id == Sharing.ForUser) ? $" · {(kind.Id == Sharing.ForUser ? "for you alone" : kind.Name)}" : "") + (Data.Tree.Leaf(p.CategoryId) is { } leaf ? $" · {Data.Tree.ShortPath(leaf.Id)}" : " · no category, so not in Summary") + (why is null ? "" : $" · {why}")),
             { Row: { } r } => ("\uE8AB", OwesText.Direction(r.Tx.Amount), string.Join(" · ", new[] { r.Tx.Description, r.Tx.BankCategory, r.Tx.Account }.Where(t => t != "").Distinct())),
             { Mark: { } m } => ("\uE73E", "Settled up", $"{OwesText.HowSettled(m)} · marked by you"),
             _ => ("\uE7C1", "The count starts here", move.Effect == 0 ? $"At {OwesText.Sum(0)}. Earlier payments don't count." : $"{OwesText.Says(move.Effect)}. Earlier payments don't count."),
@@ -423,7 +423,7 @@ public sealed partial class OwesPage : Page, IKeepsViewState
         var shownAmount = move.Added is { } typed ? Money.Format(amount, typed.Currency) : OwesText.Sum(amount);
         var figures = new StackPanel { Children = { Figure(shownAmount, "AmountStyle") } };
         if (move.Added is not null && why is null)
-            figures.Children.Add(new TextBlock { Text = $"your share {OwesText.Sum(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
+            figures.Children.Add(new TextBlock { Text = Data.Sharing.Resolve(move.Added.KindId) == Sharing.ForUser ? "all of it yours" : $"your share {OwesText.Sum(-move.Effect)}", Style = Ui.Style("MutedCaptionStyle"), HorizontalAlignment = HorizontalAlignment.Right });
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Right };
         void Button(string text, Func<Task<EventDone?>> run)
         {

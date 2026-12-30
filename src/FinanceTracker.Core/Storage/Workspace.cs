@@ -359,14 +359,12 @@ public sealed partial class Workspace : IDisposable
         {
             if (paid.Currency != BaseCurrency || Tree.Leaf(paid.CategoryId) is not { } leaf || Tree.SectionOf(leaf.Id) != CategoryTree.Spending || !months.Contains(YearMonth.Of(paid.Date)) || Sharing.Resolve(paid.KindId) is not { } kind || kind == Tags.Private)
                 continue;
-            // Nobody shares what is for the user alone, so it is Private like what they pay for themselves.
-            var tag = kind == Sharing.ForUser ? Tags.Private : Tags.Shared;
             var row = new LedgerRow
             {
                 Tx = new Transaction { Date = paid.Date, Bank = "", Account = "Added by you", Description = paid.What, Amount = -paid.Amount, Currency = paid.Currency }.WithId("added:" + paid.Id),
-                CategoryId = leaf.Id, SectionId = CategoryTree.Spending, Tag = tag, Source = RowSource.You, IsUserCategory = true, IsReviewed = true, Added = paid,
+                CategoryId = leaf.Id, SectionId = CategoryTree.Spending, Tag = Tags.Shared, Source = RowSource.You, IsUserCategory = true, IsReviewed = true, Added = paid,
             };
-            row.Parts = [new LedgerPart(row, leaf.Id, CategoryTree.Spending, tag, -paid.Amount) { KindId = tag == Tags.Shared ? kind : null }];
+            row.Parts = [new LedgerPart(row, leaf.Id, CategoryTree.Spending, Tags.Shared, -paid.Amount) { KindId = kind }];
             yield return row;
         }
     }
