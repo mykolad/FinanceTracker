@@ -169,6 +169,11 @@ struct RulesPage: View {
             Spacer(minLength: 0)
         }
         .listRowBackground(isNever ? Color.decide : nil)
+        // For whoever can't drag.
+        .accessibilityActions {
+            if rule.number > 1 { Button("Move up") { move(answer, [rule.number - 1], rule.number - 2) } }
+            if rule.number < answer.rules.count { Button("Move down") { move(answer, [rule.number - 1], rule.number + 1) } }
+        }
     }
 
     private func move(_ answer: RulesAnswer, _ from: IndexSet, _ to: Int) {

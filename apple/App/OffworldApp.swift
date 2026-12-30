@@ -104,6 +104,7 @@ struct RootView: View {
             .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
             .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (ledger.place, ledger.goTo) = (next, nil) } }
             .alert("Something went wrong", isPresented: Binding { ledger.error != nil && ledger.openSheets == 0 } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
+            .onChange(of: ledger.isYear) { Task { await ledger.showPeriod() } }
             #if TRIAL
             .task { await SelfCheck.open(ledger) { ledger.place = $0 } }
             #endif

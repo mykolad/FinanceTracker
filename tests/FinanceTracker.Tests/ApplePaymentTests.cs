@@ -70,14 +70,14 @@ public sealed class ApplePaymentTests : IDisposable
         PaymentPage.SetEvent(_data, ids, null, "Birthday");
         Assert.Equal("3 payments added to Birthday", _data.LastChange!.Text);
         Assert.All(ids, id => Assert.Equal(("Gifts", "For Maya", "Birthday"), Rows().First(r => r.Id == id) is var r ? (r.Category, r.TagName, r.Event) : default));
-        Assert.Contains(TransactionsPage.State(_data, new(2026, 12)).Events, e => e.Name == "Birthday");
+        Assert.Contains(TransactionsPage.State(_data, "2026-12").Events, e => e.Name == "Birthday");
         Assert.Throws<RefusedException>(() => PaymentPage.SetEvent(_data, ids, null, "birthday"));
         PaymentPage.SetEvent(_data, ids, null, null);
         Assert.All(ids, id => Assert.Null(Rows().First(r => r.Id == id).Event));
         for (var i = 0; i < 4; i++)
             Undo();
         Assert.Equal(before, Rows().Select(r => (r.Id, r.Category, r.TagName, r.Event)));
-        Assert.DoesNotContain(TransactionsPage.State(_data, new(2026, 12)).Events, e => e.Name == "Birthday");
+        Assert.DoesNotContain(TransactionsPage.State(_data, "2026-12").Events, e => e.Name == "Birthday");
     }
 
     [Fact]

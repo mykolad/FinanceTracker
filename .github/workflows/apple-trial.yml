@@ -86,6 +86,7 @@ jobs:
           codesign --force --sign - "$lying"; xcrun simctl install "$id" "$lying"
           picture landscape-import --data import --go importing --import
           picture landscape
+          picture landscape-year --year
           picture landscape-details --all --details "SUNDAY OVEN"
           picture landscape-summary --go summary --month 2026-11
           picture landscape-summary-december --go summary

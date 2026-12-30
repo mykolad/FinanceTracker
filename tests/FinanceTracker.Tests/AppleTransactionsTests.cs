@@ -43,12 +43,12 @@ public sealed class AppleTransactionsTests : IDisposable
     public void ConfirmLeavesTwoAndOneUndoBringsFiveBack()
     {
         TransactionsPage.Confirm(_data, [.. Page().ToConfirm]);
-        Assert.Equal("3 suggestions confirmed", TransactionsPage.State(_data, December).Undo);
+        Assert.Equal("3 suggestions confirmed", TransactionsPage.State(_data, "2026-12").Undo);
         Assert.Equal((2, 0, 2), (Page().ToReview, Page().Suggested, Page().ToDecide));
-        Assert.Equal(2, TransactionsPage.State(_data, December).ToReview);
+        Assert.Equal(2, TransactionsPage.State(_data, "2026-12").ToReview);
         _data.TakeBack(_data.LastChange!);
         Assert.Equal((5, 3, 2), (Page().ToReview, Page().Suggested, Page().ToDecide));
-        Assert.Null(TransactionsPage.State(_data, December).Undo);
+        Assert.Null(TransactionsPage.State(_data, "2026-12").Undo);
     }
 
     [Fact]
@@ -91,6 +91,18 @@ public sealed class AppleTransactionsTests : IDisposable
         Assert.Equal((Sharing.ForPartner, "Gifts"), (Row("NEEDLE & LOOM", false).Tag, Row("NEEDLE & LOOM", false).Category));
         _data.TakeBack(_data.LastChange!);
         Assert.Equal((Sharing.ForPartner, "Clothing"), (Row("NEEDLE & LOOM", false).Tag, Row("NEEDLE & LOOM", false).Category));
+    }
+
+    [Fact]
+    public void AYearIsAllItsMonths()
+    {
+        var months = Enumerable.Range(1, 12).Select(m => TransactionsPage.Answer(_data, new(2026, m, TransactionsPage.Money, false))).ToList();
+        var year = TransactionsPage.Answer(_data, new(2026, 0, TransactionsPage.Money, false));
+        Assert.Equal(months.Sum(m => m.Days.Sum(d => d.Rows.Count)), year.Days.Sum(d => d.Rows.Count));
+        Assert.Equal(months.Sum(m => m.ToReview), year.ToReview);
+        Assert.Equal(months.Sum(m => m.ToConfirm.Count), year.ToConfirm.Count);
+        Assert.Equal(months[11].LastDay, year.LastDay);
+        Assert.Equal(TransactionsPage.State(_data, "2026-12").ToReview, TransactionsPage.State(_data, "2026").ToReview);
     }
 
     [Fact]

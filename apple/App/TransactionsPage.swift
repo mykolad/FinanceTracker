@@ -38,11 +38,11 @@ struct TransactionsPage: View {
                 }
             }
         }
-        .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } else if !ledger.state.months.contains(ledger.month) { NoStatement(ledger: ledger, period: ledger.month) } else if ledger.page?.days.isEmpty == true { empty } }
+        .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } else if !ledger.isYear, !ledger.state.months.contains(ledger.month) { NoStatement(ledger: ledger, period: ledger.period) } else if ledger.page?.days.isEmpty == true { empty } }
         .navigationTitle("Transactions")
         .navigationSubtitle(subtitle)
         .toolbar {
-            LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosingMonth)
+            LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosingMonth, hasYear: true)
             if chosen == nil {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Add a transaction", systemImage: "plus") { dialog = .add }
@@ -61,7 +61,7 @@ struct TransactionsPage: View {
         .paymentDialogs($dialog)
         .modifier(MenuRequests(chosen: chosen ?? Set([opened].compactMap(\.self)), isPickingEvent: $isPickingEvent, dialog: $dialog, run: run, leaveOut: leaveOut))
         .onChange(of: ledger.opening, initial: true) { if case .payment(let id) = ledger.opening { (chosen, opened, ledger.opening) = (nil, id, nil) } }
-        .onChange(of: ledger.month) { if chosen != nil { chosen = [] } }
+        .onChange(of: ledger.period) { if chosen != nil { chosen = [] } }
         .onChange(of: ledger.tab) { if chosen != nil { chosen = [] } }
         .inspector(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details.inspectorColumnWidth(336) }
         // After the inspector, as that has a white background of its own behind the title.
@@ -72,6 +72,7 @@ struct TransactionsPage: View {
             try? await Task.sleep(for: .seconds(1))
             opened = SelfCheck.payment("--details", ledger); picking = SelfCheck.payment("--category", ledger)
             dialog = SelfCheck.has("--add") ? .add : SelfCheck.payment("--split", ledger).flatMap { ledger.payment($0) }.map { .split($0) }
+            if SelfCheck.has("--year") { ledger.isYear = true }
             if SelfCheck.has("--select") { chosen = Set(ledger.page?.toConfirm ?? []) }
         }
         #endif

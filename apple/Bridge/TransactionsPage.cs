@@ -7,7 +7,8 @@ namespace FinanceTracker.Apple;
 
 public sealed record ShownAt(string Id, string Month, string Tab);
 
-/// <summary>What the page shows of a month: its tab, and whether only what waits for the user.</summary>
+/// <summary>What the page shows of a month or a year: its tab, and whether only what waits for the user.</summary>
+/// <param name="Month">0 for the whole year.</param>
 /// <param name="Tab"><see cref="TransactionsPage.Money"/> or <see cref="TransactionsPage.Transfers"/>.</param>
 /// <param name="GroupBy">A <see cref="FinanceTracker.Ledger.GroupBy"/> in small letters, or null for the days.</param>
 /// <param name="Category">Only payments in it: the id of a section, a category or a subcategory.</param>
@@ -16,7 +17,7 @@ public sealed record TransactionsQuery(int Year, int Month, string Tab, bool Onl
 
 /// <summary>The whole page. The screen draws it and works nothing out itself, so what is counted is tested here.</summary>
 /// <param name="Transactions">In both tabs, a transfer with two sides once.</param>
-/// <param name="LastDay">Of the month's payments, or null when it has none.</param>
+/// <param name="LastDay">Of the payments of that time, or null when there are none.</param>
 /// <param name="ToReview">Suggested and for the user to decide in this tab: the number on "Needs review".</param>
 /// <param name="PossibleTransfers">Named on their own, as they are asked about.</param>
 /// <param name="ToConfirm">The rows that the main button settles: suggestions it confirms, and what is done.</param>
@@ -59,20 +60,19 @@ public static class TransactionsPage
 {
     public const string Money = "money", Transfers = "transfers";
 
-    public static AppState State(Workspace data, YearMonth month)
+    public static AppState State(Workspace data, string period)
     {
         var sharing = data.Sharing;
         IReadOnlyList<TagChoice> tags = !data.SharesCosts ? [] : [.. sharing.HasKinds ? sharing.Kinds.Select(k => new TagChoice(k.Id, k.Name, "shared")) : [new(Tags.Shared, Tags.Shared, "shared")], new(Tags.Private, Tags.Private, "private"),
             .. sharing.Choices.Where(k => k.Id == Sharing.ForPartner).Select(k => new TagChoice(k.Id, k.Name, "partner"))];
         return new([.. data.Months.Reverse().Select(Key)], data.LastChange is { } last ? last.Text ?? "" : null, sharing.Kinds.Count > 0 ? sharing.Partner != "" ? sharing.Partner : "Partner" : null, tags,
-            InTab(data, month, Money).Count(r => Waits(data, r)), [.. data.Events.All.Select(e => new EventChoice(e.Id, e.Name))]);
+            InTab(data, int.Parse(period.AsSpan(0, 4), CultureInfo.InvariantCulture), period.Length > 4 ? int.Parse(period.AsSpan(5), CultureInfo.InvariantCulture) : 0, Money).Count(r => Waits(data, r)), [.. data.Events.All.Select(e => new EventChoice(e.Id, e.Name))]);
     }
 
     public static TransactionsAnswer Answer(Workspace data, TransactionsQuery query)
     {
-        var month = new YearMonth(query.Year, query.Month);
         var isTransfers = query.Tab == Transfers;
-        var tab = InTab(data, month, query.Tab);
+        var tab = InTab(data, query.Year, query.Month, query.Tab);
         // What waits is kept in the list once it is filed, until the main button.
         data.KeepInReview(tab.Where(r => IsOpen(data, r)).Select(r => r.Id));
         var filter = new RowFilter(query.Category, query.Tag is null or Tags.Private or Tags.Shared ? query.Tag : RowFilter.OfKind(query.Tag));
@@ -86,7 +86,7 @@ public static class TransactionsPage
         var done = listed.Where(r => !IsOpen(data, r) && !r.IsGuessToAccept && data.InReview.Contains(r.Id)).ToList();
         var transfers = open.Count(IsPossibleTransfer);
         var history = new HistorySuggester(data.Tree, data.Rows);
-        var all = data.Rows.Where(r => YearMonth.Of(r.Tx.Date) == month).ToList();
+        var all = data.Rows.Where(r => IsIn(r, query.Year, query.Month)).ToList();
         return new(TransferSides.Once(all).Count, all.Count == 0 ? null : Day(all.Max(r => r.Tx.Date)), tab.Count(r => Waits(data, r) && !IsPossibleTransfer(r)), done.Count, guesses.Count,
             open.Count(r => !guesses.Contains(r)) - transfers, transfers, [.. done.Concat(guesses).Select(r => r.Id)],
             Enum.TryParse<GroupBy>(query.GroupBy, true, out var by) && by != GroupBy.None
@@ -184,11 +184,14 @@ public static class TransactionsPage
 
     internal static string TagName(Workspace data, string tag) => Stored(tag).Kind is { } kind ? data.Sharing.Find(kind)?.Name ?? Tags.Shared : tag;
 
-    private static List<LedgerRow> InTab(Workspace data, YearMonth month, string tab)
+    private static List<LedgerRow> InTab(Workspace data, int year, int month, string tab)
     {
-        var rows = data.Rows.Where(r => YearMonth.Of(r.Tx.Date) == month && r.IsTransfer == (tab == Transfers)).OrderByDescending(r => r.Tx.Date).ThenBy(r => r.Tx.SourceLine).ToList();
+        var rows = data.Rows.Where(r => IsIn(r, year, month) && r.IsTransfer == (tab == Transfers)).OrderByDescending(r => r.Tx.Date).ThenBy(r => r.Tx.SourceLine).ToList();
         return tab == Transfers ? TransferSides.Once(rows) : rows;
     }
+
+    // Month 0 is the whole year.
+    private static bool IsIn(LedgerRow row, int year, int month) => row.Tx.Date.Year == year && (month == 0 || row.Tx.Date.Month == month);
 
     internal static bool IsOpen(Workspace data, LedgerRow row) => row.NeedsReview || data.AsksPayingBack(row);
     private static bool Waits(Workspace data, LedgerRow row) => IsOpen(data, row) || (row.IsGuessToAccept && data.InReview.Contains(row.Id));

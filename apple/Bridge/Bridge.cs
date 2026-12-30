@@ -171,7 +171,7 @@ public static class Bridge
                     SampleData.Fill(Data, Text("folder"));
                 return [];
             case "state":
-                return JsonSerializer.SerializeToNode(TransactionsPage.State(Data, Month(Text("month"))) is var state && Import.LastChange is { } imported ? state with { Undo = imported } : state, AppleJson.Default.AppState)!.AsObject();
+                return JsonSerializer.SerializeToNode(TransactionsPage.State(Data, Text("month")) is var state && Import.LastChange is { } imported ? state with { Undo = imported } : state, AppleJson.Default.AppState)!.AsObject();
             case "transactions":
                 return JsonSerializer.SerializeToNode(TransactionsPage.Answer(Data, asked["query"].Deserialize(AppleJson.Default.TransactionsQuery)!), AppleJson.Default.TransactionsAnswer)!.AsObject();
             case "categoriesFor":

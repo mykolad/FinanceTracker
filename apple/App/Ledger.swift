@@ -42,6 +42,7 @@ final class Ledger {
         struct Where: Decodable { let id, month, tab: String }
         await attempt {
             let its = try await Core.shared.ask(Question("whereIs", id: id), as: Where.self)
+            isYear = false
             (month, tab, filter, groupBy, onlyReview) = (its.month, Tab(rawValue: its.tab) ?? .money, nil, nil, false)
             try await load()
             open(.payment(its.id), on: .transactions)
@@ -236,6 +237,9 @@ final class Ledger {
         self.month = month
         await attempt { try await self.openMonth() }
     }
+
+    /// Between a month and its year, with the list as it opens.
+    func showPeriod() async { await attempt { try await self.openMonth() } }
 
     func show(_ tab: Tab) async {
         self.tab = tab
@@ -503,9 +507,9 @@ final class Ledger {
     private func load() async throws {
         let parts = month.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 2 else { return }
-        let query = Question.Query(year: parts[0], month: parts[1], tab: tab.rawValue, onlyReview: onlyReview, groupBy: groupBy, category: filter?.category, tag: filter?.tag)
+        let query = Question.Query(year: parts[0], month: isYear ? 0 : parts[1], tab: tab.rawValue, onlyReview: onlyReview, groupBy: groupBy, category: filter?.category, tag: filter?.tag)
         let page = try await Core.shared.ask(Question("transactions", query: query), as: TransactionsAnswer.self)
-        let state = try await Core.shared.ask(Question("state", month: month), as: AppState.self)
+        let state = try await Core.shared.ask(Question("state", month: period), as: AppState.self)
         let imports = try await Core.shared.ask(Question("imports"), as: Imports.self)
         // A change can be about the categories themselves.
         if page.days.isEmpty || version > 0 { groups = try await Core.shared.ask(Question("categoriesFor"), as: Categories.self).groups }

@@ -51,7 +51,7 @@ struct AppCommands: Commands {
     }
 
     private func month(_ step: Int, _ key: KeyEquivalent) -> some View {
-        let isYear = ledger.isYear && [.summary, .partner].contains(ledger.place)
+        let isYear = ledger.isYear
         let hasMonth = [.summary, .partner, .transactions].contains(ledger.place)
         let next = !hasMonth ? nil : isYear ? ledger.neighbour(year: step) : ledger.neighbour(step)
         return command("\(step < 0 ? "Previous" : "Next") \(isYear ? "year" : "month")", key, can: next != nil) { if let next { Task { await ledger.show(month: next) } } }
