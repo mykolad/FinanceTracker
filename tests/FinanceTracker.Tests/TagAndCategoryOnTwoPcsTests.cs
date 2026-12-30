@@ -1,4 +1,6 @@
+using FinanceTracker.Importing;
 using FinanceTracker.Ledger;
+using FinanceTracker.Models;
 using FinanceTracker.Storage;
 using FinanceTracker.Suggestions;
 using static FinanceTracker.Tests.TestData;
@@ -189,5 +191,41 @@ public sealed class TagAndCategoryOnTwoPcsTests : IDisposable
         Sync(a, b);
         Assert.Equal((Restaurant, Tags.Private), (a.Row(1).CategoryId, a.Row(1).Tag));
         Assert.Equal((Restaurant, Tags.Private), (b.Row(1).CategoryId, b.Row(1).Tag));
+    }
+
+    // The other PC has Revolut's other export of the payment, so its choice is stored with the version that isn't shown.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Confirming_keeps_the_category_shown_that_came_with_the_rows_other_version(bool isSeeSummary)
+    {
+        static Transaction Payment(string id, int day, decimal amount, bool isBrief) => new()
+        {
+            Id = id, Date = new DateOnly(2026, 1, day), Bank = "Revolut", Account = "Revolut Personal Account (EUR)", Description = "SHOP", Counterparty = "SHOP",
+            Amount = amount, Currency = "EUR", IsBrief = isBrief,
+        };
+        Workspace With(params Transaction[] rows)
+        {
+            var w = new Workspace(new StateStore(":memory:", () => _now));
+            w.AddImport(new ImportRecord("i" + rows[0].Id, "test.csv", "Revolut", "", "2026-01-01", "2026-01-31", rows.Length, rows.Length, 0, []), rows);
+            w.Sync.Connect(_folder);
+            return w;
+        }
+        using var a = With(Payment("f0", 2, -7, false), Payment("f1", 5, -5, false));
+        using var b = With(Payment("b1", 5, -5, true));
+        b.SetCategory(["b1"], Supermarket);
+        _now = _now.AddMinutes(5);
+        a.SetCategory(["f0"], Restaurant);
+        a.KeepInReview(["f1"]);
+        a.SetTag(["f1"], Tags.Private);
+        LedgerRow Row(Workspace w) => w.Rows.Single(r => r.Tx.Amount == -5);
+        Assert.Equal(Restaurant, Row(a).CategoryId);
+        Sync(a, b);
+        Assert.Equal((false, Supermarket), (Row(a).Tx.IsBrief, Row(a).CategoryId));
+        _now = _now.AddMinutes(5);
+        _ = isSeeSummary ? a.AcceptReview(["f1"]) : a.MarkReviewed(["f1"]);
+        Sync(a, b);
+        Assert.Equal((Supermarket, Tags.Private), (Row(a).CategoryId, Row(a).Tag));
+        Assert.Equal((Supermarket, Tags.Private), (Row(b).CategoryId, Row(b).Tag));
     }
 }
