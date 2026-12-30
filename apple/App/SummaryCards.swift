@@ -26,7 +26,7 @@ struct SpendingTable: View {
                 }
             }
             if page.hasTags {
-                Keys {
+                Legend {
                     if page.choices.tag != "Private" {
                         ColorKey(color: .shared, text: "Shared \(Words.amount(page.shared, page.currency))" + (page.forPartner.map { page.choices.mine ? "" : ", of it \(Words.amount($0, page.currency)) for \(partner)" } ?? ""))
                     }
@@ -143,7 +143,7 @@ struct SpendingCalendar: View {
 
     private var legend: some View {
         let limits = calendar.limits.map { Words.whole($0, page.currency) }
-        return Keys {
+        return Legend {
             Text(page.isYear ? "Spent in the month" : "Spent on the day").fixedSize()
             ForEach(Array(limits.enumerated()), id: \.offset) { index, limit in
                 // Two limits can be the same in a month with few payments.
@@ -363,7 +363,7 @@ struct InOutCard: View {
                             .accessibilityValue(month.hasData ? "\(Words.whole(month.income, page.currency)) in, \(Words.whole(month.out, page.currency)) out" : "No statement")
                     }
                 }
-                Keys {
+                Legend {
                     ColorKey(color: .moneyIn, text: Set(page.inOut.map(\.income)).count == 1 ? "In, \(Words.whole(page.income, page.currency)) each month" : "In")
                     ColorKey(color: .goingOut, text: "Out")
                 }
