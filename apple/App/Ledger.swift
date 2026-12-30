@@ -27,6 +27,8 @@ final class Ledger {
     var goTo: Place?
     var isChoosingFiles = false
     var error: String?
+    /// Says an error itself while it is open, as nothing can come up behind it.
+    var openSheets = 0
 
     /// One tag or one category, not both.
     struct Filter: Equatable { let name: String; var tag, category: String? }
@@ -298,7 +300,7 @@ final class Ledger {
         await change(Question("confirm", ids: page.toConfirm))
     }
 
-    @discardableResult private func change(_ question: Question) async -> Bool {
+    @discardableResult func change(_ question: Question) async -> Bool {
         var isDone = false
         await attempt {
             try await Core.shared.tell(question)
@@ -329,7 +331,7 @@ final class Ledger {
         withAnimation(self.page == nil ? nil : .default) { (self.page, self.state, self.imports) = (page, state, imports) }
     }
 
-    private func attempt(_ work: () async throws -> Void) async {
+    func attempt(_ work: () async throws -> Void) async {
         do { try await work() } catch { self.error = error.localizedDescription }
     }
 }

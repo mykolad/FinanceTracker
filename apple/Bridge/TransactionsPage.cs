@@ -61,7 +61,7 @@ public static class TransactionsPage
         var sharing = data.Sharing;
         IReadOnlyList<TagChoice> tags = !data.SharesCosts ? [] : [.. sharing.HasKinds ? sharing.Kinds.Select(k => new TagChoice(k.Id, k.Name, "shared")) : [new(Tags.Shared, Tags.Shared, "shared")], new(Tags.Private, Tags.Private, "private"),
             .. sharing.Choices.Where(k => k.Id == Sharing.ForPartner).Select(k => new TagChoice(k.Id, k.Name, "partner"))];
-        return new([.. data.Months.Reverse().Select(Key)], data.LastChange is { } last ? last.Text ?? "" : null, sharing.Kinds.Count > 0 && sharing.Partner != "" ? sharing.Partner : null, tags,
+        return new([.. data.Months.Reverse().Select(Key)], data.LastChange is { } last ? last.Text ?? "" : null, sharing.Kinds.Count > 0 ? sharing.Partner != "" ? sharing.Partner : "Partner" : null, tags,
             InTab(data, month, Money).Count(r => Waits(data, r)), [.. data.Events.All.Select(e => new EventChoice(e.Id, e.Name))]);
     }
 
@@ -149,8 +149,13 @@ public static class TransactionsPage
     }
 
     /// <summary>The answer to whether the two who share paid each other back.</summary>
-    public static void SayPayingBack(Workspace data, string rowId, bool isPayingBack) =>
-        data.Describe(data.SetPayingBack([rowId], isPayingBack), isPayingBack ? "Paying back" : "Not paying back");
+    /// <param name="isAlways">From now on money from and to that name is paying back without a question.</param>
+    public static void SayPayingBack(Workspace data, string rowId, bool isPayingBack, bool isAlways = false)
+    {
+        // The first answer says what the partner is called at the bank.
+        var name = isPayingBack ? PartnerPage.PayeeOf(data, data.Rows.First(r => r.Id == rowId)) : null;
+        data.Describe(data.SetPayingBack([rowId], isPayingBack, name, isAlways), isPayingBack ? "Paying back" : "Not paying back");
+    }
 
     public static void LeaveOut(Workspace data, string rowId)
     {

@@ -20,4 +20,7 @@ namespace FinanceTracker.Apple;
 [JsonSerializable(typeof(SummaryAnswer))]
 [JsonSerializable(typeof(SummaryPayments))]
 [JsonSerializable(typeof(ExportWish))]
+[JsonSerializable(typeof(PartnerAnswer))]
+[JsonSerializable(typeof(PartnerWish))]
+[JsonSerializable(typeof(PartnerTry))]
 internal sealed partial class AppleJson : JsonSerializerContext;

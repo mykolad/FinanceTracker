@@ -81,7 +81,7 @@ struct RootView: View {
             .environment(\.isWide, isWide)
             .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
             .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (place, ledger.goTo) = (next, nil) } }
-            .alert("Something went wrong", isPresented: Binding { ledger.error != nil } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
+            .alert("Something went wrong", isPresented: Binding { ledger.error != nil && ledger.openSheets == 0 } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
             #if TRIAL
             .task { await SelfCheck.open(ledger) { place = $0 } }
             #endif
@@ -92,7 +92,7 @@ struct RootView: View {
             tab(.summary) { SummaryPage() }
             tab(.transactions) { TransactionsPage(goToSummary: { place = .summary }) }.badge(ledger.state.toReview)
             tab(.importing) { ImportPage() }
-            if ledger.state.partner != nil { tab(.partner) { ComingPage(place: .partner) } }
+            if ledger.state.partner != nil { tab(.partner) { PartnerPage() } }
             Tab(value: Place.search, role: .search) { NavigationStack { ComingPage(place: .search) } }
             TabSection("Over time") {
                 ForEach([Place.history, .events, .regular]) { later($0) }

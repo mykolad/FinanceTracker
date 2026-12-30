@@ -64,6 +64,7 @@ jobs:
           months=--sample
           picture portrait --all
           picture portrait-summary --go summary --month 2026-11
+          picture portrait-partner --go partner
           picture portrait-summary-flow --go summary --month 2026-11 --view flow --bottom
           # A simulator can't be turned from here, so this is the same app that only knows lying down.
           lying=$RUNNER_TEMP/lying/OffworldBudget.app; mkdir -p "$RUNNER_TEMP/lying"; cp -R "$RUNNER_TEMP/app/OffworldBudget.app" "$lying"
@@ -84,8 +85,18 @@ jobs:
           picture landscape-summary-year --go summary --year --view calendar
           picture landscape-summary-event --go summary --month 2026-11 --peek
           picture landscape-summary-export --go summary --month 2026-11 --export
+          picture landscape-partner --go partner
+          picture landscape-partner-november --go partner --month 2026-11
+          picture landscape-partner-end --go partner --month 2026-11 --bottom
+          picture landscape-partner-line --go partner --month 2026-11 --line both
+          picture landscape-partner-paid --go partner --paid
+          picture landscape-partner-settle --go partner --settle
+          picture landscape-partner-start --go partner --start
+          picture landscape-partner-even --data even --go partner --settled
+          picture landscape-partner-off --data off --go partner --stop
           xcrun simctl ui "$id" appearance dark
           picture landscape-summary-dark --go summary --month 2026-11
+          picture landscape-partner-dark --go partner --month 2026-11
           picture landscape-summary-flow-dark --go summary --month 2026-11 --view flow --bottom
       - name: Run it on the Mac
         if: matrix.rid == 'osx-arm64'
@@ -103,6 +114,8 @@ jobs:
           run --go summary --month 2026-11; picture mac-summary
           run --go summary --month 2026-11 --view flow --bottom; picture mac-summary-flow
           run --go summary --month 2026-11 --export; picture mac-summary-export
+          run --go partner --month 2026-11; picture mac-partner
+          run --go partner --paid; picture mac-partner-paid
           # As the Finder does it with a statement, while the app isn't open.
           open -a "$app" tests/FinanceTracker.Tests/Fixtures/seb-sample.csv --args -NSTreatUnknownArgumentsAsOpen NO --data opened
           sleep 10; screencapture -x results/mac-opened.png || true; pkill -x OffworldBudget || true

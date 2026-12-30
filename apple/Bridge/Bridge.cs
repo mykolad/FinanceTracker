@@ -136,7 +136,7 @@ public static class Bridge
                 TransactionsPage.SayTransfer(Data, Text("id"), (bool)asked["yes"]!);
                 return [];
             case "sayPayingBack":
-                TransactionsPage.SayPayingBack(Data, Text("id"), (bool)asked["yes"]!);
+                TransactionsPage.SayPayingBack(Data, Text("id"), (bool)asked["yes"]!, (bool?)asked["always"] == true);
                 return [];
             case "leaveOut":
                 TransactionsPage.LeaveOut(Data, Text("id"));
@@ -182,6 +182,33 @@ public static class Bridge
                 return JsonSerializer.SerializeToNode(SummaryPage.Payments(Data, Text("month"), Text("name"), (bool?)asked["yes"] == true), AppleJson.Default.SummaryPayments)!.AsObject();
             case "exportReport":
                 return new() { ["path"] = SummaryPage.Export(Data, asked["export"].Deserialize(AppleJson.Default.ExportWish)!, Text("folder")) };
+            case "partnerPage":
+                return JsonSerializer.SerializeToNode(PartnerPage.Answer(Data, Text("month")), AppleJson.Default.PartnerAnswer)!.AsObject();
+            case "partnerPayments":
+                return JsonSerializer.SerializeToNode(PartnerPage.Payments(Data, Text("month"), Text("name")), AppleJson.Default.SummaryPayments)!.AsObject();
+            case "tryPartnerPayment":
+                return JsonSerializer.SerializeToNode(PartnerPage.Try(Data, asked["paid"].Deserialize(AppleJson.Default.PartnerWish)!), AppleJson.Default.PartnerTry)!.AsObject();
+            case "savePartnerPayment":
+                return new() { ["id"] = PartnerPage.Save(Data, asked["paid"].Deserialize(AppleJson.Default.PartnerWish)!) };
+            case "deletePartnerPayment":
+                PartnerPage.Delete(Data, Text("id"));
+                return [];
+            case "owedOn":
+                return new() { ["owed"] = PartnerPage.OwedOn(Data, Text("date")) };
+            case "settleUp":
+                PartnerPage.Settle(Data, Text("date"), Text("owed"), (bool)asked["yes"]!);
+                return [];
+            case "removeSettled":
+                PartnerPage.RemoveSettled(Data, Text("id"));
+                return [];
+            case "tryStart":
+                return new() { ["owed"] = PartnerPage.TryStart(Data, Text("date"), Text("owed")) };
+            case "saveStart":
+                PartnerPage.SaveStart(Data, Text("date"), Text("owed"));
+                return [];
+            case "stopCounting":
+                PartnerPage.Stop(Data);
+                return [];
             case "imports":
                 return Imports();
             case "banks":

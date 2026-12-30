@@ -42,6 +42,9 @@ struct Question: Encodable, Sendable {
     var format: FormatWish?
     var choices: SummaryChoices?
     var export: ExportWish?
+    var paid: PartnerWish?
+    var date, owed: String?
+    var always: Bool?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -89,7 +92,14 @@ struct ExportWish: Encodable, Hashable, Sendable {
     let mine: Bool
 }
 
-// What the C# code answers: ImportPage.cs, SummaryPage.cs, TransactionsPage.cs says what each of them means.
+/// Something the partner paid. Without a kind it gets the usual one of its category.
+struct PartnerWish: Encodable, Hashable, Sendable {
+    let id: String?
+    let date, what, amount: String
+    let kind, category: String?
+}
+
+// What the C# code answers: ImportPage.cs, SummaryPage.cs, PartnerPage.cs, TransactionsPage.cs says what each of them means.
 
 struct AppState: Decodable, Sendable {
     struct Tag: Decodable, Identifiable, Hashable, Sendable { let id, name, kind: String }
@@ -195,9 +205,33 @@ struct SummaryAnswer: Decodable, Sendable {
 
 /// The payments behind a figure.
 struct SummaryPayments: Decodable, Sendable {
-    struct Payment: Decodable, Identifiable, Sendable { let id, title, category, amount, currency, date: String; let isByPartner: Bool; let yours: String? }
+    struct Payment: Decodable, Identifiable, Sendable { let id, title, category, amount, currency, date: String; let isByPartner: Bool; let yours, effect: String? }
     let kind, name, sum, currency: String
     let payments: [Payment]
+}
+
+struct PartnerAnswer: Decodable, Sendable {
+    struct Line: Decodable, Identifiable, Sendable { let kind, amount: String; let whole, ratio, account, date: String?; let count: Int; var id: String { kind } }
+    struct Ask: Decodable, Identifiable, Sendable { let id, name, amount, currency, date: String }
+    struct Made: Decodable, Identifiable, Sendable { let id, what, date, amount, currency: String; let yours, kind: String?; let category: CategoryChoice? }
+    struct Month: Decodable, Identifiable, Sendable { let month, end, paidBack: String; let isSettled: Bool; var id: String { month } }
+    let period, state, currency, startOwed, now, end, unsortedAmount, spending, startsOn: String
+    let isYear, isNow: Bool
+    let countedFrom, from, to, lastPayment, settledOn, joint, unsortedMonth: String?
+    let otherCurrency, unsorted: Int
+    let lines: [Line]
+    let asks: [Ask]
+    let categories: [SummaryAnswer.Line]
+    let made: [Made]
+    let months: [Month]
+    let kinds: [PartnerKind]
+}
+
+struct PartnerKind: Decodable, Identifiable, Sendable { let id, name, mine, theirs: String; let isForUser: Bool }
+
+struct PartnerTry: Decodable, Sendable {
+    let yours, kind, then, why: String?
+    let kinds: [PartnerKind]
 }
 
 struct Imports: Decodable, Sendable {

@@ -20,6 +20,12 @@ struct PaymentDetails: View {
     var body: some View {
         Form {
             head
+            // Once the name is known, the app stops asking about it.
+            if payment.asks == "payingBack", let partner = ledger.state.partner {
+                Section { Button("Always paying back for this name") { Task { await ledger.answer(payment.id, isPayingBack: true, isAlways: true) } } } footer: {
+                    Text("Money between you and \(payment.second.isEmpty ? payment.title : payment.second) then counts as you and \(partner) paying each other back, without a question.")
+                }
+            }
             filing
             if !payment.why.isEmpty { Section("Why it is filed like this") { Text(payment.why).foregroundStyle(.secondary) } }
             if let extra {

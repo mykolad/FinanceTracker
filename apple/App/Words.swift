@@ -37,9 +37,9 @@ enum Words {
     static func size(_ text: String, _ currency: String) -> String { amount(text.replacing("-", with: ""), currency) }
 
     /// "1 to 18 Dec".
-    static func range(_ from: String, _ to: String) -> String {
+    static func range(_ from: String, _ to: String, isLong: Bool = false) -> String {
         guard let first = date(from), let last = date(to) else { return "\(from) to \(to)" }
-        let day = style.day().month(.abbreviated)
+        let day = style.day().month(isLong ? .wide : .abbreviated)
         if from == to { return first.formatted(day) }
         if from.prefix(4) != to.prefix(4) { return "\(first.formatted(day.year())) to \(last.formatted(day.year()))" }
         // Where the month is written first, "15 to Dec 23" would read wrong.

@@ -26,12 +26,14 @@ struct CardTitle: View {
 /// "Something to do", in yellow, with the button that does it.
 struct AskRow<Actions: View>: View {
     let text: String
+    var detail = ""
+    var symbol = "exclamationmark.triangle"
     @ViewBuilder let actions: () -> Actions
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { words; Spacer(minLength: 8); HStack { actions() } }
-            VStack(alignment: .leading, spacing: 10) { words; HStack { actions() } }
+            if detail.isEmpty { HStack(spacing: 14) { words; Spacer(minLength: 8); HStack { actions() } } }
+            VStack(alignment: .leading, spacing: 10) { words; HStack { actions() }.padding(.leading, detail.isEmpty ? 0 : 36) }
         }
         .buttonStyle(GuessStyle()).foregroundStyle(Color.accent)
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -41,8 +43,11 @@ struct AskRow<Actions: View>: View {
 
     private var words: some View {
         HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle").font(.title3).foregroundStyle(Color.decideText).accessibilityHidden(true)
-            Text(text).foregroundStyle(Color.primary)
+            Image(systemName: symbol).font(.title3).foregroundStyle(Color.decideText).frame(width: 24).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text).foregroundStyle(Color.primary)
+                if !detail.isEmpty { Text(detail).font(.subheadline).foregroundStyle(Color.decideText) }
+            }
         }
     }
 }
@@ -92,6 +97,8 @@ struct Keys<Content: View>: View {
 struct Peek: Identifiable {
     let what: String
     var isFact = false
+    /// About who owes whom, and not about spending.
+    var isPartner = false
     var id: String { what }
 }
 
@@ -114,7 +121,11 @@ struct PaymentsSheet: View {
             #endif
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-        .task(id: ledger.version) { found = await ledger.payments(behind: peek.what, in: period, isFact: peek.isFact) }
+        .task(id: ledger.version) {
+            found = peek.isPartner ? await ledger.partnerPayments(peek.what, in: period) : await ledger.payments(behind: peek.what, in: period, isFact: peek.isFact)
+            // The last of them can be gone now.
+            if peek.isPartner, found == nil || found?.payments.isEmpty == true { dismiss() }
+        }
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 420)
         #endif
@@ -131,16 +142,18 @@ struct PaymentsSheet: View {
                         }
                         Spacer(minLength: 12)
                         VStack(alignment: .trailing, spacing: 2) {
-                            Text(Words.amount(payment.amount, payment.currency, signed: true)).foregroundStyle(payment.amount.hasPrefix("-") ? Color.primary : .moneyIn)
-                            Text([payment.yours.map { "yours \(Words.amount($0, payment.currency))" }, Words.shortDate(payment.date)].compactMap { $0 }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
+                            // Where a sum of who owes whom is, each payment says its part of it.
+                            Text(Words.amount(payment.effect ?? payment.amount, payment.currency, signed: true)).foregroundStyle(payment.effect != nil || payment.amount.hasPrefix("-") ? Color.primary : .moneyIn)
+                            Text([payment.yours.map { "yours \(Words.amount($0, payment.currency))" }, payment.effect == nil || payment.effect == payment.amount || Words.number(payment.effect!) == -Words.number(payment.amount) ? nil : "of \(Words.size(payment.amount, payment.currency))", Words.shortDate(payment.date)].compactMap { $0 }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
                         }
                         .monospacedDigit().fixedSize()
                     }
                     .accessibilityElement(children: .combine)
+                    if found.kind == "settled" { Button("Take it back") { Task { await ledger.removeSettled(payment.id) } } }
                 }
             } header: {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(found.sum.hasPrefix("-") || found.kind == "income" ? Words.size(found.sum, found.currency) : Words.amount(found.sum, found.currency, signed: true)).font(.title2.bold()).foregroundStyle(Color.primary)
+                    Text(!peek.isPartner && (found.sum.hasPrefix("-") || found.kind == "income") || found.kind == "category" && found.sum.hasPrefix("-") ? Words.size(found.sum, found.currency) : Words.amount(found.sum, found.currency, signed: true)).font(.title2.bold()).foregroundStyle(Color.primary)
                     Spacer()
                     Text(Words.count(found.payments.count, "payment", "payments")).font(.subheadline)
                 }

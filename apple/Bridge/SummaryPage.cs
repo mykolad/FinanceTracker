@@ -83,7 +83,8 @@ public sealed record SummaryInvesting(string? Goal, int? Percent, string Missing
 public sealed record SummaryPayments(string Kind, string Name, string Sum, string Currency, IReadOnlyList<SummaryPayment> Payments);
 
 /// <param name="Yours">The user's share, where the page counts that and it isn't all.</param>
-public sealed record SummaryPayment(string Id, string Title, string Category, string Amount, string Currency, string Date, bool IsByPartner, string? Yours);
+/// <param name="Effect">What it does to who owes whom, on the page about the two.</param>
+public sealed record SummaryPayment(string Id, string Title, string Category, string Amount, string Currency, string Date, bool IsByPartner, string? Yours, string? Effect = null);
 
 public sealed record ExportWish(string From, string To, bool Mine);
 
@@ -191,7 +192,7 @@ public static class SummaryPage
         return path;
     }
 
-    private static SummaryPayment Payment(Workspace data, List<LedgerPart> parts, bool isMine)
+    internal static SummaryPayment Payment(Workspace data, List<LedgerPart> parts, bool isMine)
     {
         var (row, whole, mine) = (parts[0].Row, parts.Sum(p => p.Whole), parts.Sum(p => p.Amount));
         var categories = parts.Select(p => p.CategoryId).OfType<string>().Distinct().ToList();
@@ -199,7 +200,7 @@ public static class SummaryPage
             row.Added is not null, isMine && mine != whole ? Text(Math.Abs(mine)) : null);
     }
 
-    private static MonthSummary? Of(Workspace data, string period, SummaryChoices choices)
+    internal static MonthSummary? Of(Workspace data, string period, SummaryChoices choices)
     {
         var (month, isYear) = Read(period);
         return isYear ? MonthSummary.ForYear(data, month.Year, choices.Tag, choices.LeaveOutEvents, choices.Mine)
@@ -217,7 +218,7 @@ public static class SummaryPage
 
     private static string? OwedToday(Workspace data) => Owed.For(data) is { } owed ? Text(owed.Total) : null;
 
-    private static List<SummaryLine> Lines(Workspace data, SpendingLine all)
+    internal static List<SummaryLine> Lines(Workspace data, SpendingLine all)
     {
         var most = all.Children.Select(c => c.Total).DefaultIfEmpty(0).Max();
         SummaryLine Line(SpendingLine line) => new(line.Id, line.Name, TransactionsPage.IconName(CategoryIcons.Of(data.Tree, line.Id)), Text(line.Total), all.Total > 0 && line.Total > 0 ? (int)Math.Round(100 * line.Total / all.Total) : 0,

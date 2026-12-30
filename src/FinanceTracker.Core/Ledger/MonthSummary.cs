@@ -143,7 +143,7 @@ public sealed class MonthSummary
     }
 
     /// <summary>Costs by category, as spending is shown. What has no category yet is a line of its own, at the end.</summary>
-    internal static SpendingLine ByCategory(CategoryTree tree, IReadOnlyList<LedgerPart> costs)
+    public static SpendingLine ByCategory(CategoryTree tree, IReadOnlyList<LedgerPart> costs)
     {
         return WithOpen(Line(tree, tree.Find(CategoryTree.Spending)!, costs.Where(p => p.SectionId == CategoryTree.Spending).ToList()), costs);
     }
