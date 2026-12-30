@@ -6,21 +6,32 @@ struct TransactionsPage: View {
     @State private var isChoosingMonth = false
     @State private var opened: String?
     @State private var picking: String?
+    /// The rows that are ticked, or nil while the user isn't selecting.
+    @State private var chosen: Set<String>?
+    @State private var isPickingForChosen = false
+    @State private var dialog: PaymentDialog?
     let goToSummary: () -> Void
 
     var body: some View {
-        List(selection: $opened) {
+        List(selection: Binding { chosen == nil ? opened : nil } set: { id in
+            if chosen == nil { opened = id } else if let id { chosen?.formSymmetricDifference([id]) }
+        }) {
             choices
             if let page = ledger.page {
                 ForEach(page.days) { day in
-                    Section(Words.day(day.date)) {
+                    Section(day.title ?? Words.day(day.date)) {
                         ForEach(day.rows) { payment in
-                            PaymentRow(payment: payment, picking: $picking)
+                            PaymentRow(payment: payment, picking: $picking, isChosen: chosen?.contains(payment.id))
                                 .tag(payment.id)
                                 .listRowBackground(background(payment))
-                                .swipeActions(edge: .leading) { tags(payment) }
-                                .swipeActions(edge: .trailing) { Button("Category", systemImage: "folder") { picking = payment.id }.tint(.accent) }
-                                .contextMenu { menu(payment) }
+                                .swipeActions(edge: .leading) { if chosen == nil { tags(payment) } }
+                                .swipeActions(edge: .trailing) {
+                                    if chosen == nil {
+                                        Button("Category", systemImage: "folder") { picking = payment.id }.tint(.accent)
+                                        Button("Split", systemImage: "arrow.branch") { dialog = .split(payment) }.tint(.gray).disabled(payment.isPayingBack || payment.toAccount != nil)
+                                    }
+                                }
+                                .contextMenu { if chosen == nil { menu(payment) } }
                         }
                     }
                 }
@@ -32,18 +43,32 @@ struct TransactionsPage: View {
         .navigationSubtitle(subtitle)
         .toolbar {
             LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosingMonth)
-            if isWide {
+            if chosen == nil {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Add a transaction", systemImage: "plus") { dialog = .add }.keyboardShortcut("n")
+                    filterMenu
+                    Button("Select", systemImage: "checkmark.circle") { (opened, chosen) = (nil, []) }
+                }
+            }
+            if isWide || chosen != nil {
                 ToolbarSpacer(.fixed, placement: .primaryAction)
-                ToolbarItem(placement: .primaryAction) { mainButton }
+                ToolbarItem(placement: .primaryAction) {
+                    if chosen == nil { mainButton } else { Button("Done") { chosen = nil }.buttonStyle(.glassProminent).tint(.mainButton).keyboardShortcut(.cancelAction) }
+                }
             }
         }
-        .modifier(BottomBar(isWide: isWide) { bottomBar })
+        .modifier(BottomBar(isShown: !isWide || chosen != nil) { if chosen == nil { bottomBar } else { selectionBar } })
+        .paymentDialogs($dialog)
+        .onChange(of: ledger.month) { if chosen != nil { chosen = [] } }
+        .onChange(of: ledger.tab) { if chosen != nil { chosen = [] } }
         .inspector(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details.inspectorColumnWidth(336) }
         .sheet(isPresented: Binding { !isWide && opened != nil } set: { if !$0, !isWide { opened = nil } }) { details }
         #if TRIAL
         .task {
             try? await Task.sleep(for: .seconds(1))
             opened = SelfCheck.payment("--details", ledger); picking = SelfCheck.payment("--category", ledger)
+            dialog = SelfCheck.has("--add") ? .add : SelfCheck.payment("--split", ledger).flatMap { ledger.payment($0) }.map { .split($0) }
+            if SelfCheck.has("--select") { chosen = Set(ledger.page?.toConfirm ?? []) }
         }
         #endif
     }
@@ -54,7 +79,7 @@ struct TransactionsPage: View {
 
     @ViewBuilder private var details: some View {
         if let payment = ledger.payment(opened) {
-            PaymentDetails(payment: payment) { opened = nil }
+            PaymentDetails(payment: payment) { opened = nil }.id(payment.id)
         }
     }
 
@@ -91,6 +116,15 @@ struct TransactionsPage: View {
                         }
                         .buttonStyle(.plain).accessibilityAddTraits(ledger.onlyReview ? .isSelected : [])
                     }
+                    if let filter = ledger.filter {
+                        Button { Task { await ledger.show(only: nil) } } label: {
+                            HStack(spacing: 6) { Text(filter.name); Image(systemName: "xmark").imageScale(.small) }
+                                .font(.subheadline.weight(.medium)).foregroundStyle(Color.accent).lineLimit(1)
+                                .padding(.horizontal, 14).frame(minHeight: 32)
+                                .background(Color.accent.opacity(0.14), in: .capsule).overlay { Capsule().strokeBorder(Color.accent) }
+                        }
+                        .buttonStyle(.plain).accessibilityHint("Shows all payments again")
+                    }
                 }
                 if ledger.onlyReview, let page = ledger.page {
                     let says = [isWide && !quietLine.isEmpty ? quietLine + "." : nil, page.suggested > 0 ? "Suggestions that look right need no tap." : nil].compactMap { $0 }
@@ -113,6 +147,55 @@ struct TransactionsPage: View {
         .padding(.horizontal, 20).padding(.bottom, 8)
     }
 
+    private var selectionBar: some View {
+        let chosen = chosen ?? []
+        let all = Set(ledger.page?.days.flatMap(\.rows).map(\.id) ?? [])
+        return HStack(spacing: 20) {
+            Text("\(chosen.count) selected").fontWeight(.semibold).monospacedDigit()
+            Button(chosen == all ? "Select none" : "Select all") { self.chosen = chosen == all ? [] : all }
+            Divider().frame(height: 24)
+            Group {
+                Button("Category", systemImage: "folder") { isPickingForChosen = true }
+                    .popover(isPresented: $isPickingForChosen) {
+                        CategoryPicker(payment: nil) { choice in
+                            isPickingForChosen = false
+                            Task { await ledger.file(chosen, as: choice.id) }
+                        }
+                    }
+                if !ledger.state.tags.isEmpty {
+                    Menu("Tag", systemImage: "person.2") {
+                        ForEach(ledger.state.tags) { tag in Button(tag.name, systemImage: tag.symbol) { Task { await ledger.tag(chosen, tag.id) } } }
+                    }
+                }
+                Menu("Event", systemImage: "airplane") { EventChoices(ids: chosen, dialog: $dialog) }
+            }
+            .disabled(chosen.isEmpty)
+        }
+        .menuStyle(.button).buttonStyle(.borderless).fixedSize()
+        .padding(.horizontal, 22).padding(.vertical, 14).glassEffect().padding(.bottom, 8)
+    }
+
+    private var filterMenu: some View {
+        Menu("Group and filter", systemImage: "line.3.horizontal.decrease") {
+            Picker("Group by", selection: Binding { ledger.groupBy ?? "" } set: { by in Task { await ledger.group(by: by == "" ? nil : by) } }) {
+                Text("Day").tag("")
+                ForEach(ledger.state.tags.isEmpty ? ["merchant", "category", "account"] : ["merchant", "category", "tag", "account"], id: \.self) { Text($0.capitalized).tag($0) }
+            }
+            .pickerStyle(.inline)
+            Section("Show only") {
+                if !ledger.state.tags.isEmpty {
+                    Menu("Tag") {
+                        ForEach(ledger.state.tags) { tag in Button(tag.name, systemImage: tag.symbol) { Task { await ledger.show(only: .init(name: tag.name, tag: tag.id)) } } }
+                    }
+                }
+                Menu("Category") {
+                    ForEach(ledger.groups) { group in Button(group.name) { Task { await ledger.show(only: .init(name: group.name, category: group.id)) } } }
+                }
+                if ledger.filter != nil { Button("Show all") { Task { await ledger.show(only: nil) } } }
+            }
+        }
+    }
+
     private var mainButton: some View {
         let suggested = ledger.page?.suggested ?? 0
         return Button(suggested > 0 ? "Confirm \(suggested) and see summary" : "See summary") {
@@ -129,6 +212,7 @@ struct TransactionsPage: View {
         ContentUnavailableView {
             Label(ledger.onlyReview ? "Nothing to review" : "No payments", systemImage: ledger.onlyReview ? "checkmark.circle" : "tray")
         } actions: {
+            if ledger.filter != nil { Button("Remove the filter") { Task { await ledger.show(only: nil) } } }
             if ledger.onlyReview { Button("Show all payments") { Task { await ledger.show(onlyReview: false) } } }
         }
     }
@@ -138,7 +222,7 @@ struct TransactionsPage: View {
     // The tags it doesn't have. A full swipe takes the first.
     private func tags(_ payment: Payment) -> some View {
         ForEach(payment.hasTag && payment.asks == nil ? ledger.state.tags.filter { $0.id != payment.tag } : []) { tag in
-            Button(tag.name, systemImage: tag.symbol) { Task { await ledger.tag(payment, tag.id) } }.tint(tag.id == "Shared" ? .blue : tag.id == "Private" ? .indigo : .teal)
+            Button(tag.name, systemImage: tag.symbol) { Task { await ledger.tag(payment, tag.id) } }.tint(tag.id == "partner" ? .teal : tag.id == "Private" ? .indigo : .blue)
         }
     }
 
@@ -151,285 +235,38 @@ struct TransactionsPage: View {
             }
         }
         .disabled(!payment.hasTag)
+        Button(payment.lines > 0 ? "Change split…" : "Split…", systemImage: "arrow.branch") { dialog = .split(payment) }.disabled(payment.isPayingBack || payment.toAccount != nil)
+        Menu("Event", systemImage: "airplane") { EventChoices(ids: [payment.id], isIn: payment.event != nil, dialog: $dialog) }.disabled(payment.toAccount != nil)
+        Button("Note and files…", systemImage: "paperclip") { opened = payment.id }
         Divider()
-        Button("Leave out", systemImage: "eye.slash") { Task { await ledger.leaveOut(payment) } }
+        if payment.isByHand {
+            Button("Change…", systemImage: "pencil") { dialog = .change(payment) }
+            Button("Delete", systemImage: "trash", role: .destructive) { Task { await ledger.delete(payment) } }
+        } else {
+            Button("Leave out", systemImage: "eye.slash") { Task { await ledger.leaveOut(payment) } }
+        }
     }
 }
 
 /// Upright, the main button is within reach at the bottom.
 struct BottomBar<Bar: View>: ViewModifier {
-    let isWide: Bool
+    let isShown: Bool
     @ViewBuilder let bar: () -> Bar
 
     func body(content: Content) -> some View {
         #if TRIAL
         // Which of these leaves the white band at the top?
         if SelfCheck.has("--try-inset") {
-            content.safeAreaInset(edge: .bottom) { if !isWide { bar() } }
+            content.safeAreaInset(edge: .bottom) { if isShown { bar() } }
         } else if SelfCheck.has("--try-none") {
             content
         } else if SelfCheck.has("--try-colour") {
-            content.safeAreaBar(edge: .bottom) { if !isWide { bar() } }.toolbarBackground(Color.page, for: .automatic)
+            content.safeAreaBar(edge: .bottom) { if isShown { bar() } }.toolbarBackground(Color.page, for: .automatic)
         } else {
-            content.safeAreaBar(edge: .bottom) { if !isWide { bar() } }
+            content.safeAreaBar(edge: .bottom) { if isShown { bar() } }
         }
         #else
-        content.safeAreaBar(edge: .bottom) { if !isWide { bar() } }
+        content.safeAreaBar(edge: .bottom) { if isShown { bar() } }
         #endif
-    }
-}
-
-struct PaymentRow: View {
-    @Environment(Ledger.self) private var ledger
-    let payment: Payment
-    @Binding var picking: String?
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Group {
-                if payment.asks != nil { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.decideText) }
-                else if payment.isPayingBack { Image(systemName: "arrow.turn.up.left") }
-                else if payment.lines > 0 { Image(systemName: "arrow.branch") }
-                else { CategoryIcon(name: payment.icon) }
-            }
-            .font(.title3).foregroundStyle(.secondary).frame(width: 28).padding(.top, 2).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(payment.title).lineLimit(1)
-                    if !payment.second.isEmpty { Text(payment.second).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
-                }
-                secondLine
-            }
-            Spacer(minLength: 12)
-            VStack(alignment: .trailing, spacing: 6) {
-                Text(payment.toAccount == nil ? Words.amount(payment.amount, payment.currency, signed: true) : Words.amount(payment.amount.replacing("-", with: ""), payment.currency))
-                    .foregroundStyle(payment.toAccount == nil && !payment.amount.hasPrefix("-") ? Color.moneyIn : .primary)
-                if let part = payment.partnerPart, let partner = ledger.state.partner { Text("\(partner) \(Words.amount(part, payment.currency))").font(.subheadline).foregroundStyle(.secondary) }
-            }
-            .monospacedDigit().lineLimit(1).fixedSize()
-        }
-        .frame(minHeight: 52)
-        .contentShape(.rect)
-        // The row whose details are open has a light background, so its text stays dark.
-        .foregroundStyle(Color.primary, Color.secondary)
-        .environment(\.backgroundProminence, .standard)
-    }
-
-    @ViewBuilder private var secondLine: some View {
-        switch payment.asks {
-        case "category":
-            ViewThatFits(in: .horizontal) {
-                HStack { guesses }
-                VStack(alignment: .leading) { guesses }
-            }
-        case "transfer":
-            question("Looks like a transfer to your own account", "Transfer", "Not a transfer") { await ledger.answer(payment, isTransfer: $0) }
-        case "payingBack":
-            question(payment.amount.hasPrefix("-") ? "Is it you paying \(ledger.state.partner ?? "") back?" : "Is it \(ledger.state.partner ?? "") paying you back?", "Paying back", "Something else") { await ledger.answer(payment, isPayingBack: $0) }
-        default:
-            HStack(spacing: 14) {
-                categoryButton
-                if let tag = payment.tag, let name = payment.tagName { small(name, AppState.Tag.symbol(tag)) }
-                if payment.how == "suggested" { HStack(spacing: 5) { Text("Suggested"); StrengthBars(strength: payment.strength) } }
-                if payment.how == "you" { small("You", "person") }
-                if payment.how == "confirmed" { small("Confirmed", "checkmark") }
-                if let event = payment.event { small(event, "airplane") }
-                if let to = payment.toAccount { Text("\(payment.account) → \(to)").lineLimit(1) }
-            }
-            .font(.subheadline).foregroundStyle(.secondary)
-        }
-    }
-
-    private func small(_ text: String, _ symbol: String) -> some View {
-        HStack(spacing: 4) { Image(systemName: symbol).imageScale(.small); Text(text).lineLimit(1) }
-    }
-
-    private var categoryButton: some View {
-        Button { picking = payment.id } label: {
-            HStack(spacing: 4) {
-                if !payment.group.isEmpty { Text(payment.group + " ›").foregroundStyle(Color.secondary) }
-                // The category is what the row is about, so its group gives way first.
-                Text(payment.category).layoutPriority(1).foregroundStyle(Color.primary).fontWeight(.medium)
-                Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Color.secondary)
-            }
-            .lineLimit(1)
-        }
-        .layoutPriority(1)
-        .buttonStyle(.borderless).disabled(payment.lines > 0 || payment.isPayingBack)
-        .popover(isPresented: isPicking) { CategoryPicker(payment: payment) { picking = nil } }
-    }
-
-    @ViewBuilder private var guesses: some View {
-        ForEach(payment.guesses) { guess in
-            Button { Task { await ledger.file(payment, as: guess.id) } } label: { HStack(spacing: 6) { CategoryIcon(name: guess.icon); Text(guess.name) }.lineLimit(1).foregroundStyle(Color.primary) }
-        }
-        .buttonStyle(GuessStyle())
-        Button(payment.guesses.isEmpty ? "Choose a category…" : "Other…") { picking = payment.id }
-            .foregroundStyle(Color.accent)
-            .buttonStyle(GuessStyle())
-            .popover(isPresented: isPicking) { CategoryPicker(payment: payment) { picking = nil } }
-    }
-
-    private func question(_ text: String, _ yes: String, _ no: String, answer: @escaping (Bool) async -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text).font(.subheadline).foregroundStyle(Color.decideText)
-            HStack {
-                Button(yes) { Task { await answer(true) } }
-                Button(no) { Task { await answer(false) } }
-            }
-            .buttonStyle(GuessStyle())
-        }
-    }
-
-    private var isPicking: Binding<Bool> { Binding { picking == payment.id } set: { if !$0, picking == payment.id { picking = nil } } }
-}
-
-struct CategoryPicker: View {
-    @Environment(Ledger.self) private var ledger
-    @State private var categories: Categories?
-    @State private var search = ""
-    let payment: Payment
-    let done: () -> Void
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let categories {
-                    if search.isEmpty {
-                        if !categories.guesses.isEmpty { Section("Best guesses") { ForEach(categories.guesses) { choice($0) } } }
-                        if !categories.recent.isEmpty { Section("Recently used") { ForEach(categories.recent) { choice($0) } } }
-                        ForEach(sections(categories), id: \.self) { section in
-                            Section(section) {
-                                ForEach(categories.groups.filter { $0.section == section }) { group in
-                                    NavigationLink(value: group) { Label { Text(group.name) } icon: { CategoryIcon(name: group.icon).foregroundStyle(Color.secondary) } }
-                                }
-                            }
-                        }
-                    } else {
-                        ForEach(found(categories)) { choice($0) }
-                    }
-                }
-            }
-            .overlay { if let categories, !search.isEmpty, found(categories).isEmpty { ContentUnavailableView.search(text: search) } }
-            #if os(macOS)
-            // In a popover on a Mac, a title and .searchable end up in the window's own toolbar.
-            .safeAreaInset(edge: .top) {
-                TextField("Search categories", text: $search).textFieldStyle(.roundedBorder).padding([.horizontal, .top], 12).onSubmit { fileFirst() }
-            }
-            #else
-            .searchable(text: $search, prompt: "Search categories")
-            .onSubmit(of: .search) { fileFirst() }
-            .navigationTitle("Category")
-            #endif
-            .navigationDestination(for: Categories.Group.self) { group in
-                List(group.categories) { choice($0) }
-                    #if !os(macOS)
-                    .navigationTitle(group.name)
-                    #endif
-            }
-            #if !os(macOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-        }
-        .frame(minWidth: 380, minHeight: 576)
-        .task { categories = await ledger.categories(for: payment) }
-    }
-
-    private func sections(_ categories: Categories) -> [String] {
-        categories.groups.map(\.section).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
-    }
-
-    private func found(_ categories: Categories) -> [CategoryChoice] {
-        let all = categories.groups.flatMap(\.categories).filter { $0.name.localizedStandardContains(search) || $0.group.localizedStandardContains(search) }
-        return all.filter { $0.name.localizedStandardContains(search) } + all.filter { !$0.name.localizedStandardContains(search) }
-    }
-
-    private func fileFirst() {
-        if let first = categories.map(found)?.first { file(first) }
-    }
-
-    private func choice(_ choice: CategoryChoice) -> some View {
-        Button { file(choice) } label: {
-            HStack(spacing: 12) {
-                CategoryIcon(name: choice.icon).frame(width: 26).foregroundStyle(Color.secondary)
-                HStack(spacing: 4) {
-                    if !choice.group.isEmpty { Text(choice.group + " ›").foregroundStyle(Color.secondary) }
-                    Text(choice.name).foregroundStyle(Color.primary)
-                }
-                .lineLimit(1)
-                Spacer()
-                if choice.strength > 0 { StrengthBars(strength: choice.strength).foregroundStyle(Color.secondary) }
-                if choice.id == payment.categoryId { Image(systemName: "checkmark").foregroundStyle(Color.accent) }
-            }
-            .contentShape(.rect)
-        }
-        #if os(macOS)
-        .buttonStyle(.plain)
-        #endif
-    }
-
-    private func file(_ choice: CategoryChoice) {
-        done()
-        Task { await ledger.file(payment, as: choice.id) }
-    }
-}
-
-struct PaymentDetails: View {
-    @Environment(Ledger.self) private var ledger
-    @State private var picking = false
-    let payment: Payment
-    let done: () -> Void
-
-    var body: some View {
-        Form {
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(payment.title).font(.title3.bold())
-                        Spacer()
-                        // Not in a toolbar: beside the list, that would be the page's own.
-                        Button("Close", systemImage: "xmark", action: done).labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(Color.secondary).keyboardShortcut(.cancelAction)
-                    }
-                    if !payment.second.isEmpty { Text(payment.second).foregroundStyle(.secondary) }
-                    Text(Words.amount(payment.amount, payment.currency, signed: true)).font(.title2.bold()).monospacedDigit().foregroundStyle(payment.amount.hasPrefix("-") ? Color.primary : .moneyIn)
-                    Text("\(Words.longDay(payment.date)), \(payment.account)").font(.subheadline).foregroundStyle(.secondary)
-                }
-                .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-            }
-            Section("Category") {
-                Button { picking = true } label: {
-                    HStack {
-                        if payment.categoryId == nil { Text(payment.isPayingBack || payment.lines > 0 ? payment.category : "Choose a category") } else {
-                            CategoryIcon(name: payment.icon)
-                            Text(payment.group.isEmpty ? payment.category : "\(payment.group) › \(payment.category)")
-                        }
-                        Spacer()
-                        Image(systemName: "chevron.up.chevron.down").imageScale(.small).foregroundStyle(Color.secondary)
-                    }
-                }
-                .foregroundStyle(Color.primary).disabled(payment.isPayingBack || payment.lines > 0)
-                .popover(isPresented: $picking) { CategoryPicker(payment: payment) { picking = false } }
-            }
-            if payment.hasTag, payment.asks == nil {
-                Section {
-                    Picker("Tag", selection: Binding { payment.tag ?? "" } set: { tag in Task { await ledger.tag(payment, tag) } }) {
-                        ForEach(ledger.state.tags) { Text($0.name).tag($0.id) }
-                    }
-                    .pickerStyle(.segmented).labelsHidden()
-                } header: { Text("Tag") } footer: {
-                    if let part = payment.partnerPart, let partner = ledger.state.partner {
-                        Text(payment.tag == "Shared" ? "\(partner)’s share is \(Words.amount(part, payment.currency))." : "\(partner) owes you all of it, \(Words.amount(part, payment.currency)).")
-                    }
-                }
-            }
-            if !payment.why.isEmpty { Section("Why it is filed like this") { Text(payment.why).foregroundStyle(.secondary) } }
-            Section {
-                Button("Leave out", systemImage: "eye.slash") {
-                    done()
-                    Task { await ledger.leaveOut(payment) }
-                }
-            }
-        }
-        .formStyle(.grouped)
     }
 }

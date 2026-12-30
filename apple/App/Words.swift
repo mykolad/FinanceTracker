@@ -16,6 +16,23 @@ enum Words {
         return (Decimal(string: text) ?? 0).formatted(signed ? style.sign(strategy: .always(showZero: false)) : style)
     }
 
+    /// What was typed as an amount, with a comma or a dot. Nil for anything else, also for a third decimal.
+    static func typed(_ text: String) -> Decimal? {
+        let text = text.trimmingCharacters(in: .whitespaces).replacing(",", with: ".")
+        guard text.wholeMatch(of: /[0-9]{1,9}(\.[0-9]{0,2})?/) != nil else { return nil }
+        return Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
+    }
+
+    static func stored(_ day: Date) -> String {
+        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: day)
+        return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+    }
+
+    static func day(stored text: String) -> Date {
+        let parts = text.split(separator: "-").compactMap { Int($0) }
+        return Calendar(identifier: .gregorian).date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12)) ?? .now
+    }
+
     static func count(_ count: Int, _ one: String, _ many: String) -> String { count == 1 ? "1 \(one)" : "\(count.formatted()) \(many)" }
 }
 
@@ -108,5 +125,5 @@ struct StrengthBars: View {
 
 extension AppState.Tag {
     var symbol: String { Self.symbol(id) }
-    static func symbol(_ id: String) -> String { id == "Shared" ? "person.2" : id == "Private" ? "person" : "person.crop.circle" }
+    static func symbol(_ id: String) -> String { id == "partner" ? "person.crop.circle" : id == "Private" ? "person" : "person.2" }
 }

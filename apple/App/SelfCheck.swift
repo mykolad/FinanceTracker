@@ -46,6 +46,7 @@ enum SelfCheck {
         while ledger.page == nil, ledger.error == nil { try? await Task.sleep(for: .milliseconds(50)) }
         if words.contains("--transfers") { await ledger.show(.transfers) }
         if words.contains("--all") { await ledger.show(onlyReview: false) }
+        if words.contains("--group") { await ledger.group(by: "category") }
         if words.contains("--confirm") { await ledger.confirm() }
         if let at = words.firstIndex(of: "--go"), let place = Place(rawValue: words[at + 1]) { go(place) }
     }

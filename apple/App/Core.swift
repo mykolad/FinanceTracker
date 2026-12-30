@@ -35,6 +35,9 @@ struct Question: Encodable, Sendable {
     var yes: Bool?
     var ids: [String]?
     var query: Query?
+    var event, name, note, path, file: String?
+    var lines: [SplitWish]?
+    var payment: TypedPayment?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -45,7 +48,21 @@ struct Question: Encodable, Sendable {
         let year, month: Int
         let tab: String
         let onlyReview: Bool
+        let groupBy, category, tag: String?
     }
+}
+
+/// A line of a split. The first one gets what the others leave.
+struct SplitWish: Encodable, Sendable {
+    let categoryId: String
+    let tag, amount: String?
+}
+
+/// A payment that the user types in. With an id, one that was typed in before.
+struct TypedPayment: Encodable, Hashable, Sendable {
+    let id: String?
+    let date, what, amount: String
+    let category, tag: String?
 }
 
 // What the C# code answers: TransactionsPage.cs says what each of them means.
@@ -56,13 +73,16 @@ struct AppState: Decodable, Sendable {
     let undo, partner: String?
     let tags: [Tag]
     let toReview: Int
+    let events: [Event]
+    struct Event: Decodable, Identifiable, Hashable, Sendable { let id, name: String }
 }
 
 struct TransactionsAnswer: Decodable, Sendable {
     struct Day: Decodable, Identifiable, Sendable {
         let date: String
         let rows: [Payment]
-        var id: String { date }
+        let title: String?
+        var id: String { date + (title ?? "") + (rows.first?.id ?? "") }
     }
     let transactions, toReview, done, suggested, toDecide, possibleTransfers: Int
     let lastDay: String?
@@ -73,7 +93,7 @@ struct TransactionsAnswer: Decodable, Sendable {
 struct Payment: Decodable, Identifiable, Sendable {
     let id, date, title, second, amount, currency, group, category, icon, account, why: String
     let categoryId, tag, tagName, how, event, toAccount, partnerPart, asks: String?
-    let hasTag, isPayingBack: Bool
+    let hasTag, isPayingBack, isByHand: Bool
     let strength, lines: Int
     let guesses: [CategoryChoice]
 }
@@ -85,12 +105,24 @@ struct CategoryChoice: Decodable, Identifiable, Hashable, Sendable {
 
 struct Categories: Decodable, Sendable {
     struct Group: Decodable, Identifiable, Hashable, Sendable {
-        let name, section, icon: String
+        let id, name, section, icon: String
         let categories: [CategoryChoice]
-        var id: String { section + "/" + name }
     }
     let guesses, recent: [CategoryChoice]
     let groups: [Group]
+}
+
+/// What the details need besides the row.
+struct PaymentExtra: Decodable, Sendable {
+    struct File: Decodable, Identifiable, Sendable { let id, name: String; let size: Int; let isHere: Bool }
+    struct Line: Decodable, Sendable { let categoryId: String?; let group, name, icon: String; let tag: String?; let amount: String }
+    struct Field: Decodable, Sendable { let name, value: String }
+    let note: String?
+    let files: [File]
+    let lines: [Line]
+    let canSplit, canBeInEvent, isByHand: Bool
+    let eventId, bankText: String?
+    let bankLine: [Field]
 }
 
 struct Summary: Decodable, Sendable {

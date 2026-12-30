@@ -77,6 +77,10 @@ jobs:
           picture landscape
           picture landscape-category --category "Mobile payment"
           picture landscape-details --all --details "SUNDAY OVEN"
+          picture landscape-select --select
+          picture landscape-split --all --split "SUNDAY OVEN"
+          picture landscape-add --add
+          picture landscape-group --all --group category
           xcrun simctl ui "$id" appearance dark
           picture landscape-dark
           picture landscape-confirmed --confirm --go summary

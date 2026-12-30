@@ -29,12 +29,12 @@ public sealed record DayOfPayments(string Date, IReadOnlyList<PaymentRow> Rows, 
 /// <param name="PartnerPart">What the partner owes of it, or null.</param>
 /// <param name="ToAccount">For a transfer whose two sides are known, where the money arrived.</param>
 public sealed record PaymentRow(string Id, string Date, string Title, string Second, string Amount, string Currency, string Group, string Category, string? CategoryId, string Icon, string? Tag, string? TagName,
-    bool HasTag, string? How, int Strength, string? Event, string Account, string? ToAccount, string? PartnerPart, string? Asks, int Lines, bool IsPayingBack, string Why, IReadOnlyList<CategoryChoice> Guesses);
+    bool HasTag, string? How, int Strength, string? Event, string Account, string? ToAccount, string? PartnerPart, string? Asks, int Lines, bool IsPayingBack, bool IsByHand, string Why, IReadOnlyList<CategoryChoice> Guesses);
 
 /// <param name="Icon">The name of a drawing in <see cref="CategoryIcons.Library"/>, or an emoji.</param>
 public sealed record CategoryChoice(string Id, string Group, string Name, string Icon, int Strength = 0);
 
-public sealed record CategoryGroup(string Name, string Section, string Icon, IReadOnlyList<CategoryChoice> Categories);
+public sealed record CategoryGroup(string Id, string Name, string Section, string Icon, IReadOnlyList<CategoryChoice> Categories);
 
 /// <param name="Groups">The section that fits the payment first.</param>
 public sealed record CategoriesAnswer(IReadOnlyList<CategoryChoice> Guesses, IReadOnlyList<CategoryChoice> Recent, IReadOnlyList<CategoryGroup> Groups);
@@ -99,7 +99,7 @@ public static class TransactionsPage
         var recent = data.Rows.Where(r => r is { IsUserCategory: true, IsKept: false, CategoryId: not null }).OrderByDescending(r => r.DecidedAt, StringComparer.Ordinal).Select(r => r.CategoryId!).Distinct()
             .Where(id => tree.Leaf(id) is not null && guesses.All(g => g.Id != id)).Take(3).Select(id => Choice(tree, id)).ToList();
         string[] sections = row?.Tx.Amount > 0 ? [CategoryTree.Income, CategoryTree.Spending, CategoryTree.Investments, CategoryTree.Transfers] : [CategoryTree.Spending, CategoryTree.Income, CategoryTree.Investments, CategoryTree.Transfers];
-        return new(guesses, recent, [.. sections.SelectMany(s => tree.Children(s).Select(g => new CategoryGroup(g.Name, tree.Find(s)!.Name, IconName(CategoryIcons.Of(tree, g.Id)),
+        return new(guesses, recent, [.. sections.SelectMany(s => tree.Children(s).Select(g => new CategoryGroup(g.Id, g.Name, tree.Find(s)!.Name, IconName(CategoryIcons.Of(tree, g.Id)),
             [.. (tree.Children(g.Id).Any() ? tree.Children(g.Id) : [g]).Select(l => Choice(tree, l.Id))])))]);
     }
 
@@ -190,7 +190,7 @@ public static class TransactionsPage
             !hasTag || row.Tag is null ? null : kind is not null && kind != sharing.Usual ? kind.Name : row.Tag, hasTag,
             row.Source == RowSource.Suggested && !row.IsReviewed ? "suggested" : !data.InReview.Contains(row.Id) ? null : row.IsUserCategory ? "you" : row.IsReviewed ? "confirmed" : null, (int)row.Confidence,
             row.EventIds.Count == 0 ? null : string.Join(", ", row.EventIds.Select(e => data.Events.Find(e)?.Name).OfType<string>()), tx.Account, row.IsTransfer ? row.OtherSide?.Tx.Account : null,
-            isOwed ? Amount(row.Parts.Sum(sharing.Owes)) : null, asks, row.Split.Count, row.IsPayingBack, row.LikelyTransfer is { } likely && asks == "transfer" ? likely : row.Reason,
+            isOwed ? Amount(row.Parts.Sum(sharing.Owes)) : null, asks, row.Split.Count, row.IsPayingBack, tx.IsByHand, row.LikelyTransfer is { } likely && asks == "transfer" ? likely : row.Reason,
             asks == "category" && row.NeedsReview ? Offered(data, row, history) : []);
     }
 
