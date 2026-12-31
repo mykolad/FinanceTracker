@@ -5,11 +5,33 @@
 	};
 	objectVersion = 77;
 	objects = {
+
+/* Begin PBXFileReference section */
 		0FB000000000000000000001 /* Offworld Budget.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Offworld Budget.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0FB000000000000000000002 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		0FB000000000000000000003 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0FB000000000000000000004 /* build-core.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "build-core.sh"; sourceTree = "<group>"; };
-		0FB000000000000000000005 /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0FB000000000000000000005 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = App;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		0FB000000000000000000013 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
 		0FB000000000000000000006 = {
 			isa = PBXGroup;
 			children = (
@@ -29,6 +51,9 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
 		0FB000000000000000000010 /* OffworldBudget */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0FB000000000000000000030 /* Build configuration list for PBXNativeTarget "OffworldBudget" */;
@@ -51,11 +76,51 @@
 			productReference = 0FB000000000000000000001 /* Offworld Budget.app */;
 			productType = "com.apple.product-type.application";
 		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0FB000000000000000000020 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = 0FB000000000000000000031 /* Build configuration list for PBXProject "OffworldBudget" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 0FB000000000000000000006;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 0FB000000000000000000007 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				0FB000000000000000000010 /* OffworldBudget */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0FB000000000000000000014 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
 		0FB000000000000000000011 /* C# code */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			inputPaths = (
 			);
 			name = "C# code";
 			outputPaths = (
@@ -64,27 +129,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
 			shellScript = "set -euo pipefail\n[ \"$PLATFORM_NAME\" = iphoneos ] && rid=ios-arm64 || rid=iossimulator-arm64\nbuilt=$BUILT_PRODUCTS_DIR/FinanceCore.framework/Info.plist\n# It takes minutes, so only after a change.\nif [ -e \"$built\" ] && [ -z \"$(find \"$SRCROOT/Bridge\" \"$SRCROOT/build-core.sh\" \"$SRCROOT/../src/FinanceTracker.Core\" \"$SRCROOT/../Directory.Build.props\" \\( -name bin -o -name obj \\) -prune -o -type f -newer \"$built\" -print | head -1)\" ]; then exit 0; fi\n# MSBuild takes every variable for a property of its own, and Xcode sets hundreds.\nenv -i HOME=\"$HOME\" PATH=/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/share/dotnet DEVELOPER_DIR=\"$DEVELOPER_DIR\" DOTNET_CLI_TELEMETRY_OPTOUT=1 \"$SRCROOT/build-core.sh\" $rid \"$TARGET_TEMP_DIR/core\" \"$BUILT_PRODUCTS_DIR\"\n";
-		};
-		0FB000000000000000000012 /* Sources */ = {
-			isa = PBXSourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		0FB000000000000000000013 /* Frameworks */ = {
-			isa = PBXFrameworksBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-		};
-		0FB000000000000000000014 /* Resources */ = {
-			isa = PBXResourcesBuildPhase;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
 		};
 		0FB000000000000000000015 /* C# code into the app */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -102,27 +146,19 @@
 			shellPath = /bin/bash;
 			shellScript = "set -euo pipefail\nto=$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH\nmkdir -p \"$to\"; rm -rf \"$to/FinanceCore.framework\"; cp -R \"$BUILT_PRODUCTS_DIR/FinanceCore.framework\" \"$to/\"\n# An iPad only takes it signed by whoever signed the app.\nif [ \"${CODE_SIGNING_ALLOWED:-}\" = YES ] && [ -n \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ]; then codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" \"$to/FinanceCore.framework\"; fi\n";
 		};
-		0FB000000000000000000020 /* Project object */ = {
-			isa = PBXProject;
-			attributes = {
-				BuildIndependentTargetsInParallel = 1;
-				LastUpgradeCheck = 2700;
-			};
-			buildConfigurationList = 0FB000000000000000000031 /* Build configuration list for PBXProject "OffworldBudget" */;
-			developmentRegion = en;
-			hasScannedForEncodings = 0;
-			knownRegions = (
-				en,
-				Base,
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		0FB000000000000000000012 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
-			mainGroup = 0FB000000000000000000006;
-			productRefGroup = 0FB000000000000000000007 /* Products */;
-			projectDirPath = "";
-			projectRoot = "";
-			targets = (
-				0FB000000000000000000010 /* OffworldBudget */,
-			);
+			runOnlyForDeploymentPostprocessing = 0;
 		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
 		0FB000000000000000000040 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -158,7 +194,10 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				MARKETING_VERSION = 0.1;
-				OTHER_LDFLAGS = "-framework FinanceCore";
+				OTHER_LDFLAGS = (
+					"-framework",
+					FinanceCore,
+				);
 				PRODUCT_NAME = "Offworld Budget";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -186,7 +225,10 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				MARKETING_VERSION = 0.1;
-				OTHER_LDFLAGS = "-framework FinanceCore";
+				OTHER_LDFLAGS = (
+					"-framework",
+					FinanceCore,
+				);
 				PRODUCT_NAME = "Offworld Budget";
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -196,6 +238,9 @@
 			};
 			name = Release;
 		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
 		0FB000000000000000000030 /* Build configuration list for PBXNativeTarget "OffworldBudget" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -214,6 +259,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+/* End XCConfigurationList section */
 	};
 	rootObject = 0FB000000000000000000020 /* Project object */;
 }
