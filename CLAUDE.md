@@ -124,6 +124,7 @@ the choices outranks them. Transfers and investments are only offered. Money bac
 **The tag always comes from the category or a tag rule, and is never learned.** Another tag on a row, or on a group, is about those rows only.
 A lasting exception is a category of its own with that tag. So a row that is accepted keeps its category, and a tag only when the user gave it one.
 Choosing a category stores no tag, so one that was given on another PC a little earlier stays (`TagAndCategoryOnTwoPcsTests`).
+Nor does a tag replace a category: the learned one that it writes down (`SetTag`) is older than any edit, so one chosen on another PC wins.
 
 **What was accepted never changes by itself** (`Workspace.CommitDecision`). `AcceptReview` writes down what was learned. A row filed without
 ever waiting for review is noted as it was (`Assignment.Filed`) when a change of any kind, such as a decision, paying back, cash or an import, would file it
@@ -227,6 +228,7 @@ folder, or finds encrypted files without the note, writes nothing there. Files t
 who has the key. Without that the user is asked. What was seen in the folder still counts when OneDrive shows it no longer
 (`syncAhead`), and a file that isn't there in full is never taken for an old one. Data goes
 to a folder with no note about encryption only after the user was asked (`SyncFolder.IsHeld`). Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
+A folder that was emptied and encrypted anew has a note this PC can't open while its own is gone: it asks for the passphrase then (`SyncJob.IsSetUpAgain`), as putting its own back would lock out the others.
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
 for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
 
@@ -253,7 +255,7 @@ time, which is checked when it is set up. A new Hello PIN can take its key away,
 
 **Locking hands over to a new process** (`AppLock`), as only that is sure to leave neither the key nor a payment in memory. The window goes at once. While something is
 half done (`WhatIsGoingOn`: a dialog, the model, sync, an import, something typed), the old process stays, hidden and with the data open, and tries again every few seconds. A new
-kind of work that must not be cut off has to be added there, or hold it with `AppLock.Hold`. Only where opening asks for something is there a lock. Undo's list doesn't survive it, as with closing the app.
+kind of work that must not be cut off has to be added there, or hold it with `AppLock.Hold`. It also stays, for 12 minutes at most and not when the PC goes to sleep, to send what waits and to remove the sync folder's old files after the encryption was changed (`IsFinishingSync`), as another PC may wait for that. Only where opening asks for something is there a lock. Undo's list doesn't survive it, as with closing the app.
 
 **Changing the passphrase, how the app is unlocked, or turning encryption off asks for the one in use** (`EncryptionDialogs.Confirm`), except where Windows opens the data without asking and only the data is turned off. Somebody who forgot it
 chooses another, empty folder: all of the PC's data goes there, so nothing is lost while one PC still has it.

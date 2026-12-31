@@ -28,6 +28,9 @@ public sealed class StateStore : IDisposable
     /// <summary>For the new name of something the app ships with: newer than its first name, and still older than any edit.</summary>
     public const string RenamedStamp = "000000000000000-00001-seed";
 
+    // For what was only written down as it was, where nothing was said before: newer than what the app ships with, and still older than any edit.
+    private const string AsItWas = "000000000000000-00002-";
+
     /// <summary>The kind whose values are large, such as receipts. They stay on the disk and aren't kept in memory like the others.</summary>
     public const string Content = "content";
 
@@ -218,6 +221,9 @@ public sealed class StateStore : IDisposable
 
     public string? StampOf(Entry entry) => _tried?.ContainsKey(entry) == true ? Newest : _state.TryGetValue(entry, out var cell) ? cell.Stamp : null;
 
+    /// <summary>Whether it was only written down as it was, and nobody chose it.</summary>
+    public bool IsAsItWas(Entry entry) => StampOf(entry)?.StartsWith(AsItWas, StringComparison.Ordinal) == true;
+
     public IEnumerable<string> Ids(string kind) => _fields.Keys.Where(k => k.Kind == kind).Select(k => k.Id).Union(_tried?.Keys.Where(e => e.Kind == kind).Select(e => e.Id) ?? []).ToList();
 
     /// <summary>The fields that were ever written of something.</summary>
@@ -231,10 +237,11 @@ public sealed class StateStore : IDisposable
     /// was later than that still is.
     /// </param>
     /// <param name="isUndo">Before any other correction of the same value, so one made on another PC wins from what is put back here.</param>
-    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlySet<Entry>? amended = null, bool isUndo = false)
+    public IReadOnlyList<Change> Write(IEnumerable<(Entry Entry, string? Value)> writes, IReadOnlySet<Entry>? amended = null, bool isUndo = false, IReadOnlySet<Entry>? asItWas = null)
     {
         var changes = writes.Select(w => new Change(w.Entry.Kind, w.Entry.Id, w.Entry.Field, w.Value,
-            amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{(isUndo ? "!" : "")}{NextStamp()[..21]}{_writer}" : NextStamp())).ToList();
+            amended?.Contains(w.Entry) == true && StampOf(w.Entry) is { } stamp ? $"{stamp}+{(isUndo ? "!" : "")}{NextStamp()[..21]}{_writer}"
+                : asItWas?.Contains(w.Entry) == true ? AsItWas + _writer : NextStamp())).ToList();
         var isSynced = GetMeta("syncFolder") is not null;
         Save(changes, _ => isSynced);
         return changes;
