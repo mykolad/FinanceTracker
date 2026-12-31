@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- The bars of src/FinanceTracker.App/Assets/AppIcon.256.png, four times the size. -->
+  <g fill="#fff">
+    <rect x="236.8" y="496" width="102.4" height="294" rx="51.2"/>
+    <rect x="460.8" y="272" width="102.4" height="518" rx="51.2"/>
+    <rect x="684.8" y="400" width="102.4" height="390" rx="51.2"/>
+  </g>
+</svg>

@@ -38,6 +38,10 @@ documents='<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</k
 face='<key>NSFaceIDUsageDescription</key><string>To open your budget, which nobody else should see.</string>'
 info "$root/Info.plist" OffworldBudget com.example.offworldbudget APPL "$documents$face"
 
+xcrun actool "$here/App/AppIcon.icon" --compile "$res" --platform $sdk --minimum-deployment-target 26.0 --app-icon AppIcon --output-partial-info-plist "$out/icon.plist" \
+  $([ $rid = osx-arm64 ] || echo --target-device ipad) --errors --warnings --output-format human-readable-text
+/usr/libexec/PlistBuddy -c "Merge $out/icon.plist" "$root/Info.plist"
+
 cp "$here/questions.jsonl" "$res/Check/"
 cp "$here"/Check/Import/* "$res/Check/Import/"
 cp "$here"/../tests/FinanceTracker.Tests/Fixtures/* "$res/Check/Fixtures/"
