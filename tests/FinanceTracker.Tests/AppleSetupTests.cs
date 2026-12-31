@@ -263,4 +263,107 @@ public sealed class AppleSetupTests : IDisposable
         Assert.Null(SetupPage.State(other, its).Needs);
         Assert.NotNull(SetupPage.Key(other.Note!, "another few words", null));
     }
+
+    private void EmptyTheFolder()
+    {
+        Directory.Delete(Shared, true);
+        Directory.CreateDirectory(Shared);
+    }
+
+    [Fact]
+    public void AFolderThatWasSetUpAgainAsksForItsNewPassphrase()
+    {
+        const string next = "another few words";
+        var (file, data) = Device("one");
+        SetupPage.Place(file, data, Wish(Shared, "the first few words"));
+        // Its own note then has a higher number than the new one, which is what makes it a folder that was set up again.
+        SetupPage.ChangePassphrase(file, data, "the first few words", Good);
+        data.OwnNames = ["YOUR NAME"];
+        SetupPage.Sync(data);
+        EmptyTheFolder();
+        var (other, its) = Device("two");
+        SetupPage.Place(other, its, Wish(Shared, next));
+        its.InvestingGoal = InvestingGoal.OfIncome(10);
+        SetupPage.Sync(its);
+
+        SetupPage.Sync(data);
+        var state = SetupPage.State(file, data);
+        Assert.Equal("passphrase", state.Needs);
+        Assert.Contains("on another device", state.Waiting);
+        Assert.Throws<RefusedException>(() => SetupPage.UnlockFolder(file, data, Good));
+        SetupPage.UnlockFolder(file, data, next);
+        SetupPage.Sync(data);
+        SetupPage.Sync(its);
+        Assert.Equal((null, null), (SetupPage.State(file, data).Needs, SetupPage.State(file, data).Waiting));
+        Assert.Null(SetupPage.State(other, its).Needs);
+        Assert.NotNull(data.InvestingGoal);
+        Assert.Equal(["YOUR NAME"], its.OwnNames);
+        Assert.NotNull(SetupPage.Key(file.Note!, next, null));
+    }
+
+    [Fact]
+    public void ChoosingTheSameFolderAgainEndsTheWait()
+    {
+        var (file, data) = Device("one");
+        SetupPage.Place(file, data, Wish(Shared, "the first few words"));
+        SetupPage.ChangePassphrase(file, data, "the first few words", Good);
+        SetupPage.Sync(data);
+        EmptyTheFolder();
+        // No more than the first sign of another key, and then that is gone too.
+        var (made, _) = SyncEncryption.Create("another few words", 1);
+        var sign = Path.Combine(Shared, made.FileName);
+        File.WriteAllText(sign, "");
+        SetupPage.Sync(data);
+        File.Delete(sign);
+        SetupPage.Sync(data);
+        Assert.Contains("choose the same folder again", SetupPage.State(file, data).Waiting);
+        Assert.Empty(Directory.GetFileSystemEntries(Shared));
+
+        SetupPage.Move(file, data, Shared, Good);
+        Assert.Equal((null, null, true), (SetupPage.State(file, data).Needs, SetupPage.State(file, data).Waiting, SetupPage.State(file, data).IsFolderEncrypted));
+        Assert.NotEmpty(Directory.GetFiles(Shared, "*.jsonl", SearchOption.AllDirectories));
+    }
+
+    [Fact]
+    public void TheSystemHearsOfEachChangeInTheFolder()
+    {
+        var (file, data) = Device("one");
+        var heard = new List<string>();
+        var isAllowed = true;
+        // Other tests write to folders of their own meanwhile.
+        SharedFiles.Coordinate = (path, isDelete, work) =>
+        {
+            var isOurs = path.StartsWith(Shared, StringComparison.Ordinal);
+            if (isOurs)
+                heard.Add(path);
+            if (isOurs && !isAllowed)
+                return false;
+            work();
+            return true;
+        };
+        try
+        {
+            SetupPage.Place(file, data, Wish(Shared, Good));
+            data.OwnNames = ["YOUR NAME"];
+            SetupPage.Sync(data);
+            Assert.All(Directory.GetFileSystemEntries(Shared, "*", SearchOption.AllDirectories), path => Assert.Contains(path, heard));
+
+            // It says no: nothing is lost, and it goes the next time.
+            isAllowed = false;
+            var before = Directory.GetFiles(Shared, "*", SearchOption.AllDirectories);
+            data.OwnNames = ["Y. NAME"];
+            SetupPage.Sync(data);
+            Assert.NotNull(SetupPage.State(file, data).Waiting);
+            Assert.True(data.Sync.HasUnsent);
+            Assert.Equal(before, Directory.GetFiles(Shared, "*", SearchOption.AllDirectories));
+            isAllowed = true;
+            SetupPage.Sync(data);
+            Assert.Null(SetupPage.State(file, data).Waiting);
+            Assert.False(data.Sync.HasUnsent);
+        }
+        finally
+        {
+            SharedFiles.Coordinate = null;
+        }
+    }
 }

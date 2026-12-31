@@ -88,7 +88,7 @@ public static class SetupPage
         {
             { NeedsNewerApp: true } => "newer", { Key: null } => "readable", not null => "passphrase", _ => sync.IsHeld ? "encrypt" : null,
         };
-        return new(sync.Path, file.IsEncrypted, !file.IsEncrypted ? null : WayName(file.Way), sync.IsEncrypted, needs, data.GetLocal(WaitingFor));
+        return new(sync.Path, file.IsEncrypted, !file.IsEncrypted ? null : WayName(file.Way), sync.IsEncrypted, needs, data.GetLocal(WaitingFor)?.Replace("another PC", "another device").Replace("this PC", "this device"));
     }
 
     internal const string WaitingFor = "syncWaiting";
@@ -176,6 +176,9 @@ public static class SetupPage
         }
         if (file.IsEncrypted && SyncFolder.Look(folder, data.Sync.OwnName) is not { IsEncrypted: true })
             Check(file, passphrase ?? throw new RefusedException("Enter your passphrase, so that the folder is encrypted too."));
+        // Chosen once more while it waits for something, as it says then: that forgets the signs it waits by.
+        if (data.Sync.Path == folder && data.GetLocal(WaitingFor) is not null)
+            data.Sync.Connect(folder, asks: true);
         Place(file, data, new(folder, passphrase, null, false));
     }
 
@@ -325,7 +328,7 @@ public static class SetupPage
         : throw new RefusedException($"Use at least {SyncEncryption.ShortestPassphrase} characters. A few words are easy to remember.");
 
     // Until everything is sent and taken in, as nobody uses the app meanwhile.
-    private static void Sync(Workspace data)
+    internal static void Sync(Workspace data)
     {
         while (data.Sync.Prepare() is { } job)
         {

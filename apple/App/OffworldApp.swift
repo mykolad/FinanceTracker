@@ -5,6 +5,7 @@ struct OffworldApp: App {
     @State private var ledger = Ledger()
 
     init() {
+        SharedFolder.coordinate()
         #if TRIAL
         SelfCheck.runIfAsked()
         #endif
@@ -18,11 +19,12 @@ struct OffworldApp: App {
         // Only where somebody would be asked. Otherwise whoever has the iPad can look anyway.
         if phase != .active, ledger.canLock { Cover.show() } else { Cover.hide() }
         #endif
-        if phase == .background { leftAt = .now; Task { await ledger.sync() } }
+        if phase == .background { leftAt = .now; Task { await SharedFolder.finish { await ledger.leave() } } }
         if phase == .active {
+            ledger.isInFront = true
             let isLong = leftAt.map { Date.now.timeIntervalSince($0) >= Folders.patience } ?? false
             leftAt = nil
-            if isLong { Task { await ledger.lock() } }
+            Task { if isLong { await ledger.lock() }; await ledger.syncIfOpen() }
         }
     }
 
@@ -92,6 +94,7 @@ struct RootView: View {
     @Environment(Ledger.self) private var ledger
     @State private var isWide = true
     @State private var hasTwoColumns = true
+    @State private var asksAboutFolder = false
 
     var body: some View {
         // Nothing before there is a month: a subtitle that comes later leaves the large title half under the toolbar.
@@ -109,6 +112,12 @@ struct RootView: View {
             .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
             .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (ledger.place, ledger.goTo) = (next, nil) } }
             .alert("Something went wrong", isPresented: Binding { ledger.error != nil && ledger.openSheets == 0 } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
+            // Until that is answered nothing is sent and nothing comes, and only Settings would say so.
+            .onChange(of: ledger.phase == .ready ? ledger.setup?.data.needs : nil, initial: true) { _, needs in asksAboutFolder = needs != nil && ledger.place != .settings }
+            .alert("Sync is waiting for you", isPresented: $asksAboutFolder) {
+                Button("Open Settings") { ledger.goTo = .settings }
+                Button("Later", role: .cancel) {}
+            } message: { Text(ledger.setup?.data.waiting ?? "The folder you chose needs an answer.") }
             .onChange(of: ledger.isYear) { Task { await ledger.showPeriod() } }
             #if TRIAL
             .task { await SelfCheck.open(ledger) { ledger.place = $0 } }

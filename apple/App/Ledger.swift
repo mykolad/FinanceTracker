@@ -78,6 +78,9 @@ final class Ledger {
         if let way = SelfCheck.word(after: "--locked") { phase = .locked(way: way); return false }
         #endif
         if Folders.asksForOwner, !isOwner, passphrase == nil, secret == nil { phase = .locked(way: "owner"); return false }
+        isUnlocking = true
+        defer { isUnlocking = false }
+        await closing?.value
         var isOpen = false
         await attempt {
             var question = Question("open", folder: Folders.data.path)
@@ -117,7 +120,7 @@ final class Ledger {
         let isNew = setup?.data.isEncrypted != true && passphrase != nil
         let secret = isNew && usesFace && Keys.face != nil ? Keys.makeFace() : nil
         if isNew, usesFace, Keys.face != nil, secret == nil { throw CoreError(message: "This \(Words.device) didn’t keep a key for \(Keys.face ?? "Face ID"). Turn that off to go on.") }
-        if let folder { Folders.hold(folder); await Folders.fetch(folder) }
+        if let folder { Folders.hold(folder); await SharedFolder.fetch(folder) }
         var question = Question("placeData")
         question.place = DataWish(folder: folder?.path, passphrase: passphrase, secret: secret, isKnown: isKnown)
         setup = try await Core.shared.ask(question, as: SetupAnswer.self)
@@ -128,6 +131,7 @@ final class Ledger {
 
     func look(at folder: URL) async throws -> FolderLook {
         Folders.hold(folder)
+        await SharedFolder.fetch(folder)
         return try await Core.shared.ask(Question("lookAt", folder: folder.path), as: FolderLook.self)
     }
 
@@ -174,10 +178,23 @@ final class Ledger {
     func lock() async {
         guard canLock, reading == 0 else { return }
         let way = Folders.asksForOwner ? "owner" : setup?.data.way ?? "passphrase"
-        await attempt { try await Core.shared.tell(Question("close")) }
         (page, phase) = (nil, .locked(way: way))
         imports = Imports(files: [], new: 0, toReview: 0, suggested: 0, reviewMonths: [], reviewTab: "", newestMonth: nil)
+        // Other devices may wait for what was changed here. Not for long, as the key is in the memory meanwhile, and not when somebody opens it again.
+        let task = Task {
+            var isSent = setup?.data.folder == nil
+            if !isSent { Task { await sync(); isSent = true } }
+            let end = ContinuousClock.now + .seconds(8)
+            while !isSent, !isUnlocking, ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(100)) }
+            await attempt { try await Core.shared.tell(Question("close")) }
+            closing = nil
+        }
+        closing = task
+        await task.value
     }
+
+    private var closing: Task<Void, Never>?
+    private var isUnlocking = false
 
     // MARK: The shared folder
 
@@ -185,7 +202,7 @@ final class Ledger {
 
     /// Later, in Settings. Nil is for this device only.
     func move(to folder: URL?, passphrase: String?) async -> Bool {
-        if let folder { Folders.hold(folder); await Folders.fetch(folder) }
+        if let folder { Folders.hold(folder); await SharedFolder.fetch(folder) }
         var question = Question("moveData", folder: folder?.path)
         question.passphrase = passphrase
         guard await answer(question) else { return false }
@@ -194,19 +211,55 @@ final class Ledger {
         return true
     }
 
-    /// Every 15 seconds, as nothing says when a cloud service has brought a file.
+    /// Every 15 seconds, as a cloud service doesn't always say when it has brought a file.
     private func keepInSync() async {
         while !Task.isCancelled {
-            if phase == .ready { await sync() }
+            await syncIfOpen()
             try? await Task.sleep(for: .seconds(15))
         }
     }
 
+    var isInFront = true
+    private var syncing: Task<Void, Never>?
+    private var isSyncDue = false
+
+    func syncIfOpen() async { if phase == .ready { await sync() } }
+
+    /// The app goes out of sight: what was changed is sent, and the folder isn't looked at any more, which the system asks for before the app sleeps.
+    func leave() async {
+        isInFront = false
+        await sync()
+        if !isInFront { SharedFolder.look(at: nil) }
+    }
+
+    /// One at a time. What was changed while one ran goes with the next.
     func sync() async {
-        guard let path = setup?.data.folder else { return }
-        await Folders.fetch(URL(filePath: path))
+        while let syncing { await syncing.value }
+        let task = Task { await syncOnce(); syncing = nil }
+        syncing = task
+        await task.value
+    }
+
+    // A service brings several files at once.
+    private func syncSoon() {
+        guard !isSyncDue else { return }
+        isSyncDue = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            isSyncDue = false
+            await syncIfOpen()
+        }
+    }
+
+    private func syncOnce() async {
+        guard let path = setup?.data.folder else { return SharedFolder.look(at: nil) }
+        let folder = URL(filePath: path)
+        if isInFront { SharedFolder.look(at: folder) { Task { @MainActor in self.syncSoon() } } }
+        await SharedFolder.fetch(folder)
         guard let received = await Core.sync() else { return }
-        setup = try? await Core.shared.ask(Question("setup"), as: SetupAnswer.self)
+        // It can be closed by now.
+        guard let now = try? await Core.shared.ask(Question("setup"), as: SetupAnswer.self) else { return }
+        setup = now
         if setup?.data.waiting == nil { syncedAt = .now }
         if received > 0, phase == .ready { await attempt { try await self.load() } }
     }
@@ -539,15 +592,6 @@ enum Folders {
 
     /// Until the app ends: it writes there all the time.
     static func hold(_ folder: URL) { _ = folder.startAccessingSecurityScopedResource() }
-
-    /// Asks a cloud service for the files that it only shows. They come later, and the next look finds them.
-    @concurrent static func fetch(_ folder: URL) async {
-        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.ubiquitousItemDownloadingStatusKey])
-        while let file = files?.nextObject() as? URL {
-            guard let status = try? file.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus, status != .current else { continue }
-            try? FileManager.default.startDownloadingUbiquitousItem(at: file)
-        }
-    }
 
     /// Not in Documents, which Files can show.
     static let copies = URL.temporaryDirectory.appending(path: "Receipts")

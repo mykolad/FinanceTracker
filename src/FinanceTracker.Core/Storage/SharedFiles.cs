@@ -1,0 +1,48 @@
+using System.Runtime.ExceptionServices;
+
+namespace FinanceTracker.Storage;
+
+/// <summary>
+/// Changes to files in the sync folder. On an iPad and a Mac the system wants to hear of each, or whoever looks after the folder, such as OneDrive,
+/// may not send it. Windows needs nothing of the kind.
+/// </summary>
+public static class SharedFiles
+{
+    /// <summary>Does the work once the system agrees: the file, whether it goes, and the work. It says whether the work was done.</summary>
+    public static Func<string, bool, Action, bool>? Coordinate { private get; set; }
+
+    internal static void Write(string path, Action work) => Change(path, false, work);
+
+    internal static void Delete(string path) => Change(path, true, () => File.Delete(path));
+
+    internal static void CreateDirectory(string path)
+    {
+        if (!Directory.Exists(path))
+            Change(path, false, () => Directory.CreateDirectory(path));
+    }
+
+    private static void Change(string path, bool isDelete, Action work)
+    {
+        if (Coordinate is not { } coordinate)
+        {
+            work();
+            return;
+        }
+        // What goes wrong in the work can't pass through the system's code.
+        ExceptionDispatchInfo? problem = null;
+        var isDone = coordinate(path, isDelete, () =>
+        {
+            try
+            {
+                work();
+            }
+            catch (Exception ex)
+            {
+                problem = ExceptionDispatchInfo.Capture(ex);
+            }
+        });
+        problem?.Throw();
+        if (!isDone)
+            throw new IOException("The system didn't let the app change a file in the sync folder.");
+    }
+}

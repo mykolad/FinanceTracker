@@ -166,7 +166,7 @@ public sealed class SyncFolder(StateStore store)
     /// that another PC encrypted it. Also on a new PC, where the first import would follow.</param>
     public void Connect(string folder, bool asks = false)
     {
-        Directory.CreateDirectory(folder);
+        SharedFiles.CreateDirectory(folder);
         store.AtOnce(() =>
         {
             store.QueueEverything();
@@ -765,8 +765,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         var written = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllText(written, JsonSerializer.Serialize(seal, Json));
-            File.Move(written, path, overwrite: true);
+            SharedFiles.Write(path, () =>
+            {
+                File.WriteAllText(written, JsonSerializer.Serialize(seal, Json));
+                File.Move(written, path, overwrite: true);
+            });
         }
         catch
         {
@@ -1051,7 +1054,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     {
         if (outbox.Count == 0)
             return;
-        var own = Directory.CreateDirectory(Path.Combine(folder, ownName)).FullName;
+        var own = Path.GetFullPath(Path.Combine(folder, ownName));
+        SharedFiles.CreateDirectory(own);
         // No PC would read it there.
         if (!IsHere(own))
             throw new IOException("This PC's folder leads somewhere else.");
@@ -1067,8 +1071,12 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         text.Append(JsonSerializer.Serialize(new EndMark(outbox.Count), Json)).Append('\n');
         var name = $"{number.ToString("D6", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}.jsonl";
         var path = Path.Combine(own, name);
-        File.WriteAllText(path + ".tmp", Seal?.Key is { } key ? SyncEncryption.Encrypt(text.ToString(), keys[key], Seal.Number) : text.ToString(), new UTF8Encoding(false));
-        File.Move(path + ".tmp", path, overwrite: false);
+        var written = Seal?.Key is { } key ? SyncEncryption.Encrypt(text.ToString(), keys[key], Seal.Number) : text.ToString();
+        SharedFiles.Write(path, () =>
+        {
+            File.WriteAllText(path + ".tmp", written, new UTF8Encoding(false));
+            File.Move(path + ".tmp", path, overwrite: false);
+        });
         SentFile = $"{ownName}/{name}";
         _names.Add(SentFile);
     }
@@ -1106,7 +1114,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
                 continue;
             // Read in full once more: OneDrive can be in the middle of bringing it back, and then it may hold more than it does now.
             if (isCovered || (isKnown && applied.Contains(name) && TryRead(file, out _) is not null))
-                File.Delete(file);
+                SharedFiles.Delete(file);
             else
                 isAnyLeft = true;
         }
@@ -1114,7 +1122,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         foreach (var file in HalfWritten().ToList())
         {
             if (IsAbandoned(file))
-                File.Delete(file);
+                SharedFiles.Delete(file);
             else
                 isAnyLeft = true;
         }
@@ -1125,7 +1133,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         Notes(folder, out var notes);
         // By the name it was found under: OneDrive can have renamed a copy.
         foreach (var (file, _) in notes.Where(n => Seal!.IsAfter(n.Seal)))
-            File.Delete(file);
+            SharedFiles.Delete(file);
         IsClean = true;
     }
 

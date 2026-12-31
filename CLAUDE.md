@@ -228,6 +228,7 @@ folder, or finds encrypted files without the note, writes nothing there. Files t
 who has the key. Without that the user is asked. What was seen in the folder still counts when OneDrive shows it no longer
 (`syncAhead`), and a file that isn't there in full is never taken for an old one. Data goes
 to a folder with no note about encryption only after the user was asked (`SyncFolder.IsHeld`). Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
+Whatever changes a file in the folder goes through `SharedFiles`: on an iPad and a Mac the system passes it on to OneDrive only then (`apple/App/SharedFolder.swift`).
 A folder that was emptied and encrypted anew has a note this PC can't open while its own is gone: it asks for the passphrase then (`SyncJob.IsSetUpAgain`), as putting its own back would lock out the others.
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
 for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
