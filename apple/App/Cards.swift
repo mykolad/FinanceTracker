@@ -166,8 +166,8 @@ struct PaymentsSheet: View {
 }
 
 extension View {
-    /// An empty scroll view has no width of its own, and what stands over it or behind it would have none either.
-    func fillsPage() -> some View { frame(maxWidth: .infinity, maxHeight: .infinity) }
+    /// An empty scroll view has no width of its own, and what stands over it or behind it would have none either. Without a least width, the details beside it always find room.
+    func fillsPage() -> some View { frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity) }
 
     /// The details beside a list look like the page. By itself the system makes them grey.
     func besideList() -> some View {

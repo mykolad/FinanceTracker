@@ -123,8 +123,6 @@ struct SettingsPage: View {
     }
 }
 
-// MARK: - What the C# code answers
-
 extension EnvironmentValues {
     @Entry var settingsTitle: String?
 }
@@ -143,6 +141,8 @@ struct SettingsForm<Content: View>: View {
         .frame(maxWidth: 760).frame(maxWidth: .infinity)
     }
 }
+
+// MARK: - What the C# code answers
 
 struct Settings: Decodable, Sendable {
     struct Account: Decodable, Identifiable, Sendable { let id, label, role: String; let roles: [String]; let categoryId, example: String? }
