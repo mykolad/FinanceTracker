@@ -45,7 +45,7 @@ struct SettingsPage: View {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { width = $0 } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Settings")
         .navigationDestination(item: Binding { hasTwo ? nil : group } set: { if !hasTwo { group = $0 } }) { group in

@@ -22,6 +22,7 @@ struct CategoriesPage: View {
     @State private var opened: Set<String> = []
     @State private var selected: String?
     @State private var wanted: String?
+    @State private var hasJumped = false
     @State private var dialog: Dialog?
 
     var body: some View {
@@ -39,11 +40,13 @@ struct CategoriesPage: View {
             // Only for one that another page opens, and once the details have taken their room: moving both at a time leaves the rows cut off.
             .task(id: wanted) {
                 guard let wanted, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+                // A list that is moved like this leaves a large title standing over its rows.
+                hasJumped = true
                 reader.scrollTo(wanted, anchor: .center)
                 self.wanted = nil
             }
         }
-        .navigationTitle("Categories")
+        .navigationTitle("Categories").largeTitle(!hasJumped)
         .navigationSubtitle("You can also add one in any category list")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }

@@ -64,6 +64,8 @@ enum SelfCheck {
         if words.contains("--all") { await ledger.show(onlyReview: false) }
         if words.contains("--group") { await ledger.group(by: "category") }
         if words.contains("--confirm") { await ledger.confirm() }
+        // As when somebody goes there, and not while the window still finds its size.
+        if words.contains("--later") { try? await Task.sleep(for: .seconds(2)) }
         if let at = words.firstIndex(of: "--go"), let place = Place(rawValue: words[at + 1]) { go(place) }
     }
 }

@@ -179,11 +179,11 @@ extension View {
     }
 
     /// Also on a page that another one opened.
-    func largeTitle() -> some View {
+    func largeTitle(_ isLarge: Bool = true) -> some View {
         #if os(macOS)
         self
         #else
-        toolbarTitleDisplayMode(.large)
+        toolbarTitleDisplayMode(isLarge ? .large : .inline)
         #endif
     }
 }

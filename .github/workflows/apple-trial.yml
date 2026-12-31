@@ -65,7 +65,7 @@ jobs:
           months=--sample
           picture portrait --all
           picture portrait-summary --go summary --month 2026-11
-          picture portrait-partner --go partner
+          picture portrait-partner --go partner --later
           picture portrait-search --go search --recent
           picture portrait-event --go events --event "Summer at the lake"
           picture portrait-regular --go regular
