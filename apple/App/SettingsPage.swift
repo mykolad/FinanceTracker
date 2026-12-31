@@ -30,9 +30,8 @@ struct SettingsPage: View {
     }
 
     @Environment(Ledger.self) private var ledger
-    @State private var width: CGFloat = 1000
-    /// The list stands beside its page, also on an iPad that is held upright.
-    private var hasTwo: Bool { width >= 700 }
+    @Environment(\.hasTwoColumns) private var hasTwo
+    @Environment(\.isWide) private var isWide
     @State private var settings: Settings?
     /// Nil only in a narrow window, where the list is a page of its own.
     @State private var group: Group?
@@ -40,12 +39,11 @@ struct SettingsPage: View {
     var body: some View {
         SwiftUI.Group {
             if let settings {
-                if hasTwo { HStack(spacing: 0) { list(settings).frame(width: width < 1000 ? 290 : 340); Divider(); page(group ?? .data, settings) } } else { list(settings) }
+                if hasTwo { HStack(spacing: 0) { list(settings).frame(width: isWide ? 340 : 290); Divider(); page(group ?? .data, settings) } } else { list(settings) }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if $0 > 0 { width = $0 } }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .navigationTitle("Settings")
         .navigationDestination(item: Binding { hasTwo ? nil : group } set: { if !hasTwo { group = $0 } }) { group in

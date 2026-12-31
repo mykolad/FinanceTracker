@@ -84,11 +84,14 @@ enum Place: String, CaseIterable, Identifiable {
 /// Which way the window is used: from about 1000 points on, the main button is in the toolbar and the details stand beside the list.
 extension EnvironmentValues {
     @Entry var isWide = true
+    /// Room for a list and its page beside each other, also on an iPad that is held upright. Of the window, as a page that is covered by another isn't measured.
+    @Entry var hasTwoColumns = true
 }
 
 struct RootView: View {
     @Environment(Ledger.self) private var ledger
     @State private var isWide = true
+    @State private var hasTwoColumns = true
 
     var body: some View {
         // Nothing before there is a month: a subtitle that comes later leaves the large title half under the toolbar.
@@ -101,6 +104,8 @@ struct RootView: View {
             }
         }
             .environment(\.isWide, isWide)
+            .environment(\.hasTwoColumns, hasTwoColumns)
+            .onGeometryChange(for: Bool.self) { $0.size.width >= 800 } action: { hasTwoColumns = $0 }
             .onGeometryChange(for: Bool.self) { $0.size.width >= 1000 } action: { isWide = $0 }
             .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (ledger.place, ledger.goTo) = (next, nil) } }
             .alert("Something went wrong", isPresented: Binding { ledger.error != nil && ledger.openSheets == 0 } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
@@ -153,6 +158,7 @@ struct LedgerToolbar: ToolbarContent {
     @Binding var isChoosing: Bool
     /// Whether the page can show a year too.
     var hasYear = false
+    var hasMonth = true
 
     #if os(macOS)
     private static let leading = ToolbarItemPlacement.navigation
@@ -162,17 +168,26 @@ struct LedgerToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         // One item: upright there is so little room beside the tabs that its parts would go into the menu one by one.
-        ToolbarItem(placement: Self.leading) {
-            HStack(spacing: 0) {
-                step(-1, isYear ? "Previous year" : "Previous month", "chevron.left")
-                Button(isYear ? ledger.period : Words.month(ledger.month, short: !isWide)) { isChoosing = true }
-                    .fontWeight(.semibold).foregroundStyle(Color.primary).lineLimit(1).fixedSize()
-                    .popover(isPresented: $isChoosing) { MonthGrid(ledger: ledger, hasYear: hasYear) { isChoosing = false } }
-                step(1, isYear ? "Next year" : "Next month", "chevron.right")
-            }
-            .buttonStyle(.borderless)
-        }
+        if hasMonth { ToolbarItem(placement: Self.leading) { MonthControl(ledger: ledger, isWide: isWide, isChoosing: $isChoosing, hasYear: hasYear) } }
         ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
+    }
+}
+
+struct MonthControl: View {
+    let ledger: Ledger
+    let isWide: Bool
+    @Binding var isChoosing: Bool
+    var hasYear = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            step(-1, isYear ? "Previous year" : "Previous month", "chevron.left")
+            Button(isYear ? ledger.period : Words.month(ledger.month, short: !isWide)) { isChoosing = true }
+                .fontWeight(.semibold).foregroundStyle(Color.primary).lineLimit(1).fixedSize()
+                .popover(isPresented: $isChoosing) { MonthGrid(ledger: ledger, hasYear: hasYear) { isChoosing = false } }
+            step(1, isYear ? "Next year" : "Next month", "chevron.right")
+        }
+        .buttonStyle(.borderless)
     }
 
     private var isYear: Bool { hasYear && ledger.isYear }

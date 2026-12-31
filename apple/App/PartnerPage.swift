@@ -25,7 +25,9 @@ struct PartnerPage: View {
                 Group {
                     if isWide {
                         HStack(alignment: .top, spacing: 18) {
-                            VStack(spacing: 24) { result(page); sum(page); spending(page) }
+                            // Beside the tabs and the buttons there is no room for the month in the toolbar.
+                        MonthControl(ledger: ledger, isWide: true, isChoosing: $isChoosing, hasYear: true).padding(.horizontal, 6).padding(.vertical, 3).glassEffect().frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(spacing: 24) { result(page); sum(page); spending(page) }
                             VStack(spacing: 24) { made(page); months(page) }.frame(width: 316)
                         }
                     } else {
@@ -42,7 +44,7 @@ struct PartnerPage: View {
         .navigationTitle(Place.partner.title(partner: ledger.state.partner))
         .navigationSubtitle(page?.countedFrom.map { "Shared costs and paying back, counted since \(Words.longDay($0))" } ?? " ")
         .toolbar {
-            LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing, hasYear: true)
+            LedgerToolbar(ledger: ledger, isWide: isWide, isChoosing: $isChoosing, hasYear: true, hasMonth: isWide)
             // Also before the page is read: with items that come later, the month finds no room in an upright toolbar.
             if page == nil || page?.countedFrom != nil {
                 ToolbarItemGroup(placement: .primaryAction) {
