@@ -1,0 +1,5 @@
+// The team is personal, so it's in a file that git leaves out: Signing.local.xcconfig with one line, DEVELOPMENT_TEAM = <ten characters>.
+#include? "Signing.local.xcconfig"
+// An identifier of its own, as Apple gives each to one team for good. The App Store version will need another.
+PRODUCT_BUNDLE_IDENTIFIER = io.github.mykolad.offworldbudget.trial
+CODE_SIGN_STYLE = Automatic

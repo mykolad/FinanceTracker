@@ -11,25 +11,14 @@ app=$out/OffworldBudget.app
 mkdir -p "$out"
 # First, as it takes seconds and the C# code minutes.
 xcrun -sdk $sdk swiftc -typecheck -D TRIAL -swift-version 6 -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" "$here"/App/*.swift
-dotnet publish "$here/Bridge" -c Release -r "$rid" -p:PublishAot=true -p:PublishAotUsingRuntimePack=true -p:TreatWarningsAsErrors=false -o "$out/lib" -v q
-
 if [ $rid = osx-arm64 ]; then
   root=$app/Contents; bin=$root/MacOS; res=$root/Resources; frameworks=$root/Frameworks; run=@executable_path/../Frameworks
 else
   root=$app; bin=$app; res=$app; frameworks=$app/Frameworks; run=@executable_path/Frameworks
 fi
 fw=$frameworks/FinanceCore.framework
-mkdir -p "$bin" "$res/Check/Fixtures" "$res/Check/Import" "$fw"
-cp "$out/lib/FinanceTracker.Apple.dylib" "$fw/FinanceCore"
-install_name_tool -id @rpath/FinanceCore.framework/FinanceCore "$fw/FinanceCore"
-# On a Mac, SQLite is a library of its own next to ours.
-for lib in "$out"/lib/libsqlite3mc*.dylib; do
-  [ -e "$lib" ] || continue
-  cp "$lib" "$fw/"; copy=$fw/$(basename "$lib")
-  install_name_tool -change "$(otool -D "$lib" | tail -1)" "@loader_path/$(basename "$lib")" "$fw/FinanceCore"
-  codesign --force --sign - "$copy"
-done
-otool -L "$fw/FinanceCore"
+mkdir -p "$bin" "$res/Check/Fixtures" "$res/Check/Import" "$frameworks"
+"$here/build-core.sh" "$rid" "$out/lib" "$frameworks"
 
 info() { # <file> <executable> <identifier> <kind> <more keys>
   cat > "$1" <<P
@@ -48,13 +37,11 @@ P
 documents='<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Bank statement</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>public.comma-separated-values-text</string><string>public.tab-separated-values-text</string><string>public.xml</string><string>public.plain-text</string></array></dict></array><key>LSSupportsOpeningDocumentsInPlace</key><false/>'
 face='<key>NSFaceIDUsageDescription</key><string>To open your budget, which nobody else should see.</string>'
 info "$root/Info.plist" OffworldBudget com.example.offworldbudget APPL "$documents$face"
-info "$fw/Info.plist" FinanceCore com.example.offworldbudget.core FMWK
 
 cp "$here/questions.jsonl" "$res/Check/"
 cp "$here"/Check/Import/* "$res/Check/Import/"
 cp "$here"/../tests/FinanceTracker.Tests/Fixtures/* "$res/Check/Fixtures/"
 xcrun -sdk $sdk swiftc -D TRIAL -swift-version 6 -O -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" \
   "$here"/App/*.swift -F "$frameworks" -framework FinanceCore -Xlinker -rpath -Xlinker $run -o "$bin/OffworldBudget"
-codesign --force --sign - "$fw"
 codesign --force --sign - "$app"
 du -sh "$app" "$fw/FinanceCore" "$bin/OffworldBudget"
