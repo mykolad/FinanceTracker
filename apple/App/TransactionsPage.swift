@@ -113,7 +113,7 @@ struct TransactionsPage: View {
     // MARK: Above the list
 
     private var subtitle: String {
-        guard let page = ledger.page else { return "" }
+        guard let page = ledger.page else { return " " }
         return Words.count(page.transactions, "transaction", "transactions") + (page.lastDay.map { ", statements to \(Words.shortDay($0))" } ?? "")
     }
 

@@ -37,7 +37,7 @@ struct EventsPage: View {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
             ToolbarItem(placement: .primaryAction) { Button("New event", systemImage: "plus") { isAdding = true } }
         }
-        .navigationDestination(item: $shown) { id in EventPage(id: id) { shown = $0 }.id(id) }
+        .navigationDestination(item: $shown) { id in EventPage(id: id, name: page?.events.first { $0.id == id }?.name) { shown = $0 }.id(id) }
         .sheet(isPresented: $isAdding) { EventSheet { shown = $0 }.presentationSizing(.form) }
         .task(id: ledger.version) { page = await ledger.read(Question("events"), as: EventsAnswer.self) ?? page; take() }
         .onChange(of: ledger.opening) { take() }
@@ -80,6 +80,8 @@ struct EventPage: View {
     @State private var dialog: Dialog?
     @State private var width: CGFloat = 900
     let id: String
+    /// As the list has it. A title that comes later isn't a large one.
+    let name: String?
     let show: (String) -> Void
 
     var body: some View {
@@ -105,8 +107,8 @@ struct EventPage: View {
             }
         }
         .background(Color.page, ignoresSafeAreaEdges: .all)
-        .navigationTitle(event?.name ?? "").largeTitle()
-        .navigationSubtitle(event.map { Words.span($0.first?.date, $0.last?.date, $0.count, isLong: true) } ?? "")
+        .navigationTitle(event?.name ?? name ?? " ").largeTitle()
+        .navigationSubtitle(event.map { Words.span($0.first?.date, $0.last?.date, $0.count, isLong: true) } ?? " ")
         .toolbar {
             ToolbarItem(placement: .primaryAction) { UndoButton(ledger: ledger) }
             ToolbarItem(placement: .primaryAction) { Button("Add payments", systemImage: "plus") { dialog = .add } }

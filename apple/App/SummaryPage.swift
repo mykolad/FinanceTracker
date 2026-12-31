@@ -83,8 +83,9 @@ struct SummaryPage: View {
 
     // MARK: Above the figures
 
+    /// Never empty: a subtitle that comes later leaves the large title half under the toolbar.
     private var subtitle: String {
-        guard let page, page.hasData, let to = page.to, let from = page.from else { return "" }
+        guard let page, page.hasData, let to = page.to, let from = page.from else { return " " }
         if page.isYear { return "\(page.period)\(page.isSoFar ? " so far" : ""), statements from \(Words.shortDay(from)) to \(Words.shortDay(to))" }
         if page.isSoFar { return "\(Words.monthOnly(page.period)) so far, statements to \(Words.shortDay(to))" }
         return "\(Words.month(page.period)), \(Words.count(page.transactions, "transaction", "transactions"))"
