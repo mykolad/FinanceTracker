@@ -25,13 +25,16 @@ struct PartnerPage: View {
                 Group {
                     if isWide {
                         HStack(alignment: .top, spacing: 18) {
-                            // Beside the tabs and the buttons there is no room for the month in the toolbar.
-                        MonthControl(ledger: ledger, isWide: true, isChoosing: $isChoosing, hasYear: true).padding(.horizontal, 6).padding(.vertical, 3).glassEffect().frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(spacing: 24) { result(page); sum(page); spending(page) }
+                            VStack(spacing: 24) { result(page); sum(page); spending(page) }
                             VStack(spacing: 24) { made(page); months(page) }.frame(width: 316)
                         }
                     } else {
-                        VStack(spacing: 24) { result(page); sum(page); spending(page); made(page); months(page) }
+                        VStack(spacing: 24) {
+                            // Beside the tabs and the buttons there is no room for the month in the toolbar.
+                            MonthControl(ledger: ledger, isWide: true, isChoosing: $isChoosing, hasYear: true)
+                                .padding(.horizontal, 6).padding(.vertical, 3).glassEffect().frame(maxWidth: .infinity, alignment: .leading)
+                            result(page); sum(page); spending(page); made(page); months(page)
+                        }
                     }
                 }
                 .padding(.horizontal, 20).padding(.vertical, 14)
