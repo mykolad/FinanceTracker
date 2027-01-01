@@ -280,6 +280,128 @@ public sealed class CreditCardTests : IDisposable
         Assert.Equal(ids, Read(lines.Select(l => l[(l.IndexOf(';') + 1)..] + ";" + l[..l.IndexOf(';')]), r => TransactionId.ForFile(r.Transactions)));
     }
 
+    // SEB lists a debit card's payments under the account, and again under the card with everything else the same.
+    private static readonly string Header = File.ReadLines(Fixture("seb-card-sample.csv")).First();
+    private const string DebitCard = "**** **** **** 0003", CurrentAccount = "EE000000000000000001";
+
+    private static string[] DebitRows(string account) =>
+    [
+        Line(account, "05.01.2026", "LIDL", "40,63", "RO01", "04/01/2026 18:43 kaart...000003 LIDL/LIDL SAMPLE/EST #1"),
+        Line(account, "07.01.2026", "Circle K", "9,00", "RO02", "06/01/2026 19:30 kaart...000003 Circle K/Tallinn/EST #2"),
+        // Two equal ones on a day.
+        Line(account, "07.01.2026", "Circle K", "9,00", "RO03", "06/01/2026 19:30 kaart...000003 Circle K/Tallinn/EST #2"),
+        Line(account, "09.01.2026", "SAMPLE ATM", "60,00", "RO04", "VÄLJAMAKSE 09/01/2026 09:10 kaart...0003 #4"),
+        Line(account, "12.01.2026", "RIMI", "3,50", "RO05", "RIMI/SM SAMPLE/EST #5", "C"),
+    ];
+
+    private static string Line(string account, string date, string name, string amount, string reference, string text, string mark = "D") =>
+        $"\"{account}\";\"\";\"{date}\";\"\";\"{name}\";\"\";\"MK\";\"{mark}\";{amount};\"\";\"{reference}\";\"{text}\";0;\"EUR\";";
+
+    private static ImportedFile Import(Workspace workspace, params IEnumerable<string> lines)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllLines(path, lines.Prepend(Header));
+            return new StatementImporter(workspace).Import(path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    private static void AssertCountsOnce(Workspace workspace)
+    {
+        Assert.Equal((5, -115.13m), (workspace.Rows.Count, workspace.Rows.Sum(r => r.Tx.Amount)));
+        Assert.All(workspace.Rows, r => Assert.Equal((false, CurrentAccount), (r.Tx.IsCard, r.Tx.AccountIban)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_debit_card_listed_under_its_account_too_counts_once(bool isAccountFirst)
+    {
+        string[] account = DebitRows(CurrentAccount), card = DebitRows(DebitCard);
+        string[] both = isAccountFirst ? [.. account, .. card] : [.. card, .. account];
+        var file = Import(_workspace, both);
+        Assert.Equal((ImportStatus.Imported, 5, 0, 5), (file.Status, file.NewRowIds.Count, file.DuplicateRows, file.RowsListedTwice));
+        AssertCountsOnce(_workspace);
+        var again = Import(_workspace, both);
+        Assert.Equal((ImportStatus.Imported, 0, 5, 5), (again.Status, again.NewRowIds.Count, again.DuplicateRows, again.RowsListedTwice));
+        AssertCountsOnce(_workspace);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_debit_card_and_its_account_can_come_in_separate_files(bool isAccountFirst)
+    {
+        string[] account = DebitRows(CurrentAccount), card = DebitRows(DebitCard);
+        Assert.Equal(5, Import(_workspace, isAccountFirst ? account : card).NewRowIds.Count);
+        var first = _workspace.Rows.Single(r => r.Tx.Amount == -40.63m);
+        _workspace.SetCategory([first.Id], TestWorkspace.Restaurant);
+        // It isn't stopped as a statement whose payments are there already, and brings nothing new.
+        var second = Import(_workspace, isAccountFirst ? card : account);
+        Assert.Equal((ImportStatus.Imported, 0, 5, 0), (second.Status, second.NewRowIds.Count, second.DuplicateRows, second.RowsListedTwice));
+        AssertCountsOnce(_workspace);
+        // What the user said of the copy that came first holds.
+        Assert.Equal((TestWorkspace.Restaurant, true), (_workspace.Rows.Single(r => r.Tx.Amount == -40.63m) is var row ? row.CategoryId : null, row.IsUserCategory));
+    }
+
+    [Fact]
+    public void A_credit_card_still_counts_next_to_a_debit_card()
+    {
+        // Its payments are 122.00 in January. The debit card's are no part of that.
+        Import(_workspace, [.. DebitRows(CurrentAccount), .. DebitRows(DebitCard), .. File.ReadLines(Fixture("seb-card-sample.csv")).Skip(1),
+            Line(CurrentAccount, "05.02.2026", "", "122,00", "RO09", "Krediitkaardi leping 0000/põhiosa/L0000")]);
+        Assert.Equal((12, 6), (_workspace.Rows.Count, _workspace.Rows.Count(r => r.Tx.IsCard)));
+        Assert.Equal((true, false), (_workspace.Rows.Single(r => r.Tx.Amount == -122m) is var repayment && repayment.IsTransfer, repayment.NeedsReview));
+    }
+
+    [Fact]
+    public void A_debit_card_payment_read_later_leaves_no_gap()
+    {
+        string[] credit = [.. File.ReadLines(Fixture("seb-card-sample.csv")).Skip(1), Line(CurrentAccount, "05.02.2026", "", "122,00", "RO09", "Krediitkaardi leping 0000/põhiosa/L0000")];
+        bool IsProven() => _workspace.Rows.Single(r => r.Tx.Amount == -122m).IsTransfer;
+        Import(_workspace, [.. DebitRows(CurrentAccount).Select(l => l.Replace("40,63", "?")), .. DebitRows(DebitCard).Select(l => l.Replace("40,63", "?")), .. credit]);
+        Assert.False(IsProven());
+        Import(_workspace, [.. DebitRows(CurrentAccount), .. DebitRows(DebitCard)]);
+        Assert.True(IsProven());
+    }
+
+    [Fact]
+    public void A_debit_card_payment_that_was_read_under_its_account_is_no_gap()
+    {
+        Import(_workspace, [.. DebitRows(CurrentAccount), .. DebitRows(DebitCard).Select(l => l.Replace("40,63", "?")), .. File.ReadLines(Fixture("seb-card-sample.csv")).Skip(1),
+            Line(CurrentAccount, "05.02.2026", "", "122,00", "RO09", "Krediitkaardi leping 0000/põhiosa/L0000")]);
+        Assert.True(_workspace.Rows.Single(r => r.Tx.Amount == -122m).IsTransfer);
+    }
+
+    [Fact]
+    public void A_debit_card_can_end_in_the_same_digits_as_its_account()
+    {
+        string[] account = DebitRows(CurrentAccount), card = DebitRows("**** **** **** 0001");
+        foreach (string[][] files in new[] { new[] { (string[])[.. account, .. card] }, [[.. card, .. account]], [account, card], [card, account] })
+        {
+            using var workspace = new Workspace(new StateStore(":memory:"));
+            foreach (var file in files)
+                Import(workspace, file);
+            AssertCountsOnce(workspace);
+            Assert.Equal(10, workspace.Transactions.Count);
+            foreach (var file in files)
+                Assert.Empty(Import(workspace, file).NewRowIds);
+            Assert.Equal(10, workspace.Transactions.Count);
+        }
+    }
+
+    [Fact]
+    public void Only_the_banks_reference_pairs_a_card_with_an_account()
+    {
+        Import(_workspace, [.. DebitRows(CurrentAccount).Take(1), .. DebitRows(DebitCard).Take(1).Select(l => l.Replace("RO01", "RO77"))]);
+        Assert.Equal(2, _workspace.Rows.Count);
+    }
+
     private static T Read<T>(IEnumerable<string> lines, Func<StatementParseResult, T> use)
     {
         var path = Path.GetTempFileName();

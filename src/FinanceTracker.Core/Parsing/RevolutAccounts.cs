@@ -61,7 +61,7 @@ public static partial class RevolutAccounts
     }
 
     // By id, so every PC pairs them alike.
-    private static IEnumerable<StatementPair> Match<TKey>(IEnumerable<IGrouping<TKey, Transaction>> brief, ILookup<TKey, Transaction> full) => brief.SelectMany(g =>
+    internal static IEnumerable<StatementPair> Match<TKey>(IEnumerable<IGrouping<TKey, Transaction>> brief, ILookup<TKey, Transaction> full) => brief.SelectMany(g =>
     {
         var (briefs, fulls) = (g.OrderBy(t => t.Id, StringComparer.Ordinal).ToList(), full[g.Key].OrderBy(t => t.Id, StringComparer.Ordinal).ToList());
         return briefs.Zip(fulls, (b, f) => new StatementPair(b, f, IsSure: briefs.Count == 1 && fulls.Count == 1));
@@ -128,6 +128,7 @@ public static partial class RevolutAccounts
     private static partial Regex Currency();
 }
 
-/// <summary>One transaction in two statement layouts.</summary>
+/// <summary>One transaction in two statements, or twice in one.</summary>
+/// <param name="Brief">The one that doesn't count.</param>
 /// <param name="IsSure">False when there are several equal ones, so which is which can't be told. They still count once each.</param>
 public sealed record StatementPair(Transaction Brief, Transaction Full, bool IsSure);

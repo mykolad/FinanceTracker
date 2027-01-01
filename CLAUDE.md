@@ -247,7 +247,7 @@ A device that never synced with the folder has no edition (null): its data joins
 `SnapshotTests` runs three devices in random order: run it with many seeds (`SNAPSHOT_SEEDS`) after any change here.
 
 **Snapshots are in the database of the device that took them** (`Snapshots.cs`), so they are encrypted with it and never synced. Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or
-from another device, the app keeps one by itself, for 30 days. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
+from another device, the app keeps one by itself, for 30 days. It also takes one before the first import of a day that brings something (`Workspace.KeepBeforeImport`) and keeps the latest six of those, however old, as people import once or twice a month. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
 `Workspace.Replaced` tells the window, which closes every page, and sync waits with it while a dialog is open. A box that saves when it is left uses `Ui.SaveOnLeave`, and work in the background compares `Workspace.Generation`, or what was
 begun before would go into the new data.
 On an iPad and a Mac every question says which generation its screen shows, and `Bridge` refuses one about data that was replaced since, so a page needs nothing of its own for this. `Ledger.startAnew` closes the pages
@@ -713,6 +713,10 @@ separate `D/C` column. One file may hold several accounts.
 **SEB, credit card** — the same columns, so the same parser. The account is the card's number with most of it hidden
 (`Transaction.IsCard`), and one file has every card of the agreement. All the digits it shows are in the name, as two cards can end the same. Money back is a debit with a minus, so the amount keeps its
 sign. The description holds the price and the town, which `Shop` takes off the merchant's name. The repayment isn't in the file.
+
+**SEB, debit card** — one export can list a debit card's payments twice: in the account they are paid from, and in a section of the card's own, whose
+number looks like a credit card's. Only the pair tells them apart (`StatementPairs`): same Archive ID, day and amount. Then the account's row
+counts. Both are stored, so the two can come in separate files. A credit card's payments are in no account, so they never pair.
 
 **LHV** — CSV or XML. The customer chooses the CSV's language and both separators, so
 `LhvCsvParser` goes by the 16 documented columns and LHV's own account number, never by a

@@ -39,6 +39,9 @@ public sealed class ImportedFile
     /// <summary>The file's rows with their ids, in file order.</summary>
     public IReadOnlyList<Transaction> Rows { get; internal set; } = [];
     public int DuplicateRows { get; internal set; }
+
+    /// <summary>How many of its rows are second copies of others in it: SEB can list a debit card's payments under the card and under its account.</summary>
+    public int RowsListedTwice { get; internal set; }
     public IReadOnlyList<string> NewRowIds { get; internal set; } = [];
 
     /// <summary>The app keeps in mind that card payments in it couldn't be read, also when it brought in nothing new.</summary>
@@ -230,7 +233,8 @@ public sealed class StatementImporter(Workspace workspace)
         file.StoredRowIds = fresh.Select(r => r.Id).ToList();
         file.NewRowIds = workspace.Added(fresh).Intersect(file.StoredRowIds).ToList();
         // Nothing to warn about: a statement of the whole year is imported again every month.
-        file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count;
+        file.RowsListedTwice = StatementPairs.Find(file.Rows).Count;
+        file.DuplicateRows = file.Rows.Count - file.NewRowIds.Count - file.RowsListedTwice;
         var unread = CardGaps.WithMonths(file.Rows, file.Result.Unread);
         file.HasCardGaps = unread.Count > 0;
         // What is missing or couldn't be read may be of any day, so then the statement doesn't have everything up to its end.
@@ -263,6 +267,10 @@ public sealed class StatementImporter(Workspace workspace)
             .Where(r => r.HasNumbers || r.HasUnread)
             .Select(r => r.Known!.WithMissingIbans(r.Row).WithUnread(r.Row.Unread));
         file.ImportNumber = Interlocked.Increment(ref _imports);
-        file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
+        var changed = fresh.Concat(completed).Concat(numbered).ToList();
+        // The same file again doesn't take the place of the day's snapshot. Any other can matter without new payments, as it says how far it goes and what couldn't be read.
+        if (changed.Count > 0 || workspace.Imports.All(i => i.Id != record.Id))
+            workspace.KeepBeforeImport();
+        file.Undo = workspace.AddImport(record, changed);
     }
 }

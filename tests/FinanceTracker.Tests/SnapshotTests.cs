@@ -131,6 +131,116 @@ public sealed class SnapshotTests : IDisposable
     }
 
     [Fact]
+    public void A_snapshot_says_from_when_to_when_its_transactions_are()
+    {
+        using var w = Alone();
+        Assert.Equal((0, null, null), Of(w.TakeSnapshot()));
+        Add(w, Tx(-10, "QUIBBLE", date: new DateOnly(2026, 10, 30)), Tx(-20, "FROBNITZ", date: new DateOnly(2026, 8, 2)), Tx(-30, "WOMBLE", date: new DateOnly(2026, 9, 1)));
+        _now = _now.AddMinutes(1);
+        var taken = w.TakeSnapshot();
+        Assert.Equal((3, new DateOnly(2026, 8, 2), new DateOnly(2026, 10, 30)), Of(taken));
+        Assert.Equal(taken, w.Snapshots[0]);
+
+        static (int, DateOnly?, DateOnly?) Of(Snapshot s) => (s.Transactions, s.First, s.Last);
+    }
+
+    [Fact]
+    public void The_first_import_of_a_day_that_brings_something_keeps_what_there_was()
+    {
+        // Noon here, so that the hours below stay within a day wherever this runs.
+        _now = new DateTimeOffset(new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Local));
+        using var w = Alone();
+        // Nothing to keep before the very first one.
+        Import(1, 2);
+        Assert.Empty(w.Snapshots);
+        // The same again brings nothing.
+        Import(1, 2);
+        Assert.Empty(w.Snapshots);
+
+        Import(1, 2, 3);
+        _now = _now.AddHours(5);
+        Import(4);
+        var kept = w.Snapshots.Single();
+        Assert.Equal((SnapshotReason.Import, 2, true), (kept.Reason, kept.Transactions, kept.IsAutomatic));
+
+        _now = _now.AddHours(20);
+        Import(5);
+        Assert.Equal([4, 2], w.Snapshots.Select(s => s.Transactions));
+        w.Restore(kept.Id);
+        Assert.Equal(2, w.Rows.Count);
+
+        // The one from before going back goes after a while. Of those before imports the latest six stay, however old they are.
+        for (var day = 6; day < 14; day++)
+        {
+            _now = _now.AddDays(31);
+            Import(day);
+        }
+        w.DeleteOldSnapshots();
+        Assert.Equal(Enumerable.Repeat(SnapshotReason.Import, 6), w.Snapshots.Select(s => s.Reason));
+        Assert.Equal([9, 8, 7, 6, 5, 4], w.Snapshots.Select(s => s.Transactions));
+        _now = _now.AddDays(400);
+        w.DeleteOldSnapshots();
+        Assert.Equal(6, w.Snapshots.Count);
+
+        void Import(params int[] days)
+        {
+            var path = Path.Combine(_folder, "statement.csv");
+            File.WriteAllText(path, "\"Account\";\"Document No.\";\"Date\";\"Beneficiary's account\";\"Beneficiary's name\";\"Beneficiary's bank code\";\"Type\";\"(D/C)\";\"Amount\";\"Reference number\";\"Archive ID\";\"Description\";\"Fee\";\"Currency\";\"Personal code or register code\"\n" + string.Concat(days.Select(d =>
+                $"\"EE000000000000000001\";\"{d}\";\"{d:00}.10.2026\";\"\";\"QUIBBLE\";\"\";\"MK\";\"D\";\"10,00\";\"\";\"20261000000000{d:00}\";\"QUIBBLE {d}\";\"0,00\";\"EUR\";\"\"\n")));
+            Assert.Equal(ImportStatus.Imported, new StatementImporter(w).Import(path).Status);
+        }
+    }
+
+    [Fact]
+    public void Payments_that_were_left_out_are_kept_before_an_import_too()
+    {
+        using var w = Alone(Tx(-10, "QUIBBLE"));
+        w.SetLeftOut(["QUIBBLE"], true);
+        Assert.Empty(w.Rows);
+        w.KeepBeforeImport();
+        Assert.Single(w.Snapshots);
+    }
+
+    [Fact]
+    public void It_says_that_something_was_kept_only_when_it_was()
+    {
+        using var w = Alone(Tx(-10, "QUIBBLE"));
+        var snapshot = w.TakeSnapshot();
+        Assert.True(w.HasAnythingToKeep);
+        w.Reset();
+        Assert.True(w.HasKeptWhatWas);
+        Assert.False(w.HasAnythingToKeep);
+        w.Restore(snapshot.Id);
+        Assert.False(w.HasKeptWhatWas);
+        w.Restore(snapshot.Id);
+        Assert.True(w.HasKeptWhatWas);
+    }
+
+    [Fact]
+    public void A_database_from_before_the_days_were_kept_opens()
+    {
+        var path = Path.Combine(_folder, "old.db");
+        using (var w = new Workspace(new StateStore(path)))
+        {
+            Add(w, Tx(-10, "QUIBBLE"));
+            w.TakeSnapshot();
+        }
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            db.Open();
+            using var drop = db.CreateCommand();
+            drop.CommandText = "DROP TABLE snapshot_dates";
+            drop.ExecuteNonQuery();
+        }
+        using var again = new Workspace(new StateStore(path));
+        var old = again.Snapshots.Single();
+        Assert.Equal((1, null, null), (old.Transactions, old.First, old.Last));
+        Assert.NotNull(again.TakeSnapshot().First);
+        again.Restore(old.Id);
+        Assert.Equal(["QUIBBLE"], Shops(again));
+    }
+
+    [Fact]
     public void Snapshots_survive_encrypting_the_database()
     {
         var folder = Path.Combine(_folder, "data");
@@ -138,8 +248,9 @@ public sealed class SnapshotTests : IDisposable
         using var w = new Workspace(file.Open());
         Add(w, Tx(-10, "QUIBBLE"));
         w.SetNoteAndFiles(w.Rows[0].Id, null, [("receipt.txt", [1, 2, 3])], [], new DateOnly(2026, 11, 1));
-        w.TakeSnapshot();
+        var taken = w.TakeSnapshot();
         file.Encrypt(DataFile.Create(Passphrase), Unlocking.Windows);
+        Assert.Equal((taken.First, taken.Last), (w.Snapshots.Single().First, w.Snapshots.Single().Last));
         w.Reset();
         w.Restore(w.Snapshots.Single(s => s.Reason == SnapshotReason.User).Id);
         Assert.Equal([1, 2, 3], w.ReadFile(w.FilesOf(w.Rows.Single().Id).Single().Id));

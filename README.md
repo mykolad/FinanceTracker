@@ -261,7 +261,8 @@ The tool warns on startup if a rule assigns a category that
 ## How the formats are handled
 
 **SEB** — accounts and credit cards. Semicolon-delimited, `dd.MM.yyyy`, comma decimals, and a separate `D/C`
-column that carries the sign. One file can hold several accounts.
+column that carries the sign. One file can hold several accounts. A debit card's payments can be in it
+twice, under the card and under its account, and count once.
 
 **Revolut** — not a flat table but a report:
 summary blocks, then one transaction table per account/pocket, then fund and
