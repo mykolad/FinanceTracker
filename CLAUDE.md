@@ -356,6 +356,10 @@ builder and not stored, so it also puts right what the model said earlier, works
 those rows. Only words that mean one thing and big chains that sell one, and only as a suggestion below every rule and choice. They are not in the
 prompt, as each change to that means measuring all models again.
 
+**What the model is asked about, and what becomes a suggestion, is in Core** (`ModelTurn`), the same for every app. What the user's other payments of that merchant say counts (`HistorySuggester.SuggestSame`). A word in common with
+another merchant is only offered on the row, as See summary would confirm it. The model isn't asked about a payment to a person that says nothing but the name, and one person's payments with different descriptions are
+asked about apart (`ModelSubject`).
+
 **The AI model's answers always need review.** Measured on a real month with no
 rules, Phi-3.5-mini got 51 of 122 spending rows into the right category and
 called nearly all of them certain, so its own confidence is never used
