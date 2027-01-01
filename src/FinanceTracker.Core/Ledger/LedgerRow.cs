@@ -218,9 +218,6 @@ public sealed class LedgerRow
     /// </summary>
     public bool HasLostSplit { get; init; }
 
-    /// <summary>No rule covers it, nobody has decided, and nothing is suggested yet: what a model is for.</summary>
-    public bool LacksSuggestion => this is { CategoryId: null, IsSplit: false, RuleName: "", IsReviewed: false, IsLeftOpen: false, IsPayingBack: false, Suggestion: null };
-
     /// <summary>The user decided about this row and it ended up Uncategorized, so no rule or suggestion may step in.</summary>
     public bool IsLeftOpen { get; init; }
 
@@ -279,6 +276,9 @@ public sealed class LedgerRow
 
     /// <summary>Why this looks like a transfer nobody has confirmed, or null.</summary>
     public string? LikelyTransfer { get; internal set; }
+
+    /// <summary>No rule covers it, nobody has decided, and nothing is suggested.</summary>
+    public bool LacksSuggestion => this is { CategoryId: null, IsSplit: false, RuleName: "", IsReviewed: false, IsLeftOpen: false, IsPayingBack: false, Suggestion: null };
 
     public bool NeedsReview =>
         !IsReviewed && !IsPayingBack && (IsGuess || (IsDoubtfulRepayment && !IsUserCategory) || (IsSplit

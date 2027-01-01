@@ -23,8 +23,7 @@ public sealed record Measured(string? Category, bool IsRight, bool IsNear);
 
 /// <summary>
 /// Categories from Apple's model on the device, for what nothing else covers. Asking it is Swift's part. What is asked, how the answer is checked and
-/// what comes first are as in the Windows app: the user's own history, then the model, merchant by merchant. Two things aren't, as "See summary" would confirm
-/// them: a word in common with another merchant is only offered on the row, and nobody is asked what a payment to a person was for when only the name is there.
+/// what comes first are as in the Windows app: the user's own history, then the model, merchant by merchant (<see cref="ModelTurn"/>).
 /// </summary>
 public static class SuggestPage
 {
@@ -36,24 +35,18 @@ public static class SuggestPage
     public static SuggestQuestion? Next(Workspace data, bool isShort = false)
     {
         var asked = Asked(data);
-        var open = data.Rows.Where(r => r.LacksSuggestion && !asked.Contains(r.Id) && !(Merchant.IsPerson(r.Tx) && Merchant.Memo(r.Tx) == ""))
-            // One person can be paid for very different things.
-            .GroupBy(r => (Merchant.GroupKey(r.Tx), Merchant.IsPerson(r.Tx) ? Merchant.Memo(r.Tx).ToUpperInvariant() : "", r.Tx.Amount < 0)).OrderByDescending(g => g.Count()).ToList();
-        if (open.Count == 0)
-            return null;
         var history = new HistorySuggester(data.Tree, data.Rows);
-        var known = new List<(string, Suggestion)>();
+        var open = data.Rows.Where(r => r.LacksSuggestion && !asked.Contains(r.Id)).GroupBy(r => ModelSubject.Of(r.Tx)).OrderByDescending(g => g.Count())
+            .Select(g => (Rows: g.ToList(), Own: g.Select(r => (r.Id, Suggestion: history.SuggestSame(r.Tx)?.MadeFor(r.Tx))).ToList())).ToList();
+        bool IsToAsk((List<LedgerRow> Rows, List<(string, Suggestion? Suggestion)> Own) group) =>
+            ModelTurn.MayAsk(group.Rows[0].Tx) && group.Own.Any(o => o.Suggestion is not { Confidence: Confidence.High });
+        var known = open.Where(g => !IsToAsk(g)).SelectMany(g => g.Own).Where(o => o.Suggestion is not null).Select(o => (o.Id, o.Suggestion!)).ToList();
+        var toAsk = open.Where(IsToAsk).Select(g => g.Rows).ToList();
         SuggestQuestion? next = null;
-        for (var i = 0; i < open.Count && next is null; i++)
+        if (toAsk.Count > 0)
         {
-            var own = open[i].Select(r => (r.Id, Suggestion: history.Suggest(r.Tx)?.MadeFor(r.Tx))).ToList();
-            if (own.All(o => o.Suggestion is { Confidence: Confidence.High }))
-                known.AddRange(own.Select(o => (o.Id, o.Suggestion!)));
-            else
-            {
-                var tx = open[i].First().Tx;
-                next = new([.. open[i].Select(r => r.Id)], open.Count - i, ModelPrompt.System(data.Tree), ModelPrompt.User(tx, data.Tree, history.Examples(tx, isShort ? FewExamples : Examples)), ChoicesOf(data.Tree));
-            }
+            var tx = toAsk[0][0].Tx;
+            next = new([.. toAsk[0].Select(r => r.Id)], toAsk.Count, ModelPrompt.System(data.Tree), ModelPrompt.User(tx, data.Tree, history.Examples(tx, isShort ? FewExamples : Examples)), ChoicesOf(data.Tree));
         }
         if (known.Count > 0)
             data.SetSuggestions(known);
@@ -69,9 +62,7 @@ public static class SuggestPage
         var found = new List<(string, Suggestion)>();
         foreach (var row in rows)
         {
-            // Where the user's own payments point two ways, the model doesn't get to settle it.
-            var own = history.KnowsMerchant(row.Tx) ? history.Suggest(row.Tx) : null;
-            if ((own is { Confidence: Confidence.High } or { Alternatives.Count: > 0 } ? own : ModelPrompt.Parse(answer, row.Tx, data.Tree) ?? own) is { } suggestion)
+            if (ModelTurn.Choose(history.SuggestSame(row.Tx), ModelPrompt.Parse(answer, row.Tx, data.Tree)) is { } suggestion)
                 found.Add((row.Id, suggestion.MadeFor(row.Tx)));
         }
         if (found.Count > 0)
