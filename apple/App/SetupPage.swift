@@ -51,10 +51,11 @@ struct SetupPage: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         // The keyboard leaves little room on an iPad held sideways, and the system only makes sure of the line that is typed in.
-        .task(id: isOnPassphrase) {
-            guard isOnPassphrase, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
-            withAnimation { scroll.scrollTo("passphrase", anchor: .bottom) }
+        #if !os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+            if isOnPassphrase { withAnimation { scroll.scrollTo("passphrase", anchor: .bottom) } }
         }
+        #endif
         }
         .safeAreaInset(edge: .top) { bar }
         .safeAreaInset(edge: .bottom) { buttons }
