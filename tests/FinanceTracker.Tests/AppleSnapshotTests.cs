@@ -64,6 +64,18 @@ public sealed class AppleSnapshotTests : IDisposable
     }
 
     [Fact]
+    public void AnImportIsSaidOfItsSnapshotAndHowFarItWent()
+    {
+        Both();
+        Ask("import", ("files", new JsonArray(Path.Combine(AppContext.BaseDirectory, "Fixtures", "seb-sample.csv"))));
+        var kept = Ask("snapshots");
+        var day = Tx(-1m, "RIMI").Date.ToString("yyyy-MM-dd");
+        var made = kept["snapshots"]!.AsArray().Single()!;
+        Assert.Equal(("import", 2, day, day), ((string)made["why"]!, (int)made["transactions"]!, (string?)made["from"], (string?)made["to"]));
+        Assert.Equal((6, true, false), ((int)kept["imports"]!, (bool)kept["isToKeep"]!, (bool)kept["hasKept"]!));
+    }
+
+    [Fact]
     public void AResetHereEmptiesThePcAndASnapshotBringsItBack()
     {
         Both();

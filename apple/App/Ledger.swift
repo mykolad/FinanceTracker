@@ -204,7 +204,7 @@ final class Ledger {
         await attempt { try await self.begin() }
         if !state.months.isEmpty { goTo = .transactions }
         let kept = await snapshots()
-        let message = kept?.snapshots.contains { $0.why != "you" } == true ? "What was on this \(Words.device) before is kept as a snapshot for \(kept?.days ?? 30) days." : ""
+        let message = kept?.hasKept == true ? "What was on this \(Words.device) before is kept as a snapshot for \(kept?.days ?? 30) days." : ""
         notice = Notice(title: setup.replaced == "reset" ? "Your data was reset on another device" : setup.replaced == "restored" ? "Another device went back to a snapshot" : state.months.isEmpty ? "Your data was reset" : "You are back at the snapshot", message: message)
     }
 

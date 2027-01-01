@@ -236,7 +236,7 @@ struct FileRow: View {
     private var counts: String {
         guard let from = file.from, let to = file.to else { return "No payments in this statement" }
         let new = file.new == 0 ? "nothing new" : "\(file.new.formatted()) new"
-        return "\(Words.range(from, to)), \(new)\(file.known > 0 ? ", \(file.known.formatted()) already imported" : "")"
+        return "\(Words.range(from, to)), \(new)\(file.known > 0 ? ", \(file.known.formatted()) already imported" : "")\(file.twice > 0 ? ", \(file.twice.formatted()) listed twice" : "")"
     }
 
     private var missing: String? {

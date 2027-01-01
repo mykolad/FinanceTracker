@@ -320,10 +320,12 @@ struct SetupAnswer: Decodable, Sendable {
 }
 
 struct Snapshots: Decodable, Sendable {
-    struct Snapshot: Decodable, Identifiable, Hashable, Sendable { let id, why: String; let made, transactions: Int }
+    struct Snapshot: Decodable, Identifiable, Hashable, Sendable { let id, why: String; let made, transactions: Int; let from, to: String? }
     let snapshots: [Snapshot]
-    /// How long those are kept that the app made.
-    let days: Int
+    /// How long those are kept that the app made before the data was replaced, and how many of those before an import.
+    let days, imports: Int
+    /// Whether going back would keep what there is now, and whether what was replaced last was kept.
+    let isToKeep, hasKept: Bool
 }
 
 /// A file as the cloud lists it. The name is the one within the sync folder.
@@ -492,7 +494,7 @@ struct Imports: Decodable, Sendable {
 struct StatementFile: Decodable, Identifiable, Sendable {
     let id, name, state, bank: String
     let from, to, reason, firstUnread, otherAccount: String?
-    let rows, new, known, unread: Int
+    let rows, new, known, twice, unread: Int
     let difference: Difference?
     let accounts: [String]
 }

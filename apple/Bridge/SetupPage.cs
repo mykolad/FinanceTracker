@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
@@ -21,10 +22,14 @@ public sealed record SetupAnswer(bool IsDone, bool IsAnswered, IReadOnlyList<str
 }
 
 /// <param name="Made">Seconds since 1970.</param>
-/// <param name="Why">"you", "reset", "restore", "resetElsewhere" or "restoreElsewhere": the app made the others just before that.</param>
-public sealed record KeptSnapshot(string Id, long Made, string Why, int Transactions);
+/// <param name="Why">"you", "import", "reset", "restore", "resetElsewhere" or "restoreElsewhere": the app made the others just before that.</param>
+/// <param name="From">The day of the earliest transaction in it, or null.</param>
+public sealed record KeptSnapshot(string Id, long Made, string Why, int Transactions, string? From, string? To);
 
-public sealed record SnapshotsAnswer(IReadOnlyList<KeptSnapshot> Snapshots, int Days);
+/// <param name="Imports">How many of those before an import are kept.</param>
+/// <param name="IsToKeep">Whether there is anything now that going back would keep.</param>
+/// <param name="HasKept">Whether what was replaced the last time was kept.</param>
+public sealed record SnapshotsAnswer(IReadOnlyList<KeptSnapshot> Snapshots, int Days, int Imports, bool IsToKeep, bool HasKept);
 
 public sealed record UsuallyShared(string Id, string Name, string Icon, bool IsShared);
 
@@ -266,7 +271,8 @@ public static class SetupPage
     }
 
     public static SnapshotsAnswer Snapshots(Workspace data) => new([.. data.Snapshots.Select(s => new KeptSnapshot(s.Id, s.Made.ToUnixTimeSeconds(),
-        s.Reason switch { SnapshotReason.User => "you", SnapshotReason.Reset => "reset", SnapshotReason.Restore => "restore", SnapshotReason.ResetElsewhere => "resetElsewhere", _ => "restoreElsewhere" }, s.Transactions))], Snapshot.KeptFor.Days);
+        s.Reason switch { SnapshotReason.User => "you", SnapshotReason.Reset => "reset", SnapshotReason.Restore => "restore", SnapshotReason.ResetElsewhere => "resetElsewhere", SnapshotReason.Import => "import", _ => "restoreElsewhere" },
+        s.Transactions, s.First?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), s.Last?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)))], Snapshot.KeptFor.Days, Snapshot.KeptBeforeImports, data.HasAnythingToKeep, data.HasKeptWhatWas);
 
     private const string Another = "Another device has just changed this folder. Try again.";
 

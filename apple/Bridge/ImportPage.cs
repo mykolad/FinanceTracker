@@ -24,8 +24,9 @@ public sealed record ImportAnswer(IReadOnlyList<FileLine> Files, int New, int To
 /// <param name="FirstUnread">What was wrong with the first of them.</param>
 /// <param name="OtherAccount">For "repeated": where the payments are already.</param>
 /// <param name="Accounts">For "account": whose it could be, the likeliest first.</param>
+/// <param name="Twice">Payments that the bank lists under a card and under its account. They count once.</param>
 public sealed record FileLine(string Id, string Name, string State, string Bank, string? From, string? To, int Rows, int New, int Known, string? Reason, Difference? Difference, int Unread, string? FirstUnread,
-    string? OtherAccount, IReadOnlyList<string> Accounts);
+    string? OtherAccount, IReadOnlyList<string> Accounts, int Twice);
 
 public sealed record Difference(string Account, string Currency, string Sum, string Stated, string Missing);
 
@@ -235,7 +236,7 @@ public sealed class ImportPage(Workspace data)
         };
         return new(card.Id, file.Name, state, file.Bank, file.Rows.Count == 0 ? null : TransactionsPage.Day(file.Rows.Min(r => r.Date)), file.Rows.Count == 0 ? null : TransactionsPage.Day(file.Rows.Max(r => r.Date)),
             file.Rows.Count, file.NewRowIds.Count, file.DuplicateRows, reason, check is null ? null : Of(check), file.Result.Problems.Count, file.Result.Problems.FirstOrDefault()?.Message,
-            file.Repeats?.Account, file.AccountChoices);
+            file.Repeats?.Account, file.AccountChoices, file.RowsListedTwice);
     }
 
     private static string ReasonOf(BalanceCheck check) => check.IsUnclear ? "unclear" : check.Difference != 0 ? "difference" : check.HasUnreadRows ? "unread" : "gap";

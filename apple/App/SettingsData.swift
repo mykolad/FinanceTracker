@@ -85,7 +85,7 @@ struct DataSettings: View {
             Button("Reset", role: .destructive) { Task { await working { await ledger.replaceData(with: nil); return true } } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This deletes your transactions, categories, rules, events, notes, files and the choices you made in Settings. The app then starts as new.\n\n\(elsewhere("Your other devices are emptied too,"))\n\nWhat was there is kept as a snapshot for \(kept?.days ?? 30) days, on each device its own. You can delete it here.")
+            Text("This deletes your transactions, categories, rules, events, notes, files and the choices you made in Settings. The app then starts as new.\n\n\(elsewhere("Your other devices are emptied too,"))\n\nWhat was there is kept as a snapshot for \(kept?.days ?? 30) days, on each device its own. Earlier snapshots stay too. You can delete them here.")
         }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
@@ -125,8 +125,8 @@ struct DataSettings: View {
     }
 
     private var snapshotNote: String {
-        guard let kept, let last = kept.snapshots.first else { return "A snapshot keeps all your data as it is now, so that you can go back to it." }
-        return "\(Words.count(kept.snapshots.count, "snapshot", "snapshots")) on this \(Words.device), the last from \(Words.moment(last.made))."
+        guard let kept, let last = kept.snapshots.first else { return "A snapshot keeps all your data as it is now, so that you can go back to it. The app also takes one before you import." }
+        return "\(Words.count(kept.snapshots.count, "snapshot", "snapshots")) on this \(Words.device), the last from \(Words.moment(last.made)). The app also takes one before you import, and keeps the latest \(kept.imports) of those."
     }
 
     // What becomes of the other devices.
@@ -289,7 +289,8 @@ private struct RestoreSheet: View {
                                 Image(systemName: chosen == snapshot ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen == snapshot ? Color.accent : .secondary).accessibilityHidden(true)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(Words.moment(snapshot.made)).foregroundStyle(Color.primary)
-                                    Text("\(Words.count(snapshot.transactions, "transaction", "transactions")), \(Self.why(snapshot))").font(.subheadline).foregroundStyle(.secondary)
+                                    Text(Self.what(snapshot)).font(.subheadline).foregroundStyle(.secondary)
+                                    Text(Self.why(snapshot)).font(.subheadline).foregroundStyle(.secondary)
                                 }
                                 Spacer(minLength: 8)
                             }
@@ -303,7 +304,7 @@ private struct RestoreSheet: View {
             } header: {
                 Text("Everything in the app will be as it was then. Later changes and imports are gone.").textCase(nil)
             } footer: {
-                Text("\(elsewhere)\n\nWhat there is now is kept as a snapshot for \(kept?.days ?? 30) days.")
+                Text(elsewhere + (kept?.isToKeep == true ? "\n\nWhat there is now is kept as a snapshot for \(kept?.days ?? 30) days." : ""))
             }
         }
         .alert("Delete this snapshot?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { snapshot in
@@ -318,13 +319,20 @@ private struct RestoreSheet: View {
         } message: { Text("It is from \(Words.moment($0.made)). Nothing brings it back.") }
     }
 
+    private static func what(_ snapshot: Snapshots.Snapshot) -> String {
+        let count = Words.count(snapshot.transactions, "transaction", "transactions")
+        guard let from = snapshot.from, let to = snapshot.to else { return count }
+        return "\(count), \(Words.range(from, to))\(from.prefix(4) == to.prefix(4) ? " \(to.prefix(4))" : "")"
+    }
+
     private static func why(_ snapshot: Snapshots.Snapshot) -> String {
         switch snapshot.why {
-        case "you": "taken by you"
-        case "reset": "before you reset your data"
-        case "restore": "before you went back to a snapshot"
-        case "resetElsewhere": "before a reset on another device"
-        default: "before another device went back to a snapshot"
+        case "you": "Yours"
+        case "reset": "Automatic, before you reset your data"
+        case "import": "Automatic, before an import"
+        case "restore": "Automatic, before you went back to a snapshot"
+        case "resetElsewhere": "Automatic, before a reset on another device"
+        default: "Automatic, before another device went back to a snapshot"
         }
     }
 }
