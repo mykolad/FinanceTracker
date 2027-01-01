@@ -18,7 +18,7 @@ internal sealed class BackgroundSorter
     private readonly HashSet<string> _wanted = [];
     private readonly HashSet<string> _seen = [];
     private IReadOnlyList<string> _current = [];
-    private readonly Dictionary<(ModelChoice Model, string Merchant, bool IsOut), Suggestion?> _answers = [];
+    private readonly Dictionary<(ModelChoice Model, ModelSubject Subject), Suggestion?> _answers = [];
     private CancellationTokenSource? _stop;
     private Task _run = Task.CompletedTask;
 
@@ -86,10 +86,10 @@ internal sealed class BackgroundSorter
     }
 
     // Under the ids they are shown with now, as a fuller statement can have come in since.
-    private List<IGrouping<(string, bool), LedgerRow>> Open() =>
-        Sorter.Open(_wanted).Where(r => !_seen.Contains(r.Id)).GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)).ToList();
+    private List<IGrouping<ModelSubject, LedgerRow>> Open() =>
+        Sorter.Open(_wanted).Where(r => !_seen.Contains(r.Id)).GroupBy(r => ModelSubject.Of(r.Tx)).ToList();
 
-    private IGrouping<(string, bool), LedgerRow>? Next()
+    private IGrouping<ModelSubject, LedgerRow>? Next()
     {
         var open = Open();
         Left = open.Count;
@@ -111,11 +111,11 @@ internal sealed class BackgroundSorter
                 _seen.UnionWith(_current);
                 var workspace = AppServices.Workspace;
                 var history = new HistorySuggester(workspace.Tree, workspace.Rows);
-                var known = merchant.Select(r => (Row: r, Suggestion: history.Suggest(r.Tx))).ToList();
+                var known = merchant.Select(r => (Row: r, Suggestion: history.SuggestSame(r.Tx))).ToList();
                 // Rows imported in the meantime can be of a merchant that was asked about already.
                 // By the same model, that is: after a switch the new one is asked.
-                var asked = (AppServices.Model.Chosen, merchant.Key.Item1, merchant.Key.Item2);
-                if (!_answers.TryGetValue(asked, out var answer) && known.Any(k => k.Suggestion is not { Confidence: Confidence.High }))
+                var asked = (AppServices.Model.Chosen, merchant.Key);
+                if (!_answers.TryGetValue(asked, out var answer) && merchant.Key.MayAsk && known.Any(k => k.Suggestion is not { Confidence: Confidence.High }))
                 {
                     // Before it: loading that stops half-way can have the model in memory already.
                     isLoaded = true;
@@ -125,8 +125,7 @@ internal sealed class BackgroundSorter
                 }
                 foreach (var (row, own) in known)
                 {
-                    // Where the user's own rows point two ways, the model doesn't get to settle it.
-                    if ((own is { Confidence: Confidence.High } or { Alternatives.Count: > 0 } ? own : answer ?? own) is { } suggestion)
+                    if (ModelTurn.Choose(own, answer) is { } suggestion)
                         found.Add((row.Id, suggestion.MadeFor(row.Tx)));
                 }
                 Done++;

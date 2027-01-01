@@ -69,23 +69,29 @@ public sealed class HistorySuggester
             .DistinctBy(r => (Merchant.Key(r.Tx), r.CategoryId)).Take(count).ToList();
     }
 
+    /// <summary>From the same merchant, or else from those that share words with it.</summary>
     public Suggestion? Suggest(Transaction tx)
     {
-        bool Comparable(LedgerRow r) => r.Id != tx.Id && r.Tx.Amount < 0 == tx.Amount < 0;
-
-        var sameMerchant = _byMerchant[Merchant.Key(tx)].Where(Comparable).ToList();
-        if (sameMerchant.Count > 0)
-        {
-            var ranked = Rank(sameMerchant);
-            // A merchant filed two ways is ambiguous: always up to the user.
-            return Make(ranked, ranked.Count > 1 ? Confidence.Low : sameMerchant.Count > 1 ? Confidence.High : Confidence.Medium);
-        }
-
+        if (SuggestSame(tx) is { } same)
+            return same;
         var words = Words(tx);
-        var related = words.SelectMany(w => _byWord[w]).Where(Comparable)
+        var related = words.SelectMany(w => _byWord[w]).Where(r => IsComparable(r, tx))
             .GroupBy(r => r).Where(g => g.Count() * 2 >= words.Count).Select(g => g.Key).ToList();
         return related.Count == 0 ? null : Make(Rank(related), Confidence.Low);
     }
+
+    /// <summary>From the same merchant only.</summary>
+    public Suggestion? SuggestSame(Transaction tx)
+    {
+        var rows = _byMerchant[Merchant.Key(tx)].Where(r => IsComparable(r, tx)).ToList();
+        if (rows.Count == 0)
+            return null;
+        var ranked = Rank(rows);
+        // A merchant filed two ways is ambiguous: always up to the user.
+        return Make(ranked, ranked.Count > 1 ? Confidence.Low : rows.Count > 1 ? Confidence.High : Confidence.Medium);
+    }
+
+    private static bool IsComparable(LedgerRow row, Transaction tx) => row.Id != tx.Id && row.Tx.Amount < 0 == tx.Amount < 0;
 
     private static List<IGrouping<string, LedgerRow>> Rank(IEnumerable<LedgerRow> rows) =>
         rows.GroupBy(r => r.CategoryId!).OrderByDescending(g => g.Count()).ThenByDescending(g => g.Max(r => r.Tx.Date)).ToList();
