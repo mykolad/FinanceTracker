@@ -94,7 +94,7 @@ final class Ledger {
             if SelfCheck.has("--ready") { try await Core.shared.tell(Question("finishSetup")) }
             #endif
             let setup = try await Core.shared.ask(Question("setup"), as: SetupAnswer.self)
-            self.setup = setup
+            await self.take(setup)
             if setup.data.folder != nil { try await self.reopenFolder() }
             if setup.isDone { try await self.begin() } else { self.phase = .setup }
         }
@@ -124,7 +124,7 @@ final class Ledger {
         if let folder { try await bring(folder) }
         var question = Question("placeData")
         question.place = DataWish(folder: folder?.path, passphrase: passphrase, secret: secret, isKnown: isKnown)
-        setup = try await Core.shared.ask(question, as: SetupAnswer.self)
+        await take(try await Core.shared.ask(question, as: SetupAnswer.self))
         try await keepPlace(folder)
         // Encrypted data is opened by the key itself. Otherwise the device's own lock is asked.
         Folders.asksForOwner = usesFace && setup?.data.isEncrypted == false && Keys.face != nil
@@ -169,8 +169,51 @@ final class Ledger {
         var isDone = false
         // What another device has just done to the folder counts first. Without a network it is found out later, as with any cloud.
         if isInOneDrive, ["encryptData", "stopEncrypting", "changePassphrase", "goOnReadable", "unlockFolder"].contains(question.do) { try? await OneDrive.shared.fetch() }
-        await attempt { self.setup = try await Core.shared.ask(question, as: SetupAnswer.self); isDone = true }
+        await attempt { await self.take(try await Core.shared.ask(question, as: SetupAnswer.self)); isDone = true }
         return isDone
+    }
+
+    // MARK: Snapshots, and data that was replaced
+
+    /// Says what became of the data, as the app begins again with what is there now.
+    struct Notice: Equatable { let title, message: String }
+    var notice: Notice?
+    private var isStartingAnew = false
+
+    private func take(_ answer: SetupAnswer) async {
+        let isNew = phase == .ready && setup.map { $0.generation != answer.generation } == true
+        setup = answer
+        if isNew { await startAnew() } else if !isStartingAnew { await Core.shared.know(generation: answer.generation) }
+    }
+
+    // All the data is another now, so no page may go on showing what there was, nor save what was typed there.
+    private func startAnew() async {
+        guard let setup else { return }
+        isStartingAnew = true
+        defer { isStartingAnew = false }
+        (phase, page, filter, groupBy, isYear, tab, selected, opening) = (.opening, nil, nil, nil, false, .money, [], nil)
+        // The pages close, and what they still want to save is refused, as the C# code is asked with the number of before.
+        try? await Task.sleep(for: .milliseconds(400))
+        await Core.shared.know(generation: setup.generation)
+        month = ""
+        await attempt { try await self.begin() }
+        if !state.months.isEmpty { goTo = .transactions }
+        let kept = await snapshots()
+        let message = kept?.snapshots.contains { $0.why != "you" } == true ? "What was on this \(Words.device) before is kept as a snapshot for \(kept?.days ?? 30) days." : ""
+        notice = Notice(title: setup.replaced == "reset" ? "Your data was reset on another device" : setup.replaced == "restored" ? "Another device went back to a snapshot" : state.months.isEmpty ? "Your data was reset" : "You are back at the snapshot", message: message)
+    }
+
+    func snapshots() async -> Snapshots? { try? await Core.shared.ask(Question("snapshots"), as: Snapshots.self) }
+    func takeSnapshot() async { await attempt { try await Core.shared.tell(Question("takeSnapshot")) } }
+    func delete(_ snapshot: Snapshots.Snapshot) async { await attempt { try await Core.shared.tell(Question("deleteSnapshot", id: snapshot.id)) } }
+
+    /// Puts a snapshot, or nothing, in the place of all the data, here and on every device that syncs.
+    func replaceData(with snapshot: Snapshots.Snapshot?) async {
+        // A sync that runs is about the data from before.
+        while let syncing { await syncing.value }
+        // It has to come after whatever another device has just done. Without a network it goes by what was there last.
+        if isInOneDrive { try? await OneDrive.shared.fetch() }
+        _ = await answer(snapshot.map { Question("restoreSnapshot", id: $0.id) } ?? Question("resetData"))
     }
 
     /// Whether something is asked for before the data shows.
@@ -328,12 +371,14 @@ final class Ledger {
             if isInFront { SharedFolder.look(at: folder) { Task { @MainActor in self.syncSoon() } } }
             await SharedFolder.fetch(folder)
         }
-        guard let received = await Core.sync() else { return }
+        guard let received = await Core.sync(mayReplace: phase == .ready && openSheets == 0) else { return }
         if isOneDrive { await send() }
         // It can be closed by now.
         guard let now = try? await Core.shared.ask(Question("setup"), as: SetupAnswer.self) else { return }
-        setup = now
+        let before = setup?.generation
+        await take(now)
         if setup?.data.waiting == nil, oneDriveProblem == nil { syncedAt = .now }
+        if before != now.generation { return }
         if received > 0, phase == .ready { await attempt { try await self.load() } }
     }
 
@@ -656,7 +701,7 @@ final class Ledger {
     }
 
     func attempt(_ work: () async throws -> Void) async {
-        do { try await work() } catch { self.error = error.localizedDescription }
+        do { try await work() } catch { if (error as? CoreError)?.isStale != true { self.error = error.localizedDescription } }
     }
 }
 

@@ -228,7 +228,15 @@ public sealed class CloudMirrorTests : IDisposable
             Run(seed);
     }
 
-    private void Run(int seed)
+    /// <summary>The same, where each of them also resets all data or goes back to a snapshot.</summary>
+    [Fact]
+    public void A_reset_or_a_snapshot_counts_on_all_whatever_fails_on_the_way()
+    {
+        for (var seed = FirstSeed; seed < FirstSeed + Seeds; seed++)
+            Run(seed, replaces: true);
+    }
+
+    private void Run(int seed, bool replaces = false)
     {
         var random = new Random(seed);
         Directory.Delete(Cloud, true);
@@ -246,7 +254,7 @@ public sealed class CloudMirrorTests : IDisposable
         pc.Sync.Connect(Cloud);
         var devices = Enumerable.Range(0, 2).Select(i =>
         {
-            var mirror = new CloudMirror(Path.Combine(_place, $"{seed}-{i}"), _clock);
+            var mirror = new CloudMirror(Path.Combine(_place, $"{seed}-{i}-{replaces}"), _clock);
             var data = Made();
             data.Sync.Connect(mirror.Folder);
             return (Mirror: mirror, Data: data);
@@ -292,6 +300,17 @@ public sealed class CloudMirrorTests : IDisposable
         {
             var who = random.Next(3);
             var data = who == 2 ? pc : devices[who].Data;
+            if (replaces && random.Next(6) == 0)
+            {
+                _clock.Now = _clock.Now.AddSeconds(1);
+                if (random.Next(3) == 0)
+                    data.TakeSnapshot();
+                else if (data.Snapshots is { Count: > 0 } some && random.Next(2) == 0)
+                    data.Restore(some[random.Next(some.Count)].Id);
+                else
+                    data.Reset();
+                continue;
+            }
             switch (random.Next(8))
             {
                 case 0 or 1:
@@ -319,14 +338,36 @@ public sealed class CloudMirrorTests : IDisposable
                     break;
             }
         }
-        for (var i = 0; i < 8; i++)
+        void Settle()
         {
-            _clock.Now = _clock.Now.AddMinutes(11);
-            Sync(pc);
-            devices.ForEach(d => Round(d, true));
+            for (var i = 0; i < 8; i++)
+            {
+                _clock.Now = _clock.Now.AddMinutes(11);
+                Sync(pc);
+                devices.ForEach(d => Round(d, true));
+            }
         }
-        Assert.All(devices, d => Assert.Equal((seed, pc.InvestingGoal?.Percent, 2), (seed, d.Data.InvestingGoal?.Percent, d.Data.Rows.Count)));
-        Assert.Equal((seed, goal == 0 ? null : (decimal?)goal), (seed, pc.InvestingGoal?.Percent));
+        Settle();
+        Assert.All(devices, d => Assert.Equal((seed, pc.InvestingGoal?.Percent, replaces ? pc.Rows.Count : 2), (seed, d.Data.InvestingGoal?.Percent, d.Data.Rows.Count)));
+        if (replaces)
+        {
+            // From each of them in turn, while the others have something that was never sent.
+            foreach (var who in new[] { pc, devices[0].Data, devices[1].Data })
+            {
+                foreach (var other in new[] { pc, devices[0].Data, devices[1].Data }.Where(w => w != who))
+                    other.InvestingGoal = InvestingGoal.OfIncome(++goal);
+                _clock.Now = _clock.Now.AddSeconds(1);
+                who.Reset();
+                who.OwnNames = [$"YOUR NAME {++goal}"];
+                Settle();
+                Assert.All([pc, .. devices.Select(d => d.Data)], w => Assert.Equal((seed, null, 0, $"YOUR NAME {goal}"), (seed, w.InvestingGoal?.Percent, w.Rows.Count, string.Join(",", w.OwnNames))));
+            }
+            Assert.Single(In(Cloud).Where(n => n.Contains('/')).Select(Edition.Of).Distinct());
+        }
+        else
+        {
+            Assert.Equal((seed, goal == 0 ? null : (decimal?)goal), (seed, pc.InvestingGoal?.Percent));
+        }
         Assert.All(devices, d => Assert.Equal(In(Cloud), In(d.Mirror.Folder)));
         if (passphrase is not null)
             Assert.Equal((seed, ""), (seed, string.Join(" ", In(Cloud).Where(n => File.ReadAllText(Path.Combine(Cloud, n)).Contains("\"kind\"", StringComparison.Ordinal)))));

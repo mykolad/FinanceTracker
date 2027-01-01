@@ -25,6 +25,7 @@ namespace FinanceTracker.Apple;
 [JsonSerializable(typeof(PartnerWish))]
 [JsonSerializable(typeof(PartnerTry))]
 [JsonSerializable(typeof(SetupAnswer))]
+[JsonSerializable(typeof(SnapshotsAnswer))]
 [JsonSerializable(typeof(SharingWish))]
 [JsonSerializable(typeof(DataWish))]
 [JsonSerializable(typeof(List<CloudFile>))]

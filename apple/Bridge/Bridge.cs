@@ -19,6 +19,7 @@ public static class Bridge
     private static DataFile? _file;
     private static Workspace? _data;
     private static ImportPage? _import;
+    private static string? _replaced;
 
     private static Workspace Data => _data ?? throw new InvalidOperationException("Nothing is open.");
     private static ImportPage Import => _import ??= new(Data);
@@ -31,12 +32,12 @@ public static class Bridge
             var what = (string)asked["do"]!;
             // The folder can take its time, and the app is used meanwhile.
             if (what == "syncNow")
-                return Said(SyncNow());
+                return Said(SyncNow((bool?)asked["yes"] != false));
             // Nor for the files that come and go meanwhile.
             if (what.StartsWith("mirror", StringComparison.Ordinal))
                 return Said(OfMirror(what, asked));
             // Not while a sync is on its way in the folder that this is about.
-            if (what is "placeData" or "moveData" or "unlockFolder" or "encryptData" or "stopEncrypting" or "changePassphrase" or "goOnReadable")
+            if (what is "placeData" or "moveData" or "unlockFolder" or "encryptData" or "stopEncrypting" or "changePassphrase" or "goOnReadable" or "resetData" or "restoreSnapshot")
             {
                 lock (OneSync)
                 lock (Gate)
@@ -45,12 +46,19 @@ public static class Bridge
             lock (Gate)
                 return Said(Answer(what, asked));
         }
+        catch (StaleException)
+        {
+            return new JsonObject { ["ok"] = false, ["error"] = "Your data was replaced meanwhile.", ["isStale"] = true }.ToJsonString();
+        }
         catch (Exception ex)
         {
             // The kind of error goes into a report of a problem. Its message can hold a merchant and doesn't.
             return new JsonObject { ["ok"] = false, ["error"] = ex is RefusedException ? ex.Message : $"{ex.GetType().Name}: {ex.Message}", ["kind"] = ex is RefusedException ? null : ex.GetType().Name, ["at"] = ex.StackTrace }.ToJsonString();
         }
     }
+
+    /// <summary>The question is about data that was replaced since, by a reset or a snapshot. What it would change isn't there, or is as it is to stay.</summary>
+    private sealed class StaleException : Exception;
 
     private static string Said(JsonObject answer)
     {
@@ -101,7 +109,8 @@ public static class Bridge
     private static readonly Lock OneSync = new();
 
     // Only taking in and handing over what goes there holds up the questions of the screens.
-    private static JsonObject SyncNow()
+    /// <param name="mayReplace">False while a dialog is open. What another device did to all the data is taken in once it is closed.</param>
+    private static JsonObject SyncNow(bool mayReplace)
     {
         lock (OneSync)
         {
@@ -118,7 +127,7 @@ public static class Bridge
                 lock (Gate)
                 {
                     // Locked or closed meanwhile. It is taken in at the next start.
-                    if (_data != data)
+                    if (_data != data || (job.Replaces && !mayReplace))
                         break;
                     var result = data.FinishSync(job);
                     received += result.Received.Count;
@@ -135,6 +144,8 @@ public static class Bridge
     {
         string Text(string name) => (string?)asked[name] ?? throw new ArgumentException($"{name} is missing");
         IReadOnlyCollection<string> Ids() => asked["ids"] is JsonArray ids ? ids.Select(i => (string)i!).ToHashSet() : [Text("id")];
+        if (what is not ("open" or "close" or "setup") && _data is { } now && (int?)asked["generation"] is { } known && known != now.Generation)
+            throw new StaleException();
         switch (what)
         {
             case "open":
@@ -151,6 +162,8 @@ public static class Bridge
                 _data = new Workspace(_file.Open());
                 (_data.Sync.Protect, _data.Sync.Unprotect) = (protect, unprotect);
                 _data.EmptyRemovedFiles();
+                _data.DeleteOldSnapshots();
+                _data.Replaced += OnReplaced;
                 return new() { ["isLocked"] = false, ["isEncrypted"] = _file.IsEncrypted, ["rows"] = Data.Rows.Count };
             case "close":
                 Close();
@@ -317,6 +330,20 @@ public static class Bridge
                 return Setup();
             case "goOnReadable":
                 SetupPage.GoOnReadable(_file!, Data);
+                return Setup();
+            case "snapshots":
+                return JsonSerializer.SerializeToNode(SetupPage.Snapshots(Data), AppleJson.Default.SnapshotsAnswer)!.AsObject();
+            case "takeSnapshot":
+                Data.TakeSnapshot();
+                return [];
+            case "deleteSnapshot":
+                Data.DeleteSnapshot(Text("id"));
+                return [];
+            case "restoreSnapshot":
+                Data.Restore(Text("id"));
+                return Setup();
+            case "resetData":
+                Data.Reset();
                 return Setup();
             case "settings":
                 return JsonSerializer.SerializeToNode(SettingsPage.Answer(Data), AppleJson.Default.SettingsAnswer)!.AsObject();
@@ -556,14 +583,23 @@ public static class Bridge
         }
     }
 
-    private static JsonObject Setup() => JsonSerializer.SerializeToNode(SetupPage.Answer(_file!, Data), AppleJson.Default.SetupAnswer)!.AsObject();
+    private static JsonObject Setup() => JsonSerializer.SerializeToNode(SetupPage.Answer(_file!, Data) with { Generation = Data.Generation, Replaced = _replaced }, AppleJson.Default.SetupAnswer)!.AsObject();
 
     private static JsonObject Imports() => JsonSerializer.SerializeToNode(Import.Answer(), AppleJson.Default.ImportAnswer)!.AsObject();
+
+    // What was imported or done before can't be taken back any more.
+    private static void OnReplaced(DataReplaced how)
+    {
+        (_import, _replaced) = (null, how switch { DataReplaced.ResetElsewhere => "reset", DataReplaced.RestoredElsewhere => "restored", _ => "here" });
+        Done.Clear();
+        if (Data.Rows.Count == 0)
+            SearchPage.Forget(Data);
+    }
 
     private static void Close()
     {
         _data?.Dispose();
-        (_data, _file, _import) = (null, null, null);
+        (_data, _file, _import, _replaced) = (null, null, null, null);
         Done.Clear();
     }
 

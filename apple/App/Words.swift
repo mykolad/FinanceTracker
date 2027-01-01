@@ -18,6 +18,9 @@ enum Words {
     /// Monday to Sunday.
     static let weekdays = (19...25).map { date("2026-01-\($0)")?.formatted(style.weekday(.abbreviated)) ?? "" }
 
+    /// "1 Jan 2027 at 12:30".
+    static func moment(_ seconds: Int) -> String { Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(.dateTime.day().month(.abbreviated).year().hour().minute()) }
+
     static func month(_ text: String, plus step: Int) -> String {
         let parts = text.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 2 else { return text }

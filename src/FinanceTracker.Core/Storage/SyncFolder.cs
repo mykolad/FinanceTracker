@@ -280,6 +280,9 @@ public sealed class SyncFolder(StateStore store)
     private string? Edition => store.GetMeta(EditionMeta)
         ?? (Path is not null && store.GetMeta(EditionFolderMeta) is null && store.AppliedFiles().Count > 0 ? Storage.Edition.First : null);
 
+    /// <summary>None of the files that this device's data is a part of are there any more. Nothing is sent until the folder is chosen again.</summary>
+    public bool IsEmptied => store.GetMeta(EditionGoneMeta) is not null;
+
     // What only the files say that an earlier version took in, before they are forgotten.
     private void KeepEdition()
     {

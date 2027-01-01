@@ -358,7 +358,7 @@ public sealed class AppleSetupTests : IDisposable
         SetupPage.Sync(data);
         File.Delete(sign);
         SetupPage.Sync(data);
-        Assert.Contains("choose the same folder again", SetupPage.State(file, data).Waiting);
+        Assert.Equal("emptied", SetupPage.State(file, data).Needs);
         Assert.Empty(Directory.GetFileSystemEntries(Shared));
 
         SetupPage.Move(file, data, Shared, Good);

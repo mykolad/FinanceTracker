@@ -11,14 +11,27 @@ namespace FinanceTracker.Apple;
 /// <param name="Shares">Null until somebody has said.</param>
 /// <param name="Mine">The user's share now, such as "3/5".</param>
 /// <param name="Goal">Percent of income. Null for none, or for an amount.</param>
-public sealed record SetupAnswer(bool IsDone, bool IsAnswered, IReadOnlyList<string> Names, bool? Shares, string Partner, string? Mine, IReadOnlyList<UsuallyShared> Categories, int? Goal, DataState Data);
+public sealed record SetupAnswer(bool IsDone, bool IsAnswered, IReadOnlyList<string> Names, bool? Shares, string Partner, string? Mine, IReadOnlyList<UsuallyShared> Categories, int? Goal, DataState Data)
+{
+    /// <summary>Another number each time all the data was replaced, by a reset or a snapshot. Every question is sent with the one that Swift knows.</summary>
+    public int Generation { get; init; }
+
+    /// <summary>How it was replaced last: null, "here", "reset" or "restored", the last two on another device.</summary>
+    public string? Replaced { get; init; }
+}
+
+/// <param name="Made">Seconds since 1970.</param>
+/// <param name="Why">"you", "reset", "restore", "resetElsewhere" or "restoreElsewhere": the app made the others just before that.</param>
+public sealed record KeptSnapshot(string Id, long Made, string Why, int Transactions);
+
+public sealed record SnapshotsAnswer(IReadOnlyList<KeptSnapshot> Snapshots, int Days);
 
 public sealed record UsuallyShared(string Id, string Name, string Icon, bool IsShared);
 
 /// <summary>Where the data is and what protects it.</summary>
 /// <param name="Folder">The shared folder, or null while the data is on this device only.</param>
 /// <param name="Way">What opens it: null while it isn't encrypted, "passphrase", "face", or "device" where the device does so unasked.</param>
-/// <param name="Needs">What the folder waits for: null, "passphrase", "encrypt" (whether to encrypt it), "readable" (whether it may be readable again) or "newer" (a newer app).</param>
+/// <param name="Needs">What the folder waits for: null, "passphrase", "encrypt" (whether to encrypt it), "readable" (whether it may be readable again), "newer" (a newer app) or "emptied" (whether to put the data there again).</param>
 /// <param name="Waiting">Why changes aren't getting across.</param>
 public sealed record DataState(string? Folder, bool IsEncrypted, string? Way, bool IsFolderEncrypted, string? Needs, string? Waiting);
 
@@ -86,9 +99,10 @@ public static class SetupPage
         var sync = data.Sync;
         var needs = sync.Locked switch
         {
-            { NeedsNewerApp: true } => "newer", { Key: null } => "readable", not null => "passphrase", _ => sync.IsHeld ? "encrypt" : null,
+            { NeedsNewerApp: true } => "newer", { Key: null } => "readable", not null => "passphrase", _ => sync.IsHeld ? "encrypt" : sync.IsEmptied ? "emptied" : null,
         };
-        return new(sync.Path, file.IsEncrypted, !file.IsEncrypted ? null : WayName(file.Way), sync.IsEncrypted, needs, data.GetLocal(WaitingFor)?.Replace("another PC", "another device").Replace("this PC", "this device"));
+        return new(sync.Path, file.IsEncrypted, !file.IsEncrypted ? null : WayName(file.Way), sync.IsEncrypted, needs,
+            needs == "emptied" ? "Your files aren’t in the sync folder any more. Settings asks whether to put your data there again." : data.GetLocal(WaitingFor)?.Replace("another PC", "another device").Replace("this PC", "this device"));
     }
 
     internal const string WaitingFor = "syncWaiting";
@@ -250,6 +264,9 @@ public static class SetupPage
             data.Sync.SendReadable();
         Sync(data);
     }
+
+    public static SnapshotsAnswer Snapshots(Workspace data) => new([.. data.Snapshots.Select(s => new KeptSnapshot(s.Id, s.Made.ToUnixTimeSeconds(),
+        s.Reason switch { SnapshotReason.User => "you", SnapshotReason.Reset => "reset", SnapshotReason.Restore => "restore", SnapshotReason.ResetElsewhere => "resetElsewhere", _ => "restoreElsewhere" }, s.Transactions))], Snapshot.KeptFor.Days);
 
     private const string Another = "Another device has just changed this folder. Try again.";
 

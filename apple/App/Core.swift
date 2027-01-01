@@ -10,26 +10,34 @@ actor Core {
         return String(cString: answer)
     }
 
-    private struct State: Decodable { let ok: Bool; let error, kind, at: String? }
+    private struct State: Decodable { let ok: Bool; let error, kind, at: String?; let isStale: Bool? }
     /// Where in the code the last error was, for a report. Never its message, which can hold a merchant.
     private(set) var lastProblem: String?
     private struct Nothing: Decodable {}
 
+    /// Which data the screens show. What they ask about data that was replaced since is refused, or something typed before would go into the new one.
+    private var generation: Int?
+    func know(generation: Int) { self.generation = generation }
+
     func ask<T: Decodable & Sendable>(_ question: Question, as type: T.Type) throws -> T {
+        if ["open", "close"].contains(question.do) { generation = nil }
+        var question = question
+        question.generation = generation
         let answer = Data(Core.ask(String(decoding: try JSONEncoder().encode(question), as: UTF8.self)).utf8)
         let state = try JSONDecoder().decode(State.self, from: answer)
         if let kind = state.kind {
             let places = (state.at ?? "").split(separator: "\n").prefix(5).map { $0.components(separatedBy: " in ")[0].trimmingCharacters(in: .whitespaces) }
             lastProblem = ([question.do, kind] + places).joined(separator: "\n")
         }
-        guard state.ok else { throw CoreError(message: state.error ?? "") }
+        guard state.ok else { throw CoreError(message: state.error ?? "", isStale: state.isStale == true) }
         return try JSONDecoder().decode(type, from: answer)
     }
 
     /// Away from this actor, as the shared folder can take its time. The C# code holds up the other questions only while it takes in what came.
-    @concurrent static func sync() async -> Int? {
+    /// - Parameter mayReplace: Whether a reset or a snapshot of another device may take the place of all that is shown.
+    @concurrent static func sync(mayReplace: Bool) async -> Int? {
         struct Answer: Decodable { let ok: Bool; let received: Int? }
-        return try? JSONDecoder().decode(Answer.self, from: Data(ask(#"{"do":"syncNow"}"#).utf8)).received
+        return try? JSONDecoder().decode(Answer.self, from: Data(ask(#"{"do":"syncNow","yes":\#(mayReplace)}"#).utf8)).received
     }
 
     func tell(_ question: Question) throws { _ = try ask(question, as: Nothing.self) }
@@ -37,6 +45,7 @@ actor Core {
 
 struct CoreError: LocalizedError {
     let message: String
+    var isStale = false
     var errorDescription: String? { message }
 }
 
@@ -71,6 +80,7 @@ struct Question: Encodable, Sendable {
     var share: ShareWish?
     var cloud: CloudFile?
     var clouds: [CloudFile]?
+    var generation: Int?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -305,6 +315,15 @@ struct SetupAnswer: Decodable, Sendable {
     let categories: [Category]
     let goal: Int?
     let data: Place
+    let generation: Int
+    let replaced: String?
+}
+
+struct Snapshots: Decodable, Sendable {
+    struct Snapshot: Decodable, Identifiable, Hashable, Sendable { let id, why: String; let made, transactions: Int }
+    let snapshots: [Snapshot]
+    /// How long those are kept that the app made.
+    let days: Int
 }
 
 /// A file as the cloud lists it. The name is the one within the sync folder.

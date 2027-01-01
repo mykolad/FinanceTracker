@@ -250,6 +250,8 @@ A device that never synced with the folder has no edition (null): its data joins
 from another device, the app keeps one by itself, for 30 days. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
 `Workspace.Replaced` tells the window, which closes every page, and sync waits with it while a dialog is open. A box that saves when it is left uses `Ui.SaveOnLeave`, and work in the background compares `Workspace.Generation`, or what was
 begun before would go into the new data.
+On an iPad and a Mac every question says which generation its screen shows, and `Bridge` refuses one about data that was replaced since, so a page needs nothing of its own for this. `Ledger.startAnew` closes the pages
+first and only then goes by the new one. What another device replaced waits while a sheet is open (`SyncNow`). `IsEmptied` has a button there, as nobody can choose the same OneDrive folder again.
 
 **The setup says when the chosen folder has data already** (`SyncFolder.Look`), before anything is connected. It goes by names alone, so OneDrive downloads nothing for it, and looks
 again every few seconds while the step is open. Finding nothing is never said, as OneDrive may only not show it yet.

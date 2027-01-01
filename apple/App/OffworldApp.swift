@@ -118,6 +118,10 @@ struct RootView: View {
                 Button("Open Settings") { ledger.goTo = .settings }
                 Button("Later", role: .cancel) {}
             } message: { Text(ledger.syncNeeds ?? "") }
+            .alert(ledger.notice?.title ?? "", isPresented: Binding { ledger.notice != nil && ledger.phase == .ready } set: { if !$0 { ledger.notice = nil } }, presenting: ledger.notice) { _ in
+                Button("OK", role: .cancel) {}
+                Button("Show snapshots") { ledger.goTo = .settings }
+            } message: { Text($0.message) }
             .onChange(of: ledger.isYear) { Task { await ledger.showPeriod() } }
             #if TRIAL
             .task { await SelfCheck.open(ledger) { ledger.place = $0 } }

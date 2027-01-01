@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings, Data and lock: where the data is, what protects it, and when the app asks again.
 struct DataSettings: View {
     enum Dialog: Identifiable {
-        case encrypt, turnOff, change, face(Bool), move(URL, FolderLook), unlock, seal
+        case encrypt, turnOff, change, face(Bool), move(URL, FolderLook), unlock, seal, restore
         var id: String {
             switch self {
             case .encrypt: "encrypt"
@@ -13,6 +13,7 @@ struct DataSettings: View {
             case .move: "move"
             case .unlock: "unlock"
             case .seal: "seal"
+            case .restore: "restore"
             }
         }
     }
@@ -21,6 +22,8 @@ struct DataSettings: View {
     @State private var dialog: Dialog?
     @State private var isPicking = false
     @State private var isLeaving = false
+    @State private var isResetting = false
+    @State private var kept: Snapshots?
     @State private var isNewInOneDrive: FolderLook?
     @State private var isBusy = false
     @State private var asksForOwner = Folders.asksForOwner
@@ -35,7 +38,7 @@ struct DataSettings: View {
         SettingsForm {
             Section {
                 choice("iCloud", Folders.cloud == nil ? Folders.whyNoCloud : "The same data on your iPad and Mac", isChosen: false) {}.disabled(Folders.cloud == nil)
-                choice("OneDrive", !OneDrive.isReady ? Folders.whyNoCloud : ledger.isInOneDrive ? "In a folder of its own, in Apps" : "Shared with a Windows PC. You sign in with Microsoft, and the app gets one folder of its own.", isChosen: ledger.isInOneDrive) { if !ledger.isInOneDrive { useOneDrive() } }.disabled(!OneDrive.isReady)
+                choice("OneDrive", !OneDrive.isReady ? Folders.whyNoCloud : ledger.isInOneDrive ? "In a folder of its own, in Apps" : "Shared with a Windows PC. You sign in with Microsoft, and the app gets one folder of its own.", isChosen: ledger.isInOneDrive) { if !ledger.isInOneDrive { useOneDrive() } else if data?.waiting != nil { putAgain() } }.disabled(!OneDrive.isReady)
                 let chosen = ledger.isInOneDrive ? nil : folder
                 choice(chosen.map { "\(URL(filePath: $0).lastPathComponent), the folder you chose" } ?? "A folder you choose", chosen == nil ? "In another cloud service, for example, to share it with your other devices" : "\(Words.tap) to choose another one", isChosen: chosen != nil) { isPicking = true }
                 choice("Only on this \(Words.device)", "", isChosen: folder == nil) { if folder != nil { isLeaving = true } }
@@ -45,6 +48,17 @@ struct DataSettings: View {
                         .listRowInsets(EdgeInsets())
                 }
             } header: { Text("Where your data lives") } footer: { Text(whereNote) }
+            .disabled(isBusy)
+            Section {
+                Button("Take a snapshot") { Task { await ledger.takeSnapshot(); kept = await ledger.snapshots() } }
+                if kept?.snapshots.isEmpty == false { Button("Go back to a snapshot…") { dialog = .restore } }
+            } header: { Text("Snapshots") } footer: { Text(snapshotNote) }
+            .disabled(isBusy)
+            Section {
+                Button("Reset all data…", role: .destructive) { isResetting = true }
+            } footer: {
+                Text(folder == nil ? "Deletes everything in the app on this \(Words.device), so that you can start again." : "Deletes everything in the app, on this \(Words.device) and on every other device that uses \(ledger.isInOneDrive ? "your OneDrive" : "this folder").")
+            }
             .disabled(isBusy)
             Section {
                 Toggle("Encrypt with a passphrase", isOn: Binding { isEncrypted } set: { dialog = $0 ? .encrypt : .turnOff })
@@ -63,6 +77,14 @@ struct DataSettings: View {
                 Text(isEncrypted ? "Nobody can reset the passphrase for you. Keep it somewhere safe." : "Without it, whoever can read this \(Words.device)’s files\(folder == nil ? "" : " or the folder") can read your payments.")
             }
             .disabled(isBusy)
+        }
+        .task(id: ledger.version) { kept = await ledger.snapshots() }
+        // Not a list of choices at the button, as there is more to read.
+        .alert("Reset all data?", isPresented: $isResetting) {
+            Button("Reset", role: .destructive) { Task { await working { await ledger.replaceData(with: nil); return true } } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This deletes your transactions, categories, rules, events, notes, files and the choices you made in Settings. The app then starts as new.\n\n\(elsewhere("Your other devices are emptied too,"))\n\nWhat was there is kept as a snapshot for \(kept?.days ?? 30) days, on each device its own. You can delete it here.")
         }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
@@ -101,6 +123,17 @@ struct DataSettings: View {
         }
     }
 
+    private var snapshotNote: String {
+        guard let kept, let last = kept.snapshots.first else { return "A snapshot keeps all your data as it is now, so that you can go back to it." }
+        return "\(Words.count(kept.snapshots.count, "snapshot", "snapshots")) on this \(Words.device), the last from \(Words.moment(last.made))."
+    }
+
+    // What becomes of the other devices.
+    private func elsewhere(_ what: String) -> String {
+        if folder == nil { return "Sync is off, so this is about this \(Words.device) only." }
+        return ledger.syncNeeds == nil ? "\(what) the next time they sync, also those that are off or locked now." : "\(what) the next time they sync. Sync waits for your answer above first."
+    }
+
     private var whereNote: String {
         if isBusy { return "Writing your data there…" }
         guard folder != nil else { return "Nothing is copied anywhere. If you lose the \(Words.device), you lose the data." }
@@ -118,6 +151,8 @@ struct DataSettings: View {
         SwiftUI.Group {
             switch needs {
             case "passphrase": AskRow(text: "The folder needs its passphrase", detail: "Another device encrypted it. Until you enter the passphrase, nothing goes there or comes from there.") { Button("Enter passphrase…") { dialog = .unlock } }
+            case "emptied":
+                AskRow(text: "Your files aren’t in the folder any more", detail: "Somebody may have emptied it, or they are still on their way. Until you say so, nothing goes there.") { Button("Put my data there") { putAgain() } }
             case "newer": AskRow(text: "Update the app on this \(Words.device)", detail: "A newer version encrypted the folder.") {}
             default:
                 AskRow(text: needs == "readable" ? "Did you stop encrypting the folder?" : "The folder isn’t encrypted", detail: needs == "readable" ? "It says that it isn’t encrypted any more. If that wasn’t you, encrypt it again." : "Until you say whether to encrypt it, nothing goes there.") {
@@ -141,6 +176,16 @@ struct DataSettings: View {
             // A readable folder needs no word, as long as nothing encrypted would go there.
             if look.isEncrypted || isEncrypted { dialog = .move(url, look) } else { await working { await ledger.move(to: url, passphrase: nil) } }
         } catch { ledger.error = error.localizedDescription }
+    }
+
+    private func putAgain() {
+        guard let url = ledger.isInOneDrive ? ledger.oneDrive : folder.map({ URL(filePath: $0) }) else { return }
+        Task {
+            await ledger.attempt {
+                let look = try await ledger.look(at: url)
+                if look.isEncrypted || isEncrypted { dialog = .move(url, look) } else { await working { await ledger.move(to: url, passphrase: nil) } }
+            }
+        }
     }
 
     private func setFace(_ isOn: Bool) {
@@ -198,6 +243,8 @@ struct DataSettings: View {
             PassphraseSheet(title: url == ledger.oneDrive ? "OneDrive" : url.lastPathComponent, action: "Use this folder", note: look.isEncrypted ? "This folder is encrypted. Enter its passphrase, which then opens the data on this \(Words.device) too." : "Your data is encrypted, and so is what goes into this folder. Enter your passphrase to go on.") { now, _, _ in
                 await ledger.move(to: url, passphrase: now)
             }
+        case .restore:
+            RestoreSheet(kept: $kept, elsewhere: elsewhere("Your other devices get the same data")) { snapshot in Task { await working { await ledger.replaceData(with: snapshot); return true } } }
         case .unlock:
             PassphraseSheet(title: "The folder is encrypted", action: "Open", note: "Enter the passphrase that you chose on your other device. The data on this \(Words.device) has the same one after that.") { now, _, _ in
                 var question = Question("unlockFolder")
@@ -219,6 +266,65 @@ struct DataSettings: View {
         Folders.asksForOwner = false
         asksForOwner = false
         return true
+    }
+}
+
+/// Which snapshot to go back to. They can be deleted here too.
+private struct RestoreSheet: View {
+    @Environment(Ledger.self) private var ledger
+    @State private var chosen: Snapshots.Snapshot?
+    @State private var deleting: Snapshots.Snapshot?
+    @Binding var kept: Snapshots?
+    let elsewhere: String
+    let restore: (Snapshots.Snapshot) -> Void
+
+    var body: some View {
+        SheetFrame(title: "Go back to a snapshot", action: "Go back", isReady: chosen != nil, run: { if let chosen { restore(chosen) }; return true }) {
+            Section {
+                ForEach(kept?.snapshots ?? []) { snapshot in
+                    HStack {
+                        Button { chosen = snapshot } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: chosen == snapshot ? "checkmark.circle.fill" : "circle").foregroundStyle(chosen == snapshot ? Color.accent : .secondary).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(Words.moment(snapshot.made)).foregroundStyle(Color.primary)
+                                    Text("\(Words.count(snapshot.transactions, "transaction", "transactions")), \(Self.why(snapshot))").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 8)
+                            }
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain).accessibilityAddTraits(chosen == snapshot ? .isSelected : [])
+                        Button("Delete the snapshot of \(Words.moment(snapshot.made))", systemImage: "trash") { deleting = snapshot }.labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(Color.secondary)
+                    }
+                }
+                if kept?.snapshots.isEmpty == true { Text("There are no snapshots any more.").foregroundStyle(.secondary) }
+            } header: {
+                Text("Everything in the app will be as it was then. Later changes and imports are gone.").textCase(nil)
+            } footer: {
+                Text("\(elsewhere)\n\nWhat there is now is kept as a snapshot for \(kept?.days ?? 30) days.")
+            }
+        }
+        .alert("Delete this snapshot?", isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } }, presenting: deleting) { snapshot in
+            Button("Delete", role: .destructive) {
+                Task {
+                    await ledger.delete(snapshot)
+                    if chosen == snapshot { chosen = nil }
+                    kept = await ledger.snapshots()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("It is from \(Words.moment($0.made)). Nothing brings it back.") }
+    }
+
+    private static func why(_ snapshot: Snapshots.Snapshot) -> String {
+        switch snapshot.why {
+        case "you": "taken by you"
+        case "reset": "before you reset your data"
+        case "restore": "before you went back to a snapshot"
+        case "resetElsewhere": "before a reset on another device"
+        default: "before another device went back to a snapshot"
+        }
     }
 }
 
