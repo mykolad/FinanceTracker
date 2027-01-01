@@ -52,8 +52,8 @@ internal static class SnapshotDialogs
         var kept = Ui.Text("");
         AutomationProperties.SetLiveSetting(kept, AutomationLiveSetting.Polite);
         var withSnapshots = new CheckBox { Content = Data.Sync.Path is null ? "Delete all snapshots too" : "Delete all snapshots too, on every device" };
-        void Say() => kept.Text = withSnapshots.IsChecked == true ? "Nothing is kept, so there is no way back."
-            : $"What was there is kept as a snapshot for {Snapshot.KeptFor.Days} days, on each device its own. Earlier snapshots stay too.";
+        void Say() => SharingDialogs.Say(kept, withSnapshots.IsChecked == true ? "Nothing is kept, so there is no way back."
+            : $"What was there is kept as a snapshot for {Snapshot.KeptFor.Days} days, on each device its own. Earlier snapshots stay too.");
         withSnapshots.Checked += (_, _) => Say();
         withSnapshots.Unchecked += (_, _) => Say();
         Say();
@@ -137,7 +137,13 @@ internal static class SnapshotDialogs
             }
         };
         if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary && fetched is { IsReady: true })
-            await ReplaceAsync(() => Data.Restore(fetched));
+        {
+            var isDone = false;
+            await ReplaceAsync(() => isDone = Data.Restore(fetched));
+            // A sync in between can have brought that it was deleted.
+            if (!isDone)
+                await Ui.MessageAsync("This snapshot is gone", "It was deleted on another device. Nothing has changed in your data.");
+        }
     }
 
     private static Grid Line(Snapshot snapshot, Action<Grid> deleted)

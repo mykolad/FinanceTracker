@@ -288,6 +288,84 @@ public sealed class SharedSnapshotTests : IDisposable
     }
 
     [Fact]
+    public void That_all_were_deleted_counts_also_when_it_arrives_after_another_reset()
+    {
+        var (a, b, c) = (Pc(rows: ["QUIBBLE"]), Pc(), Pc());
+        Sync(a, b, c);
+        // Nobody else has heard of it.
+        b.TakeSnapshot();
+        _now = _now.AddMinutes(1);
+        a.Reset(withSnapshots: true);
+        Sync(a, c);
+        Add(c, "AFTER");
+        Sync(c);
+        // What the first device wrote is late, so the second one only sees what a third one says of the new data, and then of the data after it.
+        var late = Directory.GetFiles(Path.Combine(Folder, a.Sync.OwnName), "*.reset.*").ToDictionary(f => f, File.ReadAllBytes);
+        foreach (var file in late.Keys)
+            File.Delete(file);
+        Sync(b);
+        Assert.Equal("AFTER", Shops(b));
+        _now = _now.AddMinutes(1);
+        c.Restore(c.TakeSnapshot().Id);
+        Sync(c, b);
+        foreach (var (file, bytes) in late)
+            File.WriteAllBytes(file, bytes);
+        for (var i = 0; i < 3; i++)
+            Sync(a, b, c);
+        Assert.DoesNotContain(b.Snapshots, s => s.Made < _now.AddMinutes(-2));
+        Assert.All([a, b, c], w => Assert.Single(w.Snapshots, s => s.Reason == SnapshotReason.User));
+    }
+
+    [Fact]
+    public void That_all_were_deleted_says_nothing_about_another_folder()
+    {
+        var a = Pc(rows: ["QUIBBLE"]);
+        var b = Pc();
+        Sync(a, b);
+        for (var i = 0; i < 3; i++)
+        {
+            a.Reset(withSnapshots: true);
+            Sync(a, b);
+        }
+        var other = Path.Combine(_home, "other");
+        foreach (var w in new[] { a, b })
+        {
+            w.Sync.Connect(other);
+            Sync(w);
+        }
+        Add(b, "NEW");
+        b.TakeSnapshot();
+        Sync(b, a);
+        _now = _now.AddMinutes(1);
+        a.Reset();
+        Sync(a, b, a);
+        // The one of the user, and what the second device had.
+        Assert.Contains(b.Snapshots, s => s.Reason == SnapshotReason.User);
+        Assert.Contains(b.Snapshots, s => s.Reason == SnapshotReason.ResetElsewhere);
+        Assert.Contains(a.Snapshots, s => s.Reason == SnapshotReason.User);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void One_that_was_deleted_since_it_was_chosen_is_not_gone_back_to(bool isFromElsewhere)
+    {
+        var (a, b) = (Pc(rows: ["QUIBBLE"]), Pc());
+        var id = a.TakeSnapshot().Id;
+        Sync(a, b);
+        Add(a, "LATER");
+        Sync(a, b);
+        var (w, by) = isFromElsewhere ? (b, a) : (a, b);
+        var fetch = w.Fetch(id);
+        fetch.Run();
+        Assert.True(fetch.IsReady);
+        by.DeleteSnapshot(id);
+        Sync(by, w);
+        Assert.False(w.Restore(fetch));
+        Assert.Equal("LATER QUIBBLE", Shops(w));
+    }
+
+    [Fact]
     public void Without_sync_a_reset_can_take_them_too()
     {
         var a = Pc(isConnected: false, rows: ["QUIBBLE"]);

@@ -187,6 +187,12 @@ public sealed class SyncFolder(StateStore store)
         store.AtOnce(() =>
         {
             KeepEdition();
+            // That a reset deleted all snapshots was said of the data in the folder before. In another one its edition means nothing, and could be above those that are made there.
+            if (store.GetMeta(EditionGoneMeta) is not null || store.GetMeta(EditionFolderMeta) != NameOf(folder))
+            {
+                store.Forget(StateStore.SnapshotsCleared);
+                store.SetMeta(ReplacedFromMeta, null);
+            }
             store.QueueEverything();
             Forget();
             store.SetMeta(FolderMeta, folder);
@@ -317,6 +323,8 @@ public sealed class SyncFolder(StateStore store)
         var last = Path is null ? null : EditionsIn(Path).Append(Edition ?? Storage.Edition.First).Max(StringComparer.Ordinal);
         store.Replace(snapshotId, fetched, isReset ? SnapshotReason.Reset : SnapshotReason.Restore, keeps, () =>
         {
+            if (Path is not null && Edition is { } before)
+                AddReplacedFrom(before);
             ForgetEdition();
             ForgetFiles();
             if (last is not null)
@@ -326,11 +334,24 @@ public sealed class SyncFolder(StateStore store)
 
     internal string? EditionNow => Edition;
 
-    /// <summary>Which data this device had before another one replaced it, and when it heard of that.</summary>
-    internal (string Edition, DateTimeOffset At)? ReplacedFrom =>
-        store.GetMeta(ReplacedFromMeta)?.Split(' ') is [var at, var edition] ? (edition, DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(at, CultureInfo.InvariantCulture))) : null;
+    /// <summary>
+    /// Until when this device had data from before an edition. Null when it never had any, or was asked already. Each replacing is kept for it, as the word that
+    /// one of them deleted all snapshots can arrive after the next.
+    /// </summary>
+    internal DateTimeOffset? TakeReplacedBefore(string edition)
+    {
+        var (earlier, rest) = (ReplacedFrom().Where(r => Storage.Edition.IsAfter(edition, r.Edition)).ToList(), ReplacedFrom().Where(r => !Storage.Edition.IsAfter(edition, r.Edition)).ToList());
+        if (earlier.Count == 0)
+            return null;
+        store.SetMeta(ReplacedFromMeta, JsonSerializer.Serialize(rest, Json));
+        return DateTimeOffset.FromUnixTimeMilliseconds(earlier.Max(r => r.At));
+    }
 
-    internal void ForgetReplacedFrom() => store.SetMeta(ReplacedFromMeta, null);
+    private sealed record Replaced(string Edition, long At);
+
+    private List<Replaced> ReplacedFrom() => store.GetMeta(ReplacedFromMeta) is { } saved ? JsonSerializer.Deserialize<List<Replaced>>(saved, Json)! : [];
+
+    private void AddReplacedFrom(string edition) => store.SetMeta(ReplacedFromMeta, JsonSerializer.Serialize(ReplacedFrom().Append(new Replaced(edition, store.Now.ToUnixTimeMilliseconds())), Json));
 
     private static List<string> EditionsIn(string folder)
     {
@@ -599,10 +620,10 @@ public sealed class SyncFolder(StateStore store)
             else
             {
                 // Nothing is kept where all snapshots were deleted too. Should that only arrive later, the one that is made now goes then.
-                var isCleared = files.SelectMany(f => f.Changes).Any(c => c is { Kind: StateStore.SharedSnapshots, Field: "cleared", Value: { } value } && Storage.Edition.IsAfter(JsonSerializer.Deserialize<string>(value, Json)!, job.OwnEdition!));
+                var isCleared = files.SelectMany(f => f.Changes).Any(c => c.Entry == StateStore.SnapshotsCleared && c.Value is { } value && Storage.Edition.IsAfter(JsonSerializer.Deserialize<string>(value, Json)!, job.OwnEdition!));
                 store.Replace(null, null, Storage.Edition.IsReset(job.Edition) ? SnapshotReason.ResetElsewhere : SnapshotReason.RestoreElsewhere, !isCleared, () =>
                 {
-                    store.SetMeta(ReplacedFromMeta, $"{store.Now.ToUnixTimeMilliseconds()} {job.OwnEdition}");
+                    AddReplacedFrom(job.OwnEdition!);
                     ForgetEdition();
                     ForgetFiles();
                     SetEdition(job.Edition);

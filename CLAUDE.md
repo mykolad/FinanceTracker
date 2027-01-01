@@ -244,7 +244,7 @@ A device that never synced with the folder has no edition (null): its data joins
 
 **All devices share the snapshots** (`SharedSnapshots.cs`), those of the user and those before an import. What is known of one, with a key of its own, is an entry in the state like any other (kind `snapshot`), so it is synced, encrypted and deleted
 like the rest, and a new passphrase needs nothing more. The snapshot itself is a file in the folder's `snapshots`, encrypted with that key, which only going back to it reads, and which the device that took it puts there again when it is gone.
-A reset or going back replaces everything but these entries. What the app keeps when the data is replaced is what one device had, and stays there. "Delete all snapshots too" leaves a note with its edition, so a device that was away drops its own as well.
+A reset or going back replaces everything but these entries. What the app keeps when the data is replaced is what one device had, and stays there. "Delete all snapshots too" leaves a note with its edition, so a device that was away drops its own as well. That note is about one folder only (`SyncFolder.Connect`), and can arrive after a later reset (`TakeReplacedBefore`).
 `SharedSnapshotTests` runs devices behind a slow cloud: run it with many seeds (`COMBINE_SEEDS`) after any change here.
 
 **A snapshot is also in the database of the device that took it** (`Snapshots.cs`). Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or

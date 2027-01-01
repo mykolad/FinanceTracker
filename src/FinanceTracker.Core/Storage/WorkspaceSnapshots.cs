@@ -13,9 +13,6 @@ public sealed partial class Workspace
 
     private const string Snap = StateStore.SharedSnapshots;
 
-    // Says that a reset deleted all snapshots too, and with which edition of the data.
-    private const string AllSnapshots = "*", Cleared = "cleared";
-
     /// <summary>Those on this device and those that others share with it, newest first.</summary>
     public IReadOnlyList<Snapshot> Snapshots
     {
@@ -103,11 +100,8 @@ public sealed partial class Workspace
     private void FollowSnapshots()
     {
         // All of them were deleted with a reset that arrived here. What this device had until then was not known there.
-        if (Read<string>(Snap, AllSnapshots, Cleared) is { } cleared && Sync.ReplacedFrom is { } last && Edition.IsAfter(cleared, last.Edition))
-        {
-            DeleteSnapshots(_store.Snapshots().Where(s => s.Made <= last.At).Concat(Shared().Where(s => s.Of.Device == _store.DeviceId && s.Snapshot.Made <= last.At).Select(s => s.Snapshot)).Select(s => s.Id).Distinct().ToList());
-            Sync.ForgetReplacedFrom();
-        }
+        if (Read<string>(Snap, StateStore.SnapshotsCleared.Id, StateStore.SnapshotsCleared.Field) is { } cleared && Sync.TakeReplacedBefore(cleared) is { } until)
+            DeleteSnapshots(_store.Snapshots().Where(s => s.Made <= until).Concat(Shared().Where(s => s.Of.Device == _store.DeviceId && s.Snapshot.Made <= until).Select(s => s.Snapshot)).Select(s => s.Id).Distinct().ToList());
         if (_store.Snapshots().Where(s => Read<bool?>(Snap, s.Id, Deleted) == true).Select(s => s.Id).ToList() is { Count: > 0 } gone)
             _store.DeleteSnapshots(gone);
         DeleteOldSnapshots();
@@ -127,10 +121,10 @@ public sealed partial class Workspace
     }
 
     /// <summary>Goes back to a snapshot, on this device and every other one that syncs with it. What there is now is kept as a snapshot.</summary>
-    /// <returns>False when not all of it is here yet. Nothing has changed then.</returns>
+    /// <returns>False when not all of it is here yet, or it was deleted meanwhile, such as by a sync. Nothing has changed then.</returns>
     public bool Restore(SnapshotFetch fetch)
     {
-        if (!fetch.IsReady)
+        if (!fetch.IsReady || Snapshots.All(s => s.Id != fetch.Id) || (fetch.IsHere && _store.Snapshots().All(s => s.Id != fetch.Id)))
             return false;
         Sync.Replace(fetch.IsHere ? fetch.Id : null, fetch.Changes);
         StartAnew(null);
@@ -155,7 +149,7 @@ public sealed partial class Workspace
         Sync.Replace(null, keeps: !withSnapshots);
         // For those that other devices have and this one hasn't heard of.
         if (withSnapshots && Sync.EditionNow is { } edition)
-            _store.Write([Set(Snap, AllSnapshots, Cleared, edition)]);
+            _store.Write([Set(Snap, StateStore.SnapshotsCleared.Id, StateStore.SnapshotsCleared.Field, edition)]);
         StartAnew(null);
     }
 

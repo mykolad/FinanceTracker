@@ -42,6 +42,9 @@ public sealed partial class StateStore
     private static bool IsReplaced(string kind) => kind is not ("export" or SharedSnapshots);
     internal const string SharedSnapshots = "snapshot";
 
+    /// <summary>Says that a reset deleted all snapshots too, and with which edition of the data.</summary>
+    internal static readonly Entry SnapshotsCleared = new(SharedSnapshots, "*", "cleared");
+
     /// <summary>The day of each transaction there is, for the snapshots that are made here.</summary>
     internal Func<IReadOnlyCollection<DateOnly>> TransactionDays { get; set; } = () => [];
 
