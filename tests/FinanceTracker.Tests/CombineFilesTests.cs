@@ -228,6 +228,34 @@ public sealed class CombineFilesTests : IDisposable
     }
 
     [Fact]
+    public void An_encrypted_file_counts_with_the_size_it_has_when_read()
+    {
+        var a = Pc(from: 100);
+        var (seal, key) = SyncEncryption.Create("correct horse battery", a.Sync.NextNumber());
+        Assert.True(a.Sync.Encrypt(seal, key));
+        Sync(a);
+        // So that the switch is over, as nothing is combined before.
+        ADayLater();
+        Sync(a);
+        for (var i = 0; i < 13; i++)
+        {
+            Add(a, $"SHOP {i} {new string('X', 20_000)}");
+            Sync(a);
+        }
+        // Hardly anything in the folder, as it is compressed, and each too much all the same.
+        var before = Files(a);
+        Assert.True(before.Count(f => new FileInfo(f).Length < 15_000) >= 13);
+        (a.Sync.FileLimit, a.Sync.CombineFrom) = (30_000, 12);
+        Sync(a);
+        Assert.Equal(before, Files(a));
+        // A few fit in this.
+        a.Sync.FileLimit = 140_000;
+        Sync(a);
+        Assert.Equal(before.Length + 1, Files(a).Length);
+        Assert.InRange(a.Sync.Combined!.Old.Count, 2, 11);
+    }
+
+    [Fact]
     public void What_was_in_a_receipt_is_kept_also_where_it_was_emptied()
     {
         var a = Combined();
