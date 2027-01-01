@@ -239,7 +239,7 @@ A device that never synced with the folder has no edition (null): its data joins
 `SnapshotTests` runs three devices in random order: run it with many seeds (`SNAPSHOT_SEEDS`) after any change here.
 
 **Snapshots are in the database of the device that took them** (`Snapshots.cs`), so they are encrypted with it and never synced. Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or
-from another device, the app keeps one by itself, for 30 days. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
+from another device, the app keeps one by itself, for 30 days. It also takes one before the first import of a day that brings something (`Workspace.KeepBeforeImport`) and keeps the latest six of those, however old, as people import once or twice a month. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
 `Workspace.Replaced` tells the window, which closes every page, and sync waits with it while a dialog is open. A box that saves when it is left uses `Ui.SaveOnLeave`, and work in the background compares `Workspace.Generation`, or what was
 begun before would go into the new data.
 

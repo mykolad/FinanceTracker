@@ -109,7 +109,7 @@ public sealed partial class Workspace : IDisposable
     {
         _store = store;
         Sync = new SyncFolder(store);
-        _store.CountTransactions = () => Rows.Count;
+        _store.TransactionDays = () => Rows.Select(r => r.Tx.Date).ToList();
         Load();
     }
 
