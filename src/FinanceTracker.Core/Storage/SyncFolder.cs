@@ -115,7 +115,7 @@ public sealed class SyncFolder(StateStore store)
     private List<string> Covered => store.GetMeta(CoveredMeta) is { } saved ? JsonSerializer.Deserialize<List<string>>(saved, Json)! : [];
 
     // The small files that are in one now, until they are removed.
-    private CombinedFiles? Combined => store.GetMeta(CombinedMeta) is { } saved ? JsonSerializer.Deserialize<CombinedFiles>(saved, Json) : null;
+    internal CombinedFiles? Combined => store.GetMeta(CombinedMeta) is { } saved ? JsonSerializer.Deserialize<CombinedFiles>(saved, Json) : null;
 
     // The last key that was seen there, whether this PC has it or not. Stored apart from the rest, as a note that says "readable again" has to be
     // proven with it, also when OneDrive doesn't show the other note any more.
@@ -1372,10 +1372,14 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         var (size, old, changes, isFull) = (0L, new List<string>(), new List<Change>(), false);
         foreach (var file in small)
         {
-            if (isFull = (size += file.Size) > Limit)
-                break;
             if (TryRead(file.File, out var head, out var edition) is not { } read || head?.Key != Seal?.Key || edition != Edition)
                 continue;
+            // As it is when read: an encrypted file is compressed, and can hold many times its own size.
+            var length = read.Sum(c => 150L + (c.Value?.Length ?? 0));
+            if (length >= Limit / 2)
+                continue;
+            if (isFull = (size += length) > Limit)
+                break;
             old.Add(NameOf(file.File));
             changes.AddRange(read);
         }
