@@ -264,8 +264,8 @@ public sealed class StatementImporter(Workspace workspace)
             .Select(r => r.Known!.WithMissingIbans(r.Row).WithUnread(r.Row.Unread));
         file.ImportNumber = Interlocked.Increment(ref _imports);
         var changed = fresh.Concat(completed).Concat(numbered).ToList();
-        // A file that brings nothing new doesn't take the place of the day's snapshot.
-        if (changed.Count > 0)
+        // The same file again doesn't take the place of the day's snapshot. Any other can matter without new payments, as it says how far it goes and what couldn't be read.
+        if (changed.Count > 0 || workspace.Imports.All(i => i.Id != record.Id))
             workspace.KeepBeforeImport();
         file.Undo = workspace.AddImport(record, changed);
     }

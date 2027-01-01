@@ -192,6 +192,16 @@ public sealed class SnapshotTests : IDisposable
     }
 
     [Fact]
+    public void Payments_that_were_left_out_are_kept_before_an_import_too()
+    {
+        using var w = Alone(Tx(-10, "QUIBBLE"));
+        w.SetLeftOut(["QUIBBLE"], true);
+        Assert.Empty(w.Rows);
+        w.KeepBeforeImport();
+        Assert.Single(w.Snapshots);
+    }
+
+    [Fact]
     public void It_says_that_something_was_kept_only_when_it_was()
     {
         using var w = Alone(Tx(-10, "QUIBBLE"));

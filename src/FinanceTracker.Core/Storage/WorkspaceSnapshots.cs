@@ -22,7 +22,8 @@ public sealed partial class Workspace
     public void KeepBeforeImport()
     {
         var today = Day(_store.Now);
-        if (Rows.Count > 0 && !Snapshots.Any(s => s.Reason == SnapshotReason.Import && Day(s.Made) == today))
+        // Payments that were left out are no rows, and are stored all the same.
+        if ((Rows.Count > 0 || Imported.Count > 0) && !Snapshots.Any(s => s.Reason == SnapshotReason.Import && Day(s.Made) == today))
         {
             _store.TakeSnapshot(SnapshotReason.Import);
             _store.DeleteOldSnapshots();

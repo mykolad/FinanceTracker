@@ -32,11 +32,10 @@ internal static class SnapshotDialogs
         _ => "Automatic, before another device went back to a snapshot",
     };
 
-    /// <summary>"287 transactions, 1 Oct 2026 to 30 Nov 2026".</summary>
+    /// <summary>"287 transactions, 1 Oct – 30 Nov 2026".</summary>
     private static string What(Snapshot snapshot) => Ui.Transactions(snapshot.Transactions) + snapshot switch
     {
-        { First: { } first, Last: { } last } when first == last => $", {EventDialogs.LongDate(first)}",
-        { First: { } first, Last: { } last } => $", {EventDialogs.LongDate(first)} to {EventDialogs.LongDate(last)}",
+        { First: { } first, Last: { } last } => $", {EventText.Span(first, last)}",
         _ => "",
     };
 
