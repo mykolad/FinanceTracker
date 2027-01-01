@@ -74,7 +74,12 @@ public sealed class SnapshotTests : IDisposable
         Directory.CreateDirectory(moved);
         foreach (var entry in Directory.GetFileSystemEntries(_folder).Where(e => e != moved))
             Directory.Move(entry, Path.Combine(moved, Path.GetFileName(entry)));
+        // With another passphrase since. A device that was away the whole time has only the first key.
+        var (seal, key) = SyncEncryption.Create("another passphrase", w.Sync.NextNumber());
+        var first = w.Sync.PrepareStopping()!.New.Signatures!.Split(':')[0];
+        Assert.True(w.Sync.Encrypt(seal, key));
         w.Sync.IsNowAt(moved);
+        Assert.All([first, key.Id], id => Assert.Contains(id, w.Sync.PrepareStopping()!.New.Signatures!));
         w.Sync.Disconnect();
         w.Sync.Connect(moved);
         Assert.Equal((edition, true, null), (w.Sync.EditionNow, w.Sync.IsEncrypted, w.Sync.Locked));

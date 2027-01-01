@@ -202,6 +202,25 @@ public sealed class AppleManageTests : IDisposable
     }
 
     [Fact]
+    public void AnotherTagAloneIsToldFirstAndCanLeaveWhatIsThere()
+    {
+        var rent = Leaf("Home loan & rent › Rent");
+        var id = RulesPage.Save(_data, new RuleWish(null, "is", "HARBOUR HOMES", null, null, null, rent, null));
+        var wish = new RuleWish(id, "is", "HARBOUR HOMES", null, null, null, rent, "Private");
+        var tried = RulesPage.Try(_data, wish);
+        Assert.Equal((0, 7, true), (tried.ToMove, tried.ToRetag, tried.CanLeave));
+        var before = Filed();
+        RulesPage.Save(_data, wish with { Moves = false });
+        Assert.Equal(before, Filed());
+
+        RulesPage.Save(_data, new RuleWish(null, "is", "FRESHMART", null, null, null, Leaf("Groceries › Supermarket"), "Private"));
+        var fresh = RulesPage.Answer(_data).Rules.Single(r => r.Name == "FRESHMART" && r.Number == 1).Id;
+        // Saved as it is, it changes nothing. Without the tag, they go back to the category's.
+        Assert.Equal(0, RulesPage.Try(_data, new RuleWish(fresh, "is", "FRESHMART", null, null, null, Leaf("Groceries › Supermarket"), "Private")).ToRetag);
+        Assert.Equal(_data.Rows.Count(r => r.Tx.Description == "FRESHMART"), RulesPage.Try(_data, new RuleWish(fresh, "is", "FRESHMART", null, null, null, Leaf("Groceries › Supermarket"), null)).ToRetag);
+    }
+
+    [Fact]
     public void WhatTheSheetHasNoFieldForStaysUntilItIsTakenAway()
     {
         var rent = Leaf("Home loan & rent › Rent");

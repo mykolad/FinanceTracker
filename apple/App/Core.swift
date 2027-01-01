@@ -378,7 +378,7 @@ struct RuleForm: Decodable, Sendable {
 
 struct RuleTry: Decodable, Sendable {
     struct Place: Decodable, Sendable { let name: String; let count: Int }
-    let fits, taken, yours, toMove: Int
+    let fits, taken, yours, toMove, toRetag: Int
     let takenBy, usualTag, problem: String?
     let moving: [Place]
     let canLeave, isAnyPayment: Bool

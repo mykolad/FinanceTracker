@@ -244,7 +244,14 @@ public sealed class SyncFolder(StateStore store)
                 store.SetMeta(EditionFolderMeta, now);
             if (ReplacedFrom() is { Count: > 0 } replaced)
                 SaveReplacedFrom(replaced.Select(r => before.Contains(r.Folder) ? r with { Folder = now } : r));
-            var (editions, folders) = (KnownEditions(), KnownFolders());
+            var (editions, folders, keys) = (KnownEditions(), KnownFolders(), FolderKeys());
+            // All it ever had, as a device that was away since the first of them only believes that one.
+            HashSet<string> had = [.. before.Append(now).SelectMany(name => keys.GetValueOrDefault(name) ?? [])];
+            if (Move(keys))
+            {
+                keys[now] = had;
+                store.SetMeta(FolderKeysMeta, JsonSerializer.Serialize(keys, Json));
+            }
             if (Move(editions))
                 store.SetMeta(EditionsMeta, JsonSerializer.Serialize(editions, Json));
             if (Move(folders))

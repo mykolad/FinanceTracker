@@ -41,7 +41,7 @@ public sealed record RuleWish(string? Id, string Match, string Name, string? Dir
 /// <param name="CanLeave">Whether they can also stay where they are.</param>
 /// <param name="IsAnyPayment">It goes by a bank's word for any payment and would take money out of spending.</param>
 /// <param name="Problem">Why it can't be saved, or null.</param>
-public sealed record RuleTry(int Fits, int Taken, string? TakenBy, int Yours, int ToMove, IReadOnlyList<PlaceCount> Moving, bool CanLeave, string? UsualTag, bool IsAnyPayment, string? Problem);
+public sealed record RuleTry(int Fits, int Taken, string? TakenBy, int Yours, int ToMove, int ToRetag, IReadOnlyList<PlaceCount> Moving, bool CanLeave, string? UsualTag, bool IsAnyPayment, string? Problem);
 
 /// <param name="Name">Empty for those without a category.</param>
 public sealed record PlaceCount(string Name, int Count);
@@ -137,16 +137,30 @@ public static class RulesPage
     {
         var usual = data.SharesCosts && data.Tree.Leaf(wish.Category) is { } leaf && data.Tree.SectionOf(leaf.Id) is CategoryTree.Income or CategoryTree.Spending ? data.Tree.DefaultTag(wish.Category!) : null;
         if (ProblemOf(data, wish) is { } problem)
-            return new(0, 0, null, 0, 0, [], false, usual, false, problem);
+            return new(0, 0, null, 0, 0, 0, [], false, usual, false, problem);
         var rule = Read(data, wish);
         // Under its own id until it has one: the preview takes one that isn't saved for the user's latest word.
-        var all = data.Rules.Where(r => r.Id != rule.Id).Append(rule).ToList();
+        var (rules, _) = WithTag(data, wish, rule);
+        // The one for the tag is as new as the other, if anything about it is.
+        var all = data.Rules.Where(r => r.Id != rule.Id && r.Id != rule.Id + TagSuffix).Append(rule)
+            .Concat(rules.Skip(1).Select(t => data.Rules.FirstOrDefault(r => r.Id == t.Id) is { } saved && saved.SameAs(t) ? saved : t with { ChangedAt = AppRule.JustNow })).ToList();
         var preview = RuleAnalysis.Preview(data.Input, data.Rows, all, rule.Id);
         var moving = preview.Matches.Where(m => m.Before.CategoryId != m.After.CategoryId || m.Before.IsSplit != m.After.IsSplit).ToList();
+        var retagged = preview.Matches.Except(moving).Count(m => m.Before.CategoryId is not null && !m.Before.IsSplit && m.Before.Tag is not null && m.Before.Tag != m.After.Tag);
         return new(preview.Stats.Matches, preview.Stats.Matches - preview.Stats.Applies, preview.Stats.BlockedBy is { } by ? NameOf(all.First(r => r.Id == by), data.Tree) : null,
-            preview.Matches.Count(m => (m.Before.IsUserCategory || m.Before.IsSplit) && m.After.CategoryId != rule.CategoryId), moving.Count,
+            preview.Matches.Count(m => (m.Before.IsUserCategory || m.Before.IsSplit) && m.After.CategoryId != rule.CategoryId), moving.Count, retagged,
             [.. moving.GroupBy(m => m.Before.CategoryId).OrderByDescending(g => g.Count()).Select(g => new PlaceCount(g.Key is { } id ? data.Tree.PathInSection(id) : "", g.Count()))],
-            data.Tree.SectionOf(rule.CategoryId!) != CategoryTree.Transfers && moving.Any(m => m.Before.CategoryId is not null), usual, RuleAnalysis.NeedsOwnName(rule, data.Tree), null);
+            data.Tree.SectionOf(rule.CategoryId!) != CategoryTree.Transfers && (retagged > 0 || moving.Any(m => m.Before.CategoryId is not null)), usual, RuleAnalysis.NeedsOwnName(rule, data.Tree), null);
+    }
+
+    // The rule, with the one for its tag when it has one, and the one that is saved for the tag so far.
+    private static (List<AppRule> Rules, AppRule? Beside) WithTag(Workspace data, RuleWish wish, AppRule rule)
+    {
+        List<AppRule> rules = [rule];
+        var beside = data.Rules.FirstOrDefault(r => r.Id == rule.Id + TagSuffix);
+        if (wish.Tag is not null)
+            rules.Add(rule with { Id = rule.Id + TagSuffix, Kind = RuleKind.Tag, Tag = wish.Tag, CategoryId = null, Order = beside?.Order ?? data.TopOrder(RuleKind.Tag), Conditions = [.. rule.Conditions, new RuleCondition { Field = RuleFields.Category, Op = RuleOps.Is, Values = [rule.CategoryId!] }] });
+        return (rules, beside);
     }
 
     public static string Save(Workspace data, RuleWish wish)
@@ -155,10 +169,7 @@ public static class RulesPage
             throw new RefusedException(problem);
         var isNew = wish.Id is null;
         var rule = Read(data, wish);
-        List<AppRule> rules = [rule];
-        var beside = data.Rules.FirstOrDefault(r => r.Id == rule.Id + TagSuffix);
-        if (wish.Tag is not null)
-            rules.Add(rule with { Id = rule.Id + TagSuffix, Kind = RuleKind.Tag, Tag = wish.Tag, CategoryId = null, Order = beside?.Order ?? data.TopOrder(RuleKind.Tag), Conditions = [.. rule.Conditions, new RuleCondition { Field = RuleFields.Category, Op = RuleOps.Is, Values = [rule.CategoryId!] }] });
+        var (rules, beside) = WithTag(data, wish, rule);
         data.Gather();
         if (wish.Moves)
             data.SaveRules(rules);

@@ -306,8 +306,10 @@ struct RuleEditor: View {
                 if tried.taken > 0 {
                     Text(tried.taken == tried.fits ? "A rule above takes all of them: \(tried.takenBy ?? "")" : "\(tried.taken.formatted()) of them are taken by a rule above").foregroundStyle(Color.decideText)
                 }
-                if tried.toMove > 0 {
-                    if tried.canLeave {
+                if tried.toMove + tried.toRetag > 0 {
+                    if tried.toMove == 0 {
+                        Toggle(isOn: $moves) { VStack(alignment: .leading, spacing: 2) { Text("Change their tag too"); places(tried) } }
+                    } else if tried.canLeave {
                         Toggle(isOn: $moves) { VStack(alignment: .leading, spacing: 2) { Text("Move them too"); places(tried) } }
                     } else {
                         VStack(alignment: .leading, spacing: 2) { Text(Words.count(tried.toMove, "payment moves here", "payments move here")); places(tried) }
@@ -320,7 +322,8 @@ struct RuleEditor: View {
     }
 
     private func places(_ tried: RuleTry) -> some View {
-        Text(tried.moving.prefix(3).map { "\($0.count.formatted()) \($0.name.isEmpty ? "without a category" : "now in \($0.name)")" }.joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
+        let moving = tried.moving.prefix(3).map { "\($0.count.formatted()) \($0.name.isEmpty ? "without a category" : "now in \($0.name)")" }
+        return Text((moving + (tried.toRetag > 0 ? ["\(tried.toRetag.formatted()) with another tag"] : [])).joined(separator: ", ")).font(.subheadline).foregroundStyle(.secondary)
     }
 
     private func fill() async {
