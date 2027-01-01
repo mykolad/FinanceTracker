@@ -27,7 +27,7 @@ public sealed partial class SharingSettings : UserControl
         IsTabStop = false;
         Content = new StackPanel { Children = { _done, _cards } };
         AutomationProperties.SetName(_partner, "Name of the person you share with");
-        _partner.LostFocus += (_, _) => SavePartner();
+        _partner.SaveOnLeave(SavePartner, ShowPartner);
         _partner.KeyDown += (_, e) =>
         {
             if (e.Key == Windows.System.VirtualKey.Enter)
@@ -193,11 +193,11 @@ public sealed partial class SharingSettings : UserControl
         if (isCounted)
         {
             var payee = new TextBox { Width = 240, MaxLength = 100, PlaceholderText = "As the bank writes it" };
-            payee.LostFocus += (_, _) =>
+            payee.SaveOnLeave(() =>
             {
                 if (payee.Text.Trim() != Data.Sharing.Payee)
                     Data.Describe(Data.SetPayee(payee.Text), $"Changed the name {SharingText.Partner} has at the bank");
-            };
+            });
             var name = new SettingRow("", "Transactions then asks whether money from or to it is paying back, unless you filed an earlier payment with the same description under a category.", payee).Under();
             _cards.Children.Add(name.View);
             var isFilling = false;

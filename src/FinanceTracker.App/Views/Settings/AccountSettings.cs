@@ -41,7 +41,7 @@ internal sealed partial class AccountSettings : SettingsGroup
         Heading("Your name on bank statements");
         _nameRow = Add(new SettingRow("Name", "", _name));
         AutomationProperties.SetName(_name, "Your name on bank statements");
-        _name.LostFocus += (_, _) => SaveName();
+        _name.SaveOnLeave(SaveName);
         _name.KeyDown += (_, e) =>
         {
             if (e.Key == Windows.System.VirtualKey.Enter)

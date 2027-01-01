@@ -454,7 +454,11 @@ public sealed partial class ImportPage : Page
         DropOutline.StrokeThickness = 1.5;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems))
             return;
+        var generation = AppServices.Workspace.Generation;
         var items = await e.DataView.GetStorageItemsAsync();
+        // All the data was replaced meanwhile, as by a reset on another device.
+        if (generation != AppServices.Workspace.Generation)
+            return;
         Add(items.OfType<StorageFile>().Select(f => f.Path).Where(p => p != ""));
     }
 

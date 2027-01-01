@@ -20,7 +20,7 @@ public sealed record Change(string Kind, string Id, string Field, string? Value,
 /// that have seen the same changes hold the same data. The stamp is a hybrid clock (wall time, a
 /// counter, the device), so a PC whose clock runs slow still can't put its own edits out of order.
 /// </summary>
-public sealed class StateStore : IDisposable
+public sealed partial class StateStore : IDisposable
 {
     /// <summary>Older than any edit, so what the app ships with never replaces what a user did.</summary>
     public const string SeedStamp = "000000000000000-00000-seed";
@@ -55,6 +55,15 @@ public sealed class StateStore : IDisposable
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         _connection = Connect(path, key);
 
+        ReadState();
+
+        DeviceId = GetMeta("device") ?? Guid.NewGuid().ToString("N")[..8];
+        SetMeta("device", DeviceId);
+        _writer = $"{DeviceId}-{Guid.NewGuid().ToString("N")[..8]}";
+    }
+
+    private void ReadState()
+    {
         using (var command = Command($"SELECT kind, id, field, CASE WHEN kind = '{Content}' THEN NULL ELSE value END, stamp FROM state"))
         using (var reader = command.ExecuteReader())
         {
@@ -62,10 +71,6 @@ public sealed class StateStore : IDisposable
                 Remember(new Change(reader.GetString(0), reader.GetString(1), reader.GetString(2),
                     reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4)));
         }
-
-        DeviceId = GetMeta("device") ?? Guid.NewGuid().ToString("N")[..8];
-        SetMeta("device", DeviceId);
-        _writer = $"{DeviceId}-{Guid.NewGuid().ToString("N")[..8]}";
     }
 
     private static SqliteConnection Connect(string path, byte[]? key)
@@ -79,7 +84,7 @@ public sealed class StateStore : IDisposable
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = Tables;
+            command.CommandText = Tables + SnapshotTables;
             command.ExecuteNonQuery();
             return connection;
         }
@@ -115,7 +120,7 @@ public sealed class StateStore : IDisposable
             next = Connect(path, key);
             using (var transaction = next.BeginTransaction())
             {
-                foreach (var table in (string[])["state", "outbox", "applied_files", "meta"])
+                foreach (var table in (string[])["state", "outbox", "applied_files", "meta", "snapshots", "snapshot_files", "snapshot_content"])
                     Copy(table, next, transaction);
                 transaction.Commit();
             }

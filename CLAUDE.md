@@ -240,6 +240,17 @@ A folder that was emptied and encrypted anew has a note this PC can't open while
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
 for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
 
+**A reset, or going back to a snapshot, replaces the data on every device** (`Workspace.Reset`, `Restore`, `SyncFolder.Replace`). Sync only ever merges, so this begins a new edition of the data (`Edition`), which each file says
+inside and in its name. A device that finds a later edition drops all it has, its unsent changes too, and takes in only files of that one; files of an earlier one are never read again, whenever they arrive, and removed ten
+minutes later. So a device that was off or locked can't bring anything back. What the file itself says counts, not its name, and in an encrypted folder only a file with the folder's own key may do this (`SyncJob.Receive`).
+A device that never synced with the folder has no edition (null): its data joins what is there. Which one it had is kept for each folder it was in, so one that comes back follows a reset too. When none of its edition's files are there any more, as in a folder that was emptied, it sends nothing until the folder is chosen again.
+`SnapshotTests` runs three devices in random order: run it with many seeds (`SNAPSHOT_SEEDS`) after any change here.
+
+**Snapshots are in the database of the device that took them** (`Snapshots.cs`), so they are encrypted with it and never synced. Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or
+from another device, the app keeps one by itself, for 30 days. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
+`Workspace.Replaced` tells the window, which closes every page, and sync waits with it while a dialog is open. A box that saves when it is left uses `Ui.SaveOnLeave`, and work in the background compares `Workspace.Generation`, or what was
+begun before would go into the new data.
+
 **The setup says when the chosen folder has data already** (`SyncFolder.Look`), before anything is connected. It goes by names alone, so OneDrive downloads nothing for it, and looks
 again every few seconds while the step is open. Finding nothing is never said, as OneDrive may only not show it yet.
 
