@@ -120,7 +120,7 @@ public sealed partial class StateStore : IDisposable
             next = Connect(path, key);
             using (var transaction = next.BeginTransaction())
             {
-                foreach (var table in (string[])["state", "outbox", "applied_files", "meta", "snapshots", "snapshot_files", "snapshot_content"])
+                foreach (var table in (string[])["state", "outbox", "applied_files", "meta", "snapshots", "snapshot_files", "snapshot_content", "snapshot_dates"])
                     Copy(table, next, transaction);
                 transaction.Commit();
             }
