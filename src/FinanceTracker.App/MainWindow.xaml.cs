@@ -182,7 +182,7 @@ public sealed partial class MainWindow : Window
             DataReplaced.RestoredElsewhere => "Another device went back to a snapshot.",
             _ => data.Rows.Count > 0 ? "You are back at the snapshot." : "Your data was reset.",
         };
-        ReplacedBar.Message = data.Snapshots.Any(s => s.IsAutomatic) ? $"What was on this PC before is kept as a snapshot for {Snapshot.KeptFor.Days} days." : "";
+        ReplacedBar.Message = data.HasKeptWhatWas ? $"What was on this PC before is kept as a snapshot for {Snapshot.KeptFor.Days} days." : "";
         ReplacedBar.IsOpen = true;
     }
 

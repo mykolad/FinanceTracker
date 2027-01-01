@@ -24,11 +24,20 @@ internal static class SnapshotDialogs
 
     private static string Why(Snapshot snapshot) => snapshot.Reason switch
     {
-        SnapshotReason.User => "Taken by you",
-        SnapshotReason.Reset => "Before you reset your data",
-        SnapshotReason.Restore => "Before you went back to a snapshot",
-        SnapshotReason.ResetElsewhere => "Before a reset on another device",
-        _ => "Before another device went back to a snapshot",
+        SnapshotReason.User => "Yours",
+        SnapshotReason.Reset => "Automatic, before you reset your data",
+        SnapshotReason.Restore => "Automatic, before you went back to a snapshot",
+        SnapshotReason.Import => "Automatic, before an import",
+        SnapshotReason.ResetElsewhere => "Automatic, before a reset on another device",
+        _ => "Automatic, before another device went back to a snapshot",
+    };
+
+    /// <summary>"287 transactions, 1 Oct 2026 to 30 Nov 2026".</summary>
+    private static string What(Snapshot snapshot) => Ui.Transactions(snapshot.Transactions) + snapshot switch
+    {
+        { First: { } first, Last: { } last } when first == last => $", {EventDialogs.LongDate(first)}",
+        { First: { } first, Last: { } last } => $", {EventDialogs.LongDate(first)} to {EventDialogs.LongDate(last)}",
+        _ => "",
     };
 
     // What becomes of the other devices.
@@ -49,7 +58,7 @@ internal static class SnapshotDialogs
             {
                 Ui.Text("This deletes your transactions, categories, rules, events, notes, files and the choices you made in Settings. The app then starts as new."),
                 Ui.Text(Elsewhere("Your other devices are emptied too,")),
-                Ui.Text($"What was there is kept as a snapshot for {Snapshot.KeptFor.Days} days, on each device its own. You can delete it in Settings."),
+                Ui.Text($"What was there is kept as a snapshot for {Snapshot.KeptFor.Days} days, on each device its own. Earlier snapshots stay too. You can delete them in Settings."),
             },
         }, "Reset");
         dialog.DefaultButton = ContentDialogButton.Close;
@@ -65,7 +74,7 @@ internal static class SnapshotDialogs
         list.ItemsSource = lines;
         var said = Ui.Text("", "MutedTextStyle");
         AutomationProperties.SetLiveSetting(said, AutomationLiveSetting.Polite);
-        var dialog = Ui.Dialog("Go back to a snapshot", new StackPanel
+        var words = new StackPanel
         {
             Spacing = 12,
             Width = 520,
@@ -75,9 +84,11 @@ internal static class SnapshotDialogs
                 list,
                 said,
                 Ui.Text(Elsewhere("Your other devices get the same data")),
-                Ui.Text($"What there is now is kept as a snapshot for {Snapshot.KeptFor.Days} days."),
             },
-        }, "Go back");
+        };
+        if (Data.HasAnythingToKeep)
+            words.Children.Add(Ui.Text($"What there is now is kept as a snapshot for {Snapshot.KeptFor.Days} days."));
+        var dialog = Ui.Dialog("Go back to a snapshot", words, "Go back");
         dialog.DefaultButton = ContentDialogButton.Close;
         dialog.Resources["ContentDialogMaxWidth"] = 620.0;
         foreach (var snapshot in Data.Snapshots)
@@ -100,7 +111,7 @@ internal static class SnapshotDialogs
         var words = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { Ui.Text(When(snapshot)), Ui.Text($"{Ui.Transactions(snapshot.Transactions)} · {Why(snapshot)}", "MutedCaptionStyle") },
+            Children = { Ui.Text(When(snapshot)), Ui.Text($"{What(snapshot)} · {Why(snapshot)}", "MutedCaptionStyle") },
         };
         var delete = new Button { Content = "Delete", FontSize = 12, Padding = new Thickness(10, 4, 10, 4), VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(delete, $"Delete the snapshot of {When(snapshot)}");
@@ -112,7 +123,7 @@ internal static class SnapshotDialogs
             ColumnDefinitions = { new() { Width = new GridLength(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } },
             Children = { words, delete },
         };
-        AutomationProperties.SetName(line, $"{When(snapshot)}, {Ui.Transactions(snapshot.Transactions)}, {Why(snapshot)}");
+        AutomationProperties.SetName(line, $"{When(snapshot)}, {What(snapshot)}, {Why(snapshot)}");
         Grid.SetColumn(delete, 1);
         // Nothing brings it back, and there is no room for another dialog, so it takes a second click.
         var isSure = false;

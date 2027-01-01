@@ -263,6 +263,10 @@ public sealed class StatementImporter(Workspace workspace)
             .Where(r => r.HasNumbers || r.HasUnread)
             .Select(r => r.Known!.WithMissingIbans(r.Row).WithUnread(r.Row.Unread));
         file.ImportNumber = Interlocked.Increment(ref _imports);
-        file.Undo = workspace.AddImport(record, fresh.Concat(completed).Concat(numbered));
+        var changed = fresh.Concat(completed).Concat(numbered).ToList();
+        // A file that brings nothing new doesn't take the place of the day's snapshot.
+        if (changed.Count > 0)
+            workspace.KeepBeforeImport();
+        file.Undo = workspace.AddImport(record, changed);
     }
 }

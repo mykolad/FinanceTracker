@@ -16,9 +16,30 @@ public sealed partial class Workspace
 
     public Snapshot TakeSnapshot() => _store.TakeSnapshot(SnapshotReason.User);
 
+    /// <summary>
+    /// The app's own snapshot before an import adds or changes anything. At most one a day, before the first import of it, and only the latest few are kept.
+    /// </summary>
+    public void KeepBeforeImport()
+    {
+        var today = Day(_store.Now);
+        if (Rows.Count > 0 && !Snapshots.Any(s => s.Reason == SnapshotReason.Import && Day(s.Made) == today))
+        {
+            _store.TakeSnapshot(SnapshotReason.Import);
+            _store.DeleteOldSnapshots();
+        }
+
+        static DateTime Day(DateTimeOffset time) => time.ToLocalTime().Date;
+    }
+
+    /// <summary>Whether going back or a reset would keep what there is now as a snapshot. Not when nobody has done anything yet, as just after a reset.</summary>
+    public bool HasAnythingToKeep => _store.HasAnything;
+
+    /// <summary>Whether what there was before the data was replaced the last time was kept as a snapshot.</summary>
+    public bool HasKeptWhatWas => _store.HasKept;
+
     public void DeleteSnapshot(string id) => _store.DeleteSnapshots([id]);
 
-    /// <summary>Deletes those that the app made more than <see cref="Snapshot.KeptFor"/> ago.</summary>
+    /// <summary>Deletes those that the app made and doesn't keep any longer: <see cref="Snapshot.KeptFor"/>, <see cref="Snapshot.KeptBeforeImports"/>.</summary>
     public void DeleteOldSnapshots() => _store.DeleteOldSnapshots();
 
     /// <summary>Goes back to a snapshot, on this device and every other one that syncs with it. What there is now is kept as a snapshot.</summary>
