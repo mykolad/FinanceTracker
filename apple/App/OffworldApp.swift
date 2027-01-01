@@ -113,11 +113,11 @@ struct RootView: View {
             .onChange(of: ledger.goTo, initial: true) { if let next = ledger.goTo { (ledger.place, ledger.goTo) = (next, nil) } }
             .alert("Something went wrong", isPresented: Binding { ledger.error != nil && ledger.openSheets == 0 } set: { if !$0 { ledger.error = nil } }) { Button("OK") {} } message: { Text(ledger.error ?? "") }
             // Until that is answered nothing is sent and nothing comes, and only Settings would say so.
-            .onChange(of: ledger.phase == .ready ? ledger.setup?.data.needs : nil, initial: true) { _, needs in asksAboutFolder = needs != nil && ledger.place != .settings }
+            .onChange(of: ledger.phase == .ready ? ledger.syncNeeds : nil, initial: true) { _, needs in asksAboutFolder = needs != nil && ledger.place != .settings }
             .alert("Sync is waiting for you", isPresented: $asksAboutFolder) {
                 Button("Open Settings") { ledger.goTo = .settings }
                 Button("Later", role: .cancel) {}
-            } message: { Text(ledger.setup?.data.waiting ?? "The folder you chose needs an answer.") }
+            } message: { Text(ledger.syncNeeds ?? "") }
             .onChange(of: ledger.isYear) { Task { await ledger.showPeriod() } }
             #if TRIAL
             .task { await SelfCheck.open(ledger) { ledger.place = $0 } }

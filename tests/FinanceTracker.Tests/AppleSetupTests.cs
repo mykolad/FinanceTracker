@@ -27,6 +27,48 @@ public sealed class AppleSetupTests : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
+    private static JsonObject Ask(JsonObject question)
+    {
+        var answer = JsonNode.Parse(Bridge.Handle(question.ToJsonString()))!.AsObject();
+        Assert.True((bool)answer["ok"]!, (string?)answer["error"]);
+        return answer;
+    }
+
+    /// <summary>What Swift does when the app keeps the folder in step with OneDrive itself.</summary>
+    [Fact]
+    public void TheFolderCanBeACopyOfOneInTheCloud()
+    {
+        JsonObject Open(string home) => Ask(new() { ["do"] = "mirrorOpen", ["folder"] = Path.Combine(_folder, home, "OneDrive-1234") });
+        try
+        {
+            var copy = (string)Open("before")["value"]!;
+            Ask(new() { ["do"] = "open", ["folder"] = Path.Combine(_folder, "ipad"), ["deviceKey"] = _key });
+            var listed = Ask(new() { ["do"] = "mirrorListed", ["name"] = "root", ["clouds"] = new JsonArray() });
+            Assert.Equal((false, 0), ((bool)listed["isOther"]!, listed["fetch"]!.AsArray().Count));
+            Ask(new() { ["do"] = "placeData", ["place"] = new JsonObject { ["folder"] = copy, ["isKnown"] = false } });
+            var names = Ask(new() { ["do"] = "mirrorToSend" })["names"]!.AsArray().Select(n => (string)n!).ToList();
+            Assert.NotEmpty(names);
+            foreach (var name in names)
+                Ask(new() { ["do"] = "mirrorSent", ["cloud"] = new JsonObject { ["name"] = name, ["id"] = name, ["tag"] = "1", ["size"] = new FileInfo(Path.Combine(copy, name)).Length } });
+            Assert.Empty(Ask(new() { ["do"] = "mirrorToSend" })["names"]!.AsArray());
+            Assert.Empty(Ask(new() { ["do"] = "mirrorToRemove" })["files"]!.AsArray());
+            Assert.True((bool)Ask(new() { ["do"] = "mirrorListed", ["name"] = "another", ["clouds"] = new JsonArray() })["isOther"]!);
+
+            // An update of the app moved everything. It is the same folder, so nothing is sent again.
+            Directory.Move(Path.Combine(_folder, "before"), Path.Combine(_folder, "after"));
+            var moved = (string)Open("after")["value"]!;
+            Assert.NotEqual(copy, moved);
+            Ask(new() { ["do"] = "folderIsAt", ["folder"] = moved });
+            Ask(new() { ["do"] = "syncNow" });
+            Assert.Equal(moved, (string?)Ask(new() { ["do"] = "setup" })["data"]!["folder"]);
+            Assert.Empty(Ask(new() { ["do"] = "mirrorToSend" })["names"]!.AsArray());
+        }
+        finally
+        {
+            Ask(new() { ["do"] = "mirrorClose" });
+        }
+    }
+
     private (DataFile File, Workspace Data) Device(string name, string? passphrase = null, string? secret = null)
     {
         var (protect, unprotect) = SetupPage.KeptWith(_key);

@@ -21,6 +21,7 @@ struct DataSettings: View {
     @State private var dialog: Dialog?
     @State private var isPicking = false
     @State private var isLeaving = false
+    @State private var isNewInOneDrive: FolderLook?
     @State private var isBusy = false
     @State private var asksForOwner = Folders.asksForOwner
     @AppStorage(Folders.patienceKey) private var patience = Folders.usualPatience
@@ -34,9 +35,15 @@ struct DataSettings: View {
         SettingsForm {
             Section {
                 choice("iCloud", Folders.cloud == nil ? Folders.whyNoCloud : "The same data on your iPad and Mac", isChosen: false) {}.disabled(Folders.cloud == nil)
-                choice(folder.map { "\(URL(filePath: $0).lastPathComponent), the folder you chose" } ?? "A folder you choose", folder == nil ? "In OneDrive, for example, to share it with a Windows PC" : "\(Words.tap) to choose another one", isChosen: folder != nil) { isPicking = true }
+                choice("OneDrive", !OneDrive.isReady ? Folders.whyNoCloud : ledger.isInOneDrive ? "In a folder of its own, in Apps" : "Shared with a Windows PC. You sign in with Microsoft, and the app gets one folder of its own.", isChosen: ledger.isInOneDrive) { if !ledger.isInOneDrive { useOneDrive() } }.disabled(!OneDrive.isReady)
+                let chosen = ledger.isInOneDrive ? nil : folder
+                choice(chosen.map { "\(URL(filePath: $0).lastPathComponent), the folder you chose" } ?? "A folder you choose", chosen == nil ? "In another cloud service, for example, to share it with your other devices" : "\(Words.tap) to choose another one", isChosen: chosen != nil) { isPicking = true }
                 choice("Only on this \(Words.device)", "", isChosen: folder == nil) { if folder != nil { isLeaving = true } }
                 if let needs = data?.needs { ask(needs) }
+                if ledger.isInOneDrive, [.signIn, .otherAccount].contains(ledger.oneDriveProblem) {
+                    AskRow(text: ledger.oneDriveProblem == .signIn ? "OneDrive needs you to sign in" : "This is another OneDrive", detail: ledger.oneDriveProblem?.errorDescription ?? "") { Button("Sign in…") { Task { await ledger.signInAgain() } } }
+                        .listRowInsets(EdgeInsets())
+                }
             } header: { Text("Where your data lives") } footer: { Text(whereNote) }
             .disabled(isBusy)
             Section {
@@ -64,6 +71,14 @@ struct DataSettings: View {
         .confirmationDialog("Keep your data only on this \(Words.device)?", isPresented: $isLeaving, titleVisibility: .visible) {
             Button("Only on this \(Words.device)") { Task { await working { await ledger.move(to: nil, passphrase: nil) } } }
         } message: { Text("What you change here no longer goes to the folder. The files in it stay, and your other devices go on with them.") }
+        // A folder that the user's PC doesn't use would take the data and share it with nobody.
+        .confirmationDialog("Put your data into Apps › \(ledger.oneDriveName) in OneDrive?", isPresented: Binding { isNewInOneDrive != nil } set: { if !$0 { isNewInOneDrive = nil } }, titleVisibility: .visible, presenting: isNewInOneDrive) { look in
+            Button("Put it there") {
+                guard let url = ledger.oneDrive else { return }
+                if isEncrypted { dialog = .move(url, look) } else { Task { await working { await ledger.move(to: url, passphrase: nil) } } }
+            }
+            Button("Cancel", role: .cancel) { Task { await ledger.forgetOneDrive() } }
+        } message: { _ in Text("There is no data of Offworld Budget in this folder yet. If you use it on a Windows PC, check there which folder it uses.") }
         .sheet(item: $dialog) { sheet($0) }
         #if TRIAL
         .onAppear { if SelfCheck.has("--pass") { dialog = .change } }
@@ -74,9 +89,25 @@ struct DataSettings: View {
         ChoiceRow(title: title, detail: detail, isChosen: isChosen, choose: choose).listRowInsets(EdgeInsets())
     }
 
+    private func useOneDrive() {
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            do {
+                let look = try await ledger.signInToOneDrive()
+                guard let url = ledger.oneDrive else { return }
+                if !look.hasData { isNewInOneDrive = look } else if look.isEncrypted || isEncrypted { dialog = .move(url, look) } else { _ = await ledger.move(to: url, passphrase: nil) }
+            } catch { if error as? OneDrive.Problem != .cancelled { ledger.error = error.localizedDescription } }
+        }
+    }
+
     private var whereNote: String {
         if isBusy { return "Writing your data there…" }
         guard folder != nil else { return "Nothing is copied anywhere. If you lose the \(Words.device), you lose the data." }
+        if ledger.isInOneDrive, let problem = ledger.oneDriveProblem {
+            // The line above it says so then.
+            return [.signIn, .otherAccount].contains(problem) ? "" : problem.errorDescription ?? ""
+        }
         if let waiting = data?.waiting { return waiting }
         let isReadable = isEncrypted && data?.isFolderEncrypted == false && data?.needs == nil
         return (ledger.syncedAt.map { "Last synced at \($0.formatted(date: .omitted, time: .shortened))." } ?? "Not synced yet.") + (isReadable ? " The folder isn’t encrypted." : "")
@@ -164,7 +195,7 @@ struct DataSettings: View {
                 return await ledger.answer(question)
             }
         case .move(let url, let look):
-            PassphraseSheet(title: url.lastPathComponent, action: "Use this folder", note: look.isEncrypted ? "This folder is encrypted. Enter its passphrase, which then opens the data on this \(Words.device) too." : "Your data is encrypted, and so is what goes into this folder. Enter your passphrase to go on.") { now, _, _ in
+            PassphraseSheet(title: url == ledger.oneDrive ? "OneDrive" : url.lastPathComponent, action: "Use this folder", note: look.isEncrypted ? "This folder is encrypted. Enter its passphrase, which then opens the data on this \(Words.device) too." : "Your data is encrypted, and so is what goes into this folder. Enter your passphrase to go on.") { now, _, _ in
                 await ledger.move(to: url, passphrase: now)
             }
         case .unlock:

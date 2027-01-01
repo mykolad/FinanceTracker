@@ -186,6 +186,13 @@ public sealed class SyncFolder(StateStore store)
         });
     }
 
+    /// <summary>The same folder is found somewhere else now, as on an iPad after an update of the app. What is known of it holds.</summary>
+    public void IsNowAt(string folder)
+    {
+        if (Path is not null)
+            store.SetMeta(FolderMeta, folder);
+    }
+
     /// <summary>Stops syncing. The folder's files stay, for the other PCs.</summary>
     public void Disconnect()
     {
@@ -957,7 +964,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     internal static string NameOf(string folder, string file) => Path.GetRelativePath(folder, file).Replace('\\', '/');
 
-    private static string? FirstLine(string file)
+    internal static string? FirstLine(string file)
     {
         try
         {

@@ -69,6 +69,8 @@ struct Question: Encodable, Sendable {
     var varies, mine: Bool?
     var next: String?
     var share: ShareWish?
+    var cloud: CloudFile?
+    var clouds: [CloudFile]?
 
     init(_ what: String, id: String? = nil, category: String? = nil, tag: String? = nil, folder: String? = nil, month: String? = nil, yes: Bool? = nil, ids: [String]? = nil, query: Query? = nil) {
         (self.do, self.id, self.category, self.tag) = (what, id, category, tag)
@@ -303,6 +305,12 @@ struct SetupAnswer: Decodable, Sendable {
     let categories: [Category]
     let goal: Int?
     let data: Place
+}
+
+/// A file as the cloud lists it. The name is the one within the sync folder.
+struct CloudFile: Codable, Hashable, Sendable {
+    let name, id, tag: String
+    let size: Int
 }
 
 struct FolderLook: Decodable, Sendable { let hasData, isEncrypted: Bool }

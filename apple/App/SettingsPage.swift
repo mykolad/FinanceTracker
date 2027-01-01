@@ -108,7 +108,7 @@ struct SettingsPage: View {
         case .data:
             guard let data = ledger.setup?.data else { return "" }
             let lock = data.way == "face" || Folders.asksForOwner ? Keys.face ?? "Face ID" : data.isEncrypted ? "passphrase" : "no lock"
-            return [data.folder.map { URL(filePath: $0).lastPathComponent } ?? "Only on this \(Words.device)", data.isEncrypted ? "encrypted" : "not encrypted", lock].joined(separator: ", ")
+            return [ledger.isInOneDrive ? "OneDrive" : data.folder.map { URL(filePath: $0).lastPathComponent } ?? "Only on this \(Words.device)", data.isEncrypted ? "encrypted" : "not encrypted", lock].joined(separator: ", ")
         case .accounts: return "\(Words.count(settings.accounts.count, "account", "accounts")), \(Words.count(settings.banks.count + settings.formats.count, "bank", "banks"))"
         case .sorting: return "Your rules and past choices"
         case .sharing:
@@ -604,7 +604,7 @@ private struct HelpSettings: View {
                 Button("How to export from your bank") { dialog = .export }
             }
             Section { LabeledContent("Version", value: Self.version) } footer: {
-                Text("No account and no tracking. Your data stays on your devices\(ledger.setup?.data.folder == nil ? "" : " and in the folder you chose").")
+                Text("No account and no tracking. Your data stays on your devices\(ledger.setup?.data.folder == nil ? "" : ledger.isInOneDrive ? " and in your OneDrive" : " and in the folder you chose").")
             }
         }
         .sheet(item: $dialog) { which in

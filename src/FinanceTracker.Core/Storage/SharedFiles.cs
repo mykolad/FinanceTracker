@@ -11,6 +11,9 @@ public static class SharedFiles
     /// <summary>Does the work once the system agrees: the file, whether it goes, and the work. It says whether the work was done.</summary>
     public static Func<string, bool, Action, bool>? Coordinate { private get; set; }
 
+    /// <summary>The folder that the app itself keeps in step with a cloud, if any.</summary>
+    public static CloudMirror? Mirror { private get; set; }
+
     internal static void Write(string path, Action work) => Change(path, false, work);
 
     internal static void Delete(string path) => Change(path, true, () => File.Delete(path));
@@ -23,6 +26,7 @@ public static class SharedFiles
 
     private static void Change(string path, bool isDelete, Action work)
     {
+        Mirror?.Changing(path, isDelete);
         if (Coordinate is not { } coordinate)
         {
             work();

@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 /// The questions before the first statement. The C# code (SetupPage.cs) keeps the answers.
 struct SetupPage: View {
     enum Step: Int { case welcome, data, name, sharing, goal, known }
-    enum Location: Hashable { case cloud, folder, device }
+    enum Location: Hashable { case cloud, oneDrive, folder, device }
 
     @Environment(Ledger.self) private var ledger
     @State private var step = Step.welcome
@@ -15,6 +15,7 @@ struct SetupPage: View {
     @State private var folder: URL?
     @State private var found: FolderLook?
     @State private var cloudFound: FolderLook?
+    @State private var driveFound: FolderLook?
     @State private var isPicking = false
     @State private var isEncrypting = false
     @State private var passphrase = ""
@@ -112,7 +113,7 @@ struct SetupPage: View {
     private var isComplete: Bool {
         switch step {
         case .welcome, .goal: true
-        case .data: location != nil && (location != .folder || folder != nil) && (needsPassphrase ? !passphrase.isEmpty : !isEncrypting || (passphrase.count >= 10 && passphrase == again))
+        case .data: location != nil && (location == .device || place != nil) && (needsPassphrase ? !passphrase.isEmpty : !isEncrypting || (passphrase.count >= 10 && passphrase == again))
         case .known: place != nil && (!needsPassphrase || !passphrase.isEmpty)
         case .name: !name.trimmingCharacters(in: .whitespaces).isEmpty
         case .sharing: shares == false || (shares == true && !partner.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -150,7 +151,7 @@ struct SetupPage: View {
                 try await ledger.place(at: place, isKnown: step == .known, passphrase: needsPassphrase || isEncrypting ? passphrase : nil, usesFace: usesFace)
                 (passphrase, again) = ("", "")
                 // Settings come with the data, so a second device is asked nothing.
-                if step == .known || ledger.setup?.isAnswered == true || found?.hasData == true && location == .folder { await ledger.finishSetup() } else { fill(); next() }
+                if step == .known || ledger.setup?.isAnswered == true || look?.hasData == true { await ledger.finishSetup() } else { fill(); next() }
             } catch {
                 problem = error.localizedDescription
             }
@@ -194,8 +195,8 @@ struct SetupPage: View {
 
     // MARK: Where the data is
 
-    private var place: URL? { location == .cloud ? Folders.cloud : location == .folder ? folder : nil }
-    private var look: FolderLook? { location == .cloud ? cloudFound : location == .folder ? found : nil }
+    private var place: URL? { location == .cloud ? Folders.cloud : location == .oneDrive ? ledger.oneDrive : location == .folder ? folder : nil }
+    private var look: FolderLook? { location == .cloud ? cloudFound : location == .oneDrive ? driveFound : location == .folder ? found : nil }
     private var needsPassphrase: Bool { look?.isEncrypted == true }
 
     @ViewBuilder private var data: some View {
@@ -203,7 +204,9 @@ struct SetupPage: View {
         Card {
             ChoiceRow(title: "iCloud", detail: Folders.cloud == nil ? Folders.whyNoCloud : "The same data on your iPad and Mac", isChosen: location == .cloud) { location = .cloud }.disabled(Folders.cloud == nil)
             Divider().padding(.horizontal, 16)
-            ChoiceRow(title: folder.map { "\($0.lastPathComponent), the folder you chose" } ?? "A folder you choose", detail: "In OneDrive, for example, to share it with Offworld Budget on a Windows PC", isChosen: location == .folder) {
+            ChoiceRow(title: "OneDrive", detail: !OneDrive.isReady ? Folders.whyNoCloud : driveFound == nil ? "Shared with Offworld Budget on a Windows PC. You sign in with Microsoft, and the app gets one folder of its own." : driveFolder, isChosen: location == .oneDrive) { useOneDrive() }.disabled(!OneDrive.isReady)
+            Divider().padding(.horizontal, 16)
+            ChoiceRow(title: folder.map { "\($0.lastPathComponent), the folder you chose" } ?? "A folder you choose", detail: "In another cloud service, for example, to share it with your other devices", isChosen: location == .folder) {
                 if folder == nil || location == .folder { isPicking = true }
                 location = .folder
             }
@@ -211,6 +214,7 @@ struct SetupPage: View {
             ChoiceRow(title: "Only on this \(Self.device)", detail: "Nothing is copied anywhere. If you lose the \(Self.device), you lose the data.", isChosen: location == .device) { location = .device }
         }
         if look?.hasData == true { hint(needsPassphrase ? "Your data is already here, and it’s encrypted. Enter its passphrase to use it." : "Your data is already here. Continue to use it.") }
+        else if location == .oneDrive, driveFound != nil { hint("There is no data of Offworld Budget in this folder yet. If you use it on a Windows PC, check there which folder it uses.") }
         Card {
             if needsPassphrase {
                 secure("Passphrase", $passphrase, "The one from your other device")
@@ -237,7 +241,10 @@ struct SetupPage: View {
             ChoiceRow(title: "iCloud", detail: Folders.cloud == nil ? Folders.whyNoCloud : cloudFound?.hasData == true ? "Your data is here" : "Nothing found in this iCloud account yet.", isChosen: location == .cloud) { location = .cloud }
                 .disabled(Folders.cloud == nil || cloudFound?.hasData != true)
             Divider().padding(.horizontal, 16)
-            ChoiceRow(title: folder?.lastPathComponent ?? "Choose the folder…", detail: folder == nil ? "The one that Offworld Budget uses on your PC, such as Apps › Offworld Budget in OneDrive" : found?.hasData == true ? "Your data is here" : "No data of Offworld Budget found here yet", isChosen: location == .folder && folder != nil) {
+            ChoiceRow(title: "OneDrive", detail: !OneDrive.isReady ? Folders.whyNoCloud : driveFound == nil ? "Sign in with Microsoft to look there" : driveFound?.hasData == true ? "Your data is here" : "No data of Offworld Budget found in \(driveFolder) yet", isChosen: location == .oneDrive) { useOneDrive() }
+                .disabled(!OneDrive.isReady)
+            Divider().padding(.horizontal, 16)
+            ChoiceRow(title: folder?.lastPathComponent ?? "Choose the folder…", detail: folder == nil ? "The one that Offworld Budget uses on your other device" : found?.hasData == true ? "Your data is here" : "No data of Offworld Budget found here yet", isChosen: location == .folder && folder != nil) {
                 isPicking = true
             }
         }
@@ -251,6 +258,18 @@ struct SetupPage: View {
             }
         }
         if needsPassphrase { hint("The data in this folder is encrypted. Nobody can reset the passphrase for you.") }
+    }
+
+    private var driveFolder: String { "Apps › \(ledger.oneDriveName)" }
+
+    private func useOneDrive() {
+        problem = ""
+        if driveFound?.hasData == true { location = .oneDrive; return }
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            do { driveFound = try await ledger.signInToOneDrive(); location = .oneDrive } catch { problem = error as? OneDrive.Problem == .cancelled ? "" : error.localizedDescription }
+        }
     }
 
     private func use(_ url: URL) async {

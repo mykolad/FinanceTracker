@@ -110,6 +110,7 @@ final class Ledger {
         groups = try await Core.shared.ask(Question("categoriesFor"), as: Categories.self).groups
         try await openMonth()
         phase = .ready
+        Task { await syncIfOpen() }
     }
 
     // MARK: Setup and lock
@@ -120,18 +121,17 @@ final class Ledger {
         let isNew = setup?.data.isEncrypted != true && passphrase != nil
         let secret = isNew && usesFace && Keys.face != nil ? Keys.makeFace() : nil
         if isNew, usesFace, Keys.face != nil, secret == nil { throw CoreError(message: "This \(Words.device) didn’t keep a key for \(Keys.face ?? "Face ID"). Turn that off to go on.") }
-        if let folder { Folders.hold(folder); await SharedFolder.fetch(folder) }
+        if let folder { try await bring(folder) }
         var question = Question("placeData")
         question.place = DataWish(folder: folder?.path, passphrase: passphrase, secret: secret, isKnown: isKnown)
         setup = try await Core.shared.ask(question, as: SetupAnswer.self)
-        try await keepBookmark(folder)
+        try await keepPlace(folder)
         // Encrypted data is opened by the key itself. Otherwise the device's own lock is asked.
         Folders.asksForOwner = usesFace && setup?.data.isEncrypted == false && Keys.face != nil
     }
 
     func look(at folder: URL) async throws -> FolderLook {
-        Folders.hold(folder)
-        await SharedFolder.fetch(folder)
+        try await bring(folder)
         return try await Core.shared.ask(Question("lookAt", folder: folder.path), as: FolderLook.self)
     }
 
@@ -167,6 +167,8 @@ final class Ledger {
 
     func answer(_ question: Question) async -> Bool {
         var isDone = false
+        // What another device has just done to the folder counts first. Without a network it is found out later, as with any cloud.
+        if isInOneDrive, ["encryptData", "stopEncrypting", "changePassphrase", "goOnReadable", "unlockFolder"].contains(question.do) { try? await OneDrive.shared.fetch() }
         await attempt { self.setup = try await Core.shared.ask(question, as: SetupAnswer.self); isDone = true }
         return isDone
     }
@@ -199,14 +201,77 @@ final class Ledger {
     // MARK: The shared folder
 
     private(set) var syncedAt: Date?
+    /// The copy of the user's OneDrive folder on this device, and what the folder is called there.
+    private(set) var oneDrive: URL?
+    private(set) var oneDriveName = ""
+    /// Why OneDrive gets and brings nothing right now.
+    private(set) var oneDriveProblem: OneDrive.Problem?
+    var isInOneDrive: Bool { oneDrive != nil && setup?.data.folder == oneDrive?.path }
+
+    /// What sync waits for the user to do, or nil.
+    var syncNeeds: String? {
+        if isInOneDrive, let problem = oneDriveProblem, [.signIn, .otherAccount].contains(problem) { return problem.errorDescription }
+        return setup?.data.needs == nil ? nil : setup?.data.waiting ?? "The folder you chose needs an answer."
+    }
+
+    /// Asks for the account and looks at what is in the app's folder there. Nothing is written to it yet.
+    func signInToOneDrive() async throws -> FolderLook {
+        try await OneDrive.shared.signIn()
+        let found = try await OneDrive.shared.open()
+        (oneDrive, oneDriveName, oneDriveCopy) = (found.folder, found.called, found.name)
+        await OneDrive.shared.use(found.folder)
+        return try await look(at: found.folder)
+    }
+
+    /// The data stays where it is, and only the account is asked for again.
+    func signInAgain() async {
+        await attempt { do { try await OneDrive.shared.signIn() } catch OneDrive.Problem.cancelled {} }
+        await sync()
+    }
+
+    private var oneDriveCopy: String?
+
+    private func bring(_ folder: URL) async throws {
+        if folder == oneDrive { return try await OneDrive.shared.fetch() }
+        Folders.hold(folder)
+        await SharedFolder.fetch(folder)
+    }
+
+    // What the app needs to find the place at the next start. An account that isn't used any more is forgotten.
+    private func keepPlace(_ folder: URL?) async throws {
+        let isOneDrive = folder != nil && folder == oneDrive
+        try await keepBookmark(isOneDrive ? nil : folder)
+        var question = Question("keepLocal")
+        (question.name, question.note) = ("oneDriveCopy", isOneDrive ? oneDriveCopy : nil)
+        try await Core.shared.tell(question)
+        if isOneDrive { await send() } else { await forgetOneDrive() }
+    }
+
+    func forgetOneDrive() async {
+        guard oneDrive != nil else { return }
+        (oneDrive, oneDriveCopy, oneDriveProblem) = (nil, nil, nil)
+        await OneDrive.shared.use(nil)
+        await OneDrive.shared.signOut()
+        await OneDrive.close()
+    }
+
+    private func send() async {
+        do { try await OneDrive.shared.send(); oneDriveProblem = nil } catch { oneDriveProblem = error as? OneDrive.Problem ?? .offline }
+    }
 
     /// Later, in Settings. Nil is for this device only.
     func move(to folder: URL?, passphrase: String?) async -> Bool {
-        if let folder { Folders.hold(folder); await SharedFolder.fetch(folder) }
+        // What was changed here last still goes to the place that the other devices know.
+        if isInOneDrive, folder != oneDrive { await sync() }
+        if let folder {
+            var isThere = false
+            await attempt { try await self.bring(folder); isThere = true }
+            guard isThere else { return false }
+        }
         var question = Question("moveData", folder: folder?.path)
         question.passphrase = passphrase
         guard await answer(question) else { return false }
-        await attempt { try await self.keepBookmark(folder); try await self.load() }
+        await attempt { try await self.keepPlace(folder); try await self.load() }
         syncedAt = folder == nil ? nil : .now
         return true
     }
@@ -253,14 +318,22 @@ final class Ledger {
 
     private func syncOnce() async {
         guard let path = setup?.data.folder else { return SharedFolder.look(at: nil) }
-        let folder = URL(filePath: path)
-        if isInFront { SharedFolder.look(at: folder) { Task { @MainActor in self.syncSoon() } } }
-        await SharedFolder.fetch(folder)
+        let isOneDrive = isInOneDrive
+        if isOneDrive {
+            SharedFolder.look(at: nil)
+            // Without everything that is there, nothing is taken in or sent. It waits in the data.
+            do { try await OneDrive.shared.fetch() } catch { oneDriveProblem = error as? OneDrive.Problem ?? .offline; return }
+        } else {
+            let folder = URL(filePath: path)
+            if isInFront { SharedFolder.look(at: folder) { Task { @MainActor in self.syncSoon() } } }
+            await SharedFolder.fetch(folder)
+        }
         guard let received = await Core.sync() else { return }
+        if isOneDrive { await send() }
         // It can be closed by now.
         guard let now = try? await Core.shared.ask(Question("setup"), as: SetupAnswer.self) else { return }
         setup = now
-        if setup?.data.waiting == nil { syncedAt = .now }
+        if setup?.data.waiting == nil, oneDriveProblem == nil { syncedAt = .now }
         if received > 0, phase == .ready { await attempt { try await self.load() } }
     }
 
@@ -274,6 +347,18 @@ final class Ledger {
     private func reopenFolder() async throws {
         struct Kept: Decodable { let value: String? }
         var question = Question("local"), isStale = false
+        question.name = "oneDriveCopy"
+        if let copy = try await Core.shared.ask(question, as: Kept.self).value {
+            let folder = try await OneDrive.open(copy: copy)
+            (oneDrive, oneDriveCopy) = (folder, copy)
+            await OneDrive.shared.use(folder)
+            // An update of the app can move all of its files.
+            if folder.path != setup?.data.folder {
+                try await Core.shared.tell(Question("folderIsAt", folder: folder.path))
+                setup = try await Core.shared.ask(Question("setup"), as: SetupAnswer.self)
+            }
+            return
+        }
         question.name = "folderBookmark"
         guard let kept = try await Core.shared.ask(question, as: Kept.self).value, let data = Data(base64Encoded: kept), let folder = try? URL(resolvingBookmarkData: data, bookmarkDataIsStale: &isStale) else { return }
         Folders.hold(folder)

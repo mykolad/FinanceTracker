@@ -36,7 +36,9 @@ P
 # So that Files, Mail and the Finder can open a statement with the app. A copy is enough, and it never comes first for these files.
 documents='<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Bank statement</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>public.comma-separated-values-text</string><string>public.tab-separated-values-text</string><string>public.xml</string><string>public.plain-text</string></array></dict></array><key>LSSupportsOpeningDocumentsInPlace</key><false/>'
 face='<key>NSFaceIDUsageDescription</key><string>To open your budget, which nobody else should see.</string>'
-info "$root/Info.plist" OffworldBudget com.example.offworldbudget APPL "$documents$face"
+# For a made-up OneDrive on this computer, which only this version asks.
+local='<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>'
+info "$root/Info.plist" OffworldBudget com.example.offworldbudget APPL "$documents$face$local"
 
 xcrun actool "$here/App/AppIcon.icon" --compile "$res" --platform $sdk --minimum-deployment-target 26.0 --app-icon AppIcon --output-partial-info-plist "$out/icon.plist" \
   $([ $rid = osx-arm64 ] || echo --target-device ipad) --errors --warnings --output-format human-readable-text
@@ -45,7 +47,17 @@ xcrun actool "$here/App/AppIcon.icon" --compile "$res" --platform $sdk --minimum
 cp "$here/questions.jsonl" "$res/Check/"
 cp "$here"/Check/Import/* "$res/Check/Import/"
 cp "$here"/../tests/FinanceTracker.Tests/Fixtures/* "$res/Check/Fixtures/"
+# Without a name of its own, an app in the simulator gets no keychain.
+extra=()
+if [ $rid = iossimulator-arm64 ]; then
+  cat > "$out/simulator.plist" <<P
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>application-identifier</key><string>com.example.offworldbudget</string><key>keychain-access-groups</key><array><string>com.example.offworldbudget</string></array></dict></plist>
+P
+  extra=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$out/simulator.plist")
+fi
 xcrun -sdk $sdk swiftc -D TRIAL -swift-version 6 -O -target $target -parse-as-library -import-objc-header "$here/App/Bridge.h" \
-  "$here"/App/*.swift -F "$frameworks" -framework FinanceCore -Xlinker -rpath -Xlinker $run -o "$bin/OffworldBudget"
+  "$here"/App/*.swift -F "$frameworks" -framework FinanceCore -Xlinker -rpath -Xlinker $run ${extra[@]+"${extra[@]}"} -o "$bin/OffworldBudget"
 codesign --force --sign - "$app"
 du -sh "$app" "$fw/FinanceCore" "$bin/OffworldBudget"

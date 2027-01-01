@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using FinanceTracker.Storage;
 
 namespace FinanceTracker.Apple;
 
@@ -26,6 +27,7 @@ namespace FinanceTracker.Apple;
 [JsonSerializable(typeof(SetupAnswer))]
 [JsonSerializable(typeof(SharingWish))]
 [JsonSerializable(typeof(DataWish))]
+[JsonSerializable(typeof(List<CloudFile>))]
 [JsonSerializable(typeof(SearchAnswer))]
 [JsonSerializable(typeof(RulesAnswer))]
 [JsonSerializable(typeof(RuleSheet))]

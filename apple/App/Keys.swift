@@ -22,6 +22,18 @@ enum Keys {
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess ? made : nil
     }
 
+    /// What lets the app into the user's own folder in a cloud. Nil forgets it.
+    @discardableResult static func keep(_ text: String?, as name: String) -> Bool {
+        guard let text else { return SecItemDelete(query(name) as CFDictionary) == errSecSuccess }
+        let value = [kSecValueData as String: Data(text.utf8)]
+        if SecItemUpdate(query(name) as CFDictionary, value as CFDictionary) == errSecSuccess { return true }
+        var item = query(name)
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item.merging(value) { $1 } as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func kept(_ name: String) -> String? { read(query(name)) }
+
     /// "Face ID" or "Touch ID", or nil on a device that has neither or where it isn't set up.
     static var face: String? {
         let context = LAContext()

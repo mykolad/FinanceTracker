@@ -12,7 +12,8 @@ Runs fully offline. The only network access is the first NuGet restore. Keep it
 that way — no bank APIs, no telemetry, no cloud services. The Windows app adds
 three exceptions, all started by the user: the one-time AI model download, the
 download of the European Central Bank's exchange rates and the Microsoft Store
-purchase.
+purchase. The iPad and Mac app adds one, also started by the user: its own folder in
+the user's OneDrive, which it asks Microsoft for itself.
 
 Two front ends share `src/FinanceTracker.Core`: the console app
 (`src/FinanceTracker`), which everything below describes unless it says
@@ -229,6 +230,12 @@ who has the key. Without that the user is asked. What was seen in the folder sti
 (`syncAhead`), and a file that isn't there in full is never taken for an old one. Data goes
 to a folder with no note about encryption only after the user was asked (`SyncFolder.IsHeld`). Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
 Whatever changes a file in the folder goes through `SharedFiles`: on an iPad and a Mac the system passes it on to OneDrive only then (`apple/App/SharedFolder.swift`).
+
+**An iPad can't choose a folder in OneDrive**, as OneDrive doesn't hand one over, so the app signs in with Microsoft itself (`apple/App/OneDrive.swift`) and may use its own folder in Apps only. `SyncFolder` knows
+nothing of it: it syncs with a copy on the device, and `CloudMirror` says what to fetch and send. Always fetch in full, sync, then send, and don't sync when the fetch failed, or the copy may lack what another device wrote. Only a file that the
+sync itself removed is removed in OneDrive, after everything was sent, and never because it isn't on the device. `CloudMirrorTests` runs a PC and two such devices with a network that fails: run it with many seeds (`FINANCETRACKER_SEEDS`) after a change.
+In the trial version `--onedrive http://localhost:<port>` uses a made-up OneDrive.
+
 A folder that was emptied and encrypted anew has a note this PC can't open while its own is gone: it asks for the passphrase then (`SyncJob.IsSetUpAgain`), as putting its own back would lock out the others.
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
 for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.

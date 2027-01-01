@@ -32,6 +32,9 @@ public static class Bridge
             // The folder can take its time, and the app is used meanwhile.
             if (what == "syncNow")
                 return Said(SyncNow());
+            // Nor for the files that come and go meanwhile.
+            if (what.StartsWith("mirror", StringComparison.Ordinal))
+                return Said(OfMirror(what, asked));
             // Not while a sync is on its way in the folder that this is about.
             if (what is "placeData" or "moveData" or "unlockFolder" or "encryptData" or "stopEncrypting" or "changePassphrase" or "goOnReadable")
             {
@@ -53,6 +56,46 @@ public static class Bridge
     {
         answer["ok"] = true;
         return answer.ToJsonString();
+    }
+
+    private static CloudMirror? _mirror;
+
+    // The folder on the device that the app keeps in step with the cloud. Fetching and sending is Swift's part.
+    private static JsonObject OfMirror(string what, JsonObject asked)
+    {
+        string Text(string name) => (string?)asked[name] ?? throw new ArgumentException($"{name} is missing");
+        CloudFile File() => asked["cloud"].Deserialize(AppleJson.Default.CloudFile) ?? throw new ArgumentException("cloud is missing");
+        if (what == "mirrorOpen")
+        {
+            SharedFiles.Mirror = _mirror = new(Text("folder"));
+            return new() { ["value"] = _mirror.Folder };
+        }
+        if (what == "mirrorClose")
+        {
+            SharedFiles.Mirror = _mirror = null;
+            return [];
+        }
+        var mirror = _mirror ?? throw new InvalidOperationException("No mirror is open.");
+        switch (what)
+        {
+            case "mirrorListed":
+                var fetch = mirror.Listed(Text("name"), asked["clouds"].Deserialize(AppleJson.Default.ListCloudFile)!);
+                return new() { ["isOther"] = fetch is null, ["fetch"] = JsonSerializer.SerializeToNode([.. fetch ?? []], AppleJson.Default.ListCloudFile) };
+            case "mirrorArrived":
+                return new() { ["isTaken"] = mirror.Arrived(File(), Text("path")) };
+            case "mirrorToSend":
+                return new() { ["names"] = new JsonArray([.. mirror.ToSend().Select(n => (JsonNode)n)]) };
+            case "mirrorSent":
+                mirror.Sent(File());
+                return [];
+            case "mirrorToRemove":
+                return new() { ["files"] = new JsonArray([.. mirror.ToRemove().Select(f => (JsonNode)new JsonObject { ["name"] = f.Name, ["id"] = f.Id })]) };
+            case "mirrorRemoved":
+                mirror.Removed(Text("name"));
+                return [];
+            default:
+                throw new ArgumentException($"Unknown question: {what}");
+        }
     }
 
     private static readonly Lock OneSync = new();
@@ -150,6 +193,9 @@ public static class Bridge
                 return [];
             case "connect":
                 Data.Sync.Connect(Text("folder"));
+                return [];
+            case "folderIsAt":
+                Data.Sync.IsNowAt(Text("folder"));
                 return [];
             case "encryptSync":
                 var (seal, syncKey) = SyncEncryption.Create(Text("passphrase"), Data.Sync.NextNumber());
