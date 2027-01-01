@@ -75,7 +75,7 @@ public sealed class ApplePartnerTests : IDisposable
                 Assert.Equal(Number(line.Amount), behind.Payments.Sum(p => Number(p.Effect!)));
             }
             foreach (var category in page.Categories)
-                Assert.Equal(Number(category.Total), -Number(PartnerPage.Payments(_data, month.Month, $"category {category.Id}").Sum));
+                Assert.Equal(Number(category.Total), -Number(PartnerPage.Payments(_data, month.Month, $"category {category.Id}").Sum!));
             before = page.End;
         }
         var year = Page("2026");

@@ -146,8 +146,8 @@ public sealed class AppleSummaryTests : IDisposable
                         Assert.Equal(spent, Sum(page.Lines.Select(l => l.Total)));
                         Assert.Equal(spent, Number(page.Shared) + Number(page.Private) + Number(page.Untagged));
                         Assert.Equal(spent, Sum(page.Calendar.Cells.Select(c => c.Spent)));
-                        Assert.Equal(-spent, Number(SummaryPage.Payments(_data, period, "spending").Sum));
-                        Assert.All(page.Lines, l => Assert.Equal(-Number(l.Total), Number(SummaryPage.Payments(_data, period, $"category {l.Id}").Sum)));
+                        Assert.Equal(-spent, Number(SummaryPage.Payments(_data, period, "spending").Sum!));
+                        Assert.All(page.Lines, l => Assert.Equal(-Number(l.Total), Number(SummaryPage.Payments(_data, period, $"category {l.Id}").Sum!)));
                         var (from, to) = (page.Flow.Sources, page.Flow.Targets);
                         Assert.Equal(Sum(from.Select(s => s.Amount)), Sum(to.Select(t => t.Amount)));
                         Assert.Equal(Sum(page.Lines.Select(l => l.Total).Where(t => !t.StartsWith('-'))), Sum(to.Where(t => t.Kind == "category").Select(t => t.Amount)));

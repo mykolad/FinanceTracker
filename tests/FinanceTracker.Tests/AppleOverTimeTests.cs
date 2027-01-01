@@ -274,7 +274,7 @@ public sealed class AppleOverTimeTests : IDisposable
         {
             var shown = HistoryPage.Part(_data, "6", part.What);
             Assert.Equal((part.Total, part.Name), (shown.Total, shown.Name));
-            Assert.Equal(shown.Periods[^1].Total, SummaryPage.Payments(_data, "2026-11", part.What).Sum.TrimStart('-'));
+            Assert.Equal(shown.Periods[^1].Total, SummaryPage.Payments(_data, "2026-11", part.What).Sum!.TrimStart('-'));
         }
     }
 }
