@@ -46,6 +46,33 @@ public sealed class ApplePaymentTests : IDisposable
         Assert.Equal(("Convenience", "suggested"), (Row("SUNDAY OVEN").Category, Row("SUNDAY OVEN").How));
     }
 
+    [Fact]
+    public void ASplitThatIsChangedKeepsWhatTheSheetDoesNotShow()
+    {
+        var id = Row("SUNDAY OVEN").Id;
+        LedgerRow Now() => _data.Rows.Single(r => r.Id == id);
+        var (food, clothes, gifts) = (Leaf("Groceries › Supermarket"), Leaf("Shopping › Clothing"), Leaf("Gifts › Gifts"));
+        PaymentPage.Split(_data, id, [new(food, Tags.Shared, null), new(clothes, Sharing.ForPartner, "3.30"), new(gifts, Tags.Private, "1.50")]);
+        var (one, two) = (_data.AddEvent("One").Id, _data.AddEvent("Two").Id);
+        _data.Split(Now(), [.. Now().Split], [one, two, null]);
+        var share = Row("SUNDAY OVEN").PartnerPart;
+
+        // Nothing is shared for now, so the sheet only says Shared. Another category and amount change nothing else.
+        _data.SharesCosts = false;
+        var shown = PaymentPage.Details(_data, id).Lines;
+        Assert.Equal(Tags.Shared, shown[1].Tag);
+        PaymentPage.Split(_data, id, [new(food, shown[0].Tag, null, 0), new(Leaf("Eating out › Café"), shown[1].Tag, "3.30", 1), new(gifts, shown[2].Tag, "1.50", 2)]);
+        _data.SharesCosts = true;
+        Assert.Equal((Sharing.ForPartner, share), (Now().Split[1].Kind, Row("SUNDAY OVEN").PartnerPart));
+        Assert.Equal([one, two, null], Now().Parts.Select(p => p.EventId));
+
+        // A line less, and one more: the others stay in their events.
+        PaymentPage.Split(_data, id, [new(food, Tags.Shared, null, 0), new(gifts, Tags.Private, "1.50", 2), new(clothes, Tags.Private, "2.00")]);
+        Assert.Equal([one, null, one], Now().Parts.Select(p => p.EventId));
+        PaymentPage.Split(_data, id, [new(clothes, Sharing.ForPartner, null, 2), new(gifts, Tags.Private, "1.50", 1)]);
+        Assert.Equal([(one, Sharing.ForPartner), (null, null)], Now().Parts.Select((p, i) => (p.EventId, Now().Split[i].Kind)));
+    }
+
     [Theory]
     [InlineData("9.80")]
     [InlineData("12.00")]

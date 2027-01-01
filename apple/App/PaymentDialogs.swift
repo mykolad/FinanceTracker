@@ -156,6 +156,7 @@ struct SplitSheet: View {
         var choice: CategoryChoice?
         var tag: String?
         var amount = ""
+        var was: Int?
     }
 
     @Environment(Ledger.self) private var ledger
@@ -219,12 +220,12 @@ struct SplitSheet: View {
             lines = [Line(choice: its, tag: tag), Line(tag: tag)]
         } else {
             restBefore = Decimal(string: saved[0].amount)
-            lines = saved.map { line in Line(choice: line.categoryId.map { CategoryChoice(id: $0, group: line.group, name: line.name, icon: line.icon, strength: 0) }, tag: line.tag, amount: line.amount) }
+            lines = saved.enumerated().map { at, line in Line(choice: line.categoryId.map { CategoryChoice(id: $0, group: line.group, name: line.name, icon: line.icon, strength: 0) }, tag: line.tag, amount: line.amount, was: at) }
         }
     }
 
     private func split() async -> Bool {
-        await ledger.split(payment, into: lines.map { SplitWish(categoryId: $0.choice?.id ?? "", tag: $0.tag, amount: Words.typed($0.amount).map { "\($0)" }) })
+        await ledger.split(payment, into: lines.map { SplitWish(categoryId: $0.choice?.id ?? "", tag: $0.tag, amount: Words.typed($0.amount).map { "\($0)" }, was: $0.was) })
     }
 }
 

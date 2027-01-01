@@ -23,7 +23,8 @@ public sealed record SplitPart(string? CategoryId, string Group, string Name, st
 public sealed record BankField(string Name, string Value);
 
 /// <param name="Amount">Of the first line it is ignored: that gets what the others leave.</param>
-public sealed record SplitWish(string CategoryId, string? Tag, string? Amount);
+/// <param name="Was">Which of the lines it was so far, counted from 0, or null for a new one.</param>
+public sealed record SplitWish(string CategoryId, string? Tag, string? Amount, int? Was = null);
 
 /// <param name="Id">Of the one that is changed, or null for a new one.</param>
 /// <param name="Amount">Negative for money out.</param>
@@ -42,9 +43,8 @@ public static class PaymentPage
         var sign = row.Tx.Amount < 0 ? -1 : 1;
         var parts = row.IsSplit ? row.Split.Select((line, i) =>
         {
-            var part = row.Parts.ElementAtOrDefault(i);
             var choice = line.CategoryId is { } id && data.Tree.Leaf(id) is not null ? TransactionsPage.Choice(data.Tree, id) : null;
-            return new SplitPart(choice?.Id, choice?.Group ?? "", choice?.Name ?? "", choice?.Icon ?? "", TransactionsPage.TagId(data, part?.Tag ?? line.Tag, part?.KindId), TransactionsPage.Amount(line.Amount * sign));
+            return new SplitPart(choice?.Id, choice?.Group ?? "", choice?.Name ?? "", choice?.Icon ?? "", ShownTag(data, row, i), TransactionsPage.Amount(line.Amount * sign));
         }).ToList() : [];
         var columns = BankLine.Columns(row.Tx, data.Formats.Values);
         var text = row.Tx.RawLine == "" || columns is not null ? null : BankLine.Xml(row.Tx.RawLine) is { } xml ? string.Concat(xml.Select(p => p.Text)) : row.Tx.RawLine;
@@ -111,6 +111,8 @@ public static class PaymentPage
         data.Describe(data.After(made, () => data.SetEvent(rows.Select(r => r.Id), eventId)), $"{what} added to {data.Events.Find(eventId)!.Name}");
     }
 
+    private static string? ShownTag(Workspace data, LedgerRow row, int line) => row.Parts.ElementAtOrDefault(line) is var part ? TransactionsPage.TagId(data, part?.Tag ?? row.Split[line].Tag, part?.KindId) : null;
+
     /// <summary>The first line gets what the others leave, so the lines always add up.</summary>
     public static void Split(Workspace data, string rowId, IReadOnlyList<SplitWish> wishes)
     {
@@ -121,14 +123,23 @@ public static class PaymentPage
         // One below zero, such as a discount, is right only where the user split it so before.
         if (others.Count == 0 || others.Contains(0) || rest == 0 || (rest < 0 && row.Split.ElementAtOrDefault(0)?.Amount != rest * sign))
             throw new RefusedException("Nothing is left for the first line.");
+        int? Was(SplitWish w) => w.Was is { } at && at >= 0 && at < row.Split.Count ? at : null;
         var lines = wishes.Select((w, i) =>
         {
+            var amount = (i == 0 ? rest : others[i - 1]) * sign;
+            var was = Was(w) is { } at ? row.Split[at] : null;
+            // What nobody changed stays as it is stored, as more can be to it than shows, such as what is for the partner while nothing is shared.
+            if (was is not null && w.Tag == ShownTag(data, row, w.Was!.Value) && (was.CategoryId == w.CategoryId || !data.Sharing.HasRatio))
+                return was with { CategoryId = w.CategoryId, Amount = amount };
             var (tag, kind) = w.Tag is null ? (null, null) : TransactionsPage.Stored(w.Tag);
             // What its category says anyway isn't stored, so the line follows when that changes.
             var usual = data.Sharing.Resolve(data.Tree.DefaultKind(w.CategoryId));
-            return new SplitLine(w.CategoryId, tag, (i == 0 ? rest : others[i - 1]) * sign) { Kind = kind == usual ? null : kind };
+            return (was ?? new SplitLine(null, null, 0)) with { CategoryId = w.CategoryId, Tag = tag, Amount = amount, Kind = kind == usual ? null : kind };
         }).ToList();
-        data.Describe(data.Split(row, lines), $"{row.Tx.Description} split into {lines.Count}");
+        // Where each line has an event of its own, it keeps that when another line comes or goes. A new one starts in that of the first.
+        var events = !row.Events.IsPerLine || wishes.Select(Was).SequenceEqual(Enumerable.Range(0, row.Split.Count).Select(i => (int?)i)) ? null
+            : wishes.Select(w => row.Parts.ElementAtOrDefault(Was(w) ?? 0)?.StoredEventId).ToList();
+        data.Describe(data.Split(row, lines, events), $"{row.Tx.Description} split into {lines.Count}");
     }
 
     public static void Join(Workspace data, string rowId)

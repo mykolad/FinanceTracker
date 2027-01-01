@@ -105,6 +105,8 @@ struct Question: Encodable, Sendable {
 struct SplitWish: Encodable, Sendable {
     let categoryId: String
     let tag, amount: String?
+    /// Which of the lines it was so far, or nil for a new one.
+    let was: Int?
 }
 
 /// A payment that the user types in. With an id, one that was typed in before.
