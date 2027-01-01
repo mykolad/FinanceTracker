@@ -24,7 +24,7 @@ public static class TransactionId
     {
         var storedById = (stored ?? []).ToDictionary(t => t.Id);
         var accounts = rows.Select(t => t.Account).ToHashSet();
-        var storedByKey = (stored ?? []).Where(t => accounts.Contains(t.Account)).ToLookup(Key);
+        var storedByKey = (stored ?? []).Where(t => accounts.Contains(t.Account)).ToLookup(t => (t.IsCard, Key(t)));
         // A brief row's key has the balance in it, so where one of the two balances can be wrong it is looked up
         // without it, unless a row of this file has that very balance.
         var keys = rows.Where(t => t.IsBrief).Select(Key).ToHashSet();
@@ -34,7 +34,10 @@ public static class TransactionId
         var corrected = new HashSet<string>();
         var ids = new string[rows.Count];
         var groups = new List<(List<(Transaction Tx, int Index)> Open, List<(string Id, Transaction? Tx)> Known, bool HasWholeDay)>();
-        foreach (var account in rows.Select((t, i) => (Tx: t, Index: i)).GroupBy(r => (r.Tx.Account, r.Tx.Currency)))
+        // A card and the account it pays from can end in the same digits, and then the same payment has one key under both. Each still has
+        // an id of its own, the account's row the first one.
+        var underAccount = rows.Where(t => t is { IsCard: false, Bank: SebCsvParser.Name }).Select(Key).CountBy(k => k).ToDictionary();
+        foreach (var account in rows.Select((t, i) => (Tx: t, Index: i)).OrderBy(r => r.Tx.IsCard).GroupBy(r => (r.Tx.Account, r.Tx.Currency)))
         {
             var (first, last) = (account.First().Tx.Date, account.Last().Tx.Date);
             foreach (var equal in (first > last ? account.Reverse() : account).GroupBy(r => Key(r.Tx)))
@@ -42,21 +45,23 @@ public static class TransactionId
                 var open = equal.ToList();
                 var known = new List<(string Id, Transaction? Tx)>();
                 // As many free ones as there are rows, whatever is stored already.
-                for (int count = 1, free = 0; free < open.Count; count++)
+                var isCard = open[0].Tx.IsCard;
+                var needed = open.Count + (isCard ? underAccount.GetValueOrDefault(equal.Key) : 0);
+                for (int count = 1, free = 0; free < needed; count++)
                 {
                     var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{equal.Key}|{count}")))[..24].ToLowerInvariant();
                     var taken = storedById.GetValueOrDefault(id);
                     // A brief row whose balance was put right keeps its id, and isn't the one the id was made from any more.
-                    if (taken is null || !taken.IsBrief || taken.BookedAt is null || Key(taken) == equal.Key)
+                    if (taken is null || (taken.IsCard == isCard && (!taken.IsBrief || taken.BookedAt is null || Key(taken) == equal.Key)))
                         known.Add((id, taken));
                     free += taken is null ? 1 : 0;
                 }
                 // Those behind a gap, where the import of one before them was undone.
-                known.AddRange(storedByKey[equal.Key].Where(t => known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
+                known.AddRange(storedByKey[(isCard, equal.Key)].Where(t => known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 // And those from before the app knew the bank, when the user described its file and the number wasn't kept. The
                 // import adds it to them, so another account whose number ends the same doesn't find them after that.
                 if (open[0].Tx.AccountIban != "")
-                    known.AddRange(storedByKey[Key(open[0].Tx.WithIbans("", ""))].Where(t => t.AccountIban == "" && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
+                    known.AddRange(storedByKey[(isCard, Key(open[0].Tx.WithIbans("", "")))].Where(t => t.AccountIban == "" && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 if (open[0].Tx.IsBrief)
                     known.AddRange(withoutBalance[KeyWithoutBalance(open[0].Tx)].Where(t => (t.IsDoubtful || open[0].Tx.IsDoubtful) && known.All(k => k.Id != t.Id)).Select(t => (t.Id, (Transaction?)t)));
                 // On its first and last day a file can have only some of the payments. In between it has them all,

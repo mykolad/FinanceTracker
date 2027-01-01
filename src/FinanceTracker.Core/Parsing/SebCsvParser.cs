@@ -135,7 +135,8 @@ public sealed partial class SebCsvParser : IStatementParser
         }
         if (gaps.Count > 0)
         {
-            var read = transactions.Select(t => t.Reference).ToHashSet();
+            // One that is under an account as well was read there, and its reference says so.
+            var read = transactions.Where(t => t.IsCard).Select(t => t.Reference).ToHashSet();
             var unread = string.Join('\n', gaps.Select(g => CardGaps.Line(g.Month, read.Contains(g.Reference) ? "" : g.Reference)));
             transactions = transactions.Select(t => t.IsCard ? t.WithUnread(unread) : t).ToList();
             alone = isOfCard && !transactions.Any(t => t.IsCard) ? unread : "";
