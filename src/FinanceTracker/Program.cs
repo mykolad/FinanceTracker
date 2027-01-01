@@ -123,18 +123,20 @@ foreach (var file in files.OrderBy(f => f))
         Console.WriteLine($"     !  Balance check failed for {check.Account}: rows add up to {check.RowSum:N2} but the statement says {check.StatedChange:N2}");
 }
 
-// It counts for all of the cards' rows, whichever it goes with.
-if (unread.Count > 0 && transactions.FindIndex(t => t.IsCard) is >= 0 and var aCard)
-    transactions[aCard] = transactions[aCard].WithUnread(string.Join('\n', unread));
-
-// Revolut's two statement layouts have the same rows, and so do Spiir's export and the bank's own statement. Only once every file is in can each be matched
+// Revolut's two statement layouts have the same rows, and so do SEB's lists of a debit card and its account, and Spiir's export and the bank's own statement. Only once every file is in can each be matched
 // to exactly one other.
 var covered = StatementPairs.Find(transactions).Select(p => p.Brief.Id).ToHashSet();
 if (covered.Count > 0)
 {
+    // What couldn't be read next to a debit card's rows can be a credit card's payment, so it outlives them.
+    unread.AddRange(CardGaps.WithMonths(transactions.Where(t => covered.Contains(t.Id)).ToList(), ""));
     transactions.RemoveAll(t => covered.Contains(t.Id));
-    Console.WriteLine($"  =  {covered.Count} transactions are in two kinds of statement and count once");
+    Console.WriteLine($"  =  {covered.Count} transactions are in two statements, or twice in one, and count once");
 }
+
+// It counts for all of the cards' rows, whichever it goes with, so for one that is left.
+if (unread.Count > 0 && transactions.FindIndex(t => t.IsCard) is >= 0 and var aCard)
+    transactions[aCard] = transactions[aCard].WithUnread(string.Join('\n', unread));
 
 if (transactions.Count == 0)
 {

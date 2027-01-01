@@ -708,6 +708,10 @@ separate `D/C` column. One file may hold several accounts.
 (`Transaction.IsCard`), and one file has every card of the agreement. All the digits it shows are in the name, as two cards can end the same. Money back is a debit with a minus, so the amount keeps its
 sign. The description holds the price and the town, which `Shop` takes off the merchant's name. The repayment isn't in the file.
 
+**SEB, debit card** — one export can list a debit card's payments twice: in the account they are paid from, and in a section of the card's own, whose
+number looks like a credit card's. Only the pair tells them apart (`StatementPairs`): same Archive ID, day and amount. Then the account's row
+counts. Both are stored, so the two can come in separate files. A credit card's payments are in no account, so they never pair.
+
 **LHV** — CSV or XML. The customer chooses the CSV's language and both separators, so
 `LhvCsvParser` goes by the 16 documented columns and LHV's own account number, never by a
 header text.

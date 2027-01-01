@@ -1,5 +1,6 @@
 using FinanceTracker.Ledger;
 using FinanceTracker.Models;
+using FinanceTracker.Parsing;
 
 namespace FinanceTracker.Matching;
 
@@ -11,10 +12,11 @@ public sealed class CardGaps
 {
     private readonly HashSet<YearMonth> _months = [];
 
-    public CardGaps(IEnumerable<Transaction> transactions)
+    public CardGaps(IReadOnlyCollection<Transaction> transactions)
     {
         var cards = transactions.Where(t => t.IsCard).ToList();
-        var references = cards.Select(t => t.Reference).Where(r => r != "").ToHashSet();
+        // Also under an account: a debit card's row makes way for the one there, which has the same reference.
+        var references = transactions.Where(t => t.Bank == SebCsvParser.Name).Select(t => t.Reference).Where(r => r != "").ToHashSet();
         foreach (var card in cards.Where(t => t.Unread != ""))
             foreach (var line in card.Unread.Split('\n'))
             {
