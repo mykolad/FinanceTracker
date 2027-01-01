@@ -28,7 +28,7 @@ public sealed partial class InvestingSettings : UserControl
         var goal = new SettingRow("Investing goal", "A share of your income, or an amount of your own, to invest each month. Summary shows how close you are.", _goal);
         _outsideRow = new SettingRow("Invested outside your bank accounts", "", _amount, _outside);
         Content = new StackPanel { Children = { goal.View, _outsideRow.View } };
-        _amount.LostFocus += (_, _) => SaveAmount();
+        _amount.SaveOnLeave(SaveAmount, Show);
         _amount.KeyDown += (_, e) =>
         {
             if (e.Key == Windows.System.VirtualKey.Enter)

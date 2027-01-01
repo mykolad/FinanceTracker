@@ -13,6 +13,18 @@ namespace FinanceTracker.App.Controls;
 /// <summary>Shorthand for the parts of the interface built in code, mostly dialogs.</summary>
 internal static class Ui
 {
+    /// <summary>
+    /// Saves what was typed in a box when the user leaves it. Not when all the data was replaced meanwhile, as by a reset on another device: leaving the
+    /// page would put what was typed before into the new data.
+    /// </summary>
+    /// <param name="forget">Shows what is stored instead, for a box that stays on screen.</param>
+    public static void SaveOnLeave(this TextBox box, Action save, Action? forget = null)
+    {
+        var generation = AppServices.Workspace.Generation;
+        box.GotFocus += (_, _) => generation = AppServices.Workspace.Generation;
+        box.LostFocus += (_, _) => (generation == AppServices.Workspace.Generation ? save : forget)?.Invoke();
+    }
+
     public static Style Style(string key) => (Style)Application.Current.Resources[key];
 
     /// <summary>Windows is set to show text a good deal larger. What has no room for that shows less, not smaller.</summary>

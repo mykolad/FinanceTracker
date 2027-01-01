@@ -109,6 +109,12 @@ public sealed partial class Workspace : IDisposable
     {
         _store = store;
         Sync = new SyncFolder(store);
+        _store.CountTransactions = () => Rows.Count;
+        Load();
+    }
+
+    private void Load()
+    {
         foreach (var id in _store.Ids(Node))
             Reload(Node, id);
         _store.Seed(WithoutDoubles(StarterData.Values()));
@@ -743,6 +749,11 @@ public sealed partial class Workspace : IDisposable
     public SyncResult FinishSync(SyncJob job)
     {
         var result = Sync.Finish(job);
+        if (result.IsReplaced)
+        {
+            StartAnew(Edition.IsReset(job.Edition));
+            return result;
+        }
         Refresh([.. result.Received, .. DateOlderData()]);
         MergeCardPayment();
         return result;

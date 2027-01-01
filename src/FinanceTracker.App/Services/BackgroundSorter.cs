@@ -67,7 +67,7 @@ internal sealed class BackgroundSorter
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Stops after the merchant being looked at. What was found is kept.</summary>
+    /// <summary>Stops after the merchant being looked at. What was found is kept, unless the data was replaced.</summary>
     public void Stop()
     {
         _wanted.Clear();
@@ -100,6 +100,7 @@ internal sealed class BackgroundSorter
     {
         var found = new List<(string RowId, Suggestion Suggestion)>();
         var saved = DateTimeOffset.Now;
+        var generation = AppServices.Workspace.Generation;
         var isLoaded = false;
         try
         {
@@ -175,6 +176,12 @@ internal sealed class BackgroundSorter
 
         void Save()
         {
+            // All the data was replaced since. A snapshot has the same rows, and is to stay as it was taken.
+            if (generation != AppServices.Workspace.Generation)
+            {
+                found.Clear();
+                return;
+            }
             // Not for rows the user has filed since, nor into a category that was deleted while the model was thinking.
             var tree = AppServices.Workspace.Tree;
             var open = Sorter.Open().Select(r => r.Id).ToHashSet();
