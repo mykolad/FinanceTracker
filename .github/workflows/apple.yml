@@ -1,0 +1,87 @@
+name: iPad and Mac app
+
+# In a file of its own, as it needs a Mac and takes longer than the rest. Only where something changes that the app is made of.
+on:
+  pull_request:
+    paths: &paths [apple/**, src/FinanceTracker.Core/**, tests/FinanceTracker.Tests/Fixtures/**, .github/workflows/apple.yml]
+  push:
+    branches: [master]
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  # As it is for users, without what only the trial version has. The other job compiles that one.
+  swift:
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { sdk: iphoneos, target: arm64-apple-ios26.0 }
+          - { sdk: macosx, target: arm64-apple-macos26.0 }
+    steps:
+      - uses: actions/checkout@v5
+      - name: Compile
+        run: xcrun -sdk ${{ matrix.sdk }} swiftc -typecheck -swift-version 6 -target ${{ matrix.target }} -parse-as-library -import-objc-header apple/App/Bridge.h apple/App/*.swift
+
+  # The C# code is compiled ahead of time for these, which can change what it does. So the app answers the same questions there as ordinary .NET.
+  app:
+    runs-on: macos-26
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [iossimulator-arm64, osx-arm64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the app
+        run: apple/build-app.sh ${{ matrix.rid }} "$RUNNER_TEMP/app"
+      - name: Answers of ordinary .NET
+        run: |
+          mkdir -p "$RUNNER_TEMP/expected/shared" results
+          dotnet run --project apple/Check -c Release -p:TreatWarningsAsErrors=false -- apple/questions.jsonl tests/FinanceTracker.Tests/Fixtures "$RUNNER_TEMP/expected" > results/expected.txt
+      - name: Answers on an iPad
+        if: matrix.rid == 'iossimulator-arm64'
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .key as $os | .value[] | select(.name | startswith("iPad")) | {os: $os, name, udid}] | sort_by(.os) | last | .udid')
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id"
+          xcrun simctl install "$id" "$RUNNER_TEMP/app/OffworldBudget.app"
+          app=com.example.offworldbudget
+          xcrun simctl launch "$id" $app --check
+          home=$(xcrun simctl get_app_container "$id" $app data)/Documents/offworld-trial
+          for i in $(seq 60); do [ -s "$home/speed.txt" ] && break; sleep 2; done
+          cp "$home/answers.txt" "$home/speed.txt" results/
+      - name: Answers on a Mac
+        if: matrix.rid == 'osx-arm64'
+        run: |
+          "$RUNNER_TEMP/app/OffworldBudget.app/Contents/MacOS/OffworldBudget" -NSTreatUnknownArgumentsAsOpen NO --sample --check & pid=$!
+          home=$HOME/Documents/offworld-trial
+          for i in $(seq 60); do [ -s "$home/speed.txt" ] && break; sleep 2; done
+          kill $pid || true
+          cp "$home/answers.txt" "$home/speed.txt" results/
+      - name: Compare
+        run: |
+          cat results/speed.txt; wc -l results/answers.txt results/expected.txt
+          # Where an error came from is written differently, but none is expected besides the wrong passphrase.
+          for file in expected answers; do sed 's/,"at":.*//' results/$file.txt > $file.plain; done
+          [ "$(grep -c '"ok":false' expected.plain)" = 0 ]
+          diff expected.plain answers.plain && echo "The same answers"
+          grep -q "Symbols that don't exist: \[\]" results/speed.txt
+      - name: Crash reports
+        if: failure()
+        run: head -c 6000 ~/Library/Logs/DiagnosticReports/OffworldBudget*.ips 2>/dev/null || true

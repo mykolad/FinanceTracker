@@ -1,7 +1,7 @@
 #if TRIAL
 import SwiftUI
 
-/// Only in the version that GitHub builds: asks the same questions as the console program, and opens what a picture is to show.
+/// Only in the trial version, which is for trying things and for GitHub: asks the same questions as the console program, and opens what a picture is to show.
 @MainActor
 enum SelfCheck {
     private static let home = URL.documentsDirectory.appending(path: "offworld-trial")

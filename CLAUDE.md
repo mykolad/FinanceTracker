@@ -15,9 +15,10 @@ download of the European Central Bank's exchange rates and the Microsoft Store
 purchase. The iPad and Mac app adds one, also started by the user: its own folder in
 the user's OneDrive, which it asks Microsoft for itself.
 
-Two front ends share `src/FinanceTracker.Core`: the console app
+Three front ends share `src/FinanceTracker.Core`: the console app
 (`src/FinanceTracker`), which everything below describes unless it says
-otherwise, and the Windows app (`src/FinanceTracker.App`, see **Windows app**).
+otherwise, the Windows app (`src/FinanceTracker.App`, see **Windows app**), and the
+iPad and Mac app (`apple`, see **iPad and Mac app**).
 
 ## Commands
 
@@ -582,12 +583,6 @@ call `WholeText.Follow`. Never keep the text itself anywhere. Don't give a text 
 
 **A click anywhere on a line that can be ticked ticks it**, as in "Find payments by date". Let the box take the line's width, or put the line in a `LineButtonStyle` button that Tab skips.
 
-**On an iPad, what stands beside a page's list is no part of that page** (`sidePanel`, `besidePages`), as the details in Transactions. With two things that scroll in one page, the system picks by chance which of them the large title
-follows, and changes its mind when the details open: the title goes over the list, or the top of the list trembles. Marking the list for it doesn't help, as that is such a change too. So use no `.inspector` there, and no `NavigationLink` or toolbar in the panel. Try a change with a payment opened by a tap
-halfway down the list, and then scroll to the top, several times, as one good run proves nothing. Only the list in Transactions syncs when pulled down.
-
-**An iPad asks for Face ID by itself, once each time the lock page comes to the front** (`Ledger.mayAskForFace`), as people expect there. Never after "Lock now", nor again when the question was cancelled. A Mac waits for the button, as Windows does.
-
 **A search box shows its X while something is typed in**, also without the cursor (`ClearButton`). An `AutoSuggestBox` with a search icon has it by itself. For a `TextBox` call `ClearButton.Keep`.
 
 **A dialog opens with the cursor where typing starts, and Enter confirms.** WinUI puts the cursor in the first thing that Tab gets to, after `Opened`, so focusing a box there does nothing. What stands before
@@ -660,6 +655,36 @@ Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
 as an unbought copy, and in Debug builds `FINANCETRACKER_CAPTURE` runs a list of
 steps and saves screenshots (`Services/DebugCapture.cs`), `FINANCETRACKER_CAPTURE_UNLOCK` does so on the unlock screen,
 `FINANCETRACKER_CAPTURE_THEN` in the process after a lock, `FINANCETRACKER_SIMULATE_GRAPHICS` (`able`, `tooOld` or `none`) stands in for the graphics card, and `FINANCETRACKER_SIMULATE_HELLO` (`1` or `cancel`) stands in for Windows Hello.
+
+## iPad and Mac app
+
+The same app as on Windows, in SwiftUI for iPadOS 26 and macOS 26, and not released yet. What **Windows app** says of the data, the rules, sync and the words on screen holds here too,
+so a change of how something works goes into Core, where both get it. `apple` has:
+
+- `App`: the Swift code, for both. What differs on a Mac is behind `#if os(macOS)`. On a Mac it says click where an iPad says tap (`Words`).
+- `Bridge`: C# on top of Core, a file for each page, which works out what a page shows. Swift sends one question as JSON and gets one answer (`Bridge.Handle`, `Core.ask`), and works out no amounts
+  itself. The tests `Apple*Tests` cover it on any system. Its `Sample` holds invented months.
+- `Check`: answers `questions.jsonl` with ordinary .NET. CI asks the built app the same and compares (`.github/workflows/apple.yml`).
+
+```bash
+apple/build-app.sh osx-arm64|iossimulator-arm64 <folder>   # the trial version, without an Xcode project
+xcodebuild -project apple/OffworldBudget.xcodeproj -scheme OffworldBudget -destination "generic/platform=iOS" build   # for an iPad, signed
+```
+
+The Apple team is personal and stands in `apple/Signing.local.xcconfig`, which git leaves out.
+
+**The C# code is compiled ahead of time there** (NativeAOT), so nothing may make code while it runs. Each type that is read or written as JSON has to be in `CoreJson` or `AppleJson`, and a property with a default, or for what this version
+doesn't know, needs `set` and not `init`, or its default is lost without a word. `CoreJsonTests` looks for that.
+
+**What is for trying things is behind `#if TRIAL`** (`SelfCheck`), which the build for users doesn't have: `--sample --ready` starts with invented payments, `--go <page>` opens a page, and `--data <name>` uses data of its own.
+
+**Suggestions come from Apple's own model on the device** (`AppleModel`, `Suggester`), so nothing is downloaded. What it is asked about, and what becomes of an answer, is `ModelTurn` in Core, as on Windows.
+
+**On an iPad, what stands beside a page's list is no part of that page** (`sidePanel`, `besidePages`), as the details in Transactions. With two things that scroll in one page, the system picks by chance which of them the large title
+follows, and changes its mind when the details open: the title goes over the list, or the top of the list trembles. Marking the list for it doesn't help, as that is such a change too. So use no `.inspector` there, and no `NavigationLink` or toolbar in the panel. Try a change with a payment opened by a tap
+halfway down the list, and then scroll to the top, several times, as one good run proves nothing. Only the list in Transactions syncs when pulled down.
+
+**An iPad asks for Face ID by itself, once each time the lock page comes to the front** (`Ledger.mayAskForFace`), as people expect there. Never after "Lock now", nor again when the question was cancelled. A Mac waits for the button, as Windows does.
 
 ## Non-obvious constraints
 

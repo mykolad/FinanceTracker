@@ -39,6 +39,18 @@ Your `rules.json`, `tags.json` and `categories.json` come in through the ⋯ men
 on the app's Rules page. The app keeps its data on your PC, or in step between your PCs through a folder in your own
 OneDrive or any other cloud folder you pick, such as Google Drive or iCloud Drive. See [docs/STORE.md](docs/STORE.md) for the Microsoft Store build.
 
+### The iPad and Mac app
+
+The same app for an iPad and a Mac, in Swift on top of the same C# code, is in `apple/` and not released yet. It needs iPadOS or macOS 26, and a Mac with Xcode and the
+.NET SDK to build it:
+
+```bash
+apple/build-app.sh osx-arm64 /tmp/offworld
+open -n /tmp/offworld/OffworldBudget.app --args --sample --ready    # with invented payments
+```
+
+To install it on an iPad, open `apple/OffworldBudget.xcodeproj` and put your own team in `apple/Signing.local.xcconfig`, as `apple/Signing.xcconfig` says.
+
 ### Options
 
 These are the console app's.
