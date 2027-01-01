@@ -110,12 +110,37 @@ public static class Merchant
 
     private static readonly HashSet<string> LabelWords = new(StringComparer.OrdinalIgnoreCase) { "sent", "paid", "received", "money", "payment", "transfer", "to", "from" };
 
-    // How companies, associations and offices end or begin their names where the banks that are read are.
-    private static readonly HashSet<string> CompanyWords = new(StringComparer.OrdinalIgnoreCase)
+    // What kind of company it is by law, which says nothing about which one, where the banks that are read are.
+    private static readonly HashSet<string> CompanyForms = new(StringComparer.OrdinalIgnoreCase)
     {
-        "OÜ", "OU", "AS", "MTÜ", "MTU", "SA", "TÜ", "KÜ", "KU", "FIE", "Ühistu", "Korteriühistu", "Aiandusühistu", "Haldus", "Association", "SIA", "UAB", "VšĮ", "Oy", "Oyj", "AB", "ApS", "A/S", "GmbH", "AG", "KG", "SE", "eV", "BV", "NV", "SARL", "SAS", "Srl", "SpA", "SL",
-        "Ltd", "Limited", "LLC", "LLP", "PLC", "Inc", "Corp", "Co", "Company", "Group", "Bank", "Pank", "Amet", "Vallavalitsus", "Linnavalitsus", "Kool", "Lasteaed", "Kindlustus", "Insurance", "Energia", "Selts", "Filiaal",
+        "OÜ", "OU", "AS", "MTÜ", "MTU", "SA", "TÜ", "KÜ", "KU", "FIE", "SIA", "UAB", "VšĮ", "Oy", "Oyj", "AB", "Abp", "ApS", "A/S", "GmbH", "AG", "KG", "SE", "eV", "BV", "NV", "SARL", "SAS", "Srl", "SpA", "SL",
+        "Ltd", "Limited", "LLC", "LLP", "PLC", "Inc", "Corp", "Co",
     };
+
+    // How companies, associations and offices end or begin their names there.
+    private static readonly HashSet<string> CompanyWords = new(CompanyForms, StringComparer.OrdinalIgnoreCase)
+    {
+        "Ühistu", "Korteriühistu", "Aiandusühistu", "Haldus", "Association", "Company", "Group", "Bank", "Pank", "Amet", "Vallavalitsus", "Linnavalitsus", "Kool", "Lasteaed", "Kindlustus", "Insurance", "Energia", "Selts", "Filiaal",
+    };
+
+    /// <summary>The words of the merchant's name, without what kind of company it is.</summary>
+    internal static IReadOnlyList<string> NameWords(Transaction tx) =>
+        [.. Key(tx).Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(w => !CompanyForms.Contains(w.Replace(".", "").Trim(',', '"', '(', ')')))
+            .SelectMany(w => new string([.. w.Select(c => char.IsLetterOrDigit(c) ? c : ' ')]).Split(' ', StringSplitOptions.RemoveEmptyEntries))];
+
+    /// <summary>
+    /// Whether one name has the whole other one in it, as "BENU APTEEK" has "BENU". Not where what is left says that it is another business, as in "COOP PANK".
+    /// </summary>
+    internal static bool IsOneInTheOther(IReadOnlyList<string> one, IReadOnlyList<string> other)
+    {
+        var (part, whole) = one.Count <= other.Count ? (one, other) : (other, one);
+        if (part.Count == 0 || (part.Count == 1 && part[0].Length < 4))
+            return false;
+        for (var start = 0; start + part.Count <= whole.Count; start++)
+            if (whole.Skip(start).Take(part.Count).SequenceEqual(part))
+                return !whole.Take(start).Concat(whole.Skip(start + part.Count)).Any(CompanyWords.Contains);
+        return false;
+    }
 
     /// <summary>The same for rows that belong together. A row that names nobody is on its own.</summary>
     public static string GroupKey(Transaction tx) => IsNamed(tx) ? Key(tx) : "row " + tx.Id;

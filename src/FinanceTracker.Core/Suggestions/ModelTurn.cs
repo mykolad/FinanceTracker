@@ -21,7 +21,7 @@ public static class ModelTurn
     /// <summary>Whether the payment says enough for a guess. Of one to a person with only the name there, nobody can tell what it was for.</summary>
     public static bool MayAsk(Transaction tx) => !Merchant.IsPerson(tx) || Merchant.Memo(tx) != "";
 
-    /// <param name="own">What the user's own payments of the same merchant say. Not those that only share a word with it: that can be chance.</param>
+    /// <param name="own">What the user's own payments of the same merchant say, or of one whose name has the other in it. Not those that only share a word with it: that can be chance.</param>
     /// <param name="answer">What the model said, or null when it wasn't asked or had no answer.</param>
     public static Suggestion? Choose(Suggestion? own, Suggestion? answer) =>
         // Where the user's own rows point two ways, the model doesn't get to settle it.
