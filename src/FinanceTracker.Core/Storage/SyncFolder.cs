@@ -541,8 +541,11 @@ public sealed class SyncFolder(StateStore store)
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
         // Two reasons to remove files at once would be hard to keep apart, and the other one makes a few new files of everything anyway.
         var combined = HasOldFiles ? null : Combined;
+        // All was written again to take the place of a damaged one, which goes only once that is there.
+        if (combined is { Old.Count: 0 } && store.HasOutbox)
+            combined = null;
         return new SyncJob(folder, OwnName, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, WasSetUpAgain = store.GetMeta(ResetMeta) is not null, Limit = FileLimit,
-            CombineFrom = HasOldFiles || combined is not null ? int.MaxValue : CombineFrom, ToRemove = combined is not null && store.Now.ToUnixTimeSeconds() - combined.At >= CombinedDelay.TotalSeconds ? combined : null,
+            CombineFrom = HasOldFiles || Combined is not null ? int.MaxValue : CombineFrom, ToRemove = combined is not null && store.Now.ToUnixTimeSeconds() - combined.At >= CombinedDelay.TotalSeconds ? combined : null,
             OwnEdition = Edition, Edition = Edition ?? Storage.Edition.First, IsEditionSent = store.GetMeta(EditionSentMeta) is not null, IsTimeToCleanEditions = IsTimeToCleanEditions };
     }
 
@@ -682,9 +685,13 @@ public sealed class SyncFolder(StateStore store)
             store.AtOnce(() =>
             {
                 store.SetMeta(CombinedMeta, null);
-                // What is in some of them may be nowhere else in the folder now. All of it is here.
+                // What is in some of them may be nowhere else in the folder now. All of it is here. The damaged one is looked at once more after that, or the other
+                // devices would wait for the rest of it for good.
                 if (job.Removal is Removal.Lost)
+                {
                     store.QueueEverything(isSameFolder: true);
+                    store.SetMeta(CombinedMeta, JsonSerializer.Serialize(new CombinedFiles(last.File, [], (store.Now - CombinedDelay + CleanupDelay).ToUnixTimeSeconds()), Json));
+                }
                 // Or it would look as if one of those that replace others was gone.
                 else if (job.Removal is Removal.Done && NewFiles is var written && written.Intersect(last.Old).Any())
                     store.SetMeta(NewFilesMeta, JsonSerializer.Serialize(written.Except(last.Old).Append(last.File).Distinct(), Json));
@@ -1362,10 +1369,10 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             .Select(f => (File: f, Size: new FileInfo(f).Length)).Where(f => f.Size < Limit / 2).OrderBy(f => f.Size).ThenBy(f => f.File, StringComparer.Ordinal).ToList();
         if (small.Count < CombineFrom)
             return;
-        var (size, old, changes) = (0L, new List<string>(), new List<Change>());
+        var (size, old, changes, isFull) = (0L, new List<string>(), new List<Change>(), false);
         foreach (var file in small)
         {
-            if ((size += file.Size) > Limit)
+            if (isFull = (size += file.Size) > Limit)
                 break;
             if (TryRead(file.File, out var head, out var edition) is not { } read || head?.Key != Seal?.Key || edition != Edition)
                 continue;
@@ -1373,7 +1380,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             changes.AddRange(read);
         }
         // Mostly files that can't be read: not worth it, and it would be tried again at every sync.
-        if (old.Count > 1 && old.Count >= CombineFrom / 2)
+        if (old.Count > 1 && (isFull || old.Count >= CombineFrom / 2))
             CombinedFile = new CombinedFiles(WriteFile(Merge(changes)), old);
     }
 
@@ -1403,10 +1410,13 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             return Removal.Dropped;
         }
         var last = all.GroupBy(c => c.Entry).ToDictionary(g => g.Key, g => g.Select(c => c.Stamp).Max(StringComparer.Ordinal)!);
+        // What is in a file counts also when it was emptied later, as in Merge.
+        var contents = all.Where(c => c is { Kind: StateStore.Content, Value: not null }).Select(c => c.Entry).ToHashSet();
         foreach (var file in combined.Old.Select(o => Path.Combine(folder, o)).Where(File.Exists))
         {
             // One that is left is combined the next time.
-            if (TryRead(file, out _)?.All(c => last.TryGetValue(c.Entry, out var stamp) && string.CompareOrdinal(c.Stamp, stamp) <= 0) == true)
+            if (TryRead(file, out _)?.All(c => last.TryGetValue(c.Entry, out var stamp) && string.CompareOrdinal(c.Stamp, stamp) <= 0
+                && (c is not { Kind: StateStore.Content, Value: not null } || contents.Contains(c.Entry))) == true)
                 File.Delete(file);
         }
         return Removal.Done;
