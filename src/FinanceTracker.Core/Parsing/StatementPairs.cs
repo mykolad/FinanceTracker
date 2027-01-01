@@ -4,8 +4,8 @@ using FinanceTracker.Models;
 namespace FinanceTracker.Parsing;
 
 /// <summary>
-/// Payments that came in from two kinds of file and count once: Revolut's two layouts, and Spiir's export with the bank's own
-/// statement. Both rows stay stored, so it doesn't matter which came first or on which PC.
+/// Payments that came in twice and count once: in Revolut's two layouts, in SEB's list of a debit card and that of the account it
+/// pays from, and in Spiir's export and the bank's own statement. Both rows stay stored, so it doesn't matter which came first or on which PC.
 /// </summary>
 public static class StatementPairs
 {
@@ -15,11 +15,12 @@ public static class StatementPairs
 
     /// <summary>
     /// Every row that another one stands for, once, as <see cref="StatementPair.Brief"/>. A row of Revolut's consolidated statement can
-    /// stand for two: Revolut's pairs come first.
+    /// stand for two, and so can one of an account at SEB: Spiir's pairs come last.
     /// </summary>
     public static List<StatementPair> Find(IReadOnlyCollection<Transaction> transactions)
     {
         var pairs = RevolutAccounts.Pair(transactions);
+        pairs.AddRange(OfDebitCards(transactions));
         if (!transactions.Any(t => t.Bank == SpiirCsvParser.Name))
             return pairs;
         var covered = pairs.Select(p => p.Brief.Id).ToHashSet();
@@ -30,12 +31,24 @@ public static class StatementPairs
     public static List<string> Added(IReadOnlyCollection<Transaction> existing, IReadOnlyCollection<Transaction> incoming)
     {
         var added = RevolutAccounts.Added(existing, incoming);
-        if (!existing.Concat(incoming).Any(t => t.Bank == SpiirCsvParser.Name))
+        if (!existing.Concat(incoming).Any(t => t.IsCard || t.Bank == SpiirCsvParser.Name))
             return added;
         var known = existing.Select(t => t.Id).ToHashSet();
-        var pairs = Find([.. existing, .. incoming.Where(t => !known.Contains(t.Id))]).Where(p => p.Brief.Bank == SpiirCsvParser.Name).ToList();
+        var pairs = Find([.. existing, .. incoming.Where(t => !known.Contains(t.Id))]).Where(p => p.Brief.IsCard || p.Brief.Bank == SpiirCsvParser.Name).ToList();
         var others = pairs.Select(p => p.Brief.Id).Concat(pairs.Where(p => known.Contains(p.Brief.Id)).Select(p => p.Full.Id)).ToHashSet();
         return added.Where(id => !others.Contains(id)).ToList();
+    }
+
+    /// <summary>
+    /// The payments of SEB's debit cards, which its statement can list both under the card and under the account they are paid from, with
+    /// the same reference. A card's number doesn't say which kind it is, but a credit card's payments are in no account. The account's row
+    /// counts, as that is where the money left.
+    /// </summary>
+    private static IEnumerable<StatementPair> OfDebitCards(IReadOnlyCollection<Transaction> transactions)
+    {
+        static (string, DateOnly, decimal, string) Key(Transaction t) => (t.Reference, t.Date, t.Amount, t.Currency);
+        var cards = transactions.Where(t => t.IsCard && t.Reference != "").ToList();
+        return cards.Count == 0 ? [] : RevolutAccounts.Match(cards.GroupBy(Key), transactions.Where(t => t.Bank == SebCsvParser.Name && !t.IsCard && t.Reference != "").ToLookup(Key));
     }
 
     // Spiir called an account what the user did, so nothing but its payments says which one of the bank it is. One day and amount can be
