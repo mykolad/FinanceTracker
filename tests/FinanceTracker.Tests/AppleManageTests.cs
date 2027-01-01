@@ -136,6 +136,20 @@ public sealed class AppleManageTests : IDisposable
         Assert.Null(RulesPage.Open(_data, id).Tag);
     }
 
+    [Fact]
+    public void TakingTheTagFromARuleForLaterLeavesItWhereTheCategoryHasNoUsualOne()
+    {
+        var rent = Leaf("Home loan & rent › Rent");
+        _data.SetDefaultTag(rent, Tags.Depends);
+        var id = RulesPage.Save(_data, new RuleWish(null, "is", "HARBOUR HOMES", null, null, null, rent, "Private"));
+        var before = Filed();
+        Assert.Contains(before, r => r.EndsWith($"{rent} Private", StringComparison.Ordinal));
+        var wish = new RuleWish(id, "is", "HARBOUR HOMES", null, null, null, rent, null);
+        Assert.Equal((7, true), (RulesPage.Try(_data, wish).ToRetag, RulesPage.Try(_data, wish).CanLeave));
+        RulesPage.Save(_data, wish with { Moves = false });
+        Assert.Equal(before, Filed());
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public void ARuleForLaterLeavesWhatHasATagOfItsOwnOrWasReviewed(bool isReviewed)
     {

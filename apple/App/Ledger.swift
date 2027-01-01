@@ -65,12 +65,17 @@ final class Ledger {
     /// One tag or one category, not both.
     struct Filter: Equatable { let name: String; var tag, category: String? }
 
-    func start() async {
-        await attempt {
+    private var isStarted = false
+
+    /// Once for all windows, as they show the same. Another one may not take away the files or the import of the first.
+    func start() {
+        guard !isStarted else { return }
+        isStarted = true
+        Task {
             for folder in [Folders.rules, Folders.copies, Folders.statements, Folders.reports] { try? FileManager.default.removeItem(at: folder) }
+            await open()
+            await keepInSync()
         }
-        await open()
-        await keepInSync()
     }
 
     /// Opens the data, or says how it is locked.

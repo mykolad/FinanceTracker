@@ -21,19 +21,6 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: true
 
 jobs:
-  # As it is for users, without what only the trial version has. The other job compiles that one.
-  swift:
-    runs-on: macos-26
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v5
-      # One after the other, as GitHub has few Macs and a job that waits for one too long fails.
-      - name: Compile for an iPad
-        run: xcrun -sdk iphoneos swiftc -typecheck -swift-version 6 -target arm64-apple-ios26.0 -parse-as-library -import-objc-header apple/App/Bridge.h apple/App/*.swift
-      - name: Compile for a Mac
-        if: '!cancelled()'
-        run: xcrun -sdk macosx swiftc -typecheck -swift-version 6 -target arm64-apple-macos26.0 -parse-as-library -import-objc-header apple/App/Bridge.h apple/App/*.swift
-
   # The C# code is compiled ahead of time for these, which can change what it does. So the app answers the same questions there as ordinary .NET.
   app:
     runs-on: macos-26
@@ -41,9 +28,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        rid: [iossimulator-arm64, osx-arm64]
+        include:
+          - { rid: iossimulator-arm64, sdk: iphoneos, target: arm64-apple-ios26.0 }
+          - { rid: osx-arm64, sdk: macosx, target: arm64-apple-macos26.0 }
     steps:
       - uses: actions/checkout@v5
+      # Without what only the trial version has, which is what the next step builds. Here and not in a job of its own, as GitHub has few Macs and a job that waits for one too long fails.
+      - name: Compile as it is for users
+        run: xcrun -sdk ${{ matrix.sdk }} swiftc -typecheck -swift-version 6 -target ${{ matrix.target }} -parse-as-library -import-objc-header apple/App/Bridge.h apple/App/*.swift
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x

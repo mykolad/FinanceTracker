@@ -32,7 +32,7 @@ struct OffworldApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(ledger).tint(.accent).task { await ledger.start() }
+            RootView().environment(ledger).tint(.accent).onAppear { ledger.start() }
                 // A statement that another app or the Finder opens with this one.
                 .onOpenURL { file in
                     guard file.isFileURL else { return }

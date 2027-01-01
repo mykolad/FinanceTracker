@@ -713,7 +713,8 @@ public sealed partial class Workspace
         // After the rules' own time, or they would beat what it says.
         var now = _store.NextStamp();
         writes.AddRange(RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !was.IsUserCategory && !IsFiledAlike(was, r)).Select(r => AsFiled(before[r.Id], now)).ToList());
-        writes.AddRange(RowsWith(writes).Where(r => r is { IsUserTag: false, Tag: not null } && before.TryGetValue(r.Id, out var was) && was.Tag is not null && was.Tag != r.Tag)
+        // Also one that would be without a tag from now on, as its category has no usual one.
+        writes.AddRange(RowsWith(writes).Where(r => !r.IsUserTag && (r.Tag is not null || (CategoryTree.HasTags(r.SectionId) && !r.IsSplit)) && before.TryGetValue(r.Id, out var was) && was.Tag is not null && was.Tag != r.Tag)
             .Select(r => Set(Assign, r.Id, "tag", before[r.Id].Tag)).ToList());
         return CommitRules(writes);
     }
