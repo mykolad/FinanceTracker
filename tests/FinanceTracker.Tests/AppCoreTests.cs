@@ -467,6 +467,10 @@ public class SuggestionTests
         Assert.NotEqual(ModelSubject.Of(To("Piano lesson")), ModelSubject.Of(To("Firewood")));
         Assert.Equal(ModelSubject.Of(To("Piano lesson 1")), ModelSubject.Of(To("piano lesson 2")));
         Assert.Equal(ModelSubject.Of(To("Invoice A", "QUIBBLE OÜ")), ModelSubject.Of(To("Order B", "QUIBBLE OÜ")));
+        // The same text, and only one of them is to a person.
+        var (bare, card) = (ModelSubject.Of(To("Mobile payment", "QUIBBLE CORNER")), ModelSubject.Of(Tx(-10m, "QUIBBLE CORNER")));
+        Assert.Equal((false, true), (bare.MayAsk, card.MayAsk));
+        Assert.NotEqual(bare, card);
     }
 
     [Fact]
