@@ -59,7 +59,12 @@ struct CategoryPicker: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
         }
+        #if os(macOS)
         .frame(minWidth: 380, minHeight: 576)
+        #else
+        // No least height: with the keyboard open in landscape there is less room, and the search box would end up above the window.
+        .frame(minWidth: 380, idealWidth: 380, idealHeight: 576)
+        #endif
         .sheet(isPresented: $isAdding) {
             NewCategorySheet(name: search.trimmingCharacters(in: .whitespaces), under: categories?.groups.first { $0.id == guessedGroup }) { pick($0) }.presentationSizing(.form)
         }

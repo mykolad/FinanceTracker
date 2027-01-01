@@ -40,8 +40,8 @@ public sealed class AppleSummaryTests : IDisposable
     public void NovemberAsInTheDesign()
     {
         var page = Page();
-        // The design has 41, without the two transfers. Its averages have November itself in them, and the app's only the months before.
-        Assert.Equal((43, 2, false), (page.Transactions, page.ByPartner, page.IsSoFar));
+        // Its averages have November itself in them, and the app's only the months before.
+        Assert.Equal((41, 2, 2, false), (page.Transactions, page.Transfers, page.ByPartner, page.IsSoFar));
         Assert.Equal(("3180.00", "-2285.75", "380.00", "1363.90"), (page.Income, page.Spending, page.Invested, page.Net));
         Assert.Equal(("2026-10", "3180.00", "-1959.73", "1436.10"), (page.Before, page.IncomeBefore, page.SpendingBefore, page.OtherSpending));
         Assert.Equal(("2124.10", "161.65", "0.00", "473.33"), (page.Shared, page.Private, page.Untagged, page.Owed));

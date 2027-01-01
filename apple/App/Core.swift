@@ -252,7 +252,7 @@ struct SummaryAnswer: Decodable, Sendable {
     let isYear, hasData, hasTags, hasRatio, hasEvents, isSoFar: Bool
     let choices: SummaryChoices
     let ratio, forPartner, from, to, before, incomeBefore, spendingBefore, otherSpending, investedOutside, owed, uncategorizedMonth: String?
-    let transactions, byPartner, months, uncategorized: Int
+    let transactions, transfers, byPartner, months, uncategorized: Int
     let events: [Amount]
     let checks: [Check]
     let lines: [Line]

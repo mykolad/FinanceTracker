@@ -88,8 +88,12 @@ struct SummaryPage: View {
         guard let page, page.hasData, let to = page.to, let from = page.from else { return " " }
         if page.isYear { return "\(page.period)\(page.isSoFar ? " so far" : ""), statements from \(Words.shortDay(from)) to \(Words.shortDay(to))" }
         if page.isSoFar { return "\(Words.monthOnly(page.period)) so far, statements to \(Words.shortDay(to))" }
-        return "\(Words.month(page.period)), \(Words.count(page.transactions, "transaction", "transactions"))"
-            + (page.byPartner == 0 ? "" : " and \(Words.count(page.byPartner, "payment", "payments")) \(ledger.partner) made")
+        var counts: [String] = []
+        if page.transactions > 0 || page.transfers == 0 { counts.append(Words.count(page.transactions, "transaction", "transactions")) }
+        if page.transfers > 0 { counts.append(Words.count(page.transfers, "transfer", "transfers")) }
+        if page.byPartner > 0 { counts.append("\(Words.count(page.byPartner, "payment", "payments")) \(ledger.partner) made") }
+        let all = counts.count == 1 ? counts[0] : counts.dropLast().joined(separator: ", ") + " and " + counts[counts.count - 1]
+        return "\(Words.month(page.period)), \(all)"
     }
 
     @ViewBuilder private func counted(_ page: SummaryAnswer) -> some View {
