@@ -108,15 +108,16 @@ public sealed partial class Workspace
     }
 
     /// <summary>Whether it can be gone back to now, as far as names say. One from another device can still be on its way.</summary>
-    public bool IsSnapshotThere(Snapshot snapshot) => !snapshot.IsFromElsewhere || (Sync.Path is { } folder && File.Exists(SnapshotFile.PathOf(folder, snapshot.Id)));
+    public bool IsSnapshotThere(Snapshot snapshot) => !snapshot.IsFromElsewhere || (Sync.Path is { } folder && SharedFiles.Exists(SnapshotFile.PathOf(folder, snapshot.Id)));
 
     /// <summary>The first step of going back to one. Run it, in the background if it can take a while, and then <see cref="Restore(SnapshotFetch)"/>.</summary>
-    public SnapshotFetch Fetch(string snapshotId)
+    /// <param name="file">Where the app has just brought it from the cloud to. Null when it is read in the sync folder.</param>
+    public SnapshotFetch Fetch(string snapshotId, string? file = null)
     {
         if (_store.Snapshots().Any(s => s.Id == snapshotId))
             return new SnapshotFetch(snapshotId, true, null, []);
         // It can have been deleted on another device since the list was shown.
-        return Sync.Path is { } folder && Shared().FirstOrDefault(s => s.Id == snapshotId).Of is { } of ? new SnapshotFetch(snapshotId, false, SnapshotFile.PathOf(folder, snapshotId), Convert.FromBase64String(of.Key))
+        return Sync.Path is { } folder && Shared().FirstOrDefault(s => s.Id == snapshotId).Of is { } of ? new SnapshotFetch(snapshotId, false, file ?? SnapshotFile.PathOf(folder, snapshotId), Convert.FromBase64String(of.Key))
             : new SnapshotFetch(snapshotId, false, null, []);
     }
 

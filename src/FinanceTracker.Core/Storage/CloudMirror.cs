@@ -13,6 +13,9 @@ public sealed record CloudFile(string Name, string Id, string Tag, long Size);
 ///
 /// Nothing goes from the cloud because it isn't here: only a file that the sync itself removed does. And one goes from here only when the cloud hasn't listed it
 /// for a while, as a list can be a little behind.
+///
+/// Snapshots are the exception: they are large and seldom needed, so they stay in the cloud, and the app fetches one only to go back to it. One that was made here is
+/// here until it was sent, as it is in the data too.
 /// </summary>
 public sealed class CloudMirror
 {
@@ -80,9 +83,25 @@ public sealed class CloudMirror
         return parts.All(p => p is not ("" or "." or "..") && p.IndexOfAny(['\\', ':', '\0']) < 0) && parts switch
         {
             [var note] => note.StartsWith("encryption-", StringComparison.Ordinal) && note.EndsWith(".json", StringComparison.Ordinal),
+            [SnapshotFile.FolderName, _] => IsSnapshot(name),
             [var device, var file] => device.StartsWith("device-", StringComparison.Ordinal) && file.EndsWith(".jsonl", StringComparison.Ordinal),
             _ => false,
         };
+    }
+
+    internal static bool IsSnapshot(string name) => name.StartsWith(SnapshotFile.FolderName + "/", StringComparison.Ordinal) && name.EndsWith(SnapshotFile.Extension, StringComparison.Ordinal)
+        && SnapshotFile.IsId(name[(SnapshotFile.FolderName.Length + 1)..^SnapshotFile.Extension.Length]);
+
+    internal bool IsInCloud(string path)
+    {
+        lock (_gate)
+            return _known.Files.ContainsKey(SyncJob.NameOf(Folder, path));
+    }
+
+    internal IReadOnlyList<string> SnapshotsInCloud(string folder)
+    {
+        lock (_gate)
+            return Path.GetFullPath(folder) == Folder ? [.. _known.Files.Keys.Where(IsSnapshot).Select(n => Path.Combine(folder, n))] : [];
     }
 
     private string PathOf(string name) => Path.Combine(Folder, name);
@@ -112,6 +131,12 @@ public sealed class CloudMirror
             {
                 if (_known.Gone.TryGetValue(file.Name, out var gone) && gone.Id == file.Id)
                     continue;
+                if (IsSnapshot(file.Name))
+                {
+                    _known.Files[file.Name] = new(file.Id, file.Tag, file.Size);
+                    Delete(file.Name);
+                    continue;
+                }
                 var here = new FileInfo(PathOf(file.Name));
                 // Without a note about it, it was sent and the answer got lost. Names are never used twice.
                 if (here.Exists && (_known.Files.TryGetValue(file.Name, out var kept) ? kept.Tag == file.Tag && kept.Id == file.Id : here.Length == file.Size))
@@ -141,7 +166,7 @@ public sealed class CloudMirror
     {
         lock (_gate)
         {
-            if (!IsOurs(file.Name) || !File.Exists(fetched) || new FileInfo(fetched).Length != file.Size)
+            if (!IsOurs(file.Name) || IsSnapshot(file.Name) || !File.Exists(fetched) || new FileInfo(fetched).Length != file.Size)
                 return false;
             // Removed by the sync meanwhile.
             if (_known.Gone.TryGetValue(file.Name, out var gone) && gone.Id == file.Id)
@@ -162,10 +187,12 @@ public sealed class CloudMirror
         {
             var (seals, coming) = SyncJob.Notes(Folder);
             var isEncrypted = SyncSeal.Last(seals.Concat(coming))?.Key is not null;
-            return [.. SyncJob.AllNames(Folder).Where(n => IsOurs(n) && !_known.Files.ContainsKey(n) && !_known.Gone.ContainsKey(n))
+            var snapshots = SharedFiles.SnapshotsHere(Folder).Select(f => SyncJob.NameOf(Folder, f));
+            return [.. SyncJob.AllNames(Folder).Concat(snapshots).Where(n => IsOurs(n) && !_known.Files.ContainsKey(n) && !_known.Gone.ContainsKey(n))
                 // Written just before another device encrypted the folder. The sync writes what is in it anew and removes it.
-                .Where(n => !isEncrypted || !n.Contains('/') || SyncEncryption.HeadOf(SyncJob.FirstLine(PathOf(n))) is not null)
-                .OrderBy(n => n.Contains('/')).ThenBy(n => n, StringComparer.Ordinal)];
+                .Where(n => !isEncrypted || !n.Contains('/') || IsSnapshot(n) || SyncEncryption.HeadOf(SyncJob.FirstLine(PathOf(n))) is not null)
+                // A snapshot can be large, and nothing waits for it.
+                .OrderBy(n => n.Contains('/')).ThenBy(IsSnapshot).ThenBy(n => n, StringComparer.Ordinal)];
         }
     }
 
@@ -179,6 +206,8 @@ public sealed class CloudMirror
             else
                 _known.Gone[file.Name] = new(file.Id);
             Save();
+            if (IsSnapshot(file.Name))
+                Delete(file.Name);
         }
     }
 

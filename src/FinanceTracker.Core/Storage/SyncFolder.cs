@@ -1440,20 +1440,21 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private void ShareSnapshots()
     {
         var own = Path.Combine(folder, SnapshotFile.FolderName);
+        if (Directory.Exists(own) && !IsHere(own))
+            return;
+        foreach (var file in SharedFiles.Snapshots(folder).Where(f => SnapshotsGone.Contains(Path.GetFileNameWithoutExtension(f))))
+            SharedFiles.Delete(file);
         if (Directory.Exists(own))
         {
-            if (!IsHere(own))
-                return;
-            foreach (var file in Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension).Where(f => SnapshotsGone.Contains(Path.GetFileNameWithoutExtension(f)))
-                .Concat(Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension + ".tmp").Where(IsAbandoned)).ToList())
-                File.Delete(file);
+            foreach (var file in Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension + ".tmp").Where(IsAbandoned).ToList())
+                SharedFiles.Delete(file);
         }
-        if (SnapshotToWrite is var (id, key, state, content) && !File.Exists(SnapshotFile.PathOf(folder, id)))
+        if (SnapshotToWrite is var (id, key, state, content) && SnapshotFile.PathOf(folder, id) is var path && !SharedFiles.Exists(path))
         {
-            Directory.CreateDirectory(own);
-            SnapshotFile.Write(SnapshotFile.PathOf(folder, id), id, key, state, content);
+            SharedFiles.CreateDirectory(own);
+            SharedFiles.Write(path, () => SnapshotFile.Write(path, id, key, state, content));
         }
-        MissingSnapshots = Snapshots.Where(s => !File.Exists(SnapshotFile.PathOf(folder, s))).ToList();
+        MissingSnapshots = Snapshots.Where(s => !SharedFiles.Exists(SnapshotFile.PathOf(folder, s))).ToList();
     }
 
     // Many small files of this PC become one. Only those that were taken in here, so that all of it can be written again should anything go wrong, and of the

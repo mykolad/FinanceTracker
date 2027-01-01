@@ -71,7 +71,8 @@ public sealed class CloudMirrorTests : IDisposable
         foreach (var name in mirror.ToSend())
         {
             fail();
-            Put(name, File.ReadAllText(Path.Combine(mirror.Folder, name)));
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(Cloud, name))!);
+            File.Copy(Path.Combine(mirror.Folder, name), Path.Combine(Cloud, name), true);
             // The cloud has it, but the app never hears of it.
             fail();
             mirror.Sent(Entry(name));
@@ -217,6 +218,59 @@ public sealed class CloudMirrorTests : IDisposable
         Assert.Empty(mirror.ToSend());
     }
 
+    private const string Taken = "snapshots/0123456789abcdef0123456789abcdef.snapshot";
+
+    [Fact]
+    public void A_snapshot_stays_in_the_cloud_until_somebody_goes_back_to_it()
+    {
+        Put(Taken, "another device's");
+        Put("snapshots/../escape.snapshot", "not ours");
+        var mirror = Mirror();
+        Assert.Empty(mirror.Listed("root", List())!);
+        Assert.Empty(In(mirror.Folder));
+        Assert.True(mirror.IsInCloud(Path.Combine(mirror.Folder, Taken)));
+        // Deleted here: it goes there too, though it was never on this device.
+        SharedFiles.Mirror = mirror;
+        Assert.Equal([Path.Combine(mirror.Folder, Taken)], SharedFiles.Snapshots(mirror.Folder));
+        SharedFiles.Delete(Path.Combine(mirror.Folder, Taken));
+        Assert.Equal([Taken], mirror.ToRemove().Select(r => r.Name));
+        Assert.Empty(SharedFiles.Snapshots(mirror.Folder));
+    }
+
+    [Fact]
+    public void A_snapshot_from_here_is_sent_last_and_again_when_the_cloud_lost_it()
+    {
+        var data = new Workspace(new StateStore(":memory:", () => _clock.Now));
+        TestWorkspace.Add(data, [Tx(-12m, "RIMI")]);
+        var mirror = SharedFiles.Mirror = Mirror();
+        data.Sync.Connect(mirror.Folder);
+        var id = data.TakeSnapshot().Id;
+        void Sync()
+        {
+            Fetch(mirror, Never);
+            for (var isMore = true; isMore;)
+            {
+                var job = data.Sync.Prepare()!;
+                job.Run();
+                isMore = data.FinishSync(job).IsMore;
+            }
+        }
+        Sync();
+        Assert.Equal($"snapshots/{id}.snapshot", mirror.ToSend()[^1]);
+        Send(mirror, Never);
+        Assert.DoesNotContain(In(mirror.Folder), CloudMirror.IsSnapshot);
+        Sync();
+        Assert.Empty(mirror.ToSend());
+        Directory.Delete(Path.Combine(Cloud, "snapshots"), true);
+        for (var i = 0; i < 3; i++)
+        {
+            _clock.Now += TimeSpan.FromMinutes(2);
+            Sync();
+        }
+        Assert.Equal([$"snapshots/{id}.snapshot"], mirror.ToSend());
+        data.Dispose();
+    }
+
     private static int Seeds => int.TryParse(Environment.GetEnvironmentVariable("FINANCETRACKER_SEEDS"), out var n) ? n : 25;
     private static int FirstSeed => int.TryParse(Environment.GetEnvironmentVariable("FINANCETRACKER_FIRST_SEED"), out var n) ? n : 0;
 
@@ -234,7 +288,10 @@ public sealed class CloudMirrorTests : IDisposable
     {
         for (var seed = FirstSeed; seed < FirstSeed + Seeds; seed++)
             Run(seed, replaces: true);
+        Assert.True(_snapshots > 0);
     }
+
+    private int _snapshots;
 
     /// <summary>The same, where each of them soon puts its small files together and removes them a day later. A new device then gets all of it too.</summary>
     [Theory]
@@ -312,6 +369,15 @@ public sealed class CloudMirrorTests : IDisposable
             }
         }
 
+        // A device reads the snapshot of another one from where the app put it, and doesn't keep the file.
+        void GoBack(Workspace data, Snapshot snapshot)
+        {
+            var file = Path.Combine(Cloud, "snapshots", snapshot.Id + ".snapshot");
+            var fetch = data.Fetch(snapshot.Id, file);
+            fetch.Run();
+            Assert.Equal((seed, !snapshot.IsFromElsewhere || File.Exists(file)), (seed, data.Restore(fetch)));
+        }
+
         var goal = 0;
         for (var step = 0; step < 40; step++)
         {
@@ -323,9 +389,9 @@ public sealed class CloudMirrorTests : IDisposable
                 if (random.Next(3) == 0)
                     data.TakeSnapshot();
                 else if (data.Snapshots is { Count: > 0 } some && random.Next(2) == 0)
-                    data.Restore(some[random.Next(some.Count)].Id);
+                    GoBack(data, some[random.Next(some.Count)]);
                 else
-                    data.Reset();
+                    data.Reset(withSnapshots: random.Next(4) == 0);
                 continue;
             }
             switch (random.Next(8))
@@ -379,13 +445,18 @@ public sealed class CloudMirrorTests : IDisposable
                 Settle();
                 Assert.All([pc, .. devices.Select(d => d.Data)], w => Assert.Equal((seed, null, 0, $"YOUR NAME {goal}"), (seed, w.InvestingGoal?.Percent, w.Rows.Count, string.Join(",", w.OwnNames))));
             }
-            Assert.Single(In(Cloud).Where(n => n.Contains('/')).Select(Edition.Of).Distinct());
+            Assert.Single(In(Cloud).Where(n => n.StartsWith("device-", StringComparison.Ordinal)).Select(Edition.Of).Distinct());
         }
         else
         {
             Assert.Equal((seed, goal == 0 ? null : (decimal?)goal), (seed, pc.InvestingGoal?.Percent));
         }
-        Assert.All(devices, d => Assert.Equal(In(Cloud), In(d.Mirror.Folder)));
+        // Every snapshot that is shared is in the cloud and on every list, and on no device as a file.
+        var snapshots = In(Cloud).Where(CloudMirror.IsSnapshot).ToList();
+        _snapshots += snapshots.Count;
+        Assert.All(devices, d => Assert.Equal(In(Cloud).Except(snapshots), In(d.Mirror.Folder)));
+        IEnumerable<string> Shared(Workspace w) => w.Snapshots.Where(s => s.Reason is SnapshotReason.User or SnapshotReason.Import).Select(s => $"snapshots/{s.Id}.snapshot").Order(StringComparer.Ordinal);
+        Assert.All([pc, .. devices.Select(d => d.Data)], w => Assert.Equal((seed, string.Join(" ", snapshots)), (seed, string.Join(" ", Shared(w)))));
         if (combines)
         {
             var (mirror, data) = (new CloudMirror(Path.Combine(_place, $"{seed}-new-{replaces}"), _clock), Made());
@@ -393,6 +464,7 @@ public sealed class CloudMirrorTests : IDisposable
             // The second time with the passphrase, where there is one.
             Round((mirror, data), true);
             Round((mirror, data), true);
+            Assert.Equal(snapshots, Shared(data));
             Assert.Equal((seed, pc.InvestingGoal?.Percent, pc.Rows.Count, string.Join(",", pc.OwnNames)), (seed, data.InvestingGoal?.Percent, data.Rows.Count, string.Join(",", data.OwnNames)));
         }
         if (passphrase is not null)

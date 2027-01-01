@@ -16,7 +16,21 @@ public static class SharedFiles
 
     internal static void Write(string path, Action work) => Change(path, false, work);
 
-    internal static void Delete(string path) => Change(path, true, () => File.Delete(path));
+    internal static void Delete(string path) => Change(path, true, () =>
+    {
+        // One that only the cloud has is removed there.
+        if (File.Exists(path))
+            File.Delete(path);
+    });
+
+    /// <summary>Whether the folder has it, also when it is only in the cloud and was never brought here.</summary>
+    internal static bool Exists(string path) => File.Exists(path) || Mirror?.IsInCloud(path) == true;
+
+    /// <summary>The snapshots in a sync folder, also those that are only in the cloud.</summary>
+    internal static IReadOnlyList<string> Snapshots(string folder) => [.. SnapshotsHere(folder).Union(Mirror?.SnapshotsInCloud(folder) ?? [])];
+
+    internal static IEnumerable<string> SnapshotsHere(string folder) =>
+        Path.Combine(folder, SnapshotFile.FolderName) is var own && Directory.Exists(own) ? Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension) : [];
 
     internal static void CreateDirectory(string path)
     {
