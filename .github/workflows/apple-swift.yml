@@ -3,7 +3,7 @@ name: Apple Swift check
 # Says within a minute or two whether the Swift code of the iPad and Mac app compiles, for both. The pictures of apple-trial.yml take much longer.
 on:
   push:
-    branches: [claude/project-thread-o9isik]
+    branches: [claude/project-thread-o9isik, claude/project-thread-pmxdia]
     paths: [apple/App/**, .github/workflows/apple-swift.yml]
 
 concurrency:
