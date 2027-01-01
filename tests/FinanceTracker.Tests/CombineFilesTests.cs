@@ -211,14 +211,14 @@ public sealed class CombineFilesTests : IDisposable
     [Fact]
     public void Files_that_are_too_much_for_one_are_combined_a_part_at_a_time()
     {
-        var a = Pc(from: 12);
+        var a = Pc(from: 100);
         for (var i = 0; i < 13; i++)
         {
-            Add(a, $"SHOP {i} {new string('X', 3000)}");
+            Add(a, $"SHOP {i} {new string('X', 1000)}");
             Sync(a);
         }
         // Three or so fit in one.
-        a.Sync.FileLimit = 12_000;
+        (a.Sync.FileLimit, a.Sync.CombineFrom) = (12_000, 12);
         var before = Files(a).Length;
         Sync(a);
         Assert.Equal(before + 1, Files(a).Length);
