@@ -37,6 +37,7 @@ struct CategoriesPage: View {
                     }
                 }
             }
+            .movesTitle()
             // Only for one that another page opens, and once the details have taken their room: moving both at a time leaves the rows cut off.
             .task(id: wanted) {
                 guard let wanted, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }

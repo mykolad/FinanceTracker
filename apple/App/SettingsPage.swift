@@ -39,7 +39,7 @@ struct SettingsPage: View {
     var body: some View {
         SwiftUI.Group {
             if let settings {
-                if hasTwo { HStack(spacing: 0) { list(settings).frame(width: isWide ? 340 : 290); Divider(); page(group ?? .data, settings) } } else { list(settings) }
+                if hasTwo { HStack(spacing: 0) { list(settings).movesTitle().frame(width: isWide ? 340 : 290); Divider(); page(group ?? .data, settings) } } else { list(settings) }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }

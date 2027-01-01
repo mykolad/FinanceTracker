@@ -39,6 +39,7 @@ struct RegularPage: View {
                 .padding(.horizontal, 20).padding(.vertical, 14)
             }
         }
+        .movesTitle()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .fillsPage()
         .overlay { if let page, isEmpty(page) { nothing(page) } }

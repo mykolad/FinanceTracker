@@ -38,6 +38,8 @@ struct TransactionsPage: View {
                 }
             }
         }
+        .modifier(PullToSync(ledger: ledger))
+        .movesTitle()
         .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } else if !ledger.isYear, !ledger.state.months.contains(ledger.month) { NoStatement(ledger: ledger, period: ledger.period) } else if ledger.page?.days.isEmpty == true { empty } }
         .navigationTitle("Transactions")
         .navigationSubtitle(subtitle)
@@ -305,5 +307,14 @@ private struct MenuRequests: ViewModifier {
             .onChange(of: ledger.requested, initial: true) {
                 if let wanted = ledger.take([.add, .details, .category, .split, .event, .regular]) { _ = run(wanted) }
             }
+    }
+}
+
+/// Pulling the list down syncs at once. Where the data is only on this device there is nothing to pull for.
+private struct PullToSync: ViewModifier {
+    let ledger: Ledger
+
+    func body(content: Content) -> some View {
+        if ledger.setup?.data.folder == nil { content } else { content.refreshable { await ledger.syncWhenAsked() } }
     }
 }

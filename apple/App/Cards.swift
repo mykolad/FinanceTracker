@@ -169,6 +169,16 @@ extension View {
     /// An empty scroll view has no width of its own, and what stands over it or behind it would have none either. Without a least width, the details beside it always find room.
     func fillsPage() -> some View { frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity) }
 
+    /// For the list whose scrolling the page's title follows, on a page where something else scrolls too, such as the details beside it.
+    /// Without this the system picks one of the two, now this one and now that one. The title then goes over the list, or it and the details push each other up and down many times a second.
+    func movesTitle() -> some View {
+        #if os(macOS)
+        self
+        #else
+        background { TitleMover().accessibilityHidden(true) }
+        #endif
+    }
+
     /// The details beside a list look like the page. By itself the system makes them grey.
     func besideList() -> some View {
         #if os(macOS)
@@ -187,3 +197,58 @@ extension View {
         #endif
     }
 }
+
+#if os(iOS)
+/// Finds the list it lies behind, and keeps the page following that one.
+private struct TitleMover: UIViewRepresentable {
+    func makeUIView(context: Context) -> Finder { Finder() }
+    func updateUIView(_ view: Finder, context: Context) {}
+
+    final class Finder: UIView {
+        private weak var found: UIScrollView?
+        private var watching: CFRunLoopObserver?
+
+        override init(frame: CGRect) { super.init(frame: frame); isUserInteractionEnabled = false }
+        required init?(coder: NSCoder) { nil }
+
+        // SwiftUI picks anew whenever the details open or change, and says so to nobody. So this looks each time the app has handled something, while the page is on screen. Mostly that is one comparison.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let watching { CFRunLoopRemoveObserver(CFRunLoopGetMain(), watching, .commonModes) }
+            watching = window == nil ? nil : CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { [weak self] _, _ in MainActor.assumeIsolated { self?.look() } }
+            if let watching { CFRunLoopAddObserver(CFRunLoopGetMain(), watching, .commonModes) }
+        }
+
+        private func look() {
+            if found?.window == nil { found = list }
+            guard let found, let page, page.contentScrollView(for: .top) !== found else { return }
+            page.setContentScrollView(found, for: .top)
+        }
+
+        private var page: UIViewController? {
+            var at: UIResponder? = self
+            while let now = at {
+                if let found = now as? UIViewController, found.parent is UINavigationController { return found }
+                at = now.next
+            }
+            return nil
+        }
+
+        private var list: UIScrollView? {
+            let middle = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil)
+            var around = superview
+            while let view = around {
+                if let found = Self.scroller(in: view, at: middle) { return found }
+                around = view.superview
+            }
+            return nil
+        }
+
+        private static func scroller(in view: UIView, at point: CGPoint) -> UIScrollView? {
+            if let found = view as? UIScrollView { return found.convert(found.bounds, to: nil).contains(point) ? found : nil }
+            for inner in view.subviews { if let found = scroller(in: inner, at: point) { return found } }
+            return nil
+        }
+    }
+}
+#endif

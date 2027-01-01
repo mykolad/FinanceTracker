@@ -582,6 +582,9 @@ call `WholeText.Follow`. Never keep the text itself anywhere. Don't give a text 
 
 **A click anywhere on a line that can be ticked ticks it**, as in "Find payments by date". Let the box take the line's width, or put the line in a `LineButtonStyle` button that Tab skips.
 
+**On an iPad, a page where something scrolls beside its list marks the list with `movesTitle()`**, as Transactions does for the details. Otherwise the system picks by chance which of the two the page's large title
+follows: it goes over the list, or the title and the details push each other up and down and the list trembles. Try it with a payment opened by a tap, several times, as one good run proves nothing. Only the list in Transactions syncs when pulled down.
+
 **A search box shows its X while something is typed in**, also without the cursor (`ClearButton`). An `AutoSuggestBox` with a search icon has it by itself. For a `TextBox` call `ClearButton.Keep`.
 
 **A dialog opens with the cursor where typing starts, and Enter confirms.** WinUI puts the cursor in the first thing that Tab gets to, after `Opened`, so focusing a box there does nothing. What stands before

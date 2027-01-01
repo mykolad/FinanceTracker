@@ -373,6 +373,12 @@ final class Ledger {
 
     func syncIfOpen() async { if phase == .ready { await sync() } }
 
+    /// Somebody waits for this one, so they hear of it when it fails. A folder that needs an answer says so itself.
+    func syncWhenAsked() async {
+        await syncIfOpen()
+        if isInOneDrive, syncNeeds == nil, let problem = oneDriveProblem { error = problem.errorDescription }
+    }
+
     /// The app goes out of sight: what was changed is sent, and the folder isn't looked at any more, which the system asks for before the app sleeps.
     func leave() async {
         isInFront = false
