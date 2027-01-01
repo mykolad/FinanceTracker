@@ -13,6 +13,7 @@ public sealed class HistorySuggester
     private readonly CategoryTree _tree;
     private readonly ILookup<string, LedgerRow> _byMerchant;
     private readonly ILookup<string, LedgerRow> _byWord;
+    private readonly Lazy<List<(IReadOnlyList<string> Name, List<LedgerRow> Rows)>> _companies;
     private readonly Lazy<List<LedgerRow>> _typical;
     private readonly Lazy<List<LedgerRow>> _people;
 
@@ -25,6 +26,7 @@ public sealed class HistorySuggester
             && Merchant.IsNamed(r.Tx)).ToList();
         _byMerchant = filed.ToLookup(r => Merchant.Key(r.Tx));
         _byWord = filed.SelectMany(r => Words(r.Tx).Select(w => (Word: w, Row: r))).ToLookup(x => x.Word, x => x.Row);
+        _companies = new(() => _byMerchant.Select(g => (Merchant.NameWords(g.First().Tx), g.Where(r => !Merchant.IsPerson(r.Tx)).ToList())).ToList());
         // For each category, the merchant the user files there most: by hand or with a rule of their own.
         // The rules the app comes with say nothing about this user. Transfers are left out: the model
         // can't file them, and they would only tempt it to.
@@ -80,15 +82,26 @@ public sealed class HistorySuggester
         return related.Count == 0 ? null : Make(Rank(related), Confidence.Low);
     }
 
-    /// <summary>From the same merchant only.</summary>
+    /// <summary>From the same merchant, or else from one whose name has this one in it or the other way round, as the same shop is written in more than one way.</summary>
     public Suggestion? SuggestSame(Transaction tx)
     {
         var rows = _byMerchant[Merchant.Key(tx)].Where(r => IsComparable(r, tx)).ToList();
         if (rows.Count == 0)
-            return null;
+            return SuggestByName(tx);
         var ranked = Rank(rows);
         // A merchant filed two ways is ambiguous: always up to the user.
         return Make(ranked, ranked.Count > 1 ? Confidence.Low : rows.Count > 1 ? Confidence.High : Confidence.Medium);
+    }
+
+    /// <summary>Never for people, who can share a name, and only where all such merchants are filed alike: a brand can sell different things.</summary>
+    private Suggestion? SuggestByName(Transaction tx)
+    {
+        if (!Merchant.IsNamed(tx) || Merchant.IsPerson(tx))
+            return null;
+        var name = Merchant.NameWords(tx);
+        var ranked = Rank(_companies.Value.Where(c => Merchant.IsOneInTheOther(name, c.Name)).SelectMany(c => c.Rows).Where(r => IsComparable(r, tx)));
+        // Low, so that an answer of the model comes first.
+        return ranked.Count == 1 ? Make(ranked, Confidence.Low) : null;
     }
 
     private static bool IsComparable(LedgerRow row, Transaction tx) => row.Id != tx.Id && row.Tx.Amount < 0 == tx.Amount < 0;

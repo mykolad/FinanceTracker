@@ -438,6 +438,49 @@ public class SuggestionTests
         Assert.Same(answer, ModelTurn.Choose(history.SuggestSame(row.Tx), answer));
     }
 
+    [Theory]
+    [InlineData("QUIBBLE PHARMACY CENTRAL", "QUIBBLE", true)]
+    [InlineData("QUIBBLE", "QUIBBLE NORTH", true)]
+    [InlineData("QUIBBLE OÜ", "AS Quibble", true)]
+    [InlineData("QUIBBLE.COM*NORTH", "quibble.com", true)]
+    [InlineData("\"QUIBBLE NOOK\" AB NORTH", "AB QUIBBLE NOOK NORTH", true)]
+    [InlineData("QUIBBLE NORTH", "QUIBBLE SOUTH", false)]
+    [InlineData("QUIBBLERS", "QUIBBLE", false)]
+    // Another business of that name.
+    [InlineData("QUIBBLE", "QUIBBLE PANK", false)]
+    [InlineData("QUIBBLE INSURANCE", "QUIBBLE", false)]
+    // Too short to say who it is, or nothing but a company's form.
+    [InlineData("ABC", "ABC NORTH", false)]
+    [InlineData("OÜ", "QUIBBLE OÜ", false)]
+    public void A_name_that_is_whole_in_another_one_is_the_same_company(string filed, string text, bool isSame)
+    {
+        using var w = TestWorkspace.With(Tx(-90m, filed), Tx(-5m, text));
+        w.SetCategory(["r0"], TestWorkspace.Takeaway);
+        var own = new HistorySuggester(w.Tree, w.Rows).SuggestSame(w.Row(1).Tx);
+        Assert.Equal(isSame ? TestWorkspace.Takeaway : null, own?.CategoryId);
+        // The model comes first where it has an answer.
+        var answer = new Suggestion(TestWorkspace.Supermarket, Confidence.Medium, "", []);
+        Assert.Same(answer, ModelTurn.Choose(own, answer));
+    }
+
+    [Fact]
+    public void One_name_in_another_says_nothing_of_people_or_of_a_brand_that_is_filed_two_ways()
+    {
+        Transaction To(string name) => new()
+        {
+            Date = new(2026, 1, 10), Bank = "SEB", Account = "Account A", Description = "Lunch", Counterparty = name, CounterpartyIban = "EE000000000000000001", Amount = -10m, Currency = "EUR",
+        };
+        using var w = TestWorkspace.With(Tx(-90m, "QUIBBLE"), Tx(-5m, "QUIBBLE FOOD"), Tx(-6m, "QUIBBLE NORTH"), Tx(-7m, "FRIEND EXAMPLE"));
+        w.SetCategory(["r0"], TestWorkspace.Supermarket);
+        w.SetCategory(["r1"], TestWorkspace.Takeaway);
+        w.SetCategory(["r3"], TestWorkspace.Takeaway);
+        var history = new HistorySuggester(w.Tree, w.Rows);
+        // "QUIBBLE FOOD" isn't in "QUIBBLE NORTH", so only one of the two speaks for it.
+        Assert.Equal(TestWorkspace.Supermarket, history.SuggestSame(w.Row(2).Tx)!.CategoryId);
+        Assert.Null(history.SuggestSame(Tx(-8m, "QUIBBLE FOOD NORTH")));
+        Assert.Null(history.SuggestSame(To("FRIEND EXAMPLE JUNIOR")));
+    }
+
     [Fact]
     public void The_users_own_payments_of_a_merchant_come_before_the_model_where_they_are_certain_or_go_two_ways()
     {
