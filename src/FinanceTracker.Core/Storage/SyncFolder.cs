@@ -114,6 +114,9 @@ public sealed class SyncFolder(StateStore store)
     // Damaged files of this PC whose changes are in what it wrote later.
     private List<string> Covered => store.GetMeta(CoveredMeta) is { } saved ? JsonSerializer.Deserialize<List<string>>(saved, Json)! : [];
 
+    /// <summary>The small files that hold too much to be combined, so that each is read for it only once while the app runs.</summary>
+    internal HashSet<string> TooLarge { get; } = new(StringComparer.Ordinal);
+
     // The small files that are in one now, until they are removed.
     internal CombinedFiles? Combined => store.GetMeta(CombinedMeta) is { } saved ? JsonSerializer.Deserialize<CombinedFiles>(saved, Json) : null;
 
@@ -545,7 +548,7 @@ public sealed class SyncFolder(StateStore store)
         if (combined is { Old.Count: 0 } && store.HasOutbox)
             combined = null;
         return new SyncJob(folder, OwnName, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, WasSetUpAgain = store.GetMeta(ResetMeta) is not null, Limit = FileLimit,
-            CombineFrom = HasOldFiles || Combined is not null ? int.MaxValue : CombineFrom, ToRemove = combined is not null && store.Now.ToUnixTimeSeconds() - combined.At >= CombinedDelay.TotalSeconds ? combined : null,
+            TooLarge = TooLarge, CombineFrom = HasOldFiles || Combined is not null ? int.MaxValue : CombineFrom, ToRemove = combined is not null && store.Now.ToUnixTimeSeconds() - combined.At >= CombinedDelay.TotalSeconds ? combined : null,
             OwnEdition = Edition, Edition = Edition ?? Storage.Edition.First, IsEditionSent = store.GetMeta(EditionSentMeta) is not null, IsTimeToCleanEditions = IsTimeToCleanEditions };
     }
 
@@ -889,6 +892,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private void WaitForEdition(string edition) => _coming = Storage.Edition.IsAfter(edition, _coming) ? edition : _coming;
 
     internal int CombineFrom { get; init; } = int.MaxValue;
+
+    /// <summary>The files that hold too much to be combined, though they are small: the next job doesn't read them again for it.</summary>
+    internal HashSet<string> TooLarge { get; init; } = [];
     internal CombinedFiles? ToRemove { get; init; }
 
     /// <summary>What was made of many small files now.</summary>
@@ -1363,7 +1369,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         if (CombineFrom == int.MaxValue || !Directory.Exists(own) || !IsHere(own))
             return;
         // The smallest first. Large ones, such as receipts, stay as they are, or they would be sent again and again.
-        var small = Directory.EnumerateFiles(own, "*.jsonl").Where(f => applied.Contains(NameOf(f)) && Storage.Edition.Of(f) == Edition)
+        var small = Directory.EnumerateFiles(own, "*.jsonl").Where(f => applied.Contains(NameOf(f)) && !TooLarge.Contains(NameOf(f)) && Storage.Edition.Of(f) == Edition)
             .Select(f => (File: f, Size: new FileInfo(f).Length)).Where(f => f.Size < Limit / 2).OrderBy(f => f.Size).ThenBy(f => f.File, StringComparer.Ordinal).ToList();
         if (small.Count < CombineFrom)
             return;
@@ -1375,7 +1381,10 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             // As it is when read: an encrypted file is compressed, and can hold many times its own size.
             var length = read.Sum(c => 150L + (c.Value?.Length ?? 0));
             if (length >= Limit / 2)
+            {
+                TooLarge.Add(NameOf(file.File));
                 continue;
+            }
             if (isFull = (size += length) > Limit)
                 break;
             old.Add(NameOf(file.File));

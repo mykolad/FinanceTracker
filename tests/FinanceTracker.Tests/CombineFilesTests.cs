@@ -285,6 +285,9 @@ public sealed class CombineFilesTests : IDisposable
         (a.Sync.FileLimit, a.Sync.CombineFrom) = (30_000, 12);
         Sync(a);
         Assert.Equal(before, Files(a));
+        // They aren't read again for it at the next sync.
+        Assert.True(a.Sync.TooLarge.Count >= 13);
+        a.Sync.TooLarge.Clear();
         // A few fit in this.
         a.Sync.FileLimit = 140_000;
         Sync(a);
