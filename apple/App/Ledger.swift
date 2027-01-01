@@ -181,7 +181,7 @@ final class Ledger {
     // MARK: Snapshots, and data that was replaced
 
     /// Says what became of the data, as the app begins again with what is there now.
-    struct Notice: Equatable { let title, message: String }
+    struct Notice: Equatable { let title, message: String; var hasSnapshots = false }
     var notice: Notice?
     private var isStartingAnew = false
 
@@ -205,7 +205,7 @@ final class Ledger {
         if !state.months.isEmpty { goTo = .transactions }
         let kept = await snapshots()
         let message = kept?.hasKept == true ? "What was on this \(Words.device) before is kept as a snapshot for \(kept?.days ?? 30) days." : ""
-        notice = Notice(title: setup.replaced == "reset" ? "Your data was reset on another device" : setup.replaced == "restored" ? "Another device went back to a snapshot" : state.months.isEmpty ? "Your data was reset" : "You are back at the snapshot", message: message)
+        notice = Notice(title: setup.replaced == "reset" ? "Your data was reset on another device" : setup.replaced == "restored" ? "Another device went back to a snapshot" : state.months.isEmpty ? "Your data was reset" : "You are back at the snapshot", message: message, hasSnapshots: kept?.snapshots.isEmpty == false)
     }
 
     func snapshots() async -> Snapshots? { try? await Core.shared.ask(Question("snapshots"), as: Snapshots.self) }
