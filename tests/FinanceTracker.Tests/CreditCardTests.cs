@@ -371,6 +371,31 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void A_debit_card_payment_that_was_read_under_its_account_is_no_gap()
+    {
+        Import(_workspace, [.. DebitRows(CurrentAccount), .. DebitRows(DebitCard).Select(l => l.Replace("40,63", "?")), .. File.ReadLines(Fixture("seb-card-sample.csv")).Skip(1),
+            Line(CurrentAccount, "05.02.2026", "", "122,00", "RO09", "Krediitkaardi leping 0000/põhiosa/L0000")]);
+        Assert.True(_workspace.Rows.Single(r => r.Tx.Amount == -122m).IsTransfer);
+    }
+
+    [Fact]
+    public void A_debit_card_can_end_in_the_same_digits_as_its_account()
+    {
+        string[] account = DebitRows(CurrentAccount), card = DebitRows("**** **** **** 0001");
+        foreach (string[][] files in new[] { new[] { (string[])[.. account, .. card] }, [[.. card, .. account]], [account, card], [card, account] })
+        {
+            using var workspace = new Workspace(new StateStore(":memory:"));
+            foreach (var file in files)
+                Import(workspace, file);
+            AssertCountsOnce(workspace);
+            Assert.Equal(10, workspace.Transactions.Count);
+            foreach (var file in files)
+                Assert.Empty(Import(workspace, file).NewRowIds);
+            Assert.Equal(10, workspace.Transactions.Count);
+        }
+    }
+
+    [Fact]
     public void Only_the_banks_reference_pairs_a_card_with_an_account()
     {
         Import(_workspace, [.. DebitRows(CurrentAccount).Take(1), .. DebitRows(DebitCard).Take(1).Select(l => l.Replace("RO01", "RO77"))]);
