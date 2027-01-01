@@ -405,6 +405,15 @@ public static class Bridge
             case "setFact":
                 SettingsPage.SetFact(Data, Text("name"), (bool)asked["yes"]!);
                 return [];
+            case "nextToSuggest":
+                return new() { ["next"] = JsonSerializer.SerializeToNode(SuggestPage.Next(Data, (bool?)asked["yes"] == true), AppleJson.Default.SuggestQuestion) };
+            case "suggested":
+                SuggestPage.Answered(Data, Ids(), (string?)asked["note"]);
+                return [];
+            case "toMeasure":
+                return JsonSerializer.SerializeToNode(SuggestPage.ToMeasure(Data), AppleJson.Default.MeasureAnswer)!.AsObject();
+            case "measured":
+                return JsonSerializer.SerializeToNode(SuggestPage.Measured(Data, Text("id"), (string?)asked["note"]), AppleJson.Default.Measured)!.AsObject();
             case "keepLocal":
                 Data.SetLocal(Text("name"), (string?)asked["note"]);
                 return [];

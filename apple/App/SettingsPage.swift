@@ -450,6 +450,22 @@ private struct SortingSettings: View {
                     Text("When the merchant and the amount are the same as a payment you split")
                 }
             } footer: { Text("Your rules and past choices sort payments. All of it happens on this \(Words.device), and your payments aren’t sent anywhere.") }
+            Section {
+                Toggle(isOn: Binding { ledger.suggester.isOn } set: { ledger.suggester.isOn = $0; ledger.suggester.start(ledger) }) {
+                    Text("Suggest categories with Apple Intelligence")
+                    Text(AppleModel.whyNot ?? "For payments that your rules and past choices don’t cover")
+                }
+                if ledger.suggester.isOn, AppleModel.whyNot == nil {
+                    if ledger.suggester.left > 0 {
+                        LabeledContent("Looking at \(Words.count(ledger.suggester.left, "merchant", "merchants"))") { ProgressView().controlSize(.small) }
+                    } else {
+                        Button("Look again at payments without a category") { Task { await ledger.suggester.askAgain(ledger) } }
+                    }
+                    #if TRIAL
+                    NavigationLink("Test the suggestions") { MeasurePage() }
+                    #endif
+                }
+            } footer: { Text(ledger.suggester.problem ?? "The model is part of this \(Words.device), so nothing is downloaded or sent. You confirm each suggestion, or choose another category.") }
         }
     }
 }

@@ -620,7 +620,7 @@ internal static class Sorter
     public static List<LedgerRow> Open(IEnumerable<string>? onlyIds = null)
     {
         var only = onlyIds?.ToHashSet();
-        return AppServices.Workspace.Rows.Where(r => r is { CategoryId: null, IsSplit: false, RuleName: "", IsReviewed: false, IsLeftOpen: false, IsPayingBack: false, Suggestion: null }
+        return AppServices.Workspace.Rows.Where(r => r.LacksSuggestion
             && (only is null || only.Contains(r.Id))).ToList();
     }
 }

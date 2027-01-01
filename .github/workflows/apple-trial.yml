@@ -3,7 +3,7 @@ name: Apple trial
 # Only by hand or from the branch of the trial: it says whether the C# code works inside a SwiftUI app.
 on:
   push:
-    branches: [claude/project-thread-o9isik]
+    branches: [claude/project-thread-o9isik, claude/project-thread-pmxdia]
     paths: [apple/**, src/FinanceTracker.Core/**, .github/workflows/apple-trial.yml]
   workflow_dispatch:
 

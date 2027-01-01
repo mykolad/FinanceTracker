@@ -218,6 +218,9 @@ public sealed class LedgerRow
     /// </summary>
     public bool HasLostSplit { get; init; }
 
+    /// <summary>No rule covers it, nobody has decided, and nothing is suggested yet: what a model is for.</summary>
+    public bool LacksSuggestion => this is { CategoryId: null, IsSplit: false, RuleName: "", IsReviewed: false, IsLeftOpen: false, IsPayingBack: false, Suggestion: null };
+
     /// <summary>The user decided about this row and it ended up Uncategorized, so no rule or suggestion may step in.</summary>
     public bool IsLeftOpen { get; init; }
 

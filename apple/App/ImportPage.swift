@@ -132,6 +132,13 @@ struct ImportPage: View {
             } else {
                 Text(result.title).font(.headline)
                 if !result.text.isEmpty { Text(result.text).foregroundStyle(.secondary) }
+                if ledger.suggester.left > 0 {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Apple Intelligence is looking at \(Words.count(ledger.suggester.left, "more merchant", "more merchants")). You can go on meanwhile.").foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 4)
+                }
             }
         }
         .padding(.vertical, 4).accessibilityElement(children: .combine)

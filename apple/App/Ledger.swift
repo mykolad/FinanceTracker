@@ -7,6 +7,7 @@ final class Ledger {
     enum Phase: Equatable { case opening, locked(way: String), setup, ready }
 
     private(set) var phase = Phase.opening
+    let suggester = Suggester()
     /// What the setup asks, and where the data is.
     private(set) var setup: SetupAnswer?
 
@@ -719,6 +720,7 @@ final class Ledger {
         if page.days.isEmpty || version > 0 { groups = try await Core.shared.ask(Question("categoriesFor"), as: Categories.self).groups }
         version += 1
         withAnimation(self.page == nil ? nil : .default) { (self.page, self.state, self.imports) = (page, state, imports) }
+        suggester.start(self)
     }
 
     func attempt(_ work: () async throws -> Void) async {
