@@ -65,6 +65,40 @@ public sealed class AppleSuggestTests : IDisposable
     }
 
     [Fact]
+    public void AWordInCommonIsOfferedAndNeverFiled()
+    {
+        // "EXAMPLE" is in the name of a hotel too.
+        var friend = _data.Rows.Single(r => r.Tx.Counterparty == "FRIEND EXAMPLE" && r.LacksSuggestion);
+        Assert.Equal("Travel › Hotels", _data.Tree.ShortPath(new HistorySuggester(_data.Tree, _data.Rows).Suggest(friend.Tx)!.CategoryId));
+        SuggestPage.Answered(_data, [friend.Id], null);
+        Assert.Null(RowOf(friend.Id).CategoryId);
+        Assert.Contains(TransactionsPage.Categories(_data, friend.Id).Guesses, g => g.Name == "Hotels");
+    }
+
+    [Fact]
+    public void APersonIsAskedAboutOnlyWhenThePaymentSaysWhatItWasFor()
+    {
+        string Line(int number, string iban, string what) =>
+            $"\"EE000000000000000001\";\"{number}\";\"1{number}.12.2026\";\"{iban}\";\"OTHER PERSON\";\"\";\"MK\";\"D\";\"3{number},00\";\"\";\"202612100000000{number}\";\"{what}\";\"0,00\";\"EUR\";\"\"";
+        var header = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "seb-sample.csv")).First();
+        var file = Path.Combine(_folder, "people.csv");
+        File.WriteAllLines(file, [header, Line(1, "EE000000000000000097", "Mobile payment"), Line(2, "EE000000000000000097", "Concert tickets"), Line(3, "EE000000000000000097", "Lunch")]);
+        using var data = new Workspace(new StateStore(":memory:"));
+        new ImportPage(data).Add([file]);
+        Assert.Equal(3, data.Rows.Count(r => r.LacksSuggestion && Merchant.IsPerson(r.Tx)));
+
+        // Each on its own, as the same person can be paid for very different things.
+        var asked = new List<string>();
+        while (SuggestPage.Next(data) is { } next)
+        {
+            asked.Add(data.Rows.Single(r => r.Id == next.Ids.Single()).Tx.Description);
+            SuggestPage.Answered(data, [.. next.Ids], Said("Shopping > Online"));
+        }
+        Assert.Equal(["Concert tickets", "Lunch"], asked.Order());
+        Assert.Null(data.Rows.Single(r => r.Tx.Description == "Mobile payment").CategoryId);
+    }
+
+    [Fact]
     public void WhatTheUserFiledMeanwhileStays()
     {
         var next = SuggestPage.Next(_data)!;

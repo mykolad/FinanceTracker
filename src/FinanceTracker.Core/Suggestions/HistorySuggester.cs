@@ -69,9 +69,14 @@ public sealed class HistorySuggester
             .DistinctBy(r => (Merchant.Key(r.Tx), r.CategoryId)).Take(count).ToList();
     }
 
+    /// <summary>Whether the user filed this very merchant before. Otherwise a suggestion goes by a word in common, which can be a first name or a town.</summary>
+    public bool KnowsMerchant(Transaction tx) => _byMerchant[Merchant.Key(tx)].Any(r => IsComparable(r, tx));
+
+    private static bool IsComparable(LedgerRow r, Transaction tx) => r.Id != tx.Id && r.Tx.Amount < 0 == tx.Amount < 0;
+
     public Suggestion? Suggest(Transaction tx)
     {
-        bool Comparable(LedgerRow r) => r.Id != tx.Id && r.Tx.Amount < 0 == tx.Amount < 0;
+        bool Comparable(LedgerRow r) => IsComparable(r, tx);
 
         var sameMerchant = _byMerchant[Merchant.Key(tx)].Where(Comparable).ToList();
         if (sameMerchant.Count > 0)

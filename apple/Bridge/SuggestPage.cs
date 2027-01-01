@@ -23,7 +23,8 @@ public sealed record Measured(string? Category, bool IsRight, bool IsNear);
 
 /// <summary>
 /// Categories from Apple's model on the device, for what nothing else covers. Asking it is Swift's part. What is asked, how the answer is checked and
-/// what comes first are as in the Windows app: the user's own history, then the model, merchant by merchant.
+/// what comes first are as in the Windows app: the user's own history, then the model, merchant by merchant. Two things aren't, as "See summary" would confirm
+/// them: a word in common with another merchant is only offered on the row, and nobody is asked what a payment to a person was for when only the name is there.
 /// </summary>
 public static class SuggestPage
 {
@@ -35,7 +36,9 @@ public static class SuggestPage
     public static SuggestQuestion? Next(Workspace data, bool isShort = false)
     {
         var asked = Asked(data);
-        var open = data.Rows.Where(r => r.LacksSuggestion && !asked.Contains(r.Id)).GroupBy(r => (Merchant.GroupKey(r.Tx), r.Tx.Amount < 0)).OrderByDescending(g => g.Count()).ToList();
+        var open = data.Rows.Where(r => r.LacksSuggestion && !asked.Contains(r.Id) && !(Merchant.IsPerson(r.Tx) && Merchant.Memo(r.Tx) == ""))
+            // One person can be paid for very different things.
+            .GroupBy(r => (Merchant.GroupKey(r.Tx), Merchant.IsPerson(r.Tx) ? Merchant.Memo(r.Tx).ToUpperInvariant() : "", r.Tx.Amount < 0)).OrderByDescending(g => g.Count()).ToList();
         if (open.Count == 0)
             return null;
         var history = new HistorySuggester(data.Tree, data.Rows);
@@ -67,7 +70,7 @@ public static class SuggestPage
         foreach (var row in rows)
         {
             // Where the user's own payments point two ways, the model doesn't get to settle it.
-            var own = history.Suggest(row.Tx);
+            var own = history.KnowsMerchant(row.Tx) ? history.Suggest(row.Tx) : null;
             if ((own is { Confidence: Confidence.High } or { Alternatives.Count: > 0 } ? own : ModelPrompt.Parse(answer, row.Tx, data.Tree) ?? own) is { } suggestion)
                 found.Add((row.Id, suggestion.MadeFor(row.Tx)));
         }
