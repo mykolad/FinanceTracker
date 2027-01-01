@@ -50,13 +50,16 @@ public static class SearchPage
             "regular" => data.Rows.FirstOrDefault(r => r.Id == id) is { } row && data.Repeats.Of(row) is { } run ? run.Rows : [],
             _ => throw new ArgumentException($"Nobody knows '{what}'."),
         };
-        return Listed(data, rows.OrderByDescending(r => r.Tx.Date).ToList(), isAll);
+        // Of a split payment only the lines that are in it.
+        var filter = kind switch { "category" => new RowFilter(id), "event" => new RowFilter(EventId: id), _ => RowFilter.Everything };
+        return Listed(data, rows.OrderByDescending(r => r.Tx.Date).ToList(), isAll, filter);
     }
 
-    internal static SearchAnswer Listed(Workspace data, IReadOnlyList<LedgerRow> rows, bool isAll)
+    internal static SearchAnswer Listed(Workspace data, IReadOnlyList<LedgerRow> rows, bool isAll, RowFilter? filter = null)
     {
+        decimal Of(LedgerRow row) => (filter ?? RowFilter.Everything).AmountOf(row, data.Tree);
         var counted = rows.Where(r => r.Tx.Currency == data.BaseCurrency).ToList();
-        return new([], rows.Count, TransactionsPage.Amount(counted.Sum(r => r.Tx.Amount)), data.BaseCurrency, rows.Count - counted.Count, [.. rows.Take(isAll ? int.MaxValue : First).Select(r => Found(data, r))]);
+        return new([], rows.Count, TransactionsPage.Amount(counted.Sum(Of)), data.BaseCurrency, rows.Count - counted.Count, [.. rows.Take(isAll ? int.MaxValue : First).Select(r => Found(data, r) with { Amount = TransactionsPage.Amount(Of(r)) })]);
     }
 
     internal static FoundPayment Found(Workspace data, LedgerRow row)

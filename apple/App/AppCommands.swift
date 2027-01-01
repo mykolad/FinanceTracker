@@ -22,7 +22,8 @@ struct AppCommands: Commands {
             command("Export to Excel…", "e", can: !ledger.state.months.isEmpty) { ledger.request(.export, on: ledger.place == .history ? .history : .summary) }
         }
         CommandGroup(replacing: .undoRedo) {
-            command(ledger.state.undo.map { "Undo: \($0)" } ?? "Undo", "z", can: ledger.state.undo != nil) { if !Typing.undo() { Task { await ledger.undo() } } }
+            // Never dimmed, as nothing tells this menu that something is typed, in a sheet too or before there is any change to take back.
+            Button(ledger.state.undo.map { "Undo: \($0)" } ?? "Undo") { if !Typing.undo(), isReady, ledger.state.undo != nil { Task { await ledger.undo() } } }.keyboardShortcut("z")
         }
         CommandGroup(after: .pasteboard) {
             Divider()

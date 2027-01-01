@@ -708,10 +708,10 @@ public sealed partial class Workspace
     public UndoStep SaveRulesForLater(IEnumerable<AppRule> rules)
     {
         var writes = rules.SelectMany(Writes).ToList();
-        var before = Rows.Where(r => r is { IsPayingBack: false, IsUserCategory: false } && (r.CategoryId is not null || r.IsSplit)).ToDictionary(r => r.Id);
+        var before = Rows.Where(r => !r.IsPayingBack && (r.CategoryId is not null || r.IsSplit)).ToDictionary(r => r.Id);
         // After the rules' own time, or they would beat what it says.
         var now = _store.NextStamp();
-        writes.AddRange(RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !IsFiledAlike(was, r)).Select(r => AsFiled(before[r.Id], now)).ToList());
+        writes.AddRange(RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !was.IsUserCategory && !IsFiledAlike(was, r)).Select(r => AsFiled(before[r.Id], now)).ToList());
         writes.AddRange(RowsWith(writes).Where(r => r is { IsUserTag: false, Tag: not null } && before.TryGetValue(r.Id, out var was) && was.Tag is not null && was.Tag != r.Tag)
             .Select(r => Set(Assign, r.Id, "tag", before[r.Id].Tag)).ToList());
         return CommitRules(writes);

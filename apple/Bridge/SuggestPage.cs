@@ -7,9 +7,10 @@ using FinanceTracker.Suggestions;
 namespace FinanceTracker.Apple;
 
 /// <param name="Ids">The merchant's payments that the answer is for.</param>
+/// <param name="About">What each of them says now, where the user can change that, and otherwise empty. It comes back with the answer.</param>
 /// <param name="Left">Merchants still to look at, this one included.</param>
 /// <param name="Choices">What the answer's category has to be one of.</param>
-public sealed record SuggestQuestion(IReadOnlyList<string> Ids, int Left, string Instructions, string Prompt, IReadOnlyList<string> Choices);
+public sealed record SuggestQuestion(IReadOnlyList<string> Ids, IReadOnlyList<string> About, int Left, string Instructions, string Prompt, IReadOnlyList<string> Choices);
 
 /// <param name="Filed">What the user filed it as. More than one for a merchant that goes different ways.</param>
 /// <param name="Windows">What the model of the Windows app suggested for it at the time, or null when it wasn't asked or had no answer.</param>
@@ -46,7 +47,7 @@ public static class SuggestPage
         if (toAsk.Count > 0)
         {
             var tx = toAsk[0][0].Tx;
-            next = new([.. toAsk[0].Select(r => r.Id)], toAsk.Count, ModelPrompt.System(data.Tree), ModelPrompt.User(tx, data.Tree, history.Examples(tx, isShort ? FewExamples : Examples)), ChoicesOf(data.Tree));
+            next = new([.. toAsk[0].Select(r => r.Id)], [.. toAsk[0].Select(r => AboutOf(r))], toAsk.Count, ModelPrompt.System(data.Tree), ModelPrompt.User(tx, data.Tree, history.Examples(tx, isShort ? FewExamples : Examples)), ChoicesOf(data.Tree));
         }
         if (known.Count > 0)
             data.SetSuggestions(known);
@@ -54,8 +55,11 @@ public static class SuggestPage
     }
 
     /// <param name="answer">Null when the model had none. It isn't asked about these payments again.</param>
-    public static void Answered(Workspace data, IReadOnlyCollection<string> rowIds, string? answer)
+    public static void Answered(Workspace data, IReadOnlyList<string> rowIds, IReadOnlyList<string> about, string? answer)
     {
+        // A cash payment that was changed meanwhile is asked about again.
+        var changed = data.Rows.Where(r => rowIds.Select((id, i) => (id, i)).Any(a => a.id == r.Id && about[a.i] != AboutOf(r))).Select(r => r.Id).ToHashSet();
+        rowIds = [.. rowIds.Where(id => !changed.Contains(id))];
         // Not for what the user has filed meanwhile.
         var rows = data.Rows.Where(r => rowIds.Contains(r.Id) && r.LacksSuggestion).ToList();
         var history = new HistorySuggester(data.Tree, data.Rows);
@@ -69,6 +73,8 @@ public static class SuggestPage
             data.SetSuggestions(found);
         data.SetLocal(AskedAbout, JsonSerializer.Serialize([.. Asked(data).Union(rowIds)], AppleJson.Default.ListString));
     }
+
+    private static string AboutOf(LedgerRow row) => Suggestion.About(row.Tx) ?? "";
 
     private static HashSet<string> Asked(Workspace data) => data.GetLocal(AskedAbout) is { } kept ? [.. JsonSerializer.Deserialize(kept, AppleJson.Default.ListString)!] : [];
 

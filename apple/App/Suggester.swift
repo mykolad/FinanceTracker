@@ -3,8 +3,8 @@ import SwiftUI
 /// Goes through the payments that nothing else covers, merchant by merchant, while the user carries on. What is asked and what becomes of it is in SuggestPage.cs.
 @MainActor @Observable
 final class Suggester {
-    private struct Next: Decodable { let next: Merchant? }
-    private struct Merchant: Decodable { let ids: [String]; let left: Int; let instructions, prompt: String; let choices: [String] }
+    private struct Next: Decodable { let next: Merchant?; let generation: Int }
+    private struct Merchant: Decodable { let ids, about: [String]; let left: Int; let instructions, prompt: String; let choices: [String] }
 
     /// Merchants still to look at, the one being looked at included.
     private(set) var left = 0
@@ -41,9 +41,10 @@ final class Suggester {
     private func run(_ ledger: Ledger) async {
         var (isShort, waits, failures, hasNews, shownAt) = (false, 0, 0, false, Date.now)
         // Locked, closed or replaced meanwhile: the question is refused, and the next start goes on.
-        while !Task.isCancelled, let next = try? await Core.shared.ask(Question("nextToSuggest", yes: isShort), as: Next.self).next {
+        while !Task.isCancelled, let answer = try? await Core.shared.ask(Question("nextToSuggest", yes: isShort), as: Next.self), let next = answer.next {
             left = next.left
             var question = Question("suggested", ids: next.ids)
+            (question.names, question.generation) = (next.about, answer.generation)
             do {
                 question.note = try await AppleModel.answer(instructions: next.instructions, prompt: next.prompt, choices: next.choices, way: .list)
                 (isShort, waits, failures) = (false, 0, 0)

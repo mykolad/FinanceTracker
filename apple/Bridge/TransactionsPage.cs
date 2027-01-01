@@ -30,10 +30,12 @@ public sealed record DayOfPayments(string Date, IReadOnlyList<PaymentRow> Rows, 
 /// <param name="How">How it was sorted, where that helps: <c>suggested</c>, <c>you</c> or <c>confirmed</c>.</param>
 /// <param name="Strength">Of a suggestion, 1 to 3.</param>
 /// <param name="PartnerPart">What the partner owes of it, or null.</param>
+/// <param name="Whole">All of a split payment where the list shows only some of its lines, as <paramref name="Amount"/> and <paramref name="PartnerPart"/> are about those. Otherwise null.</param>
+/// <param name="WholePartnerPart">What the partner owes of all of it then.</param>
 /// <param name="Repeats">"yes" for a regular payment, "can" where the user can say that it is one.</param>
 /// <param name="ToAccount">For a transfer whose two sides are known, where the money arrived.</param>
 public sealed record PaymentRow(string Id, string Date, string Title, string Second, string Amount, string Currency, string Group, string Category, string? CategoryId, string Icon, string? Tag, string? TagName,
-    bool HasTag, string? How, int Strength, string? Event, string Account, string? ToAccount, string? PartnerPart, string? Asks, int Lines, bool IsPayingBack, bool IsByHand, string Why, IReadOnlyList<CategoryChoice> Guesses, string? Repeats = null);
+    bool HasTag, string? How, int Strength, string? Event, string Account, string? ToAccount, string? PartnerPart, string? Asks, int Lines, bool IsPayingBack, bool IsByHand, string Why, IReadOnlyList<CategoryChoice> Guesses, string? Repeats = null, string? Whole = null, string? WholePartnerPart = null);
 
 /// <param name="Icon">The name of a drawing in <see cref="CategoryIcons.Library"/>, or an emoji.</param>
 /// <param name="FullPath">With the section too, which is what it is found by.</param>
@@ -91,8 +93,8 @@ public static class TransactionsPage
         return new(TransferSides.Once(all).Count, all.Count == 0 ? null : Day(all.Max(r => r.Tx.Date)), tab.Count(r => Waits(data, r) && !IsPossibleTransfer(r)), done.Count, guesses.Count,
             open.Count(r => !guesses.Contains(r)) - transfers, transfers, [.. done.Concat(guesses).Select(r => r.Id)],
             Enum.TryParse<GroupBy>(query.GroupBy, true, out var by) && by != GroupBy.None
-                ? [.. RowGroups.Of(listed, by, data.Tree, data.Sharing).Select(g => new DayOfPayments("", [.. g.Rows.Select(r => Row(data, r, history))], TitleOf(data, by, g.Key, g.Rows[0])))]
-                : [.. listed.GroupBy(r => r.Tx.Date).OrderByDescending(g => g.Key).Select(g => new DayOfPayments(Day(g.Key), [.. g.Select(r => Row(data, r, history))]))]);
+                ? [.. RowGroups.Of(listed, by, data.Tree, data.Sharing).Select(g => new DayOfPayments("", [.. g.Rows.Select(r => Row(data, r, history, filter))], TitleOf(data, by, g.Key, g.Rows[0])))]
+                : [.. listed.GroupBy(r => r.Tx.Date).OrderByDescending(g => g.Key).Select(g => new DayOfPayments(Day(g.Key), [.. g.Select(r => Row(data, r, history, filter))]))]);
     }
 
     /// <summary>Where the page has a payment: its month and tab. Of a transfer within a month only the side that the money left is listed.</summary>
@@ -198,21 +200,23 @@ public static class TransactionsPage
     private static bool Waits(Workspace data, LedgerRow row) => IsOpen(data, row) || (row.IsGuessToAccept && data.InReview.Contains(row.Id));
     private static bool IsPossibleTransfer(LedgerRow row) => row.LikelyTransfer is not null && row.NeedsReview;
 
-    private static PaymentRow Row(Workspace data, LedgerRow row, HistorySuggester history)
+    private static PaymentRow Row(Workspace data, LedgerRow row, HistorySuggester history, RowFilter filter)
     {
+        var (shown, isPart) = (filter.PartsOf(row, data.Tree), filter.PartsOf(row, data.Tree).Count < row.Parts.Count);
         var (tree, sharing, tx) = (data.Tree, data.Sharing, row.Tx);
         var asks = data.AsksPayingBack(row) ? "payingBack" : IsPossibleTransfer(row) ? "transfer" : row is { CategoryId: null, IsSplit: false, IsPayingBack: false } ? "category" : null;
         var kind = row.Parts is [{ KindId: { } id }] ? sharing.Find(id) : null;
         var hasTag = data.SharesCosts && CategoryTree.HasTags(row.SectionId) && !row.IsSplit && !row.IsPayingBack;
         var isOwed = sharing.Start is { } start && tx.Date >= start.From && tx.Currency == start.Currency && !sharing.IsJoint(tx) && row.Parts.Any(p => p.KindId is not null);
         var (group, name) = row.IsPayingBack ? ("", "Paying back") : row.IsSplit ? ("", $"Split into {row.Split.Count}") : row.CategoryId is { } category ? Names(tree, category) : ("", "");
-        return new(row.Id, Day(tx.Date), tx.Description, tx.Counterparty == tx.Description ? "" : tx.Counterparty, Amount(tx.Amount), tx.Currency, group, name, row.CategoryId,
+        return new(row.Id, Day(tx.Date), tx.Description, tx.Counterparty == tx.Description ? "" : tx.Counterparty, Amount(isPart ? filter.AmountOf(row, tree) : tx.Amount), tx.Currency, group, name, row.CategoryId,
             row.IsPayingBack || row.IsSplit ? "" : IconName(CategoryIcons.Of(tree, row.CategoryId)), !hasTag ? null : kind is null ? row.Tag : TagId(data, row.Tag, kind.Id),
             !hasTag || row.Tag is null ? null : kind is not null && kind != sharing.Usual ? kind.Name : row.Tag, hasTag,
             row.Source == RowSource.Suggested && !row.IsReviewed ? "suggested" : !data.InReview.Contains(row.Id) ? null : row.IsUserCategory ? "you" : row.IsReviewed ? "confirmed" : null, (int)row.Confidence,
             row.EventIds.Count == 0 ? null : string.Join(", ", row.EventIds.Select(e => data.Events.Find(e)?.Name).OfType<string>()), tx.Account, row.IsTransfer ? row.OtherSide?.Tx.Account : null,
-            isOwed ? Amount(row.Parts.Sum(sharing.Owes)) : null, asks, row.Split.Count, row.IsPayingBack, tx.IsByHand, row.LikelyTransfer is { } likely && asks == "transfer" ? likely : row.Reason,
-            asks == "category" && row.NeedsReview ? Offered(data, row, history) : [], data.Repeats.Of(row) is { } regular && data.Repeats.All.Contains(regular) ? "yes" : data.Repeats.CanBeMarked(row) ? "can" : null);
+            isOwed && shown.Any(p => p.KindId is not null) ? Amount(shown.Sum(sharing.Owes)) : null, asks, row.Split.Count, row.IsPayingBack, tx.IsByHand, row.LikelyTransfer is { } likely && asks == "transfer" ? likely : row.Reason,
+            asks == "category" && row.NeedsReview ? Offered(data, row, history) : [], data.Repeats.Of(row) is { } regular && data.Repeats.All.Contains(regular) ? "yes" : data.Repeats.CanBeMarked(row) ? "can" : null,
+            isPart ? Amount(tx.Amount) : null, isPart && isOwed ? Amount(row.Parts.Sum(sharing.Owes)) : null);
     }
 
     private static List<CategoryChoice> Offered(Workspace data, LedgerRow row, HistorySuggester history) =>

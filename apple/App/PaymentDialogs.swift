@@ -157,7 +157,7 @@ struct SplitSheet: View {
     @State private var restBefore: Decimal?
     let payment: Payment
 
-    private var total: Decimal { abs(Decimal(string: payment.amount) ?? 0) }
+    private var total: Decimal { abs(Decimal(string: payment.all) ?? 0) }
     private var rest: Decimal { lines.dropFirst().reduce(total) { $0 - (Words.typed($1.amount) ?? 0) } }
     private var isReady: Bool {
         lines.count > 1 && lines.allSatisfy { $0.choice != nil } && lines.dropFirst().allSatisfy { (Words.typed($0.amount) ?? 0) != 0 } && (rest > 0 || (rest < 0 && rest == restBefore))
@@ -192,7 +192,7 @@ struct SplitSheet: View {
                 .onDelete { lines.remove(atOffsets: $0) }
                 Button("Add a line", systemImage: "plus") { lines.append(Line(tag: lines.first?.tag)) }
             } header: {
-                HStack { Text(payment.title); Spacer(); Text(Words.amount(payment.amount, payment.currency)).monospacedDigit() }.font(.headline).foregroundStyle(Color.primary).textCase(nil)
+                HStack { Text(payment.title); Spacer(); Text(Words.amount(payment.all, payment.currency)).monospacedDigit() }.font(.headline).foregroundStyle(Color.primary).textCase(nil)
             } footer: {
                 Text(rest > 0 || rest == restBefore ? "The first line always gets what the others leave." : "The other lines leave nothing for the first one.")
             }

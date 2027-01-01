@@ -153,7 +153,9 @@ struct PaymentsSheet: View {
                 }
             } header: {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(!peek.isPartner && (found.sum.hasPrefix("-") || found.kind == "income") || found.kind == "category" && found.sum.hasPrefix("-") ? Words.size(found.sum, found.currency) : Words.amount(found.sum, found.currency, signed: true)).font(.title2.bold()).foregroundStyle(Color.primary)
+                    if let sum = found.sum {
+                        Text(!peek.isPartner && (sum.hasPrefix("-") || found.kind == "income") || found.kind == "category" && sum.hasPrefix("-") ? Words.size(sum, found.currency) : Words.amount(sum, found.currency, signed: true)).font(.title2.bold()).foregroundStyle(Color.primary)
+                    }
                     Spacer()
                     Text(Words.count(found.payments.count, "payment", "payments")).font(.subheadline)
                 }

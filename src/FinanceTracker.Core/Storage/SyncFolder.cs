@@ -230,8 +230,39 @@ public sealed class SyncFolder(StateStore store)
     /// <summary>The same folder is found somewhere else now, as on an iPad after an update of the app. What is known of it holds.</summary>
     public void IsNowAt(string folder)
     {
-        if (Path is not null)
+        if (Path is not { } path)
+            return;
+        // Everything about the folder is kept by its path. An earlier version changed only the first of these, so the edition's own says where it was before that.
+        var (now, before) = (NameOf(folder), new[] { NameOf(path), store.GetMeta(EditionFolderMeta) }.OfType<string>().ToHashSet());
+        before.Remove(now);
+        store.AtOnce(() =>
+        {
             store.SetMeta(FolderMeta, folder);
+            if (before.Count == 0)
+                return;
+            if (store.GetMeta(EditionFolderMeta) is not null)
+                store.SetMeta(EditionFolderMeta, now);
+            if (ReplacedFrom() is { Count: > 0 } replaced)
+                SaveReplacedFrom(replaced.Select(r => before.Contains(r.Folder) ? r with { Folder = now } : r));
+            var (editions, folders) = (KnownEditions(), KnownFolders());
+            if (Move(editions))
+                store.SetMeta(EditionsMeta, JsonSerializer.Serialize(editions, Json));
+            if (Move(folders))
+                store.SetMeta(FoldersMeta, JsonSerializer.Serialize(folders, Json));
+        });
+
+        bool Move<T>(Dictionary<string, T> known)
+        {
+            var isChanged = false;
+            foreach (var name in before)
+            {
+                if (!known.Remove(name, out var value))
+                    continue;
+                known[now] = value;
+                isChanged = true;
+            }
+            return isChanged;
+        }
     }
 
     /// <summary>Stops syncing. The folder's files stay, for the other PCs.</summary>

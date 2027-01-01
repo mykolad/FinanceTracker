@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using FinanceTracker.Apple;
 using FinanceTracker.Categorization;
 using FinanceTracker.Ledger;
+using FinanceTracker.Parsing;
 using FinanceTracker.Rules;
 using FinanceTracker.Storage;
 
@@ -165,6 +166,14 @@ public sealed class AppleImportTests : IDisposable
         Assert.Equal([-24.00m, 5.10m], _data.Rows.OrderBy(r => r.Tx.Date).Select(r => r.Tx.Amount));
         Assert.Equal(1, Line("two.csv").Unread);
         Assert.Single(_page.Rows(file.Id).Unread);
+    }
+
+    [Fact]
+    public void AColumnForMoneyInCountsBeforeOneThatSaysDOrC()
+    {
+        var path = Written("both.csv", "Date,Details,Paid out,Paid in,Kind\n2026-12-03,NORTH FERRY,24.00,,D\n2026-12-04,Refund,,5.10,C\n");
+        var format = new CsvFormat { Bank = "Quibble Bank", Account = "Everyday", Header = "Date,Details,Paid out,Paid in,Kind", Delimiter = ',', DateFormat = "yyyy-MM-dd", DecimalSeparator = '.', DateColumn = 0, DescriptionColumn = 1, AmountColumn = 2, MoneyInColumn = 3, DirectionColumn = 4 };
+        Assert.Equal([-24.00m, 5.10m], new CsvFormatParser(format).Read(path).Transactions.Select(t => t.Amount));
     }
 
     [Fact]

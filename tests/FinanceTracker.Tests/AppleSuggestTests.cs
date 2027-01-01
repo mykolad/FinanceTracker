@@ -35,7 +35,7 @@ public sealed class AppleSuggestTests : IDisposable
             Assert.Contains("Transaction: ", next.Prompt);
             Assert.All(next.Choices, c => Assert.Contains(c, next.Instructions));
             left.Add(next.Left);
-            SuggestPage.Answered(_data, [.. next.Ids], Said("Shopping > Online"));
+            SuggestPage.Answered(_data, next.Ids, next.About, Said("Shopping > Online"));
             answered.AddRange(next.Ids);
             Assert.True(left.Count < 100);
         }
@@ -52,10 +52,10 @@ public sealed class AppleSuggestTests : IDisposable
         var next = SuggestPage.Next(_data)!;
         while (!next.Prompt.EndsWith("\"ZYXWV QQ\", money out, 12.00 EUR", StringComparison.Ordinal))
         {
-            SuggestPage.Answered(_data, [.. next.Ids], null);
+            SuggestPage.Answered(_data, next.Ids, next.About, null);
             next = SuggestPage.Next(_data)!;
         }
-        SuggestPage.Answered(_data, [.. next.Ids], "I can't help with that.");
+        SuggestPage.Answered(_data, next.Ids, next.About, "I can't help with that.");
         Assert.DoesNotContain(next.Ids, id => SuggestPage.Next(_data)?.Ids.Contains(id) == true);
         Assert.All(next.Ids, id => Assert.False(RowOf(id).Suggestion is { } s && ModelPrompt.IsGuess(s)));
         // "Look again" in Settings.
@@ -70,7 +70,7 @@ public sealed class AppleSuggestTests : IDisposable
         // "EXAMPLE" is in the name of a hotel too.
         var friend = _data.Rows.Single(r => r.Tx.Counterparty == "FRIEND EXAMPLE" && r.LacksSuggestion);
         Assert.Equal("Travel › Hotels", _data.Tree.ShortPath(new HistorySuggester(_data.Tree, _data.Rows).Suggest(friend.Tx)!.CategoryId));
-        SuggestPage.Answered(_data, [friend.Id], null);
+        SuggestPage.Answered(_data, [friend.Id], [""], null);
         Assert.Null(RowOf(friend.Id).CategoryId);
         Assert.Contains(TransactionsPage.Categories(_data, friend.Id).Guesses, g => g.Name == "Hotels");
     }
@@ -92,7 +92,7 @@ public sealed class AppleSuggestTests : IDisposable
         while (SuggestPage.Next(data) is { } next)
         {
             asked.Add(data.Rows.Single(r => r.Id == next.Ids.Single()).Tx.Description);
-            SuggestPage.Answered(data, [.. next.Ids], Said("Shopping > Online"));
+            SuggestPage.Answered(data, next.Ids, next.About, Said("Shopping > Online"));
         }
         Assert.Equal(["Concert tickets", "Lunch"], asked.Order());
         Assert.Null(data.Rows.Single(r => r.Tx.Description == "Mobile payment").CategoryId);
@@ -104,8 +104,31 @@ public sealed class AppleSuggestTests : IDisposable
         var next = SuggestPage.Next(_data)!;
         var mine = _data.Tree.Leaves.Single(l => _data.Tree.ShortPath(l.Id) == "Shopping › Clothing").Id;
         _data.SetCategory([.. next.Ids], mine);
-        SuggestPage.Answered(_data, [.. next.Ids], Said("Shopping > Online"));
+        SuggestPage.Answered(_data, next.Ids, next.About, Said("Shopping > Online"));
         Assert.All(next.Ids, id => Assert.Equal((mine, RowSource.You), (RowOf(id).CategoryId, RowOf(id).Source)));
+    }
+
+    [Fact]
+    public void AnAnswerIsNotForACashPaymentThatWasChangedMeanwhile()
+    {
+        _data.AddByHand(new("byhand-test", new DateOnly(2026, 12, 20), "ZYXWV QQ", -12m, "EUR"));
+        var next = SuggestPage.Next(_data)!;
+        while (!next.Ids.Contains("byhand-test"))
+        {
+            SuggestPage.Answered(_data, next.Ids, next.About, null);
+            next = SuggestPage.Next(_data)!;
+        }
+        _data.ChangeByHand(new("byhand-test", new DateOnly(2026, 12, 20), "VWXYZ PP", -12m, "EUR"));
+        SuggestPage.Answered(_data, next.Ids, next.About, Said("Shopping > Online"));
+        Assert.True(RowOf("byhand-test").LacksSuggestion);
+        // It is asked about as it is now.
+        var asked = new List<string>();
+        while (SuggestPage.Next(_data) is { } again)
+        {
+            asked.Add(again.Prompt);
+            SuggestPage.Answered(_data, again.Ids, again.About, null);
+        }
+        Assert.Contains(asked, p => p.Contains("VWXYZ PP", StringComparison.Ordinal));
     }
 
     [Fact]

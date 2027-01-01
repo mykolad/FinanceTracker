@@ -116,6 +116,40 @@ public sealed class AppleManageTests : IDisposable
     }
 
     [Fact]
+    public void ATagRuleForLaterLeavesWhatTheUserFiledToo()
+    {
+        var row = _data.Rows.First(r => r.Tx.Description == "HARBOUR HOMES");
+        TransactionsPage.SetCategory(_data, row.Id, Leaf("Eating out › Café"));
+        Assert.Equal("Shared", _data.Rows.First(r => r.Id == row.Id).Tag);
+        RulesPage.Save(_data, new RuleWish(null, "is", "HARBOUR HOMES", null, null, null, Leaf("Eating out › Restaurant"), "Private", Moves: false));
+        Assert.Equal((Leaf("Eating out › Café"), "Shared"), _data.Rows.First(r => r.Id == row.Id) is var now ? (now.CategoryId, now.Tag) : default);
+    }
+
+    [Fact]
+    public void OfASplitPaymentOnlyTheLinesThatFitAreListed()
+    {
+        var row = _data.Rows.First(r => r.Tx is { Description: "HARBOUR HOMES", Date.Month: 11 });
+        var (food, home, all) = (Leaf("Eating out › Café"), Leaf("Home loan & rent › Rent"), row.Tx.Amount);
+        var before = (Food: SearchPage.Behind(_data, $"category {food}"), Home: SearchPage.Behind(_data, $"category {home}"));
+        _data.Split(row, [new(food, "Private", -20m), new(home, "Shared", all + 20)]);
+        decimal Sum(SearchAnswer answer) => decimal.Parse(answer.Sum, System.Globalization.CultureInfo.InvariantCulture);
+        var after = (Food: SearchPage.Behind(_data, $"category {food}", true), Home: SearchPage.Behind(_data, $"category {home}", true));
+        // The other months are split alike.
+        var months = after.Food.Payments.Count(p => p.Title == "HARBOUR HOMES");
+        Assert.Equal((-20m * months, 20m * months), (Sum(after.Food) - Sum(before.Food), Sum(after.Home) - Sum(before.Home)));
+        Assert.Equal("-20.00", after.Food.Payments.Single(p => p.Id == row.Id).Amount);
+
+        PaymentRow Listed(string? category = null, string? tag = null) =>
+            TransactionsPage.Answer(_data, new(2026, 11, TransactionsPage.Money, false, null, category, tag)).Days.SelectMany(d => d.Rows).Single(r => r.Id == row.Id);
+        var whole = TransactionsPage.Amount(all);
+        Assert.Equal((whole, null), (Listed().Amount, Listed().Whole));
+        // Nobody owes anything for the private line.
+        Assert.Equal(("-20.00", whole, null), (Listed(food).Amount, Listed(food).Whole, Listed(food).PartnerPart));
+        Assert.Equal((TransactionsPage.Amount(all + 20), whole), (Listed(tag: "Shared").Amount, Listed(tag: "Shared").Whole));
+        Assert.Equal(Listed().PartnerPart, Listed(food).WholePartnerPart);
+    }
+
+    [Fact]
     public void WhatTheUserFiledIsNeverMoved()
     {
         var row = _data.Rows.First(r => r.Tx.Description == "HARBOUR HOMES");

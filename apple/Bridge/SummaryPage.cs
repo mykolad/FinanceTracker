@@ -81,7 +81,8 @@ public sealed record SummaryInvesting(string? Goal, int? Percent, string Missing
 
 /// <summary>The payments behind a figure.</summary>
 /// <param name="Kind">What the title is made of: income, spending, invested, category, day, event, regular, or a check's.</param>
-public sealed record SummaryPayments(string Kind, string Name, string Sum, string Currency, IReadOnlyList<SummaryPayment> Payments);
+/// <param name="Sum">Null where the payments are in several currencies, as those don't add up.</param>
+public sealed record SummaryPayments(string Kind, string Name, string? Sum, string Currency, IReadOnlyList<SummaryPayment> Payments);
 
 /// <param name="Yours">The user's share, where the page counts that and it isn't all.</param>
 /// <param name="Effect">What it does to who owes whom, on the page about the two.</param>
@@ -116,8 +117,10 @@ public static class SummaryPage
         var rows = data.Rows.Where(r => shown.Covers.Contains(r.Month)).ToList();
         var (first, end) = (new DateOnly(month.Year, isYear ? 1 : month.Month, 1), StatementCoverage.LastDay(last));
         var before = Before(data, shown, choices);
+        // With payments missing in either, a difference would say nothing.
+        var isKnown = !isSoFar && before is not null && shown.Covers.Concat(before.Covers).All(m => MonthSentences.IsComplete(data, m));
         // At another ratio the user's share goes up or down while things cost the same.
-        var isAlike = !isSoFar && before is not null && !(choices.Mine && sharing.Kinds.Any(k => k.Between(new DateOnly(before.Month.Year, before.Month.Month, 1), end).Count > 1));
+        var isAlike = isKnown && !(choices.Mine && sharing.Kinds.Any(k => k.Between(new DateOnly(before!.Month.Year, before.Month.Month, 1), end).Count > 1));
         var outside = InvestingProgress.OutsideIn(data, shown);
         var hasOther = sharing.HasRatio && choices.Tag != Tags.Private;
         var other = hasOther ? Of(data, period, choices with { Mine = !choices.Mine })!.SpendingByCategory.Total : 0;
@@ -126,7 +129,7 @@ public static class SummaryPage
             ForPartnerAlone(all.Parts),
             isSoFar, rows.Count == 0 ? null : TransactionsPage.Day(rows.Min(r => r.Tx.Date)), rows.Count == 0 ? null : TransactionsPage.Day(rows.Max(r => r.Tx.Date)),
             rows.Count(r => !r.IsTransfer), TransferSides.Once(rows.Where(r => r.IsTransfer)).Count, shown.Added.Count, shown.Covers.Count, Text(own.Income), Text(-all.Total), Text(own.Invested + outside), Text(own.Net),
-            before is null ? null : isYear ? $"{month.Year - 1}" : TransactionsPage.Key(month.Add(-1)), before is null ? null : Text(before.Income), isAlike ? Text(-before!.SpendingByCategory.Total) : null,
+            before is null ? null : isYear ? $"{month.Year - 1}" : TransactionsPage.Key(month.Add(-1)), isKnown ? Text(before!.Income) : null, isAlike ? Text(-before!.SpendingByCategory.Total) : null,
             hasOther && other != all.Total ? Text(other) : null, outside == 0 ? null : Text(outside),
             [.. shown.Events.Events.Select(e => new EventAmount(e.EventId, data.Events.Find(e.EventId)?.Name ?? "", Text(e.Amount)))], OwedToday(data), shown.Uncategorized.Count, Text(shown.UncategorizedAmount), shown.Uncategorized.Count == 0 ? null : TransactionsPage.Key(shown.Uncategorized.Max(r => r.Month)), [.. checks.Where(c => c.Count > 0)],
             Text(all.Shared), Text(all.Private), Text(all.Untagged), Lines(data, all), Calendar(data, shown), Flow(data, period, choices), isYear ? null : Facts(data, month, choices), InOut(data, month, isYear), investing);
@@ -180,7 +183,8 @@ public static class SummaryPage
         };
         var isMine = choices.Mine && kind is not ("income" or "invested");
         var sum = parts.Sum(p => isMine ? p.Amount : p.Whole);
-        return new(kind, name, Text(sum), shown.Currency, [.. parts.GroupBy(p => p.Row.Id).Select(g => Payment(data, [.. g], isMine)).OrderByDescending(p => p.Date, StringComparer.Ordinal)]);
+        var currencies = parts.Select(p => p.Currency).Distinct().ToList();
+        return new(kind, name, currencies.Count > 1 ? null : Text(sum), currencies is [var only] ? only : shown.Currency, [.. parts.GroupBy(p => p.Row.Id).Select(g => Payment(data, [.. g], isMine)).OrderByDescending(p => p.Date, StringComparer.Ordinal)]);
 
         static List<LedgerPart> PartsOf(IEnumerable<LedgerRow> rows) => rows.SelectMany(r => r.Parts).ToList();
     }

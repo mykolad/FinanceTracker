@@ -31,6 +31,7 @@ struct PaymentRow: View {
             VStack(alignment: .trailing, spacing: 6) {
                 Text(payment.toAccount == nil ? Words.amount(payment.amount, payment.currency, signed: true) : Words.amount(payment.amount.replacing("-", with: ""), payment.currency))
                     .foregroundStyle(payment.toAccount == nil && !payment.amount.hasPrefix("-") ? Color.moneyIn : .primary)
+                if let whole = payment.whole { Text("of \(Words.size(whole, payment.currency))").font(.subheadline).foregroundStyle(.secondary) }
                 if let part = payment.partnerPart, let partner = ledger.state.partner { Text("\(partner) \(Words.amount(part, payment.currency))").font(.subheadline).foregroundStyle(.secondary) }
             }
             .monospacedDigit().lineLimit(1).fixedSize()

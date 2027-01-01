@@ -406,9 +406,9 @@ public static class Bridge
                 SettingsPage.SetFact(Data, Text("name"), (bool)asked["yes"]!);
                 return [];
             case "nextToSuggest":
-                return new() { ["next"] = JsonSerializer.SerializeToNode(SuggestPage.Next(Data, (bool?)asked["yes"] == true), AppleJson.Default.SuggestQuestion) };
+                return new() { ["next"] = JsonSerializer.SerializeToNode(SuggestPage.Next(Data, (bool?)asked["yes"] == true), AppleJson.Default.SuggestQuestion), ["generation"] = Data.Generation };
             case "suggested":
-                SuggestPage.Answered(Data, Ids(), (string?)asked["note"]);
+                SuggestPage.Answered(Data, [.. asked["ids"]!.AsArray().Select(i => (string)i!)], [.. asked["names"]!.AsArray().Select(n => (string)n!)], (string?)asked["note"]);
                 return [];
             case "toMeasure":
                 return JsonSerializer.SerializeToNode(SuggestPage.ToMeasure(Data), AppleJson.Default.MeasureAnswer)!.AsObject();

@@ -22,7 +22,8 @@ actor Core {
     func ask<T: Decodable & Sendable>(_ question: Question, as type: T.Type) throws -> T {
         if ["open", "close"].contains(question.do) { generation = nil }
         var question = question
-        question.generation = generation
+        // One that was begun earlier, such as the answer of Apple's model, says itself which data it is about.
+        question.generation = question.generation ?? generation
         let answer = Data(Core.ask(String(decoding: try JSONEncoder().encode(question), as: UTF8.self)).utf8)
         let state = try JSONDecoder().decode(State.self, from: answer)
         if let kind = state.kind {
@@ -196,10 +197,13 @@ struct TransactionsAnswer: Decodable, Sendable {
 
 struct Payment: Decodable, Identifiable, Sendable {
     let id, date, title, second, amount, currency, group, category, icon, account, why: String
-    let categoryId, tag, tagName, how, event, toAccount, partnerPart, asks, repeats: String?
+    let categoryId, tag, tagName, how, event, toAccount, partnerPart, asks, repeats, whole, wholePartnerPart: String?
     let hasTag, isPayingBack, isByHand: Bool
     let strength, lines: Int
     let guesses: [CategoryChoice]
+    /// All of it, also where the list shows only the lines of a split payment that fit.
+    var all: String { whole ?? amount }
+    var allOfPartner: String? { whole == nil ? partnerPart : wholePartnerPart }
 }
 
 struct CategoryChoice: Decodable, Identifiable, Hashable, Sendable {
@@ -278,7 +282,8 @@ struct SummaryAnswer: Decodable, Sendable {
 /// The payments behind a figure.
 struct SummaryPayments: Decodable, Sendable {
     struct Payment: Decodable, Identifiable, Sendable { let id, title, category, amount, currency, date: String; let isByPartner: Bool; let yours, effect: String? }
-    let kind, name, sum, currency: String
+    let kind, name, currency: String
+    let sum: String?
     let payments: [Payment]
 }
 

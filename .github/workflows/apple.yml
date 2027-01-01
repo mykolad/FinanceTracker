@@ -25,16 +25,14 @@ jobs:
   swift:
     runs-on: macos-26
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { sdk: iphoneos, target: arm64-apple-ios26.0 }
-          - { sdk: macosx, target: arm64-apple-macos26.0 }
     steps:
       - uses: actions/checkout@v5
-      - name: Compile
-        run: xcrun -sdk ${{ matrix.sdk }} swiftc -typecheck -swift-version 6 -target ${{ matrix.target }} -parse-as-library -import-objc-header apple/App/Bridge.h apple/App/*.swift
+      # One after the other, as GitHub has few Macs and a job that waits for one too long fails.
+      - name: Compile for an iPad
+        run: xcrun -sdk iphoneos swiftc -typecheck -swift-version 6 -target arm64-apple-ios26.0 -parse-as-library -import-objc-header apple/App/Bridge.h apple/App/*.swift
+      - name: Compile for a Mac
+        if: '!cancelled()'
+        run: xcrun -sdk macosx swiftc -typecheck -swift-version 6 -target arm64-apple-macos26.0 -parse-as-library -import-objc-header apple/App/Bridge.h apple/App/*.swift
 
   # The C# code is compiled ahead of time for these, which can change what it does. So the app answers the same questions there as ordinary .NET.
   app:

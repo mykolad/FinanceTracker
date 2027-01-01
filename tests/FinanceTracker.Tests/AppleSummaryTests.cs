@@ -61,10 +61,21 @@ public sealed class AppleSummaryTests : IDisposable
         var page = Page("2026-12");
         Assert.Equal((true, "2026-12-18", 2, "47.40"), (page.IsSoFar, page.To, page.Uncategorized, page.UncategorizedAmount));
         Assert.Equal(("-1406.35", "928.38", "1871.62", null), (page.Spending, page.OtherSpending, page.Net, page.SpendingBefore));
+        Assert.Null(page.IncomeBefore);
         Assert.Contains(page.Facts!.Facts, f => f is { Kind: "new", Name: "LAKESIDE GYM", Amount: "29.00", Date: "2026-12-10" });
         Assert.Contains(page.Facts!.Facts, f => f is { Kind: "missing", Name: "HOME COVER", Amount: "42.00", Date: "2026-12-04" });
         Assert.Contains(Page("2026-09").Facts!.Facts, f => f is { Kind: "price", Name: "CLOUD DRAWER", Amount: "2.99", Before: "1.99", Date: "2026-08" });
         Assert.False(page.Calendar.Cells[^1].IsKnown);
+    }
+
+    [Fact]
+    public void SeveralCurrenciesAreNotAddedUp()
+    {
+        void Pay(string id, string currency) => _data.AddByHand(new(id, new DateOnly(2026, 11, 20), $"FERRY {currency}", -100m, currency));
+        Pay("one", "USD");
+        Assert.Equal(("-100.00", "USD"), SummaryPage.Payments(_data, "2026-11", "otherCurrency") is var one ? (one.Sum, one.Currency) : default);
+        Pay("two", "SEK");
+        Assert.Equal((null, 2), SummaryPage.Payments(_data, "2026-11", "otherCurrency") is var both ? (both.Sum, both.Payments.Count) : default);
     }
 
     [Fact]

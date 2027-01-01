@@ -60,7 +60,7 @@ struct PaymentDetails: View {
                     Button("Close", systemImage: "xmark", action: done).labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(Color.secondary).keyboardShortcut(.cancelAction)
                 }
                 if !payment.second.isEmpty { Text(payment.second).foregroundStyle(.secondary) }
-                Text(Words.amount(payment.amount, payment.currency, signed: true)).font(.title2.bold()).monospacedDigit().foregroundStyle(payment.amount.hasPrefix("-") ? Color.primary : .moneyIn)
+                Text(Words.amount(payment.all, payment.currency, signed: true)).font(.title2.bold()).monospacedDigit().foregroundStyle(payment.all.hasPrefix("-") ? Color.primary : .moneyIn)
                 Text("\(Words.longDay(payment.date)), \(payment.account)").font(.subheadline).foregroundStyle(.secondary)
             }
             .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
@@ -91,7 +91,7 @@ struct PaymentDetails: View {
                 }
             }
         } footer: {
-            if let part = payment.partnerPart, let partner = ledger.state.partner {
+            if let part = payment.allOfPartner, let partner = ledger.state.partner {
                 Text(payment.tag == "partner" ? "\(partner) owes you all of it, \(Words.amount(part, payment.currency))." : "\(partner)’s share is \(Words.amount(part, payment.currency)).")
             }
         }

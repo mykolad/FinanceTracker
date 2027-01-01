@@ -186,7 +186,8 @@ public sealed class CsvFormatParser(CsvFormat format, string? account = null) : 
                     $"Expected a number like 1234{format.DecimalSeparator}56."));
                 continue;
             }
-            if (format.DirectionColumn is { } direction)
+            // With a column each for out and in, those say it already.
+            if (format.MoneyInColumn is null && format.DirectionColumn is { } direction)
             {
                 if (IsMoneyOut(row.At(direction)) is not { } isOut)
                 {
