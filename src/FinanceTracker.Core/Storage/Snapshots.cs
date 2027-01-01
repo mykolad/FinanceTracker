@@ -42,8 +42,23 @@ public sealed partial class StateStore
     private static bool IsReplaced(string kind) => kind is not ("export" or SharedSnapshots);
     internal const string SharedSnapshots = "snapshot";
 
-    /// <summary>Says that a reset deleted all snapshots too, and with which edition of the data.</summary>
-    internal static readonly Entry SnapshotsCleared = new(SharedSnapshots, "*", "cleared");
+    /// <summary>
+    /// Says that a reset deleted all snapshots too. The field is the edition of the data that it began: with one entry for all, the clocks of two devices would decide which one is left.
+    /// </summary>
+    internal static Entry SnapshotsCleared(string edition) => new(SharedSnapshots, ClearedId, edition);
+    private const string ClearedId = "*";
+
+    /// <summary>The edition that a change says this of, or null when it is about something else.</summary>
+    internal static string? ClearedWith(Entry entry) => entry is { Kind: SharedSnapshots, Id: ClearedId } && Edition.IsValid(entry.Field) ? entry.Field : null;
+
+    /// <summary>The last reset that did, as far as it's known here.</summary>
+    internal string? LastCleared => Fields(SharedSnapshots, ClearedId).Where(Edition.IsValid).Max(StringComparer.Ordinal);
+
+    internal void ForgetCleared()
+    {
+        foreach (var edition in Fields(SharedSnapshots, ClearedId).ToList())
+            Forget(SnapshotsCleared(edition));
+    }
 
     /// <summary>The day of each transaction there is, for the snapshots that are made here.</summary>
     internal Func<IReadOnlyCollection<DateOnly>> TransactionDays { get; set; } = () => [];

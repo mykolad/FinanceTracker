@@ -189,10 +189,9 @@ public sealed class SyncFolder(StateStore store)
             KeepEdition();
             // That a reset deleted all snapshots was said of the data in the folder before. In another one its edition means nothing, and could be above those that are made there.
             if (store.GetMeta(EditionGoneMeta) is not null || store.GetMeta(EditionFolderMeta) != NameOf(folder))
-            {
-                store.Forget(StateStore.SnapshotsCleared);
-                store.SetMeta(ReplacedFromMeta, null);
-            }
+                store.ForgetCleared();
+            if (store.GetMeta(EditionGoneMeta) is not null)
+                SaveReplacedFrom(ReplacedFrom().Where(r => r.Folder != store.GetMeta(EditionFolderMeta)));
             store.QueueEverything();
             Forget();
             store.SetMeta(FolderMeta, folder);
@@ -335,23 +334,27 @@ public sealed class SyncFolder(StateStore store)
     internal string? EditionNow => Edition;
 
     /// <summary>
-    /// Until when this device had data from before an edition. Null when it never had any, or was asked already. Each replacing is kept for it, as the word that
-    /// one of them deleted all snapshots can arrive after the next.
+    /// The snapshots that were known here while this device had data from before an edition, those of other devices too. None when it was asked already. Each replacing is
+    /// kept for it, as the word that one of them deleted all snapshots can arrive after the next, or once the folder is chosen again.
     /// </summary>
-    internal DateTimeOffset? TakeReplacedBefore(string edition)
+    internal IReadOnlySet<string> TakeReplacedBefore(string edition)
     {
-        var (earlier, rest) = (ReplacedFrom().Where(r => Storage.Edition.IsAfter(edition, r.Edition)).ToList(), ReplacedFrom().Where(r => !Storage.Edition.IsAfter(edition, r.Edition)).ToList());
-        if (earlier.Count == 0)
-            return null;
-        store.SetMeta(ReplacedFromMeta, JsonSerializer.Serialize(rest, Json));
-        return DateTimeOffset.FromUnixTimeMilliseconds(earlier.Max(r => r.At));
+        var earlier = ReplacedFrom().Where(r => Path is { } folder && r.Folder == NameOf(folder) && Storage.Edition.IsAfter(edition, r.Edition)).ToList();
+        if (earlier.Count > 0)
+            SaveReplacedFrom(ReplacedFrom().Where(r => earlier.All(e => (e.Folder, e.Edition) != (r.Folder, r.Edition))));
+        return earlier.SelectMany(r => r.Snapshots).ToHashSet();
     }
 
-    private sealed record Replaced(string Edition, long At);
+    // Which snapshots there were, and not until when: the clocks of other devices can be wrong, and they can have taken one of the new data already.
+    private sealed record Replaced(string Folder, string Edition, IReadOnlyList<string> Snapshots);
 
     private List<Replaced> ReplacedFrom() => store.GetMeta(ReplacedFromMeta) is { } saved ? JsonSerializer.Deserialize<List<Replaced>>(saved, Json)! : [];
 
-    private void AddReplacedFrom(string edition) => store.SetMeta(ReplacedFromMeta, JsonSerializer.Serialize(ReplacedFrom().Append(new Replaced(edition, store.Now.ToUnixTimeMilliseconds())), Json));
+    private void SaveReplacedFrom(IEnumerable<Replaced> all) => store.SetMeta(ReplacedFromMeta, all.ToList() is { Count: > 0 } some ? JsonSerializer.Serialize(some, Json) : null);
+
+    // While the data is replaced, with what was just kept of it.
+    private void AddReplacedFrom(string edition) =>
+        SaveReplacedFrom(ReplacedFrom().Append(new Replaced(NameOf(Path!), edition, [.. store.Snapshots().Select(s => s.Id).Union(store.Ids(StateStore.SharedSnapshots).Where(SnapshotFile.IsId))])));
 
     private static List<string> EditionsIn(string folder)
     {
@@ -620,7 +623,7 @@ public sealed class SyncFolder(StateStore store)
             else
             {
                 // Nothing is kept where all snapshots were deleted too. Should that only arrive later, the one that is made now goes then.
-                var isCleared = files.SelectMany(f => f.Changes).Any(c => c.Entry == StateStore.SnapshotsCleared && c.Value is { } value && Storage.Edition.IsAfter(JsonSerializer.Deserialize<string>(value, Json)!, job.OwnEdition!));
+                var isCleared = files.SelectMany(f => f.Changes).Any(c => StateStore.ClearedWith(c.Entry) is { } cleared && Storage.Edition.IsAfter(cleared, job.OwnEdition!));
                 store.Replace(null, null, Storage.Edition.IsReset(job.Edition) ? SnapshotReason.ResetElsewhere : SnapshotReason.RestoreElsewhere, !isCleared, () =>
                 {
                     AddReplacedFrom(job.OwnEdition!);

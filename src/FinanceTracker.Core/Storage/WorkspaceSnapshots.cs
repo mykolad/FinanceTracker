@@ -18,16 +18,19 @@ public sealed partial class Workspace
     {
         get
         {
-            var here = _store.Snapshots();
+            // One that was deleted elsewhere is gone as soon as that is known, also when the app was stopped before it was removed.
+            var here = _store.Snapshots().Where(s => !IsDeleted(s.Id)).ToList();
             return [.. here.Concat(Shared().Where(s => here.All(h => h.Id != s.Id)).Select(s => s.Snapshot)).OrderByDescending(s => s.Made).ThenBy(s => s.Id, StringComparer.Ordinal)];
         }
     }
+
+    private bool IsDeleted(string id) => Read<bool?>(Snap, id, Deleted) == true;
 
     private IEnumerable<(string Id, SharedSnapshot Of, Snapshot Snapshot)> Shared()
     {
         foreach (var id in _store.Ids(Snap).Where(SnapshotFile.IsId))
         {
-            if (Read<bool?>(Snap, id, Deleted) != true && Read<SharedSnapshot>(Snap, id, Doc) is { } of)
+            if (!IsDeleted(id) && Read<SharedSnapshot>(Snap, id, Doc) is { } of)
                 yield return (id, of, new Snapshot(id, DateTimeOffset.FromUnixTimeMilliseconds(of.Made), Enum.TryParse<SnapshotReason>(of.Reason, out var reason) ? reason : SnapshotReason.User, of.Transactions, Day(of.First), Day(of.Last)) { IsFromElsewhere = true });
         }
 
@@ -87,24 +90,21 @@ public sealed partial class Workspace
         Refresh(_store.Write(ids.Where(shared.Contains).SelectMany(id => new[] { Set(Snap, id, Deleted, true), Set<SharedSnapshot>(Snap, id, Doc, null) }).ToList()));
     }
 
-    /// <summary>Deletes those that the app made and doesn't keep any longer: <see cref="Snapshot.KeptFor"/>, <see cref="Snapshot.KeptBeforeImports"/>. The second is for all devices together.</summary>
+    /// <summary>
+    /// Deletes those that the app made and doesn't keep any longer: <see cref="Snapshot.KeptFor"/>, <see cref="Snapshot.KeptBeforeImports"/>. The second is for all devices together.
+    /// And those that were deleted on another device. That is at the start too, as the app can have been stopped just after it heard of it.
+    /// </summary>
     public void DeleteOldSnapshots()
     {
+        // All of them were deleted with a reset that arrived here. Some of what this device knew until then was not known there.
+        if (_store.LastCleared is { } cleared && Sync.TakeReplacedBefore(cleared) is { Count: > 0 } before)
+            DeleteSnapshots(Snapshots.Select(s => s.Id).Where(before.Contains).ToList());
+        if (_store.Snapshots().Select(s => s.Id).Where(IsDeleted).ToList() is { Count: > 0 } gone)
+            _store.DeleteSnapshots(gone);
         ShareSnapshots();
         var all = Snapshots;
         DeleteSnapshots(all.Where(s => s.IsAutomatic && s.Reason != SnapshotReason.Import && _store.Now - s.Made > Snapshot.KeptFor)
             .Concat(all.Where(s => s.Reason == SnapshotReason.Import).Skip(Snapshot.KeptBeforeImports)).Select(s => s.Id).ToList());
-    }
-
-    /// <summary>After something came from other devices: what was deleted there goes here too.</summary>
-    private void FollowSnapshots()
-    {
-        // All of them were deleted with a reset that arrived here. What this device had until then was not known there.
-        if (Read<string>(Snap, StateStore.SnapshotsCleared.Id, StateStore.SnapshotsCleared.Field) is { } cleared && Sync.TakeReplacedBefore(cleared) is { } until)
-            DeleteSnapshots(_store.Snapshots().Where(s => s.Made <= until).Concat(Shared().Where(s => s.Of.Device == _store.DeviceId && s.Snapshot.Made <= until).Select(s => s.Snapshot)).Select(s => s.Id).Distinct().ToList());
-        if (_store.Snapshots().Where(s => Read<bool?>(Snap, s.Id, Deleted) == true).Select(s => s.Id).ToList() is { Count: > 0 } gone)
-            _store.DeleteSnapshots(gone);
-        DeleteOldSnapshots();
     }
 
     /// <summary>Whether it can be gone back to now, as far as names say. One from another device can still be on its way.</summary>
@@ -149,7 +149,7 @@ public sealed partial class Workspace
         Sync.Replace(null, keeps: !withSnapshots);
         // For those that other devices have and this one hasn't heard of.
         if (withSnapshots && Sync.EditionNow is { } edition)
-            _store.Write([Set(Snap, StateStore.SnapshotsCleared.Id, StateStore.SnapshotsCleared.Field, edition)]);
+            _store.Write([(StateStore.SnapshotsCleared(edition), "true")]);
         StartAnew(null);
     }
 

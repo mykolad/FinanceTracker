@@ -317,6 +317,89 @@ public sealed class SharedSnapshotTests : IDisposable
     }
 
     [Fact]
+    public void One_that_the_device_with_the_reset_never_heard_of_goes_too_when_its_own_device_stays_away()
+    {
+        var (a, b, c) = (Pc(rows: ["QUIBBLE"]), Pc(), Pc());
+        Sync(a, b, c);
+        c.TakeSnapshot();
+        Sync(c, b);
+        _now = _now.AddMinutes(1);
+        a.Reset(withSnapshots: true);
+        Sync(a);
+        // The new data has one of its own before this device hears of any of it.
+        Add(a, "NEW");
+        var taken = a.TakeSnapshot();
+        Sync(a, b, a);
+        Assert.All([a, b], w => Assert.Equal([taken.Id], w.Snapshots.Select(s => s.Id)));
+        var late = Pc();
+        Sync(late);
+        Assert.Equal([taken.Id], late.Snapshots.Select(s => s.Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void That_all_were_deleted_arrives_late_and_the_folder_was_left_meanwhile(bool isSecondResetWithAnEarlierClock)
+    {
+        var (a, b, c) = (Pc(rows: ["QUIBBLE"]), Pc(), Pc());
+        Sync(a, b, c);
+        b.TakeSnapshot();
+        _now = _now.AddMinutes(1);
+        a.Reset(withSnapshots: true);
+        Sync(a, c);
+        Add(c, "AFTER");
+        Sync(c);
+        var late = Directory.GetFiles(Path.Combine(Folder, a.Sync.OwnName), "*.reset.*").ToDictionary(f => f, File.ReadAllBytes);
+        foreach (var file in late.Keys)
+            File.Delete(file);
+        Sync(b);
+        if (!isSecondResetWithAnEarlierClock)
+        {
+            b.Sync.Connect(Path.Combine(_home, "other"));
+            Sync(b);
+            b.Sync.Connect(Folder);
+        }
+        foreach (var (file, bytes) in late)
+            File.WriteAllBytes(file, bytes);
+        if (isSecondResetWithAnEarlierClock)
+        {
+            // Taken of the data between the two resets. The one that resets again sees that there was one, and no more.
+            a.TakeSnapshot();
+            _now = _now.AddHours(-1);
+            var d = Pc();
+            d.Reset(withSnapshots: true);
+            Sync(d);
+            _now = _now.AddHours(1);
+            Sync(d);
+        }
+        for (var i = 0; i < 3; i++)
+            Sync(a, b, c);
+        Assert.All([a, b, c], w => Assert.DoesNotContain(w.Snapshots, s => s.Reason == SnapshotReason.User));
+    }
+
+    [Fact]
+    public void One_that_was_deleted_elsewhere_is_gone_also_when_the_app_was_stopped_before_it_was_removed()
+    {
+        var store = new StateStore(":memory:", () => _now);
+        var a = new Workspace(store);
+        _all.Add(a);
+        Add(a, "QUIBBLE");
+        a.Sync.Connect(Folder);
+        var b = Pc();
+        var id = a.TakeSnapshot().Id;
+        Sync(a, b);
+        b.DeleteSnapshot(id);
+        Sync(b);
+        // The store takes it in, and nothing after that happens.
+        a.Sync.Sync();
+        var again = new Workspace(store);
+        Assert.Empty(again.Snapshots);
+        Assert.False(again.Restore(id));
+        again.DeleteOldSnapshots();
+        Assert.Empty(store.Snapshots());
+    }
+
+    [Fact]
     public void That_all_were_deleted_says_nothing_about_another_folder()
     {
         var a = Pc(rows: ["QUIBBLE"]);

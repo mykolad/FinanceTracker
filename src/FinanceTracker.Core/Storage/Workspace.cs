@@ -752,13 +752,13 @@ public sealed partial class Workspace : IDisposable
         if (result.IsReplaced)
         {
             StartAnew(Edition.IsReset(job.Edition));
-            FollowSnapshots();
+            DeleteOldSnapshots();
             return result;
         }
         Refresh([.. result.Received, .. DateOlderData()]);
         MergeCardPayment();
         if (result.Received.Any(c => c.Kind == Snap))
-            FollowSnapshots();
+            DeleteOldSnapshots();
         return result;
     }
 
