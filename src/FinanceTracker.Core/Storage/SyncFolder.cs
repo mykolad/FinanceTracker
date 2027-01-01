@@ -23,7 +23,7 @@ public sealed record SyncFolderLook(bool HasData, bool IsEncrypted);
 /// The database itself never goes there: OneDrive copies whole files and knows nothing of SQLite,
 /// so two PCs writing one file would leave two copies nobody can merge. Instead each PC has its own
 /// subfolder of numbered change files. A file is written once by one PC and never touched again, so
-/// no file ever has two writers.
+/// no file ever has two writers. Now and then a PC writes what is in many small files of its own in one, and removes them a day later.
 ///
 /// Two PCs can still share a subfolder, when the database was copied or a disk cloned, and one PC can be
 /// behind its own, when a backup was put back. So a PC also reads what it doesn't remember writing in its
@@ -32,7 +32,7 @@ public sealed record SyncFolderLook(bool HasData, bool IsEncrypted);
 public sealed class SyncFolder(StateStore store)
 {
     private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CoveredMeta = "syncCovered", CleanupMeta = "syncCleanup", ResetMeta = "syncReset", NoOldFilesMeta = "syncNoOldFiles", TriedMeta = "syncCleanupTried",
-        EditionMeta = "syncEdition", EditionFolderMeta = "syncEditionFolder", EditionSentMeta = "syncEditionSent", EditionAtMeta = "syncEditionAt", EditionGoneMeta = "syncEditionGone", EditionsMeta = "syncEditions";
+        EditionMeta = "syncEdition", EditionFolderMeta = "syncEditionFolder", EditionSentMeta = "syncEditionSent", EditionAtMeta = "syncEditionAt", EditionGoneMeta = "syncEditionGone", EditionsMeta = "syncEditions", CombinedMeta = "syncCombined";
     private const string DevicePrefix = "device-";
 
     /// <summary>How long the new files are there before the old ones go, so that OneDrive has had time to send them.</summary>
@@ -40,6 +40,12 @@ public sealed class SyncFolder(StateStore store)
 
     /// <summary>About how many characters go in one file, and are taken in at once.</summary>
     internal long FileLimit { get; set; } = 8_000_000;
+
+    /// <summary>With how many files of its own a PC combines them. Each pause in the work makes one, and another device has to fetch every one of them.</summary>
+    internal int CombineFrom { get; set; } = 20;
+
+    /// <summary>How long the small files stay once what is in them is in one. Nothing is lost when they go too soon, but a new device could have a part of the data for a while.</summary>
+    public static readonly TimeSpan CombinedDelay = TimeSpan.FromDays(1);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -107,6 +113,12 @@ public sealed class SyncFolder(StateStore store)
 
     // Damaged files of this PC whose changes are in what it wrote later.
     private List<string> Covered => store.GetMeta(CoveredMeta) is { } saved ? JsonSerializer.Deserialize<List<string>>(saved, Json)! : [];
+
+    /// <summary>The small files that hold too much to be combined, so that each is read for it only once while the app runs.</summary>
+    internal HashSet<string> TooLarge { get; } = new(StringComparer.Ordinal);
+
+    // The small files that are in one now, until they are removed.
+    internal CombinedFiles? Combined => store.GetMeta(CombinedMeta) is { } saved ? JsonSerializer.Deserialize<CombinedFiles>(saved, Json) : null;
 
     // The last key that was seen there, whether this PC has it or not. Stored apart from the rest, as a note that says "readable again" has to be
     // proven with it, also when OneDrive doesn't show the other note any more.
@@ -257,6 +269,7 @@ public sealed class SyncFolder(StateStore store)
         store.SetMeta(ResetMeta, null);
         store.SetMeta(NewFilesMeta, null);
         store.SetMeta(CoveredMeta, null);
+        store.SetMeta(CombinedMeta, null);
         store.SetMeta(CleanupMeta, null);
         Locked = null;
         (HasOthersOldFiles, CouldSend) = (false, false);
@@ -325,6 +338,7 @@ public sealed class SyncFolder(StateStore store)
     {
         store.SetMeta(NewFilesMeta, null);
         store.SetMeta(CoveredMeta, null);
+        store.SetMeta(CombinedMeta, null);
         // The time until old files go starts anew, once the new ones are there.
         if (HasOldFiles)
             store.SetMeta(CleanupMeta, "");
@@ -462,6 +476,8 @@ public sealed class SyncFolder(StateStore store)
             Save(NextMeta, null);
             store.SetMeta(ResetMeta, null);
             store.SetMeta(NewFilesMeta, null);
+            // All of them are of the kind from before now, and go together.
+            store.SetMeta(CombinedMeta, null);
             if (seal.Key is not null)
             {
                 store.SetMeta(HoldMeta, null);
@@ -526,7 +542,13 @@ public sealed class SyncFolder(StateStore store)
             return null;
         var (last, changes) = store.ReadOutbox(FileLimit);
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
+        // Two reasons to remove files at once would be hard to keep apart, and the other one makes a few new files of everything anyway.
+        var combined = HasOldFiles ? null : Combined;
+        // All was written again to take the place of a damaged one, which goes only once that is there.
+        if (combined is { Old.Count: 0 } && store.HasOutbox)
+            combined = null;
         return new SyncJob(folder, OwnName, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, WasSetUpAgain = store.GetMeta(ResetMeta) is not null, Limit = FileLimit,
+            TooLarge = TooLarge, CombineFrom = HasOldFiles || Combined is not null ? int.MaxValue : CombineFrom, ToRemove = combined is not null && store.Now.ToUnixTimeSeconds() - combined.At >= CombinedDelay.TotalSeconds ? combined : null,
             OwnEdition = Edition, Edition = Edition ?? Storage.Edition.First, IsEditionSent = store.GetMeta(EditionSentMeta) is not null, IsTimeToCleanEditions = IsTimeToCleanEditions };
     }
 
@@ -628,6 +650,9 @@ public sealed class SyncFolder(StateStore store)
                 store.SetMeta(CleanupMeta, "");
             });
         }
+        // Not where the encryption was changed or the folder chosen again while the job ran: those files go for another reason then.
+        if (isStillSo && job.Seal == Seal && !HasOldFiles)
+            KeepCombined(job);
         // Looked at anew each time, as one can arrive later.
         if (isStillSo && job.IsRead && !job.IsLocked)
             store.SetMeta(NoOldFilesMeta, job.HasOldFiles || job.HasOther ? null : "1");
@@ -652,12 +677,51 @@ public sealed class SyncFolder(StateStore store)
         return new SyncResult(received, job.Waiting, isReplaced || (files.Count > 0 && job.IsMore) || (job.IsSent && store.HasOutbox)) { IsReplaced = isReplaced };
     }
 
+    private void KeepCombined(SyncJob job)
+    {
+        if (job.CombinedFile is { } made)
+            store.SetMeta(CombinedMeta, JsonSerializer.Serialize(made with { At = store.Now.ToUnixTimeSeconds() }, Json));
+        else if (job.ToRemove is { } last && job.Removal is not Removal.Waits && Combined?.File == last.File)
+        {
+            store.AtOnce(() =>
+            {
+                store.SetMeta(CombinedMeta, null);
+                // What is in some of them may be nowhere else in the folder now. All of it is here. The damaged one is looked at once more after that, or the other
+                // devices would wait for the rest of it for good.
+                if (job.Removal is Removal.Lost)
+                {
+                    store.QueueEverything(isSameFolder: true);
+                    store.SetMeta(CombinedMeta, JsonSerializer.Serialize(new CombinedFiles(last.File, [], (store.Now - CombinedDelay + CleanupDelay).ToUnixTimeSeconds()), Json));
+                }
+                // Or it would look as if one of those that replace others was gone.
+                else if (job.Removal is Removal.Done && NewFiles is var written && written.Intersect(last.Old).Any())
+                    store.SetMeta(NewFilesMeta, JsonSerializer.Serialize(written.Except(last.Old).Append(last.File).Distinct(), Json));
+            });
+        }
+    }
+
     private void SetEdition(string edition)
     {
         store.SetMeta(EditionMeta, edition);
         store.SetMeta(EditionSentMeta, "1");
         store.SetMeta(EditionAtMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
     }
+}
+
+/// <param name="File">Holds all that is in the others.</param>
+/// <param name="At">When it was written, in seconds.</param>
+internal sealed record CombinedFiles(string File, IReadOnlyList<string> Old, long At = 0);
+
+/// <summary>What came of removing the small files.</summary>
+internal enum Removal
+{
+    /// <summary>It wasn't time, or the one that replaces them can't be read right now.</summary>
+    Waits,
+    Done,
+    /// <summary>The one that replaces them is no good, and they are all still there.</summary>
+    Dropped,
+    /// <summary>It is no good, and some of them are gone.</summary>
+    Lost,
 }
 
 /// <summary>Puts a new note about the encryption in the folder, if this PC knows how the folder is encrypted now.</summary>
@@ -827,6 +891,16 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     private void WaitForEdition(string edition) => _coming = Storage.Edition.IsAfter(edition, _coming) ? edition : _coming;
 
+    internal int CombineFrom { get; init; } = int.MaxValue;
+
+    /// <summary>The files that hold too much to be combined, though they are small: the next job doesn't read them again for it.</summary>
+    internal HashSet<string> TooLarge { get; init; } = [];
+    internal CombinedFiles? ToRemove { get; init; }
+
+    /// <summary>What was made of many small files now.</summary>
+    internal CombinedFiles? CombinedFile { get; private set; }
+    internal Removal Removal { get; private set; }
+
     /// <summary>The files that were there when the job began, and the one it wrote, for <see cref="SyncFolder.HasNews"/>.</summary>
     public IReadOnlySet<string> Names => _names;
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
@@ -877,6 +951,12 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
                 Clean();
             if (IsTimeToCleanEditions && OwnEdition == Edition)
                 CleanEditions();
+            if (Seal == _lastSeal && OwnEdition == Edition)
+            {
+                if (ToRemove is not null)
+                    Removal = RemoveCombined(ToRemove);
+                Combine();
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1253,6 +1333,12 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         // A reset is sent also when it left nothing to send.
         if (outbox.Count == 0 && (IsEditionSent || Edition == Storage.Edition.First))
             return;
+        SentFile = WriteFile(outbox);
+    }
+
+    // Returns its name.
+    private string WriteFile(IReadOnlyCollection<Change> changes)
+    {
         var own = Directory.CreateDirectory(Path.Combine(folder, ownName)).FullName;
         // No PC would read it there.
         if (!IsHere(own))
@@ -1264,15 +1350,97 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         // Written under a name nobody reads and then renamed, so a half-written file is never picked
         // up. The last line counts the others, which catches one OneDrive delivered in part.
         var text = new StringBuilder();
-        foreach (var change in outbox)
+        foreach (var change in changes)
             text.Append(JsonSerializer.Serialize(change, Json)).Append('\n');
-        text.Append(JsonSerializer.Serialize(new EndMark(outbox.Count, Edition == Storage.Edition.First ? null : Edition), Json)).Append('\n');
+        text.Append(JsonSerializer.Serialize(new EndMark(changes.Count, Edition == Storage.Edition.First ? null : Edition), Json)).Append('\n');
         var name = $"{number.ToString("D6", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}{(Edition == Storage.Edition.First ? "" : "-" + Edition)}.jsonl";
         var path = Path.Combine(own, name);
         File.WriteAllText(path + ".tmp", Seal?.Key is { } key ? SyncEncryption.Encrypt(text.ToString(), keys[key], Seal.Number) : text.ToString(), new UTF8Encoding(false));
         File.Move(path + ".tmp", path, overwrite: false);
-        SentFile = $"{ownName}/{name}";
-        _names.Add(SentFile);
+        _names.Add($"{ownName}/{name}");
+        return $"{ownName}/{name}";
+    }
+
+    // Many small files of this PC become one. Only those that were taken in here, so that all of it can be written again should anything go wrong, and of the
+    // data and the kind that the folder has now. Nobody has to know: who has the small ones finds nothing new in it, and who doesn't needs only this one.
+    private void Combine()
+    {
+        var own = Path.Combine(folder, ownName);
+        if (CombineFrom == int.MaxValue || !Directory.Exists(own) || !IsHere(own))
+            return;
+        // The smallest first. Large ones, such as receipts, stay as they are, or they would be sent again and again.
+        var small = Directory.EnumerateFiles(own, "*.jsonl").Where(f => applied.Contains(NameOf(f)) && !TooLarge.Contains(NameOf(f)) && Storage.Edition.Of(f) == Edition)
+            .Select(f => (File: f, Size: new FileInfo(f).Length)).Where(f => f.Size < Limit / 2).OrderBy(f => f.Size).ThenBy(f => f.File, StringComparer.Ordinal).ToList();
+        if (small.Count < CombineFrom)
+            return;
+        var (size, old, changes, isFull) = (0L, new List<string>(), new List<Change>(), false);
+        foreach (var file in small)
+        {
+            if (TryRead(file.File, out var head, out var edition) is not { } read || head?.Key != Seal?.Key || edition != Edition)
+                continue;
+            // As it is when read: an encrypted file is compressed, and can hold many times its own size.
+            var length = read.Sum(c => 150L + (c.Value?.Length ?? 0));
+            if (length >= Limit / 2)
+            {
+                TooLarge.Add(NameOf(file.File));
+                continue;
+            }
+            if (isFull = (size += length) > Limit)
+                break;
+            old.Add(NameOf(file.File));
+            changes.AddRange(read);
+        }
+        // Mostly files that can't be read: not worth it, and it would be tried again at every sync.
+        if (old.Count > 1 && (isFull || old.Count >= CombineFrom / 2))
+        {
+            var merged = Merge(changes);
+            CombinedFile = new CombinedFiles(WriteFile(merged), old);
+            // Taken in here like any other: OneDrive, or another PC in the same subfolder, can have put more into one since it was read.
+            Files.Add((CombinedFile.File, merged, Seal?.Key));
+        }
+    }
+
+    /// <summary>What counts of these, whoever takes them in and whatever they have already.</summary>
+    internal static List<Change> Merge(IEnumerable<Change> changes) => changes.GroupBy(c => c.Entry).SelectMany(of =>
+    {
+        var last = of.MaxBy(c => c.Stamp, StringComparer.Ordinal)!;
+        // What was in a file that was emptied is still needed where another PC put it back (StateStore.Apply).
+        return last is { Kind: StateStore.Content, Value: null } && of.Where(c => c.Value is not null).MaxBy(c => c.Stamp, StringComparer.Ordinal) is { } content ? [content, last] : new[] { last };
+    }).ToList();
+
+    // Only what is in the one that replaces them, as both are in the folder now. Another PC can use the same subfolder, and OneDrive can have changed something.
+    private Removal RemoveCombined(CombinedFiles combined)
+    {
+        var path = Path.Combine(folder, combined.File);
+        var isThere = File.Exists(path) && IsHere(Path.GetDirectoryName(path)!);
+        if (!isThere || TryRead(path, out _) is not { } all)
+        {
+            // It is there and OneDrive can't hand it over, such as when the PC is offline.
+            if (isThere && FirstLine(path) is null && new FileInfo(path).Length > 0)
+                return Removal.Waits;
+            foreach (var file in combined.Old.Select(o => Path.Combine(folder, o)))
+            {
+                if (!File.Exists(file))
+                    return Removal.Lost;
+                if (TryRead(file, out _) is null)
+                    return FirstLine(file) is null && new FileInfo(file).Length > 0 ? Removal.Waits : Removal.Lost;
+            }
+            // The other devices would wait for the rest of it for good.
+            if (isThere)
+                File.Delete(path);
+            return Removal.Dropped;
+        }
+        var last = all.GroupBy(c => c.Entry).ToDictionary(g => g.Key, g => g.Select(c => c.Stamp).Max(StringComparer.Ordinal)!);
+        // What is in a file counts also when it was emptied later, as in Merge.
+        var contents = all.Where(c => c is { Kind: StateStore.Content, Value: not null }).Select(c => c.Entry).ToHashSet();
+        foreach (var file in combined.Old.Select(o => Path.Combine(folder, o)).Where(File.Exists))
+        {
+            // One that is left is combined the next time.
+            if (TryRead(file, out _)?.All(c => last.TryGetValue(c.Entry, out var stamp) && string.CompareOrdinal(c.Stamp, stamp) <= 0
+                && (c is not { Kind: StateStore.Content, Value: not null } || contents.Contains(c.Entry))) == true)
+                File.Delete(file);
+        }
+        return Removal.Done;
     }
 
     // The files from before the folder was encrypted, or encrypted with another key. Only those whose changes were taken in here
