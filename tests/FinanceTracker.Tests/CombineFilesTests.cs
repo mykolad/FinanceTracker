@@ -209,6 +209,43 @@ public sealed class CombineFilesTests : IDisposable
     }
 
     [Fact]
+    public void Nothing_is_lost_when_one_of_them_is_cut_short_as_well()
+    {
+        var a = Combined();
+        foreach (var file in new[] { Files(a)[^1], Files(a)[1] })
+            File.WriteAllText(file, File.ReadAllText(file)[..^30]);
+        for (var i = 0; i < 4; i++)
+        {
+            ADayLater();
+            Sync(a);
+        }
+        var late = Pc();
+        Sync(late);
+        Assert.Equal(All(a), All(late));
+        Assert.Equal(4, late.Rows.Count);
+    }
+
+    [Fact]
+    public void What_was_added_to_a_file_after_it_was_read_is_taken_in_when_it_is_combined()
+    {
+        var a = Pc(from: 100);
+        Work(a, 4);
+        var b = Pc();
+        Sync(b);
+        b.SetCategory(["SHOP 0"], TestWorkspace.Restaurant);
+        Sync(b);
+        // What the other one wrote is in one of this PC's own files now.
+        var (from, to) = (Files(b)[^1], Files(a)[^1]);
+        string[] lines = [.. File.ReadAllLines(to)[..^1], .. File.ReadAllLines(from)[..^1]];
+        File.WriteAllLines(to, [.. lines, $"{{\"end\":{lines.Length}}}"]);
+        File.Delete(from);
+        a.Sync.CombineFrom = 4;
+        Sync(a);
+        Assert.NotNull(a.Sync.Combined);
+        Assert.Equal(TestWorkspace.Restaurant, a.Rows.Single(r => r.Id == "SHOP 0").CategoryId);
+    }
+
+    [Fact]
     public void Files_that_are_too_much_for_one_are_combined_a_part_at_a_time()
     {
         var a = Pc(from: 100);
