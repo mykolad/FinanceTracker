@@ -264,7 +264,7 @@ actor OneDrive {
         let first = try await list(nil)
         var files = first.filter { $0.folder == nil }.map { $0.file() }
         try await withThrowingTaskGroup(of: [CloudFile].self) { group in
-            for device in first where device.folder != nil && device.name.hasPrefix("device-") {
+            for device in first where device.folder != nil && (device.name.hasPrefix("device-") || device.name == "snapshots") {
                 group.addTask { try await self.list(device.name).filter { $0.folder == nil }.map { $0.file(in: device.name + "/") } }
             }
             for try await more in group { files += more }
@@ -291,7 +291,19 @@ actor OneDrive {
 
     private func fetch(_ file: CloudFile) async throws {
         struct Taken: Decodable { let isTaken: Bool }
-        let (found, code) = try await ask(Self.root + "/special/approot:/\(Self.path(file.name)):/content", also: [404]) { request in
+        let found = try await get(file.name)
+        defer { if let found { try? FileManager.default.removeItem(at: found) } }
+        // Removed or changed since it was listed. The next list says how it is now.
+        guard let found else { throw Problem.changing }
+        var question = Question("mirrorArrived")
+        (question.cloud, question.path) = (file, found.path)
+        guard try await Core.shared.ask(question, as: Taken.self).isTaken else { throw Problem.changing }
+    }
+
+    /// Fetches one file, which whoever asks has to remove.
+    /// - Returns: Nil when OneDrive doesn't have it.
+    func get(_ name: String) async throws -> URL? {
+        let (found, code) = try await ask(Self.root + "/special/approot:/\(Self.path(name)):/content", also: [404]) { request in
             let (found, answer) = try await Self.session.download(for: request)
             // It is only there until this returns to the system.
             try FileManager.default.createDirectory(at: Self.fetched, withIntermediateDirectories: true)
@@ -299,20 +311,34 @@ actor OneDrive {
             try FileManager.default.moveItem(at: found, to: kept)
             return (kept, answer)
         }
-        defer { try? FileManager.default.removeItem(at: found) }
-        var question = Question("mirrorArrived")
-        (question.cloud, question.path) = (file, found.path)
-        // Removed or changed since it was listed. The next list says how it is now.
-        guard code != 404, try await Core.shared.ask(question, as: Taken.self).isTaken else { throw Problem.changing }
+        guard code != 404 else { try? FileManager.default.removeItem(at: found); return nil }
+        return found
     }
 
     /// Sends what is new here, and then removes what the sync removed, as the new files can hold what was in the old ones.
     func send() async throws {
         struct Names: Decodable { let names: [String] }
+        let names = try await Core.shared.ask(Question("mirrorToSend"), as: Names.self).names
+        try await send(names.filter { !$0.hasPrefix("snapshots/") })
+        try await remove()
+        // One can be large, and nothing else may wait for it.
+        try await send(names.filter { $0.hasPrefix("snapshots/") })
+    }
+
+    private func remove() async throws {
         struct Gone: Decodable { struct File: Decodable { let name, id: String }; let files: [File] }
-        struct Kept: Decodable { let value: String? }
+        guard copy != nil else { return }
+        for file in try await Core.shared.ask(Question("mirrorToRemove"), as: Gone.self).files {
+            _ = try await ask(Self.root + "/items/\(Self.path(file.id))", "DELETE", also: [404]) { try await Self.session.data(for: $0) }
+            var question = Question("mirrorRemoved")
+            question.name = file.name
+            try await Core.shared.tell(question)
+        }
+    }
+
+    private func send(_ names: [String]) async throws {
         guard let copy else { return }
-        for name in try await Core.shared.ask(Question("mirrorToSend"), as: Names.self).names {
+        for name in names {
             // The sync can have removed it since.
             guard let content = try? Data(contentsOf: copy.appending(path: name)) else { continue }
             let (data, _) = try await ask(Self.root + "/special/approot:/\(Self.path(name)):/content", "PUT") { request in
@@ -326,12 +352,6 @@ actor OneDrive {
             guard item.size == content.count else { throw Problem.changing }
             var question = Question("mirrorSent")
             question.cloud = CloudFile(name: name, id: item.id, tag: item.cTag ?? item.eTag ?? "", size: content.count)
-            try await Core.shared.tell(question)
-        }
-        for file in try await Core.shared.ask(Question("mirrorToRemove"), as: Gone.self).files {
-            _ = try await ask(Self.root + "/items/\(Self.path(file.id))", "DELETE", also: [404]) { try await Self.session.data(for: $0) }
-            var question = Question("mirrorRemoved")
-            question.name = file.name
             try await Core.shared.tell(question)
         }
     }

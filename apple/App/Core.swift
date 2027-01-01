@@ -320,7 +320,10 @@ struct SetupAnswer: Decodable, Sendable {
 }
 
 struct Snapshots: Decodable, Sendable {
-    struct Snapshot: Decodable, Identifiable, Hashable, Sendable { let id, why: String; let made, transactions: Int; let from, to: String? }
+    struct Snapshot: Decodable, Identifiable, Hashable, Sendable { let id, why: String; let made, transactions: Int; let from, to: String?; let isThere: Bool
+        /// Where it is in the sync folder, when another device took it.
+        let file: String?
+    }
     let snapshots: [Snapshot]
     /// How long those are kept that the app made before the data was replaced, and how many of those before an import.
     let days, imports: Int

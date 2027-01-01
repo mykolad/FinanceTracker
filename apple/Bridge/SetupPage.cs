@@ -24,7 +24,9 @@ public sealed record SetupAnswer(bool IsDone, bool IsAnswered, IReadOnlyList<str
 /// <param name="Made">Seconds since 1970.</param>
 /// <param name="Why">"you", "import", "reset", "restore", "resetElsewhere" or "restoreElsewhere": the app made the others just before that.</param>
 /// <param name="From">The day of the earliest transaction in it, or null.</param>
-public sealed record KeptSnapshot(string Id, long Made, string Why, int Transactions, string? From, string? To);
+/// <param name="File">What it is called in the sync folder when another device took it, or null.</param>
+/// <param name="IsThere">Whether it can be gone back to already.</param>
+public sealed record KeptSnapshot(string Id, long Made, string Why, int Transactions, string? From, string? To, string? File, bool IsThere);
 
 /// <param name="Imports">How many of those before an import are kept.</param>
 /// <param name="IsToKeep">Whether there is anything now that going back would keep.</param>
@@ -272,7 +274,18 @@ public static class SetupPage
 
     public static SnapshotsAnswer Snapshots(Workspace data) => new([.. data.Snapshots.Select(s => new KeptSnapshot(s.Id, s.Made.ToUnixTimeSeconds(),
         s.Reason switch { SnapshotReason.User => "you", SnapshotReason.Reset => "reset", SnapshotReason.Restore => "restore", SnapshotReason.ResetElsewhere => "resetElsewhere", SnapshotReason.Import => "import", _ => "restoreElsewhere" },
-        s.Transactions, s.First?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), s.Last?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)))], Snapshot.KeptFor.Days, Snapshot.KeptBeforeImports, data.HasAnythingToKeep, data.HasKeptWhatWas);
+        s.Transactions, s.First?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), s.Last?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+        s.IsFromElsewhere ? s.FileName : null, data.IsSnapshotThere(s)))], Snapshot.KeptFor.Days, Snapshot.KeptBeforeImports, data.HasAnythingToKeep, data.HasKeptWhatWas);
+
+    /// <param name="path">Where the app put the file of another device's snapshot, when it isn't in the sync folder on this device.</param>
+    public static void Restore(Workspace data, string id, string? path)
+    {
+        var fetch = data.Fetch(id, path);
+        fetch.Run();
+        if (data.Restore(fetch))
+            return;
+        throw new RefusedException(data.Snapshots.All(s => s.Id != id) ? "This snapshot was deleted on another device. Nothing has changed in your data." : "This snapshot isn’t here in full yet. Nothing has changed. Try again later, or choose another one.");
+    }
 
     private const string Another = "Another device has just changed this folder. Try again.";
 

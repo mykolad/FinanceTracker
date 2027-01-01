@@ -125,6 +125,51 @@ public sealed class AppleSnapshotTests : IDisposable
     }
 
     [Fact]
+    public void ASnapshotOfThePcCanBeUsedHereAndAResetCanDeleteAll()
+    {
+        Both();
+        var id = _pc.TakeSnapshot().Id;
+        // The PC says that there is one before the folder has all of it.
+        var job = _pc.Sync.Prepare()!;
+        job.Run();
+        _pc.FinishSync(job);
+        Ask("syncNow");
+        JsonNode Seen() => Ask("snapshots")["snapshots"]!.AsArray().Single(s => (string)s!["id"]! == id)!;
+        var file = (string)Seen()["file"]!;
+        Assert.Equal(($"snapshots/{id}.snapshot", File.Exists(Path.Combine(Shared, file))), (file, (bool)Seen()["isThere"]!));
+        SyncPc();
+        Assert.True((bool)Seen()["isThere"]!);
+
+        // Cut short, as while it is on its way.
+        var path = Path.Combine(Shared, file);
+        var all = File.ReadAllBytes(path);
+        File.WriteAllBytes(path, all[..^20]);
+        Assert.Contains("in full yet", (string)Say("restoreSnapshot", ("id", id))["error"]!);
+        // Brought from OneDrive to somewhere else.
+        var fetched = Path.Combine(_folder, "fetched");
+        File.WriteAllBytes(fetched, all);
+        File.WriteAllBytes(path, all);
+        Ask("resetData");
+        Assert.Equal(0, Rows());
+        Ask("restoreSnapshot", ("id", id), ("path", fetched));
+        Assert.Equal(2, Rows());
+        Ask("takeSnapshot");
+        Ask("syncNow");
+        SyncPc();
+        Assert.Equal(2, _pc.Snapshots.Count(s => s.Reason == SnapshotReason.User));
+
+        Ask("resetData", ("yes", true));
+        Assert.Empty(Why());
+        Ask("syncNow");
+        SyncPc();
+        Ask("syncNow");
+        Assert.Empty(_pc.Snapshots);
+        Assert.Empty(_pc.Rows);
+        Assert.Empty(Directory.GetFiles(Path.Combine(Shared, "snapshots")));
+        Assert.Contains("deleted", (string)Say("restoreSnapshot", ("id", id))["error"]!);
+    }
+
+    [Fact]
     public void AnIPadThatWasClosedFindsTheResetAtItsNextStart()
     {
         Both();

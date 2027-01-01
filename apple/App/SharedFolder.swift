@@ -36,11 +36,21 @@ enum SharedFolder {
         func inside(_ folder: URL) -> [URL] { (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)) ?? [] }
         let first = inside(folder)
         let devices = first.filter { $0.lastPathComponent.hasPrefix("device-") && (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
-        await list(devices)
+        await list(devices + first.filter { $0.lastPathComponent == "snapshots" })
         for file in first + devices.flatMap(inside) {
             guard let status = try? file.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus, status != .current else { continue }
             try? FileManager.default.startDownloadingUbiquitousItem(at: file)
             read(file) {}
+        }
+    }
+
+    /// Brings a single file, for somebody who waits for it. Without a network it may not come.
+    @concurrent static func bring(_ file: URL) async {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            let left = Countdown(1, done)
+            read(file) { left.count() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 60) { left.end() }
         }
     }
 

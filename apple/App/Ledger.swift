@@ -213,12 +213,30 @@ final class Ledger {
     func delete(_ snapshot: Snapshots.Snapshot) async { await attempt { try await Core.shared.tell(Question("deleteSnapshot", id: snapshot.id)) } }
 
     /// Puts a snapshot, or nothing, in the place of all the data, here and on every device that syncs.
-    func replaceData(with snapshot: Snapshots.Snapshot?) async {
+    /// - Parameters:
+    ///   - file: From `file(of:)`.
+    ///   - withSnapshots: With a reset, every snapshot goes too, on every device.
+    func replaceData(with snapshot: Snapshots.Snapshot?, file: URL? = nil, withSnapshots: Bool = false) async {
+        defer { if let file, isInOneDrive { try? FileManager.default.removeItem(at: file) } }
         // A sync that runs is about the data from before.
         while let syncing { await syncing.value }
         // It has to come after whatever another device has just done. Without a network it goes by what was there last.
         if isInOneDrive { try? await OneDrive.shared.fetch() }
-        _ = await answer(snapshot.map { Question("restoreSnapshot", id: $0.id) } ?? Question("resetData"))
+        var question = snapshot.map { Question("restoreSnapshot", id: $0.id) } ?? Question("resetData", yes: withSnapshots)
+        question.path = file?.path
+        _ = await answer(question)
+    }
+
+    /// Another device's snapshot is only fetched when somebody goes back to it. Nil for one of this device.
+    func file(of snapshot: Snapshots.Snapshot) async throws -> URL? {
+        guard let name = snapshot.file, let folder = setup?.data.folder else { return nil }
+        if isInOneDrive {
+            guard let found = try await OneDrive.$isWatched.withValue(true, operation: { try await OneDrive.shared.get(name) }) else { throw CoreError(message: "This snapshot isn’t in your OneDrive yet. Try again later, or choose another one.") }
+            return found
+        }
+        let file = URL(filePath: folder).appending(path: name)
+        await SharedFolder.bring(file)
+        return file
     }
 
     /// Whether something is asked for before the data shows.

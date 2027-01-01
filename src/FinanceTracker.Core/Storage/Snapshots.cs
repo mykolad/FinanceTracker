@@ -17,6 +17,9 @@ public sealed record Snapshot(string Id, DateTimeOffset Made, SnapshotReason Rea
     /// <summary>Another device that shares the sync folder took it. Otherwise it is in this one's database.</summary>
     public bool IsFromElsewhere { get; init; }
 
+    /// <summary>What it is called in the sync folder, where it is shared.</summary>
+    public string FileName => $"{SnapshotFile.FolderName}/{Id}{SnapshotFile.Extension}";
+
     /// <summary>How long one is kept that the app made before the data was replaced.</summary>
     public static readonly TimeSpan KeptFor = TimeSpan.FromDays(30);
 

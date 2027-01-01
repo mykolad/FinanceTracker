@@ -340,10 +340,10 @@ public static class Bridge
                 Data.DeleteSnapshot(Text("id"));
                 return [];
             case "restoreSnapshot":
-                Data.Restore(Text("id"));
+                SetupPage.Restore(Data, Text("id"), (string?)asked["path"]);
                 return Setup();
             case "resetData":
-                Data.Reset();
+                Data.Reset(withSnapshots: (bool?)asked["yes"] == true);
                 return Setup();
             case "settings":
                 return JsonSerializer.SerializeToNode(SettingsPage.Answer(Data), AppleJson.Default.SettingsAnswer)!.AsObject();

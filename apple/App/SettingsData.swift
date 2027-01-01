@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings, Data and lock: where the data is, what protects it, and when the app asks again.
 struct DataSettings: View {
     enum Dialog: Identifiable {
-        case encrypt, turnOff, change, face(Bool), move(URL, FolderLook), unlock, seal, restore
+        case encrypt, turnOff, change, face(Bool), move(URL, FolderLook), unlock, seal, restore, reset
         var id: String {
             switch self {
             case .encrypt: "encrypt"
@@ -14,6 +14,7 @@ struct DataSettings: View {
             case .unlock: "unlock"
             case .seal: "seal"
             case .restore: "restore"
+            case .reset: "reset"
             }
         }
     }
@@ -22,7 +23,6 @@ struct DataSettings: View {
     @State private var dialog: Dialog?
     @State private var isPicking = false
     @State private var isLeaving = false
-    @State private var isResetting = false
     @State private var kept: Snapshots?
     @State private var isNewInOneDrive: FolderLook?
     @State private var isBusy = false
@@ -56,7 +56,7 @@ struct DataSettings: View {
             } header: { Text("Snapshots") } footer: { Text(snapshotNote) }
             .disabled(isBusy)
             Section {
-                Button("Reset all data…", role: .destructive) { isResetting = true }
+                Button("Reset all data…", role: .destructive) { dialog = .reset }
             } footer: {
                 Text(folder == nil ? "Deletes everything in the app on this \(Words.device), so that you can start again." : "Deletes everything in the app, on this \(Words.device) and on every other device that uses \(ledger.isInOneDrive ? "your OneDrive" : "this folder").")
             }
@@ -80,13 +80,6 @@ struct DataSettings: View {
             .disabled(isBusy)
         }
         .task(id: ledger.version) { kept = await ledger.snapshots() }
-        // Not a list of choices at the button, as there is more to read.
-        .alert("Reset all data?", isPresented: $isResetting) {
-            Button("Reset", role: .destructive) { Task { await working { await ledger.replaceData(with: nil); return true } } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This deletes your transactions, categories, rules, events, notes, files and the choices you made in Settings. The app then starts as new.\n\n\(elsewhere("Your other devices are emptied too,"))\n\nWhat was there is kept as a snapshot for \(kept?.days ?? 30) days, on each device its own. Earlier snapshots stay too. You can delete them here.")
-        }
         .fileImporter(isPresented: $isPicking, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             Task { await use(url) }
@@ -126,7 +119,7 @@ struct DataSettings: View {
 
     private var snapshotNote: String {
         guard let kept, let last = kept.snapshots.first else { return "A snapshot keeps all your data as it is now, so that you can go back to it. The app also takes one before you import." }
-        return "\(Words.count(kept.snapshots.count, "snapshot", "snapshots")) on this \(Words.device), the last from \(Words.moment(last.made)). The app also takes one before you import, and keeps the latest \(kept.imports) of those."
+        return "\(Words.count(kept.snapshots.count, "snapshot", "snapshots")), the last from \(Words.moment(last.made)). The app also takes one before you import, and keeps the latest \(kept.imports) of those.\(folder == nil ? "" : " Your other devices can use them too.")"
     }
 
     // What becomes of the other devices.
@@ -245,7 +238,9 @@ struct DataSettings: View {
                 await ledger.move(to: url, passphrase: now)
             }
         case .restore:
-            RestoreSheet(kept: $kept, elsewhere: elsewhere("Your other devices get the same data")) { snapshot in Task { await working { await ledger.replaceData(with: snapshot); return true } } }
+            RestoreSheet(kept: $kept, isShared: folder != nil, elsewhere: elsewhere("Your other devices get the same data")) { snapshot, file in Task { await working { await ledger.replaceData(with: snapshot, file: file); return true } } }
+        case .reset:
+            ResetSheet(days: kept?.days ?? 30, isShared: folder != nil, elsewhere: elsewhere("Your other devices are emptied too,")) { withSnapshots in Task { await working { await ledger.replaceData(with: nil, withSnapshots: withSnapshots); return true } } }
         case .unlock:
             PassphraseSheet(title: "The folder is encrypted", action: "Open", note: "Enter the passphrase that you chose on your other device. The data on this \(Words.device) has the same one after that.") { now, _, _ in
                 var question = Question("unlockFolder")
@@ -275,12 +270,24 @@ private struct RestoreSheet: View {
     @Environment(Ledger.self) private var ledger
     @State private var chosen: Snapshots.Snapshot?
     @State private var deleting: Snapshots.Snapshot?
+    @State private var isFetching = false
     @Binding var kept: Snapshots?
+    /// With the user's other devices.
+    let isShared: Bool
     let elsewhere: String
-    let restore: (Snapshots.Snapshot) -> Void
+    let restore: (Snapshots.Snapshot, URL?) -> Void
+
+    // Another device's has to come first, and the sheet stays until it is here.
+    private func fetch() async -> Bool {
+        guard let chosen else { return false }
+        isFetching = true
+        defer { isFetching = false }
+        do { restore(chosen, try await ledger.file(of: chosen)); return true } catch { ledger.error = error.localizedDescription; return false }
+    }
 
     var body: some View {
-        SheetFrame(title: "Go back to a snapshot", action: "Go back", isReady: chosen != nil, run: { if let chosen { restore(chosen) }; return true }) {
+        SheetFrame(title: "Go back to a snapshot", action: "Go back", isReady: chosen != nil && !isFetching, run: fetch) {
+            if isFetching { Section { HStack(spacing: 12) { ProgressView(); Text("Getting the snapshot…") } } }
             Section {
                 ForEach(kept?.snapshots ?? []) { snapshot in
                     HStack {
@@ -291,6 +298,7 @@ private struct RestoreSheet: View {
                                     Text(Words.moment(snapshot.made)).foregroundStyle(Color.primary)
                                     Text(Self.what(snapshot)).font(.subheadline).foregroundStyle(.secondary)
                                     Text(Self.why(snapshot)).font(.subheadline).foregroundStyle(.secondary)
+                                    if snapshot.file != nil { Text(snapshot.isThere ? "From another device" : "From another device, still on its way").font(.subheadline).foregroundStyle(.secondary) }
                                 }
                                 Spacer(minLength: 8)
                             }
@@ -302,7 +310,7 @@ private struct RestoreSheet: View {
                 }
                 if kept?.snapshots.isEmpty == true { Text("There are no snapshots any more.").foregroundStyle(.secondary) }
             } header: {
-                Text("Everything in the app will be as it was then. Later changes and imports are gone.").textCase(nil)
+                Text("Everything in the app will be as it was then. Later changes and imports are gone.\(isShared ? " All your devices share these snapshots, so one you delete goes on each." : "")").textCase(nil)
             } footer: {
                 Text(elsewhere + (kept?.isToKeep == true ? "\n\nWhat there is now is kept as a snapshot for \(kept?.days ?? 30) days." : ""))
             }
@@ -333,6 +341,27 @@ private struct RestoreSheet: View {
         case "restore": "Automatic, before you went back to a snapshot"
         case "resetElsewhere": "Automatic, before a reset on another device"
         default: "Automatic, before another device went back to a snapshot"
+        }
+    }
+}
+
+/// Deletes all the data, and the snapshots only when that is asked for.
+private struct ResetSheet: View {
+    @State private var withSnapshots = false
+    let days: Int
+    /// With the user's other devices.
+    let isShared: Bool
+    let elsewhere: String
+    let reset: (Bool) -> Void
+
+    var body: some View {
+        SheetFrame(title: "Reset all data?", action: "Reset", isReady: true, run: { reset(withSnapshots); return true }) {
+            Section { Text("This deletes your transactions, categories, rules, events, notes, files and the choices you made in Settings. The app then starts as new.\n\n\(elsewhere)") }
+            Section {
+                Toggle(isShared ? "Delete all snapshots too, on every device" : "Delete all snapshots too", isOn: $withSnapshots)
+            } footer: {
+                Text(withSnapshots ? "Nothing is kept, so there is no way back." : "What was there is kept as a snapshot for \(days) days\(isShared ? ", on each device its own" : ""). Earlier snapshots stay too.")
+            }
         }
     }
 }
