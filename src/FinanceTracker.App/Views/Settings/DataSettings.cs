@@ -93,7 +93,7 @@ internal sealed partial class DataSettings : SettingsGroup
 
         var snapshots = Data.Snapshots;
         _snapshots.Text = snapshots.Count == 0 ? "A snapshot keeps all your data as it is now, so that you can go back to it. The app also takes one before you import."
-            : $"{(snapshots.Count == 1 ? "1 snapshot" : $"{snapshots.Count} snapshots")} on this PC, the last from {SnapshotDialogs.When(snapshots[0])}. The app also takes one before you import, and keeps the latest {Snapshot.KeptBeforeImports} of those.";
+            : $"{(snapshots.Count == 1 ? "1 snapshot" : $"{snapshots.Count} snapshots")}, the last from {SnapshotDialogs.When(snapshots[0])}. The app also takes one before you import, and keeps the latest {Snapshot.KeptBeforeImports} of those." + (folder is null ? "" : " Your other devices can use them too.");
         _restore.Visibility = Ui.Show(snapshots.Count > 0);
         _reset.Text = folder is null ? "Deletes everything in the app on this PC, so that you can start again." : "Deletes everything in the app, on this PC and on every other device that uses your sync folder.";
 

@@ -409,6 +409,16 @@ public sealed partial class StateStore : IDisposable
             Remember(change);
     }
 
+    /// <summary>Forgets an entry here alone, and tells nobody.</summary>
+    internal void Forget(Entry entry)
+    {
+        using var command = Command("DELETE FROM state WHERE kind = $kind AND id = $id AND field = $field", ("$kind", entry.Kind), ("$id", entry.Id), ("$field", entry.Field));
+        command.ExecuteNonQuery();
+        _state.Remove(entry);
+        if (_fields.TryGetValue((entry.Kind, entry.Id), out var fields) && fields.Remove(entry.Field) && fields.Count == 0)
+            _fields.Remove((entry.Kind, entry.Id));
+    }
+
     private void Remember(Change change)
     {
         _state[change.Entry] = (change.Kind == Content ? null : change.Value, change.Stamp);
