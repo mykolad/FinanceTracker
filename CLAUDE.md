@@ -220,6 +220,11 @@ changes back one by one; add new kinds of change there.
 files into its own subfolder and never touches them again (`SyncFolder`), so no
 file has two writers.
 
+**A PC combines its own small files once there are 20** (`SyncJob.Combine`), as a new device has to fetch each one. The new file holds just what they said (`Merge`), so who has them finds nothing new in it. They go a day later
+(`RemoveCombined`), and only those whose every change is in the new file as it is in the folder then. Should that one be gone while some of them are too, the PC writes all it has again. It waits while old files are removed
+after the encryption changed, and a reset or another key ends it. `CombineFilesTests` runs devices in random order, with files that arrive late: run it with many seeds (`COMBINE_SEEDS`) after any change here.
+`CloudMirrorTests` does the same with iPads, where what the sync removes also has to go from OneDrive.
+
 **Windows doesn't tell of every file that OneDrive brings**, so `SyncService` doesn't rely on the watcher alone: it looks every 15 seconds for names that the
 last sync didn't see (`SyncFolder.HasNews`), which downloads nothing. A file that is there but can't be read yet is tried again after 10 seconds, then less and less often.
 

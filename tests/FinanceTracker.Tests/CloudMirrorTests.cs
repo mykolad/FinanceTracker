@@ -236,7 +236,20 @@ public sealed class CloudMirrorTests : IDisposable
             Run(seed, replaces: true);
     }
 
-    private void Run(int seed, bool replaces = false)
+    /// <summary>The same, where each of them soon puts its small files together and removes them a day later. A new device then gets all of it too.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Files_that_are_combined_lose_nothing_whatever_fails_on_the_way(bool replaces)
+    {
+        for (var seed = FirstSeed; seed < FirstSeed + Seeds; seed++)
+            Run(seed, replaces, combines: true);
+        Assert.True(_combined > 0);
+    }
+
+    private int _combined;
+
+    private void Run(int seed, bool replaces = false, bool combines = false)
     {
         var random = new Random(seed);
         Directory.Delete(Cloud, true);
@@ -254,11 +267,14 @@ public sealed class CloudMirrorTests : IDisposable
         pc.Sync.Connect(Cloud);
         var devices = Enumerable.Range(0, 2).Select(i =>
         {
-            var mirror = new CloudMirror(Path.Combine(_place, $"{seed}-{i}-{replaces}"), _clock);
+            var mirror = new CloudMirror(Path.Combine(_place, $"{seed}-{i}-{replaces}-{combines}"), _clock);
             var data = Made();
             data.Sync.Connect(mirror.Folder);
             return (Mirror: mirror, Data: data);
         }).ToList();
+        if (combines)
+            foreach (var each in devices.Select(d => d.Data).Append(pc))
+                each.Sync.CombineFrom = replaces ? 2 : 4;
         var passphrase = (string?)null;
 
         void Sync(Workspace w)
@@ -270,6 +286,7 @@ public sealed class CloudMirrorTests : IDisposable
                 var job = w.Sync.Prepare()!;
                 job.Run();
                 result = w.FinishSync(job);
+                _combined += job.CombinedFile is null ? 0 : 1;
                 if (w.Sync.Locked is { Key: not null } seal && passphrase is not null && SyncEncryption.Open(seal, passphrase) is { } key)
                     w.Sync.Unlock(seal, key);
             }
@@ -328,7 +345,7 @@ public sealed class CloudMirrorTests : IDisposable
                     SharedFiles.Mirror = null;
                     break;
                 case 3:
-                    _clock.Now = _clock.Now.AddMinutes(random.Next(1, 15));
+                    _clock.Now = _clock.Now.AddMinutes(random.Next(1, combines ? 2000 : 15));
                     break;
                 default:
                     if (who == 2)
@@ -342,7 +359,7 @@ public sealed class CloudMirrorTests : IDisposable
         {
             for (var i = 0; i < 8; i++)
             {
-                _clock.Now = _clock.Now.AddMinutes(11);
+                _clock.Now = _clock.Now.AddMinutes(combines ? 800 : 11);
                 Sync(pc);
                 devices.ForEach(d => Round(d, true));
             }
@@ -369,6 +386,15 @@ public sealed class CloudMirrorTests : IDisposable
             Assert.Equal((seed, goal == 0 ? null : (decimal?)goal), (seed, pc.InvestingGoal?.Percent));
         }
         Assert.All(devices, d => Assert.Equal(In(Cloud), In(d.Mirror.Folder)));
+        if (combines)
+        {
+            var (mirror, data) = (new CloudMirror(Path.Combine(_place, $"{seed}-new-{replaces}"), _clock), Made());
+            data.Sync.Connect(mirror.Folder);
+            // The second time with the passphrase, where there is one.
+            Round((mirror, data), true);
+            Round((mirror, data), true);
+            Assert.Equal((seed, pc.InvestingGoal?.Percent, pc.Rows.Count, string.Join(",", pc.OwnNames)), (seed, data.InvestingGoal?.Percent, data.Rows.Count, string.Join(",", data.OwnNames)));
+        }
         if (passphrase is not null)
             Assert.Equal((seed, ""), (seed, string.Join(" ", In(Cloud).Where(n => File.ReadAllText(Path.Combine(Cloud, n)).Contains("\"kind\"", StringComparison.Ordinal)))));
     }
