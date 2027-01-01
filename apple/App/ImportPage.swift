@@ -484,9 +484,11 @@ struct StatementDrop: DropDelegate {
         guard !files.isEmpty else { return false }
         let take = take
         Task { @MainActor in
+            let generation = await Core.shared.generation
             var copies: [URL] = []
             for file in files { copies.append(await Self.copy(file)) }
-            take(copies)
+            // Also for the task that this starts.
+            Core.$begunFor.withValue(generation) { take(copies) }
         }
         return true
     }

@@ -590,8 +590,10 @@ final class Ledger {
     func add(statements files: [URL]) async {
         guard !files.isEmpty else { return }
         reading += files.count
+        // They are for the data that is open now, and not for what another device may put in its place meanwhile.
+        let generation = await Core.shared.generation
         let copies = await Folders.copy(files)
-        await add(copies: copies)
+        await Core.$begunFor.withValue(generation) { await add(copies: copies) }
         reading -= files.count
     }
 

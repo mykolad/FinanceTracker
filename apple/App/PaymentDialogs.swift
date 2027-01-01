@@ -81,6 +81,8 @@ struct SheetFrame<Content: View>: View {
     let isReady: Bool
     let run: () async -> Bool
     @ViewBuilder let content: () -> Content
+    // Pressed twice, it would do it twice, such as add the same payment again.
+    @State private var isRunning = false
 
     var body: some View {
         NavigationStack {
@@ -94,7 +96,12 @@ struct SheetFrame<Content: View>: View {
                     ToolbarItem(placement: .cancellationAction) { Button(cancel) { dismiss() } }
                     if let action {
                         ToolbarItem(placement: .confirmationAction) {
-                            Button(action) { Task { if await run() { dismiss() } } }.disabled(!isReady)
+                            Button(action) {
+                                guard !isRunning else { return }
+                                isRunning = true
+                                Task { if await run() { dismiss() } else { isRunning = false } }
+                            }
+                            .disabled(!isReady || isRunning)
                         }
                     }
                 }
