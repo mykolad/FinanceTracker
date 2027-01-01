@@ -1910,7 +1910,11 @@ public sealed class SyncEncryptionTests : IDisposable
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));
         Sync(a);
-        var (own, elsewhere) = (Path.GetDirectoryName(Files.Single())!, Directory.CreateTempSubdirectory("ft-elsewhere").FullName);
+        var file = Files.Single();
+        // Its file stays, or the folder would count as emptied.
+        using var b = Pc(Tx(-20, "FROBNITZ"));
+        Sync(b);
+        var (own, elsewhere) = (Path.GetDirectoryName(file)!, Directory.CreateTempSubdirectory("ft-elsewhere").FullName);
         Directory.Delete(own, true);
         Link(own, elsewhere);
         a.SetCategory(["r0"], TestWorkspace.Takeaway);
@@ -1920,7 +1924,7 @@ public sealed class SyncEncryptionTests : IDisposable
         Directory.Delete(elsewhere);
         // Still waiting to be sent.
         Assert.Null(Sync(a));
-        Assert.Single(Files);
+        Assert.Single(Directory.GetFiles(own));
     }
 
     [Fact]

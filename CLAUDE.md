@@ -240,7 +240,8 @@ A device that never synced with the folder has no edition (null): its data joins
 
 **Snapshots are in the database of the device that took them** (`Snapshots.cs`), so they are encrypted with it and never synced. Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or
 from another device, the app keeps one by itself, for 30 days. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
-`Workspace.Replaced` tells the window, which closes every page, and sync waits with it while a dialog is open.
+`Workspace.Replaced` tells the window, which closes every page, and sync waits with it while a dialog is open. A box that saves when it is left uses `Ui.SaveOnLeave`, and work in the background compares `Workspace.Generation`, or what was
+begun before would go into the new data.
 
 **The setup says when the chosen folder has data already** (`SyncFolder.Look`), before anything is connected. It goes by names alone, so OneDrive downloads nothing for it, and looks
 again every few seconds while the step is open. Finding nothing is never said, as OneDrive may only not show it yet.

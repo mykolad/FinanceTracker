@@ -8,6 +8,9 @@ public sealed partial class Workspace
     /// </summary>
     public event Action<DataReplaced>? Replaced;
 
+    /// <summary>Another number each time the data is replaced. What was begun before, such as a text being typed, may not be saved into the data after it.</summary>
+    public int Generation { get; private set; }
+
     /// <summary>Those on this device, newest first.</summary>
     public IReadOnlyList<Snapshot> Snapshots => _store.Snapshots();
 
@@ -36,6 +39,7 @@ public sealed partial class Workspace
     private void StartAnew(bool? isResetElsewhere)
     {
         // Nothing of before can be undone: the values it would put back are gone.
+        Generation++;
         _before = null;
         ForgetChanges();
         foreach (var values in (System.Collections.IDictionary[])[_transactions, _byHand, _assignments, _nodes, _rules, _imports, _formats, _events, _files])

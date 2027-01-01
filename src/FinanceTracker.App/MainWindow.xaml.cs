@@ -169,9 +169,12 @@ public sealed partial class MainWindow : Window
         _forward.Clear();
         (_current, _review, _undoneRows) = (null, null, []);
         UndoneBar.IsOpen = false;
-        // The setup goes on by itself.
+        // The setup stays open, and asks again what it asked about the data of before.
         if (Nav.Visibility != Visibility.Visible)
+        {
+            (FirstRunFrame.Content as FirstRunPage)?.StartAnew();
             return;
+        }
         Go(data.Rows.Count > 0 ? "review" : "import");
         ReplacedBar.Title = how switch
         {

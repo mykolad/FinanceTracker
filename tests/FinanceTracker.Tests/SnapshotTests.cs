@@ -329,6 +329,50 @@ public sealed class SnapshotTests : IDisposable
     }
 
     [Fact]
+    public void A_folder_that_was_emptied_before_any_reset_is_asked_about_too()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Assert.Null(Sync(b, a, b));
+        foreach (var file in Files)
+            File.Delete(file);
+        a.SetSetting("partner", "Anna");
+        Assert.Contains("choose the same folder again", Sync(a), StringComparison.Ordinal);
+        Assert.Empty(Files);
+        a.Sync.Connect(_folder);
+        Assert.Null(Sync(a, b));
+        Assert.Equal("Anna", b.GetSetting("partner"));
+        Assert.Equal(["QUIBBLE"], Shops(a));
+    }
+
+    [Fact]
+    public void A_new_device_with_nothing_to_send_does_not_miss_any_files()
+    {
+        using var a = Pc();
+        foreach (var file in Files)
+            File.Delete(file);
+        Assert.Null(Sync(a));
+        Assert.Null(Sync(a));
+    }
+
+    [Fact]
+    public void A_device_that_synced_before_the_app_knew_resets_is_emptied_too()
+    {
+        var store = new StateStore(":memory:", () => _now);
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = new Workspace(store);
+        b.Sync.Connect(_folder);
+        Sync(a, b, a);
+        foreach (var name in (string[])["syncEdition", "syncEditionFolder", "syncEditionSent", "syncEditionAt"])
+            store.SetMeta(name, null);
+        a.Reset();
+        Sync(a, b, a);
+        Assert.Empty(b.Rows);
+        Assert.Empty(a.Rows);
+        Assert.Equal(1, b.Snapshots[0].Transactions);
+    }
+
+    [Fact]
     public void Sync_that_was_off_meanwhile_does_not_bring_the_old_data_back()
     {
         using var a = Pc(Tx(-10, "QUIBBLE"));

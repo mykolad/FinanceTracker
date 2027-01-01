@@ -242,6 +242,20 @@ public sealed partial class FirstRunPage : Page
             .Select(c => new UsualTag(c.Id, c.Name, isAnswered ? data.Tree.DefaultTag(c.Id) == Tags.Shared : LikelyShared.Contains(c.Id))).ToList();
     }
 
+    /// <summary>All the data was replaced, as by a reset on another device. Nothing that was filled in from the data of before may be saved into it, so it goes on after the folder.</summary>
+    internal void StartAnew()
+    {
+        (_usual, _filledFrom, _writesAll, _saidNoHere, _skipsAnswers, _isAnswered) = ([], "", false, false, false, false);
+        ShareYes.IsChecked = ShareNo.IsChecked = false;
+        SharePanel.Visibility = AloneText.Visibility = Visibility.Collapsed;
+        OwnNames.FillAnew();
+        // While the folder is being connected, that goes on and fills in the next step itself.
+        if (_isBusy || _step <= 1)
+            return;
+        _step = 1;
+        ShowStep();
+    }
+
     // New boxes each time the step is shown: Windows can draw one that was clicked, hidden and shown again with a dash, until the mouse is over it.
     // The list is loaded anew with them, as it would hand out the old boxes again.
     private void DrawCategories()

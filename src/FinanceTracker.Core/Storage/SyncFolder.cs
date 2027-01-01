@@ -254,7 +254,9 @@ public sealed class SyncFolder(StateStore store)
     /// Which data this PC has (<see cref="Storage.Edition"/>). Null until it has sent something to this folder or taken something in: only then is its data a part of
     /// what the folder holds, and not more that is added to it.
     /// </summary>
-    private string? Edition => store.GetMeta(EditionMeta);
+    /// <remarks>Where an earlier version of the app synced with the folder, its data is a part of it too, and nothing says so but the files it took in.</remarks>
+    private string? Edition => store.GetMeta(EditionMeta)
+        ?? (Path is not null && store.GetMeta(EditionFolderMeta) is null && store.AppliedFiles().Count > 0 ? Storage.Edition.First : null);
 
     private void ForgetEdition()
     {
@@ -1010,7 +1012,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         // The latest data first, so that nothing is taken in that it replaces.
         var files = DataFiles(folder).OrderByDescending(Storage.Edition.Of, StringComparer.Ordinal).ThenBy(f => f, StringComparer.Ordinal).ToList();
         _seen.UnionWith(files);
-        IsEditionGone = IsEditionSent && Edition != Storage.Edition.First && !files.Any(f => Storage.Edition.Of(f) == Edition);
+        // Of the first one a folder can have had no files yet: a new device has nothing to send.
+        IsEditionGone = OwnEdition is not null && (Edition == Storage.Edition.First ? applied.Count > 0 : IsEditionSent) && !files.Any(f => Storage.Edition.Of(f) == Edition);
         // OneDrive can bring one long after the rest was cleaned up.
         HasOldFiles = Seal is not null && HalfWritten().Any(IsAbandoned);
         HasOther = HalfWritten().Any() || files.Any(f => !TryHeadOf(NameOf(f), f, out var head) || head?.Key != Seal?.Key);

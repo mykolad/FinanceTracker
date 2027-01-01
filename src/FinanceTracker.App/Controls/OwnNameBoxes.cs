@@ -54,6 +54,13 @@ public sealed partial class OwnNameBoxes : StackPanel
         Show(names);
     }
 
+    /// <summary>Shows the stored names whatever was typed, as all the data was replaced.</summary>
+    public void FillAnew()
+    {
+        _shown = AppServices.Workspace.OwnNames;
+        Show(_shown);
+    }
+
     public void Save()
     {
         var typed = OwnName.Distinct(Boxes.Select(b => b.Text));
@@ -78,7 +85,7 @@ public sealed partial class OwnNameBoxes : StackPanel
         ToolTipService.SetToolTip(remove, "Remove");
         Grid.SetColumn(remove, 1);
         var row = new Grid { ColumnSpacing = 4, ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } }, Children = { box, remove } };
-        box.LostFocus += (_, _) => Save();
+        box.SaveOnLeave(Save);
         remove.Click += (_, _) =>
         {
             var at = _rows.Children.IndexOf(row);
