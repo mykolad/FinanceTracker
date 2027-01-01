@@ -242,9 +242,14 @@ final class Ledger {
     /// Whether something is asked for before the data shows.
     var canLock: Bool { phase == .ready && (Folders.asksForOwner || ["face", "passphrase"].contains(setup?.data.way)) }
 
+    /// Whether the lock page may ask for the face by itself. It takes this away as it asks, so that it asks once.
+    var mayAskForFace = true
+
     /// Neither the key nor a payment stays in the memory. Not while files are read, which would be cut off.
-    func lock() async {
+    /// - Parameter isByHand: Somebody wants it locked, and looking at the iPad must not open it again at once.
+    func lock(isByHand: Bool = false) async {
         guard canLock, reading == 0 else { return }
+        mayAskForFace = !isByHand
         let way = Folders.asksForOwner ? "owner" : setup?.data.way ?? "passphrase"
         (page, phase) = (nil, .locked(way: way))
         imports = Imports(files: [], new: 0, toReview: 0, suggested: 0, reviewMonths: [], reviewTab: "", newestMonth: nil)

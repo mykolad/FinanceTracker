@@ -39,7 +39,11 @@ struct SettingsPage: View {
     var body: some View {
         SwiftUI.Group {
             if let settings {
-                if hasTwo { HStack(spacing: 0) { list(settings).movesTitle().frame(width: isWide ? 340 : 290); Divider(); page(group ?? .data, settings) } } else { list(settings) }
+                #if os(macOS)
+                HStack(spacing: 0) { list(settings).frame(width: 340); Divider(); page(group ?? .data, settings) }
+                #else
+                list(settings).sidePanel(isPresented: .constant(hasTwo), list: isWide ? 340 : 290) { HStack(spacing: 0) { Divider(); page(group ?? .data, settings) } }
+                #endif
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -440,6 +444,7 @@ private struct RatesSheet: View {
 
 private struct SortingSettings: View {
     @Environment(Ledger.self) private var ledger
+    @State private var isMeasuring = false
     let settings: Settings
 
     var body: some View {
@@ -462,7 +467,11 @@ private struct SortingSettings: View {
                         Button("Look again at payments without a category") { Task { await ledger.suggester.askAgain(ledger) } }
                     }
                     #if TRIAL
-                    NavigationLink("Test the suggestions") { MeasurePage() }
+                    // A sheet, as this stands beside the page that could open another one (`sidePanel`).
+                    Button("Test the suggestions…") { isMeasuring = true }
+                        .sheet(isPresented: $isMeasuring) {
+                            NavigationStack { MeasurePage().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { isMeasuring = false } } } }.presentationSizing(.page)
+                        }
                     #endif
                 }
             } footer: { Text(ledger.suggester.problem ?? "The model is part of this \(Words.device), so nothing is downloaded or sent. You confirm each suggestion, or choose another category.") }

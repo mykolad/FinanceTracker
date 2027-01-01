@@ -582,8 +582,11 @@ call `WholeText.Follow`. Never keep the text itself anywhere. Don't give a text 
 
 **A click anywhere on a line that can be ticked ticks it**, as in "Find payments by date". Let the box take the line's width, or put the line in a `LineButtonStyle` button that Tab skips.
 
-**On an iPad, a page where something scrolls beside its list marks the list with `movesTitle()`**, as Transactions does for the details. Otherwise the system picks by chance which of the two the page's large title
-follows: it goes over the list, or the title and the details push each other up and down and the list trembles. Try it with a payment opened by a tap, several times, as one good run proves nothing. Only the list in Transactions syncs when pulled down.
+**On an iPad, what stands beside a page's list is no part of that page** (`sidePanel`, `besidePages`), as the details in Transactions. With two things that scroll in one page, the system picks by chance which of them the large title
+follows, and changes its mind when the details open: the title goes over the list, or the top of the list trembles. Marking the list for it doesn't help, as that is such a change too. So use no `.inspector` there, and no `NavigationLink` or toolbar in the panel. Try a change with a payment opened by a tap
+halfway down the list, and then scroll to the top, several times, as one good run proves nothing. Only the list in Transactions syncs when pulled down.
+
+**An iPad asks for Face ID by itself, once each time the lock page comes to the front** (`Ledger.mayAskForFace`), as people expect there. Never after "Lock now", nor again when the question was cancelled. A Mac waits for the button, as Windows does.
 
 **A search box shows its X while something is typed in**, also without the cursor (`ClearButton`). An `AutoSuggestBox` with a search icon has it by itself. For a `TextBox` call `ClearButton.Keep`.
 

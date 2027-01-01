@@ -62,6 +62,15 @@ public sealed class AppleTransactionsTests : IDisposable
         Assert.Equal(Leaf("Shopping › Online"), TransactionsPage.Categories(_data, Row("SUNDAY OVEN").Id).Recent[0].Id);
     }
 
+    [Fact]
+    public void ACategoryIsFoundByItsSectionToo()
+    {
+        var own = TransactionsPage.Categories(_data, null).Groups.SelectMany(g => g.Categories).Single(c => c.Name == "Between own accounts");
+
+        Assert.Equal("", own.Group);
+        Assert.Equal("Transfers › Between own accounts", own.FullPath);
+    }
+
     [Theory]
     [InlineData(12, -1406.35, 1194.93, 928.38, 1871.62)]
     [InlineData(11, -2285.75, 2124.10, 1436.10, 1363.90)]

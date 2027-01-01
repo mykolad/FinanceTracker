@@ -36,10 +36,12 @@ struct RegularPage: View {
                         if !isWide { others(page) }
                     }
                 }
-                .padding(.horizontal, 20).padding(.vertical, 14)
+                #if os(macOS)
+                .padding(.horizontal, 20)
+                #endif
+                .padding(.vertical, 14)
             }
         }
-        .movesTitle()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .fillsPage()
         .overlay { if let page, isEmpty(page) { nothing(page) } }
@@ -51,7 +53,7 @@ struct RegularPage: View {
             ToolbarItem(placement: .primaryAction) { Button("Mark a regular payment", systemImage: "plus") { dialog = .mark } }
         }
         .sheet(item: Binding { isWide || !isOpen ? dialog : nil } set: { dialog = $0 }) { sheet($0) }
-        .inspector(isPresented: Binding { isWide && isOpen } set: { if !$0, isWide { selected = nil } }) { form.inspectorColumnWidth(336) }
+        .sidePanel(isPresented: Binding { isWide && isOpen } set: { if !$0, isWide { selected = nil } }) { form }
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .sheet(isPresented: Binding { !isWide && isOpen } set: { if !$0, !isWide { selected = nil } }) {
             form.presentationDetents([.medium, .large]).sheet(item: Binding { isWide ? nil : dialog } set: { dialog = $0 }) { sheet($0) }

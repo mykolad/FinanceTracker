@@ -23,6 +23,8 @@ struct OffworldApp: App {
         if phase == .active {
             ledger.isInFront = true
             let isLong = leftAt.map { Date.now.timeIntervalSince($0) >= Folders.patience } ?? false
+            // Somebody comes back to the lock page. Only from another app: the question for the face leaves no such trace, so its end starts no other one.
+            if leftAt != nil, case .locked = ledger.phase { ledger.mayAskForFace = true }
             leftAt = nil
             Task { if isLong { await ledger.lock() }; await ledger.syncIfOpen() }
         }
@@ -159,7 +161,7 @@ struct RootView: View {
     }
 
     private func tab(_ place: Place, @ViewBuilder page: @escaping () -> some View) -> some TabContent<Place> {
-        Tab(place.title(partner: ledger.state.partner), systemImage: place.symbol, value: place) { NavigationStack { page() } }
+        Tab(place.title(partner: ledger.state.partner), systemImage: place.symbol, value: place) { NavigationStack { page() }.besidePages() }
     }
 
 }

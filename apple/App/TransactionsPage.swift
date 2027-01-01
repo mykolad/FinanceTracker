@@ -39,7 +39,6 @@ struct TransactionsPage: View {
             }
         }
         .modifier(PullToSync(ledger: ledger))
-        .movesTitle()
         .overlay { if ledger.state.months.isEmpty { NoPaymentsYet(ledger: ledger) } else if !ledger.isYear, !ledger.state.months.contains(ledger.month) { NoStatement(ledger: ledger, period: ledger.period) } else if ledger.page?.days.isEmpty == true { empty } }
         .navigationTitle("Transactions")
         .navigationSubtitle(subtitle)
@@ -65,8 +64,8 @@ struct TransactionsPage: View {
         .onChange(of: ledger.opening, initial: true) { if case .payment(let id) = ledger.opening { (chosen, opened, ledger.opening) = (nil, id, nil) } }
         .onChange(of: ledger.period) { if chosen != nil { chosen = [] } }
         .onChange(of: ledger.tab) { if chosen != nil { chosen = [] } }
-        .inspector(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details.inspectorColumnWidth(336) }
-        // After the inspector, as that has a white background of its own behind the title.
+        .sidePanel(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details }
+        // After the panel, as on a Mac that has a white background of its own behind the title.
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .sheet(isPresented: Binding { !isWide && opened != nil } set: { if !$0, !isWide { opened = nil } }) { details }
         #if TRIAL

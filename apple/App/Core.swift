@@ -205,6 +205,8 @@ struct Payment: Decodable, Identifiable, Sendable {
 struct CategoryChoice: Decodable, Identifiable, Hashable, Sendable {
     let id, group, name, icon: String
     let strength: Int
+    /// With the section too, which is what it is found by. Empty for what a row shows.
+    var fullPath = ""
 }
 
 struct Categories: Decodable, Sendable {

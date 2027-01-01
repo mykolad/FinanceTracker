@@ -72,7 +72,7 @@ struct DataSettings: View {
                         Text("After 5 minutes").tag(300)
                         Text("After 15 minutes").tag(900)
                     }
-                    Button("Lock now") { Task { await ledger.lock() } }
+                    Button("Lock now") { Task { await ledger.lock(isByHand: true) } }
                 }
             } header: { Text("Lock") } footer: {
                 Text(isEncrypted ? "Nobody can reset the passphrase for you. Keep it somewhere safe." : "Without it, whoever can read this \(Words.device)’s files\(folder == nil ? "" : " or the folder") can read your payments.")

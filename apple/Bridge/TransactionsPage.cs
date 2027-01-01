@@ -36,7 +36,8 @@ public sealed record PaymentRow(string Id, string Date, string Title, string Sec
     bool HasTag, string? How, int Strength, string? Event, string Account, string? ToAccount, string? PartnerPart, string? Asks, int Lines, bool IsPayingBack, bool IsByHand, string Why, IReadOnlyList<CategoryChoice> Guesses, string? Repeats = null);
 
 /// <param name="Icon">The name of a drawing in <see cref="CategoryIcons.Library"/>, or an emoji.</param>
-public sealed record CategoryChoice(string Id, string Group, string Name, string Icon, int Strength = 0);
+/// <param name="FullPath">With the section too, which is what it is found by.</param>
+public sealed record CategoryChoice(string Id, string Group, string Name, string Icon, string FullPath, int Strength = 0);
 
 public sealed record CategoryGroup(string Id, string Name, string Section, string Icon, IReadOnlyList<CategoryChoice> Categories);
 
@@ -217,7 +218,7 @@ public static class TransactionsPage
     private static List<CategoryChoice> Offered(Workspace data, LedgerRow row, HistorySuggester history) =>
         OfferedCategories.For(row, history, data.Tree, data.Sharing).Select(o => Choice(data.Tree, o.Id) with { Strength = (int)o.Confidence }).ToList();
 
-    internal static CategoryChoice Choice(CategoryTree tree, string id) => Names(tree, id) is var (group, name) ? new(id, group, name, IconName(CategoryIcons.Of(tree, id))) : null!;
+    internal static CategoryChoice Choice(CategoryTree tree, string id) => Names(tree, id) is var (group, name) ? new(id, group, name, IconName(CategoryIcons.Of(tree, id)), tree.Path(id)) : null!;
 
     // "Groceries" and "Supermarket". One that only repeats its section isn't said.
     private static (string Group, string Name) Names(CategoryTree tree, string id)

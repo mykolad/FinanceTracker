@@ -37,7 +37,6 @@ struct CategoriesPage: View {
                     }
                 }
             }
-            .movesTitle()
             // Only for one that another page opens, and once the details have taken their room: moving both at a time leaves the rows cut off.
             .task(id: wanted) {
                 guard let wanted, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
@@ -54,8 +53,8 @@ struct CategoriesPage: View {
             ToolbarItem(placement: .primaryAction) { Button("New category", systemImage: "plus") { dialog = .add(under: nil) } }
         }
         .sheet(item: Binding { isWide || selected == nil ? dialog : nil } set: { dialog = $0 }) { sheet($0) }
-        .inspector(isPresented: Binding { isWide && node != nil } set: { if !$0, isWide { selected = nil } }) { details.inspectorColumnWidth(336) }
-        // After the inspector, as that has a white background of its own behind the title.
+        .sidePanel(isPresented: Binding { isWide && node != nil } set: { if !$0, isWide { selected = nil } }) { details }
+        // After the panel, as on a Mac that has a white background of its own behind the title.
         .background(Color.page, ignoresSafeAreaEdges: .all)
         .sheet(isPresented: Binding { !isWide && node != nil } set: { if !$0, !isWide { selected = nil } }) {
             details.presentationDetents([.medium, .large]).sheet(item: Binding { isWide ? nil : dialog } set: { dialog = $0 }) { sheet($0) }

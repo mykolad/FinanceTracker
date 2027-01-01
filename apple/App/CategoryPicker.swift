@@ -81,9 +81,18 @@ struct CategoryPicker: View {
         categories.groups.map(\.section).reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
+    /// Every word that was typed is somewhere in the whole path, the section too, as in `CategorySearch.Find` on Windows. What is called so itself comes first.
     private func found(_ categories: Categories) -> [CategoryChoice] {
-        let all = categories.groups.flatMap(\.categories).filter { $0.name.localizedStandardContains(search) || $0.group.localizedStandardContains(search) }
-        return all.filter { $0.name.localizedStandardContains(search) } + all.filter { !$0.name.localizedStandardContains(search) }
+        let words = search.split(separator: " ")
+        func has(_ text: String) -> Bool { words.allSatisfy { text.localizedStandardContains($0) } }
+        func named(_ found: [CategoryChoice]) -> [CategoryChoice] { found.filter { has($0.name) } + found.filter { !has($0.name) } }
+        let inSections = sections(categories).map { section in categories.groups.filter { $0.section == section }.flatMap(\.categories).filter { has($0.fullPath) } }
+        return (inSections.filter { $0.contains { has($0.name) } } + inSections.filter { !$0.contains { has($0.name) } }).flatMap(named)
+    }
+
+    // "Between own accounts" alone doesn't say that it is a transfer.
+    private func place(_ choice: CategoryChoice) -> String {
+        choice.group.isEmpty && !search.isEmpty && choice.fullPath != choice.name ? String(choice.fullPath.prefix { $0 != "›" }).trimmingCharacters(in: .whitespaces) : choice.group
     }
 
     private func fileFirst() {
@@ -95,7 +104,7 @@ struct CategoryPicker: View {
             HStack(spacing: 12) {
                 CategoryIcon(name: choice.icon).frame(width: 26).foregroundStyle(Color.secondary)
                 HStack(spacing: 4) {
-                    if !choice.group.isEmpty { Text(choice.group + " ›").foregroundStyle(Color.secondary) }
+                    if !place(choice).isEmpty { Text(place(choice) + " ›").foregroundStyle(Color.secondary) }
                     Text(choice.name).foregroundStyle(Color.primary)
                 }
                 .lineLimit(1)

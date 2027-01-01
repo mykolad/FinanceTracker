@@ -33,7 +33,7 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .appSettings) {
             command("Settings…", ",") { ledger.goTo = .settings }
             // Control, Command and Q lock the whole device.
-            command("Lock", "l", [.command, .shift], can: ledger.canLock) { Task { await ledger.lock() } }
+            command("Lock", "l", [.command, .shift], can: ledger.canLock) { Task { await ledger.lock(isByHand: true) } }
         }
     }
 

@@ -1,14 +1,24 @@
 import SwiftUI
 
-/// Icon and name, as the first thing to see.
+/// The app's icon, as the first thing to see. Drawn from the same numbers as AppIcon.icon, as an app can't show that one itself.
 struct AppMark: View {
+    private let size: CGFloat = 88
+
     var body: some View {
-        Image(systemName: "chart.bar").font(.system(size: 40, weight: .medium)).foregroundStyle(.white)
-            .frame(width: 88, height: 88).background(Color.mainButton, in: .rect(cornerRadius: 20)).accessibilityHidden(true)
+        ZStack(alignment: .topLeading) {
+            Color(red: 0, green: 0.37255, blue: 0.72157)
+            ForEach([(x: 236.8, height: 294.0), (x: 460.8, height: 518.0), (x: 684.8, height: 390.0)], id: \.x) { bar in
+                Capsule().fill(.white).frame(width: 102.4 * scale, height: bar.height * scale).offset(x: bar.x * scale, y: (790 - bar.height) * scale)
+            }
+        }
+        .frame(width: size, height: size).clipShape(.rect(cornerRadius: 20, style: .continuous)).accessibilityHidden(true)
     }
+
+    private var scale: CGFloat { size / 1024 }
 }
 
-/// The app asks for nothing before a button is pressed, as nobody would know which app it is that asks.
+/// An iPad asks for the face by itself, once each time this comes to the front, as people expect there: they have just opened the app. After that, and after "Lock now", it waits for the button.
+/// A Mac asks for nothing before a button is pressed, as nobody would know which app it is that asks.
 struct LockedPage: View {
     @Environment(Ledger.self) private var ledger
     @State private var problem = ""
@@ -16,6 +26,7 @@ struct LockedPage: View {
     @State private var passphrase = ""
     @State private var isBusy = false
     @FocusState private var isOnPassphrase: Bool
+    @Environment(\.scenePhase) private var scenePhase
     /// "face", "passphrase", or "owner" where the data isn't encrypted and the device's own lock is asked.
     let way: String
 
@@ -43,6 +54,14 @@ struct LockedPage: View {
         }
         .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.page, ignoresSafeAreaEdges: .all)
         .onChange(of: isAskingPassphrase, initial: true) { isOnPassphrase = isAskingPassphrase }
+        #if !os(macOS)
+        // Not in a task of the view: the question itself takes the app out of the front, which would end it.
+        .onChange(of: scenePhase == .active && ledger.mayAskForFace, initial: true) { _, isTime in
+            guard isTime else { return }
+            ledger.mayAskForFace = false
+            if !isAskingPassphrase, !isBusy, Keys.face != nil, !Keys.isFaceBlocked { Task { await ask() } }
+        }
+        #endif
     }
 
     private func main(_ title: String, action: @escaping () -> Void) -> some View {
