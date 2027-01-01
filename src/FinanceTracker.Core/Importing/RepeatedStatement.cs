@@ -16,9 +16,9 @@ public sealed record RepeatedStatement(string Account, int Rows)
     public static RepeatedStatement? Find(IReadOnlyList<Transaction> rows, IReadOnlyCollection<Transaction> stored)
     {
         var (ids, known) = (rows.Select(r => r.Id).ToHashSet(), stored.Select(t => t.Id).ToHashSet());
-        // Of rows that are in both of Revolut's CSV layouts, or in Spiir's export and the bank's own, only one counts, so there is nothing
-        // to warn about. The second says nothing about the same payments in two files of the bank.
-        var pairs = rows.Any(r => r.Bank is RevolutAccounts.Bank or SpiirCsvParser.Name) || stored.Any(t => t.Bank == SpiirCsvParser.Name)
+        // Of rows that are in both of Revolut's CSV layouts, under a debit card and its account, or in Spiir's export and the bank's own, only
+        // one counts, so there is nothing to warn about. The last says nothing about the same payments in two files of the bank.
+        var pairs = rows.Any(r => r.IsCard || r.Bank is RevolutAccounts.Bank or SpiirCsvParser.Name) || stored.Any(t => t.IsCard || t.Bank == SpiirCsvParser.Name)
             ? StatementPairs.Find([.. stored.Where(t => !ids.Contains(t.Id)), .. rows]).ToLookup(p => p.Brief.Bank == SpiirCsvParser.Name, p => new[] { p.Full.Id, p.Brief.Id }) : null;
         var (paired, inSpiir) = (pairs?[false].SelectMany(p => p).ToHashSet() ?? [], pairs?[true].SelectMany(p => p).ToHashSet() ?? []);
         var others = stored.Where(t => !ids.Contains(t.Id)).GroupBy(t => (t.Account, t.Currency, t.Bank, t.IsXml, HasNumber: t.AccountIban != "")).ToList();

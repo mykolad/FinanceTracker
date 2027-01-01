@@ -114,9 +114,10 @@ public sealed partial class ImportCard : ObservableObject
         }
     }
 
-    /// <summary>"120 new", and ", 22 already imported".</summary>
+    /// <summary>"120 new", and ", 22 already imported", with ", 24 listed twice" where a bank lists payments under a card and under its account.</summary>
     public string Fresh => $"{_file.NewRowIds.Count:N0} new";
-    public string Known => _file.Rows.Count == 0 ? "" : _file.DuplicateRows == 0 ? ", none already imported" : $", {_file.DuplicateRows:N0} already imported";
+    public string Known => _file.Rows.Count == 0 ? "" : (_file.DuplicateRows == 0 ? ", none already imported" : $", {_file.DuplicateRows:N0} already imported")
+        + (_file.RowsListedTwice == 0 ? "" : $", {_file.RowsListedTwice:N0} listed twice");
 
     public Visibility IsPlain => Ui.Show(_file.Status == ImportStatus.Imported);
     public Visibility HasPill => Ui.Show(_file.Status != ImportStatus.Imported);
