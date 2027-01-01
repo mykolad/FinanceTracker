@@ -169,6 +169,18 @@ public sealed class AppleImportTests : IDisposable
     }
 
     [Fact]
+    public void AFileWithTwoBytesForALetterCanBeDescribed()
+    {
+        var path = Written("wide.csv", "");
+        File.WriteAllText(path, "Date,Details,Sum\n2026-12-03,NORTH FERRY,-24.00\n", Encoding.Unicode);
+        _page.Add([path]);
+        var file = Line("wide.csv");
+        Assert.Equal("unknown", file.State);
+        _page.Save(file.Id, _page.Guess(file.Id).Wish with { Bank = "Quibble Bank", Amount = 2 });
+        Assert.Equal(-24.00m, _data.Rows.Single().Tx.Amount);
+    }
+
+    [Fact]
     public void AColumnForMoneyInCountsBeforeOneThatSaysDOrC()
     {
         var path = Written("both.csv", "Date,Details,Paid out,Paid in,Kind\n2026-12-03,NORTH FERRY,24.00,,D\n2026-12-04,Refund,,5.10,C\n");

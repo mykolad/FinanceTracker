@@ -290,7 +290,7 @@ struct TypedPaymentSheet: View {
         }
         .onAppear {
             if let known {
-                (isPaid, amount, what, date) = (known.amount.hasPrefix("-"), known.amount.replacing("-", with: ""), known.title, Words.day(stored: known.date))
+                (isPaid, amount, what, date) = (known.all.hasPrefix("-"), known.all.replacing("-", with: ""), known.title, Words.day(stored: known.date))
             }
             isOnAmount = true
         }

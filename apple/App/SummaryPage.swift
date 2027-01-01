@@ -58,6 +58,12 @@ struct SummaryPage: View {
             if let choices { await ledger.keep(choices) }
             if let read = await ledger.summary(ledger.period), !Task.isCancelled { page = read }
         }
+        // The choice is History's too, and may have changed there.
+        .onAppear {
+            guard page != nil else { return }
+            choices = nil
+            Task { if let read = await ledger.summary(ledger.period), read.period == ledger.period { page = read } }
+        }
         #if TRIAL
         .task {
             if SelfCheck.has("--year") { ledger.isYear = true }

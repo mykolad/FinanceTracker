@@ -245,8 +245,8 @@ public sealed class ImportPage(Workspace data)
 
     // MARK: A bank the app doesn't know
 
-    // A PDF or an Excel file has no columns to show.
-    private static bool CanDescribe(string path) => !File.ReadAllBytes(path).AsSpan().Contains((byte)0) && CsvGuess.FromFile(path) is { Columns.Length: >= 3, Rows.Count: > 0 };
+    // A PDF or an Excel file has no columns to show. Text has zeros too where each letter is two bytes, which the file says at its start.
+    private static bool CanDescribe(string path) => (File.ReadAllBytes(path) is var bytes && bytes is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..] || !bytes.AsSpan().Contains((byte)0)) && CsvGuess.FromFile(path) is { Columns.Length: >= 3, Rows.Count: > 0 };
 
     public FormatGuess Guess(string id)
     {

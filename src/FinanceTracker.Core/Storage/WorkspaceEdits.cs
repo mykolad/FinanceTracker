@@ -705,9 +705,10 @@ public sealed partial class Workspace
     public UndoStep SaveRules(IEnumerable<AppRule> rules) => CommitRules(rules.SelectMany(Writes).ToList());
 
     /// <summary>Saves rules for later payments: one that is filed already stays as it is, with its tag. One without a category is filed all the same.</summary>
-    public UndoStep SaveRulesForLater(IEnumerable<AppRule> rules)
+    /// <param name="deleted">Rules that go along with it, which changes nothing of those payments either.</param>
+    public UndoStep SaveRulesForLater(IEnumerable<AppRule> rules, IEnumerable<string>? deleted = null)
     {
-        var writes = rules.SelectMany(Writes).ToList();
+        var writes = rules.SelectMany(Writes).Concat((deleted ?? []).Select(id => Delete(RuleEntry, id))).ToList();
         var before = Rows.Where(r => !r.IsPayingBack && (r.CategoryId is not null || r.IsSplit)).ToDictionary(r => r.Id);
         // After the rules' own time, or they would beat what it says.
         var now = _store.NextStamp();

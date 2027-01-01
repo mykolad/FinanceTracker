@@ -126,6 +126,31 @@ public sealed class AppleManageTests : IDisposable
     }
 
     [Fact]
+    public void TakingTheTagFromARuleForLaterLeavesItOnWhatIsThere()
+    {
+        var id = RulesPage.Save(_data, new RuleWish(null, "is", "HARBOUR HOMES", null, null, null, Leaf("Home loan & rent › Rent"), "Private"));
+        var before = Filed();
+        RulesPage.Save(_data, new RuleWish(id, "is", "HARBOUR HOMES", null, null, null, Leaf("Eating out › Restaurant"), null, Moves: false));
+        Assert.Equal(before, Filed());
+        Assert.All(_data.Rows.Where(r => r.Tx.Description == "HARBOUR HOMES"), r => Assert.Equal("Private", r.Tag));
+        Assert.Null(RulesPage.Open(_data, id).Tag);
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public void ARuleForLaterLeavesWhatHasATagOfItsOwnOrWasReviewed(bool isReviewed)
+    {
+        var id = RulesPage.Save(_data, new RuleWish(null, "is", "HARBOUR HOMES", null, null, null, Leaf("Home loan & rent › Rent"), null));
+        string[] rows = [.. _data.Rows.Where(r => r.Tx.Description == "HARBOUR HOMES").Select(r => r.Id)];
+        if (isReviewed)
+            _data.MarkReviewed(rows);
+        else
+            _data.SetTag(rows, "Private");
+        var before = Filed();
+        RulesPage.Save(_data, new RuleWish(id, "is", "HARBOUR HOMES", null, null, null, Leaf("Eating out › Restaurant"), null, Moves: false));
+        Assert.Equal(before, Filed());
+    }
+
+    [Fact]
     public void OfASplitPaymentOnlyTheLinesThatFitAreListed()
     {
         var row = _data.Rows.First(r => r.Tx is { Description: "HARBOUR HOMES", Date.Month: 11 });
@@ -138,6 +163,9 @@ public sealed class AppleManageTests : IDisposable
         var months = after.Food.Payments.Count(p => p.Title == "HARBOUR HOMES");
         Assert.Equal((-20m * months, 20m * months), (Sum(after.Food) - Sum(before.Food), Sum(after.Home) - Sum(before.Home)));
         Assert.Equal("-20.00", after.Food.Payments.Single(p => p.Id == row.Id).Amount);
+
+        // By the tag of any of its lines.
+        Assert.All(["private harbour", "shared harbour"], text => Assert.Contains(SearchPage.Answer(_data, text, true).Payments, p => p.Id == row.Id));
 
         PaymentRow Listed(string? category = null, string? tag = null) =>
             TransactionsPage.Answer(_data, new(2026, 11, TransactionsPage.Money, false, null, category, tag)).Days.SelectMany(d => d.Rows).Single(r => r.Id == row.Id);

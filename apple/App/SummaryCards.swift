@@ -364,7 +364,7 @@ struct InOutCard: View {
                     }
                 }
                 Legend {
-                    ColorKey(color: .moneyIn, text: Set(page.inOut.map(\.income)).count == 1 ? "In, \(Words.whole(page.income, page.currency)) each month" : "In")
+                    ColorKey(color: .moneyIn, text: Set(page.inOut.map(\.income)).count == 1 ? "In, \(Words.whole(page.inOut[0].income, page.currency)) each month" : "In")
                     ColorKey(color: .goingOut, text: "Out")
                 }
             }

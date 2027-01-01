@@ -88,8 +88,9 @@ public static class SearchPage
     private static bool Has(Workspace data, LedgerRow row, string[] words)
     {
         var more = new List<string>();
-        if (TagOf(data, row) is { } tag)
-            more.Add(Alike(TransactionsPage.TagName(data, tag)));
+        // Of a split payment the tag of each line.
+        IEnumerable<string?> tags = row.IsSplit && data.SharesCosts ? row.Parts.Where(p => CategoryTree.HasTags(p.SectionId)).Select(p => TransactionsPage.TagId(data, p.Tag, p.KindId)).Distinct() : [TagOf(data, row)];
+        more.AddRange(tags.OfType<string>().Select(t => Alike(TransactionsPage.TagName(data, t))));
         if (row.Added is not null)
             more.Add(Alike($"{(data.Sharing.Partner is { Length: > 0 } name ? name : "Partner")} paid"));
         return words.All(w => more.Any(m => m.Contains(w, StringComparison.Ordinal)) || RowSearch.HasWords(data, row, [w]));

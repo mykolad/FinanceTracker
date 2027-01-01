@@ -172,9 +172,12 @@ final class Ledger {
 
     func answer(_ question: Question) async -> Bool {
         var isDone = false
-        // What another device has just done to the folder counts first. Without a network it is found out later, as with any cloud.
-        if isInOneDrive, ["encryptData", "stopEncrypting", "changePassphrase", "goOnReadable", "unlockFolder"].contains(question.do) { try? await OneDrive.shared.fetch() }
-        await attempt { await self.take(try await Core.shared.ask(question, as: SetupAnswer.self)); isDone = true }
+        let isAboutEncryption = ["encryptData", "stopEncrypting", "changePassphrase", "goOnReadable", "unlockFolder"].contains(question.do)
+        await attempt {
+            // What another device has just done to the folder counts first. Without knowing that, the folder's encryption stays as it is.
+            if self.isInOneDrive, isAboutEncryption { try await OneDrive.shared.fetch() }
+            await self.take(try await Core.shared.ask(question, as: SetupAnswer.self)); isDone = true
+        }
         return isDone
     }
 

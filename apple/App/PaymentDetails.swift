@@ -177,13 +177,14 @@ struct PaymentDetails: View {
     private func addPhoto() async {
         guard let photo else { return }
         self.photo = nil
+        let generation = await Core.shared.generation
         guard let data = try? await photo.loadTransferable(type: Data.self) else { return }
         let kind = photo.supportedContentTypes.first { Self.kinds.contains($0) }?.preferredFilenameExtension ?? "jpg"
         let copy = Folders.copies.appending(path: "Photo.\(kind)")
         do {
             try FileManager.default.createDirectory(at: Folders.copies, withIntermediateDirectories: true)
             try data.write(to: copy)
-            await ledger.add(file: copy, to: payment)
+            await Core.$begunFor.withValue(generation) { await ledger.add(file: copy, to: payment) }
             try FileManager.default.removeItem(at: copy)
         } catch { ledger.error = error.localizedDescription }
     }

@@ -16,14 +16,16 @@ actor Core {
     private struct Nothing: Decodable {}
 
     /// Which data the screens show. What they ask about data that was replaced since is refused, or something typed before would go into the new one.
-    private var generation: Int?
+    private(set) var generation: Int?
+    /// For what takes its time before it asks, such as loading a photo: the data it was begun for.
+    @TaskLocal static var begunFor: Int?
     func know(generation: Int) { self.generation = generation }
 
     func ask<T: Decodable & Sendable>(_ question: Question, as type: T.Type) throws -> T {
         if ["open", "close"].contains(question.do) { generation = nil }
         var question = question
         // One that was begun earlier, such as the answer of Apple's model, says itself which data it is about.
-        question.generation = question.generation ?? generation
+        question.generation = question.generation ?? Core.begunFor ?? generation
         let answer = Data(Core.ask(String(decoding: try JSONEncoder().encode(question), as: UTF8.self)).utf8)
         let state = try JSONDecoder().decode(State.self, from: answer)
         if let kind = state.kind {

@@ -163,8 +163,8 @@ public static class RulesPage
         if (wish.Moves)
             data.SaveRules(rules);
         else
-            data.SaveRulesForLater(rules);
-        if (wish.Tag is null && beside is not null)
+            data.SaveRulesForLater(rules, wish.Tag is null && beside is not null ? [beside.Id] : []);
+        if (wish is { Moves: true, Tag: null } && beside is not null)
             data.DeleteRule(beside.Id);
         if (data.KeepGathered() is { } done)
             data.Describe(done, $"Rule for {NameOf(rule, data.Tree)} {(isNew ? "added" : "changed")}");
