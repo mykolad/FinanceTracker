@@ -141,8 +141,21 @@ actor OneDrive {
     }
 
     private func ask<T: Sendable>(_ address: String, _ method: String = "GET", also fine: Set<Int> = [], _ run: @Sendable (URLRequest) async throws -> (T, URLResponse)) async throws -> (T, Int) {
-        guard pause <= .now else { throw Problem.busy }
         guard let url = URL(string: address) else { throw Problem.refused(0) }
+        for _ in 0..<5 where Self.isWatched {
+            do { return try await askOnce(url, method, also: fine, run) } catch Problem.busy {
+                guard pause.timeIntervalSinceNow < 60 else { throw Problem.busy }
+                try await Task.sleep(for: .seconds(max(1, pause.timeIntervalSinceNow)))
+            }
+        }
+        return try await askOnce(url, method, also: fine, run)
+    }
+
+    /// Somebody looks on and waits for it. Then a OneDrive that is busy for a moment is asked again, which in the background is left to the next sync.
+    @TaskLocal static var isWatched = false
+
+    private func askOnce<T: Sendable>(_ url: URL, _ method: String, also fine: Set<Int>, _ run: @Sendable (URLRequest) async throws -> (T, URLResponse)) async throws -> (T, Int) {
+        guard pause <= .now else { throw Problem.busy }
         for isLast in [false, true] {
             var request = URLRequest(url: url)
             request.httpMethod = method
@@ -233,7 +246,19 @@ actor OneDrive {
     }
 
     /// Brings everything that is new. Only after that may the copy be synced with: until then it can lack what is in OneDrive.
-    func fetch() async throws {
+    func fetch() async throws { try await fetchOnce { _, _ in } }
+
+    /// The same for somebody who waits for it.
+    /// - Parameter tell: How many files of how many are here.
+    func fetch(tell: @escaping @Sendable (Int, Int) async -> Void) async throws {
+        try await Self.$isWatched.withValue(true) {
+            // Another device can remove files while they are fetched. What has arrived stays, so this soon ends.
+            for _ in 0..<3 { do { return try await fetchOnce(tell) } catch Problem.changing {} }
+            try await fetchOnce(tell)
+        }
+    }
+
+    private func fetchOnce(_ tell: @Sendable (Int, Int) async -> Void) async throws {
         struct Wanted: Decodable { let isOther: Bool; let fetch: [CloudFile] }
         let own = try await ownFolder()
         let first = try await list(nil)
@@ -248,8 +273,21 @@ actor OneDrive {
         (question.name, question.clouds) = (own.id, files)
         let wanted = try await Core.shared.ask(question, as: Wanted.self)
         if wanted.isOther { throw Problem.otherAccount }
-        for file in wanted.fetch { try await fetch(file) }
+        // What says how the rest is encrypted comes first. Of the others, several are on their way at once, as most of the time goes by waiting for an answer.
+        var left = wanted.fetch.drop { !$0.name.contains("/") }, done = wanted.fetch.count - left.count
+        for file in wanted.fetch.prefix(done) { try await fetch(file) }
+        if !left.isEmpty { await tell(done, wanted.fetch.count) }
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<Self.atOnce { if let file = left.popFirst() { group.addTask { try await self.fetch(file) } } }
+            while try await group.next() != nil {
+                done += 1
+                await tell(done, wanted.fetch.count)
+                if let file = left.popFirst() { group.addTask { try await self.fetch(file) } }
+            }
+        }
     }
+
+    private static let atOnce = 8
 
     private func fetch(_ file: CloudFile) async throws {
         struct Taken: Decodable { let isTaken: Bool }

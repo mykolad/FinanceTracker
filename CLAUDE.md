@@ -233,7 +233,7 @@ Whatever changes a file in the folder goes through `SharedFiles`: on an iPad and
 
 **An iPad can't choose a folder in OneDrive**, as OneDrive doesn't hand one over, so the app signs in with Microsoft itself (`apple/App/OneDrive.swift`) and may use its own folder in Apps only. `SyncFolder` knows
 nothing of it: it syncs with a copy on the device, and `CloudMirror` says what to fetch and send. Always fetch in full, sync, then send, and don't sync when the fetch failed, or the copy may lack what another device wrote. Only a file that the
-sync itself removed is removed in OneDrive, after everything was sent, and never because it isn't on the device. `CloudMirrorTests` runs a PC and two such devices with a network that fails: run it with many seeds (`FINANCETRACKER_SEEDS`) after a change.
+sync itself removed is removed in OneDrive, after everything was sent, and never because it isn't on the device. Files are fetched eight at a time (`OneDrive.atOnce`), as nearly all the time goes by waiting for answers, and the encryption's notes before them. What somebody waits for says how far it is (`Ledger.connecting`) and is patient with a busy OneDrive (`isWatched`). `CloudMirrorTests` runs a PC and two such devices with a network that fails: run it with many seeds (`FINANCETRACKER_SEEDS`) after a change.
 In the trial version `--onedrive http://localhost:<port>` uses a made-up OneDrive.
 
 A folder that was emptied and encrypted anew has a note this PC can't open while its own is gone: it asks for the passphrase then (`SyncJob.IsSetUpAgain`), as putting its own back would lock out the others.

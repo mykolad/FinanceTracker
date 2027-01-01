@@ -42,6 +42,7 @@ struct DataSettings: View {
                 let chosen = ledger.isInOneDrive ? nil : folder
                 choice(chosen.map { "\(URL(filePath: $0).lastPathComponent), the folder you chose" } ?? "A folder you choose", chosen == nil ? "In another cloud service, for example, to share it with your other devices" : "\(Words.tap) to choose another one", isChosen: chosen != nil) { isPicking = true }
                 choice("Only on this \(Words.device)", "", isChosen: folder == nil) { if folder != nil { isLeaving = true } }
+                if isBusy, let now = ledger.connecting { ConnectingCard(now: now).listRowInsets(EdgeInsets()) }
                 if let needs = data?.needs { ask(needs) }
                 if ledger.isInOneDrive, [.signIn, .otherAccount].contains(ledger.oneDriveProblem) {
                     AskRow(text: ledger.oneDriveProblem == .signIn ? "OneDrive needs you to sign in" : "This is another OneDrive", detail: ledger.oneDriveProblem?.errorDescription ?? "") { Button("Sign in…") { Task { await ledger.signInAgain() } } }
@@ -135,7 +136,7 @@ struct DataSettings: View {
     }
 
     private var whereNote: String {
-        if isBusy { return "Writing your data there…" }
+        if isBusy { return ledger.connecting == nil ? "Writing your data there…" : "" }
         guard folder != nil else { return "Nothing is copied anywhere. If you lose the \(Words.device), you lose the data." }
         if ledger.isInOneDrive, let problem = ledger.oneDriveProblem {
             // The line above it says so then.

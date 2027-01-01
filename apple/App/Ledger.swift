@@ -121,7 +121,11 @@ final class Ledger {
         let isNew = setup?.data.isEncrypted != true && passphrase != nil
         let secret = isNew && usesFace && Keys.face != nil ? Keys.makeFace() : nil
         if isNew, usesFace, Keys.face != nil, secret == nil { throw CoreError(message: "This \(Words.device) didn’t keep a key for \(Keys.face ?? "Face ID"). Turn that off to go on.") }
-        if let folder { try await bring(folder) }
+        defer { connecting = nil }
+        if let folder {
+            try await bring(folder)
+            connecting = Connecting(text: isKnown ? "Opening your data…" : "Setting up the folder…")
+        }
         var question = Question("placeData")
         question.place = DataWish(folder: folder?.path, passphrase: passphrase, secret: secret, isKnown: isKnown)
         await take(try await Core.shared.ask(question, as: SetupAnswer.self))
@@ -259,7 +263,10 @@ final class Ledger {
 
     /// Asks for the account and looks at what is in the app's folder there. Nothing is written to it yet.
     func signInToOneDrive() async throws -> FolderLook {
+        defer { connecting = nil }
+        connecting = Connecting(text: "Waiting for you to sign in with Microsoft…")
         try await OneDrive.shared.signIn()
+        connecting = Connecting(text: "Looking in your OneDrive…")
         let found = try await OneDrive.shared.open()
         (oneDrive, oneDriveName, oneDriveCopy) = (found.folder, found.called, found.name)
         await OneDrive.shared.use(found.folder)
@@ -274,8 +281,22 @@ final class Ledger {
 
     private var oneDriveCopy: String?
 
+    /// What the app does right now while somebody waits for it.
+    struct Connecting: Equatable {
+        let text: String
+        var done = 0
+        var total = 0
+    }
+    private(set) var connecting: Connecting?
+
     private func bring(_ folder: URL) async throws {
-        if folder == oneDrive { return try await OneDrive.shared.fetch() }
+        if folder == oneDrive {
+            defer { connecting = nil }
+            connecting = Connecting(text: "Looking in your OneDrive…")
+            return try await OneDrive.shared.fetch { done, total in
+                await MainActor.run { self.connecting = Connecting(text: "Getting your data from OneDrive…", done: done, total: total) }
+            }
+        }
         Folders.hold(folder)
         await SharedFolder.fetch(folder)
     }

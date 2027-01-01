@@ -20,6 +20,7 @@ struct SetupPage: View {
     @State private var isEncrypting = false
     @State private var passphrase = ""
     @State private var again = ""
+    @FocusState private var isOnPassphrase: Bool
     @State private var usesFace = Keys.face != nil
 
     @State private var name = ""
@@ -33,7 +34,7 @@ struct SetupPage: View {
     private static let device = Words.device
 
     var body: some View {
-        ScrollView {
+        ScrollViewReader { scroll in ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 switch step {
                 case .welcome: welcome
@@ -49,6 +50,12 @@ struct SetupPage: View {
             .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.basedOnSize)
+        // The keyboard leaves little room on an iPad held sideways, and the system only makes sure of the line that is typed in.
+        .task(id: isOnPassphrase) {
+            guard isOnPassphrase, (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+            withAnimation { scroll.scrollTo("passphrase", anchor: .bottom) }
+        }
+        }
         .safeAreaInset(edge: .top) { bar }
         .safeAreaInset(edge: .bottom) { buttons }
         .background(Color.page, ignoresSafeAreaEdges: .all)
@@ -58,6 +65,7 @@ struct SetupPage: View {
             guard case .success(let url) = result else { return }
             Task { await use(url) }
         }
+        .onChange(of: needsPassphrase) { isOnPassphrase = needsPassphrase }
         .task { cloudFound = await ledger.lookAtCloud() }
         .onAppear(perform: fill)
         #if TRIAL
@@ -102,7 +110,8 @@ struct SetupPage: View {
     }
 
     private var action: String {
-        switch step {
+        if [.data, .known].contains(step), needsPassphrase, passphrase.isEmpty { return "Enter the passphrase first" }
+        return switch step {
         case .welcome: "Get started"
         case .known: "Open"
         case .goal: "Finish and import"
@@ -213,12 +222,11 @@ struct SetupPage: View {
             Divider().padding(.horizontal, 16)
             ChoiceRow(title: "Only on this \(Self.device)", detail: "Nothing is copied anywhere. If you lose the \(Self.device), you lose the data.", isChosen: location == .device) { location = .device }
         }
-        if look?.hasData == true { hint(needsPassphrase ? "Your data is already here, and it’s encrypted. Enter its passphrase to use it." : "Your data is already here. Continue to use it.") }
+        if let now = ledger.connecting { ConnectingCard(now: now) }
+        if needsPassphrase { passphraseCard } else if look?.hasData == true { hint("Your data is already here. Continue to use it.") }
         else if location == .oneDrive, driveFound != nil { hint("There is no data of Offworld Budget in this folder yet. If you use it on a Windows PC, check there which folder it uses.") }
-        Card {
-            if needsPassphrase {
-                secure("Passphrase", $passphrase, "The one from your other device")
-            } else {
+        if !needsPassphrase || Keys.face != nil { Card {
+            if !needsPassphrase {
                 Toggle("Encrypt with a passphrase", isOn: $isEncrypting).padding(.horizontal, 16).frame(minHeight: 50)
                 if isEncrypting {
                     Divider().padding(.horizontal, 16)
@@ -228,10 +236,10 @@ struct SetupPage: View {
                 }
             }
             if let face = Keys.face {
-                Divider().padding(.horizontal, 16)
+                if !needsPassphrase { Divider().padding(.horizontal, 16) }
                 Toggle("Open with \(face)", isOn: $usesFace).padding(.horizontal, 16).frame(minHeight: 50)
             }
-        }
+        } }
         hint(needsPassphrase || isEncrypting ? "Nobody can reset the passphrase for you. Keep it somewhere safe." + (usesFace ? "" : " You type it each time you open the app.") : "Without it, whoever can open the file can read it.")
     }
 
@@ -248,16 +256,21 @@ struct SetupPage: View {
                 isPicking = true
             }
         }
-        if needsPassphrase || Keys.face != nil {
-            Card {
-                if needsPassphrase { secure("Passphrase", $passphrase, "The one from your other device") }
-                if let face = Keys.face {
-                    if needsPassphrase { Divider().padding(.horizontal, 16) }
-                    Toggle("Open with \(face)", isOn: $usesFace).padding(.horizontal, 16).frame(minHeight: 50)
-                }
-            }
+        if let now = ledger.connecting { ConnectingCard(now: now) }
+        if needsPassphrase { passphraseCard }
+        if let face = Keys.face { Card { Toggle("Open with \(face)", isOn: $usesFace).padding(.horizontal, 16).frame(minHeight: 50) } }
+    }
+
+    /// The one thing left to do, so it stands out from the choices around it.
+    private var passphraseCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Enter your passphrase", systemImage: "lock").font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
+            Text("Your data is encrypted. It opens with the passphrase you chose on your other device. Nobody can reset it for you.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            SecureField("Passphrase", text: $passphrase).textFieldStyle(.plain).focused($isOnPassphrase).onSubmit { if isComplete, !isBusy { Task { await go() } } }
+                .padding(.horizontal, 16).frame(height: 50).background(Color.page, in: .rect(cornerRadius: 14))
+                .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accent, lineWidth: 2) }
         }
-        if needsPassphrase { hint("The data in this folder is encrypted. Nobody can reset the passphrase for you.") }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.card, in: .rect(cornerRadius: 24)).id("passphrase")
     }
 
     private var driveFolder: String { "Apps › \(ledger.oneDriveName)" }
@@ -363,6 +376,26 @@ struct SetupPage: View {
     }
 }
 
+/// What the app does while somebody waits for it, and how far it is.
+struct ConnectingCard: View {
+    let now: Ledger.Connecting
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                if now.total == 0 { ProgressView() }
+                Text(now.text).fontWeight(.semibold)
+            }
+            if now.total > 0 {
+                ProgressView(value: Double(now.done), total: Double(now.total)).tint(.accent)
+                Text("\(now.done) of \(Words.count(now.total, "file", "files")). Only the first time takes this long.").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+            }
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading).background(Color.card, in: .rect(cornerRadius: 24)).accessibilityElement(children: .combine)
+    }
+}
+
+/// A line to choose, with a tick.
 struct ChoiceRow: View {
     @Environment(\.isEnabled) private var isEnabled
     let title: String
