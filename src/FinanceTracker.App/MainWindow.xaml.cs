@@ -67,6 +67,8 @@ public sealed partial class MainWindow : Window
         AppServices.Workspace.LastChangeChanged += (_, _) => ShowUndo();
         UndoneBar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => UndoneBar.Visibility = Ui.Show(UndoneBar.IsOpen));
         ProblemBar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => ProblemBar.Visibility = Ui.Show(ProblemBar.IsOpen));
+        ReplacedBar.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => ReplacedBar.Visibility = Ui.Show(ReplacedBar.IsOpen));
+        AppServices.Workspace.Replaced += OnReplaced;
         AppServices.Workspace.Changed += (_, _) => Problems.Log.Note("Data changed");
         RootGrid.AddHandler(UIElement.TappedEvent, new Microsoft.UI.Xaml.Input.TappedEventHandler((_, e) => Problems.NoteClick(e.OriginalSource, CurrentPage, this)), handledEventsToo: true);
         Problems.WatchForShutdown(Handle);
@@ -149,6 +151,45 @@ public sealed partial class MainWindow : Window
         SizeAfterSetup();
         ShowUndo();
         Go("import");
+    }
+
+    // All the data is another now, so no page may go on showing what there was, nor Back lead to it.
+    private void OnReplaced(DataReplaced how)
+    {
+        Problems.Log.Note($"Data replaced: {how}");
+        var data = AppServices.Workspace;
+        AppServices.ForgetShown();
+        data.SetLocal("session", null);
+        if (data.Rows.Count == 0)
+        {
+            data.SetLocal(ReviewPage.HiddenSetting, null);
+            data.SetLocal("ownNameAsked", null);
+        }
+        _back.Clear();
+        _forward.Clear();
+        (_current, _review, _undoneRows) = (null, null, []);
+        UndoneBar.IsOpen = false;
+        // The setup stays open, and asks again what it asked about the data of before.
+        if (Nav.Visibility != Visibility.Visible)
+        {
+            (FirstRunFrame.Content as FirstRunPage)?.StartAnew();
+            return;
+        }
+        Go(data.Rows.Count > 0 ? "review" : "import");
+        ReplacedBar.Title = how switch
+        {
+            DataReplaced.ResetElsewhere => "Your data was reset on another device.",
+            DataReplaced.RestoredElsewhere => "Another device went back to a snapshot.",
+            _ => data.Rows.Count > 0 ? "You are back at the snapshot." : "Your data was reset.",
+        };
+        ReplacedBar.Message = data.HasKeptWhatWas ? $"What was on this PC before is kept as a snapshot for {Snapshot.KeptFor.Days} days." : "";
+        ReplacedBar.IsOpen = true;
+    }
+
+    private void OnSnapshots(object sender, RoutedEventArgs e)
+    {
+        ReplacedBar.IsOpen = false;
+        Go(SettingsPage.DataPage);
     }
 
     /// <summary>To the page that this one is under: back, where the user came from there.</summary>

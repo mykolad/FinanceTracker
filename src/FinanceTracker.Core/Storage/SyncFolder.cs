@@ -7,7 +7,11 @@ namespace FinanceTracker.Storage;
 /// <param name="Received">Changes from other PCs that made a difference here.</param>
 /// <param name="Waiting">Why not everything came across yet, or null.</param>
 /// <param name="IsMore">There was too much for one go, to send or to take in. Sync again right away for the rest.</param>
-public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting, bool IsMore = false);
+public sealed record SyncResult(IReadOnlyList<Change> Received, string? Waiting, bool IsMore = false)
+{
+    /// <summary>The data was reset, or a snapshot put in its place, on another device. Nothing is left here of what there was, except a snapshot of it.</summary>
+    public bool IsReplaced { get; init; }
+}
 
 /// <param name="HasData">Files are there that this PC didn't write.</param>
 /// <param name="IsEncrypted">Its passphrase is needed to open them.</param>
@@ -27,7 +31,8 @@ public sealed record SyncFolderLook(bool HasData, bool IsEncrypted);
 /// </summary>
 public sealed class SyncFolder(StateStore store)
 {
-    private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CoveredMeta = "syncCovered", CleanupMeta = "syncCleanup", ResetMeta = "syncReset", NoOldFilesMeta = "syncNoOldFiles", TriedMeta = "syncCleanupTried";
+    private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CoveredMeta = "syncCovered", CleanupMeta = "syncCleanup", ResetMeta = "syncReset", NoOldFilesMeta = "syncNoOldFiles", TriedMeta = "syncCleanupTried",
+        EditionMeta = "syncEdition", EditionFolderMeta = "syncEditionFolder", EditionSentMeta = "syncEditionSent", EditionAtMeta = "syncEditionAt", EditionGoneMeta = "syncEditionGone", EditionsMeta = "syncEditions";
     private const string DevicePrefix = "device-";
 
     /// <summary>How long the new files are there before the old ones go, so that OneDrive has had time to send them.</summary>
@@ -169,9 +174,28 @@ public sealed class SyncFolder(StateStore store)
         Directory.CreateDirectory(folder);
         store.AtOnce(() =>
         {
+            KeepEdition();
             store.QueueEverything();
             Forget();
             store.SetMeta(FolderMeta, folder);
+            // In another folder the data here joins what is there. So it does where the folder was emptied since. Back in one it was in before, it is
+            // still known which data this was, or a reset meanwhile would be undone.
+            if (store.GetMeta(EditionGoneMeta) is not null)
+                ForgetEdition();
+            if (store.GetMeta(EditionFolderMeta) is var last && last != NameOf(folder))
+            {
+                var editions = KnownEditions();
+                // One that was begun here and not sent in full is of no use later: what is here then is something else.
+                if (last is not null && Edition is { } left && store.GetMeta(EditionSentMeta) is not null)
+                    editions[last] = left;
+                else if (last is not null)
+                    editions.Remove(last);
+                store.SetMeta(EditionsMeta, JsonSerializer.Serialize(editions, Json));
+                ForgetEdition();
+                if (editions.TryGetValue(NameOf(folder), out var back))
+                    SetEdition(back);
+            }
+            store.SetMeta(EditionFolderMeta, NameOf(folder));
             // Connected before: what was known of it still counts, also while OneDrive shows only a part of it.
             if (KnownFolders().TryGetValue(NameOf(folder), out var known))
             {
@@ -191,6 +215,7 @@ public sealed class SyncFolder(StateStore store)
     {
         store.AtOnce(() =>
         {
+            KeepEdition();
             store.ClearOutbox();
             Forget();
             store.SetMeta(FolderMeta, null);
@@ -237,6 +262,75 @@ public sealed class SyncFolder(StateStore store)
         (HasOthersOldFiles, CouldSend) = (false, false);
         _headOfFile = [];
     }
+
+    // ------------------------------------------------------------------ reset and snapshots
+
+    /// <summary>
+    /// Which data this PC has (<see cref="Storage.Edition"/>). Null until it has sent something to this folder or taken something in: only then is its data a part of
+    /// what the folder holds, and not more that is added to it.
+    /// </summary>
+    /// <remarks>Where an earlier version of the app synced with the folder, its data is a part of it too, and nothing says so but the files it took in.</remarks>
+    private string? Edition => store.GetMeta(EditionMeta)
+        ?? (Path is not null && store.GetMeta(EditionFolderMeta) is null && store.AppliedFiles().Count > 0 ? Storage.Edition.First : null);
+
+    // What only the files say that an earlier version took in, before they are forgotten.
+    private void KeepEdition()
+    {
+        if (Path is not { } folder || store.GetMeta(EditionFolderMeta) is not null || Edition is not { } edition)
+            return;
+        SetEdition(edition);
+        store.SetMeta(EditionFolderMeta, NameOf(folder));
+    }
+
+    // By the folder, for those that were left for another one.
+    private Dictionary<string, string> KnownEditions() => store.GetMeta(EditionsMeta) is { } saved ? JsonSerializer.Deserialize<Dictionary<string, string>>(saved, Json)! : [];
+
+    private void ForgetEdition()
+    {
+        foreach (var name in (string[])[EditionMeta, EditionSentMeta, EditionAtMeta, EditionGoneMeta])
+            store.SetMeta(name, null);
+    }
+
+    /// <summary>
+    /// Puts a snapshot, or nothing, in the place of all the data: here now, and on the user's other devices when they sync the next time. Without a sync folder,
+    /// here only. What there was is kept as a snapshot. Not while a sync runs, as that one would have to begin again.
+    /// </summary>
+    internal void Replace(string? snapshotId)
+    {
+        // Above all that are there, also one from another device that wasn't taken in yet.
+        var last = Path is null ? null : EditionsIn(Path).Append(Edition ?? Storage.Edition.First).Max(StringComparer.Ordinal);
+        store.Replace(snapshotId, snapshotId is null ? SnapshotReason.Reset : SnapshotReason.Restore, () =>
+        {
+            ForgetEdition();
+            ForgetFiles();
+            if (last is not null)
+                store.SetMeta(EditionMeta, Storage.Edition.After(last, isReset: snapshotId is null));
+        });
+    }
+
+    private static List<string> EditionsIn(string folder)
+    {
+        try
+        {
+            return SyncJob.DataFiles(folder).Select(Storage.Edition.Of).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    // All that this PC wrote before is of the data that is gone.
+    private void ForgetFiles()
+    {
+        store.SetMeta(NewFilesMeta, null);
+        store.SetMeta(CoveredMeta, null);
+        // The time until old files go starts anew, once the new ones are there.
+        if (HasOldFiles)
+            store.SetMeta(CleanupMeta, "");
+    }
+
+    private bool IsTimeToCleanEditions => long.TryParse(store.GetMeta(EditionAtMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
 
     private sealed record KnownFolder(SyncSeal? Seal, SyncSeal? Ahead, SyncSeal? LastKey, HashSet<string>? Unclear, SyncSeal? Next);
 
@@ -432,7 +526,8 @@ public sealed class SyncFolder(StateStore store)
             return null;
         var (last, changes) = store.ReadOutbox(FileLimit);
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
-        return new SyncJob(folder, OwnName, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, WasSetUpAgain = store.GetMeta(ResetMeta) is not null, Limit = FileLimit };
+        return new SyncJob(folder, OwnName, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, WasSetUpAgain = store.GetMeta(ResetMeta) is not null, Limit = FileLimit,
+            OwnEdition = Edition, Edition = Edition ?? Storage.Edition.First, IsEditionSent = store.GetMeta(EditionSentMeta) is not null, IsTimeToCleanEditions = IsTimeToCleanEditions };
     }
 
     /// <summary>Takes in what the job read, once it has run.</summary>
@@ -442,12 +537,37 @@ public sealed class SyncFolder(StateStore store)
         // Switched to another folder, or off, while the job ran.
         if (job.Folder != Path)
             return new SyncResult(received, null);
+        // The data was replaced here meanwhile, so whatever the job read or wrote is of what is gone.
+        if (job.OwnEdition != Edition)
+            return new SyncResult(received, null, IsMore: true);
         // Encrypted, or something else, here while the job ran: that is newer than what the job found.
         var isStillSo = job.Seal == Seal || (job.Seal is { } found && found.IsAfter(Seal)) || (job.IsSetUpAgain && job.LastSeal == Seal);
         // What came in a file of the old kind goes on in a new one, so that the old one can be removed.
         var keyNow = isStillSo ? job.Seal?.Key : Seal?.Key;
         // Nothing from a folder that waits for a passphrase or an answer, whatever the files look like. They are read again once that is settled.
         var files = job.IsLocked && job.Ahead is not null ? [] : job.Files;
+        // What this PC has belongs with the data that is about to arrive, and not with what that replaces.
+        if (job.OwnEdition is null && job.IsEditionComing)
+            files = [];
+        var isReplaced = false;
+        if (job.Replaces)
+        {
+            // Nobody may have all data deleted who can't read it, so not while it is unclear how the folder is encrypted.
+            if (job.IsLocked || !isStillSo)
+            {
+                files = [];
+            }
+            else
+            {
+                store.Replace(null, Storage.Edition.IsReset(job.Edition) ? SnapshotReason.ResetElsewhere : SnapshotReason.RestoreElsewhere, () =>
+                {
+                    ForgetEdition();
+                    ForgetFiles();
+                    SetEdition(job.Edition);
+                });
+                isReplaced = true;
+            }
+        }
         var hasOld = files.Any(f => f.KeyId != keyNow);
         // Before any of it is taken in: stopped in between, an old timer would have the old file removed as soon as the new one is written.
         if (hasOld)
@@ -464,6 +584,11 @@ public sealed class SyncFolder(StateStore store)
         }
         if (job.IsSent)
             store.RemoveFromOutbox(job.LastNumber);
+        // From here on the data here is a part of what is in the folder. What was begun here counts as sent once all of it is there.
+        if (Edition is null ? job.IsSent || files.Count > 0 : store.GetMeta(EditionSentMeta) is null && job.IsSent && !store.HasOutbox)
+            SetEdition(job.Edition);
+        if (job.IsRead)
+            store.SetMeta(EditionGoneMeta, job.IsEditionGone && !isReplaced ? "1" : null);
 
         // Before what it waits for, so that a stop in between leaves more to prove and not less.
         if (job.LastKey is { } lastKey && lastKey.IsAfter(LastKey))
@@ -524,7 +649,14 @@ public sealed class SyncFolder(StateStore store)
         }
         else if (store.GetMeta(CleanupMeta) == "" && job.IsSent && !store.HasOutbox)
             store.SetMeta(CleanupMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
-        return new SyncResult(received, job.Waiting, (files.Count > 0 && job.IsMore) || (job.IsSent && store.HasOutbox));
+        return new SyncResult(received, job.Waiting, isReplaced || (files.Count > 0 && job.IsMore) || (job.IsSent && store.HasOutbox)) { IsReplaced = isReplaced };
+    }
+
+    private void SetEdition(string edition)
+    {
+        store.SetMeta(EditionMeta, edition);
+        store.SetMeta(EditionSentMeta, "1");
+        store.SetMeta(EditionAtMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
     }
 }
 
@@ -673,6 +805,28 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     internal List<string> Damaged { get; } = [];
     internal string? Waiting { get; private set; }
 
+    /// <summary>The data that this PC had when the job began, or null while it isn't a part of what is in the folder yet.</summary>
+    internal string? OwnEdition { get; init; }
+
+    /// <summary>The last there is in the folder, or that of this PC.</summary>
+    internal string Edition { get; set; } = Storage.Edition.First;
+
+    /// <summary>It was sent once, or came from there, so files of it have to be there.</summary>
+    internal bool IsEditionSent { get; init; }
+
+    /// <summary>None of its files are there any more: OneDrive shows only a part of the folder, or somebody emptied it.</summary>
+    internal bool IsEditionGone { get; private set; }
+    internal bool IsTimeToCleanEditions { get; init; }
+
+    /// <summary>What this PC has was deleted on another one, by a reset or by going back to a snapshot.</summary>
+    public bool Replaces => OwnEdition is not null && Storage.Edition.IsAfter(Edition, OwnEdition);
+
+    /// <summary>A file of later data is there that can't be followed yet, such as one that isn't here in full.</summary>
+    internal bool IsEditionComing => Storage.Edition.IsAfter(_coming, Edition);
+    private string _coming = Storage.Edition.First;
+
+    private void WaitForEdition(string edition) => _coming = Storage.Edition.IsAfter(edition, _coming) ? edition : _coming;
+
     /// <summary>The files that were there when the job began, and the one it wrote, for <see cref="SyncFolder.HasNews"/>.</summary>
     public IReadOnlySet<string> Names => _names;
     private readonly HashSet<string> _names = new(StringComparer.Ordinal);
@@ -709,7 +863,10 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         var isHeld = IsHeld && Seal?.Key is null && !(IsHeldUnknown && Seal is not null);
         if (!IsLocked && isHeld)
             Waiting ??= "Nothing is sent to the sync folder until you say whether to encrypt it. Settings asks you about it.";
-        if (IsLocked || IsReadOnly || isHeld)
+        if (!IsLocked && IsEditionGone && !Replaces)
+            Waiting = EditionMissing;
+        // What this PC would send is of data that is gone, or may belong with data that is about to arrive.
+        if (IsLocked || IsReadOnly || isHeld || Replaces || IsEditionGone || (OwnEdition is null && IsEditionComing))
             return;
         try
         {
@@ -718,6 +875,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             // What is old was decided by the note there was when the new files were written.
             if (isTimeToClean && Seal == _lastSeal)
                 Clean();
+            if (IsTimeToCleanEditions && OwnEdition == Edition)
+                CleanEditions();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -824,6 +983,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     // Encrypting it is the way out here, as what was seen of that file is remembered.
     private const string EncryptedFileMissing = "An encrypted file from another PC hasn't arrived yet. If this stays after OneDrive has finished, encrypt the sync folder in Settings.";
 
+    private const string EditionMissing = "The files with your data aren't in the sync folder. It may have been emptied. If this stays after OneDrive has finished, choose the same folder again in Settings.";
+
     private const string NotHereYet = "The sync folder is encrypted, and what is needed to read it hasn't arrived yet.";
 
     private bool NeedsAnswer() => Seal is { NeedsNewerApp: false, Key: null } && Seal != _lastSeal && LastKey is { Key: { } last } && (_lastSeal is null || _lastSeal.Key is not null || LastKey.IsAfter(_lastSeal))
@@ -875,8 +1036,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     private void Receive()
     {
-        var files = DataFiles(folder).Order(StringComparer.Ordinal).ToList();
+        // The latest data first, so that nothing is taken in that it replaces.
+        var files = DataFiles(folder).OrderByDescending(Storage.Edition.Of, StringComparer.Ordinal).ThenBy(f => f, StringComparer.Ordinal).ToList();
         _seen.UnionWith(files);
+        // Of the first one a folder can have had no files yet: a new device has nothing to send.
+        IsEditionGone = OwnEdition is not null && (Edition == Storage.Edition.First ? applied.Count > 0 : IsEditionSent) && !files.Any(f => Storage.Edition.Of(f) == Edition);
         // OneDrive can bring one long after the rest was cleaned up.
         HasOldFiles = Seal is not null && HalfWritten().Any(IsAbandoned);
         HasOther = HalfWritten().Any() || files.Any(f => !TryHeadOf(NameOf(f), f, out var head) || head?.Key != Seal?.Key);
@@ -884,7 +1048,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         foreach (var file in files)
         {
             var name = NameOf(file);
-            if (applied.Contains(name))
+            // One of data that was replaced is as good as taken in.
+            if (applied.Contains(name) || IsReplaced(name))
             {
                 Unclear.Remove(name);
                 // Only where there was a change of kind.
@@ -911,12 +1076,31 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             }
             // A file still on its way (OneDrive paused, or offline) fails to read or is cut short.
             // It's tried again next time, and since order doesn't matter the files after it needn't wait.
-            var changes = TryRead(file, out var head);
+            var changes = TryRead(file, out var head, out var edition);
             // What says how the folder is encrypted can arrive after the first files. Until then nothing goes there.
             if (head is not null)
                 WaitFor(SyncSeal.Expected(head.Number, head.Key));
             if (head is not null || changes is not null)
                 Unclear.Remove(name);
+            if (changes is null)
+                WaitForEdition(Storage.Edition.Of(name));
+            // By its name it was something else.
+            if (changes is not null && Storage.Edition.IsAfter(Edition, edition))
+                continue;
+            if (changes is not null && Storage.Edition.IsAfter(edition, Edition))
+            {
+                // That deletes all there is here, so it has to come from somebody who has the key, where there is one. Who wrote it before the folder
+                // was encrypted writes it again.
+                if (head?.Key != Seal?.Key)
+                {
+                    WaitForEdition(edition);
+                    Waiting ??= NotHereInFull;
+                    continue;
+                }
+                Edition = edition;
+                Files.Clear();
+                read = 0;
+            }
             if (changes is not null)
             {
                 Files.Add((name, changes, head?.Key));
@@ -938,12 +1122,26 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             }
             else
             {
-                Waiting ??= "Some changes from another PC haven't arrived yet.";
+                Waiting ??= NotHereInFull;
                 // It can be the first sign that the folder is encrypted, and it can have arrived by now.
                 if (head is null)
                     WaitForWhatItNeeds(name, FirstLine(file));
             }
         }
+    }
+
+    private const string NotHereInFull = "Some changes from another PC haven't arrived yet.";
+
+    private bool IsReplaced(string file) => Storage.Edition.IsAfter(Edition, Storage.Edition.Of(file));
+
+    // The files of data that was reset or replaced. All PCs leave them alone, and one that was away meanwhile finds the later ones.
+    private void CleanEditions()
+    {
+        // Not while nothing would tell the others.
+        if (!DataFiles(folder).Any(f => Storage.Edition.Of(f) == Edition))
+            return;
+        foreach (var file in DataFiles(folder).Concat(HalfWritten().Where(f => f.Contains(".jsonl", StringComparison.Ordinal) && IsAbandoned(f))).Where(IsReplaced).ToList())
+            File.Delete(file);
     }
 
     private IEnumerable<string> HalfWritten() => DeviceFolders(folder).SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl.tmp")).Concat(Directory.EnumerateFiles(folder, SyncSeal.Pattern + ".*.tmp"));
@@ -986,7 +1184,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             if (isMarked)
                 Waiting = EncryptedFileMissing;
             IsLocked = true;
-            Waiting ??= "Some changes from another PC haven't arrived yet.";
+            Waiting ??= NotHereInFull;
         }
     }
 
@@ -1024,9 +1222,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         IsLocked = true;
     }
 
-    private List<Change>? TryRead(string file, out SyncEncryption.Head? head)
+    private List<Change>? TryRead(string file, out SyncEncryption.Head? head) => TryRead(file, out head, out _);
+
+    private List<Change>? TryRead(string file, out SyncEncryption.Head? head, out string edition)
     {
-        head = null;
+        (head, edition) = (null, Storage.Edition.First);
         try
         {
             var lines = File.ReadAllLines(file, Encoding.UTF8);
@@ -1037,8 +1237,9 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
                     return null;
                 lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             }
-            if (lines.Length == 0 || JsonSerializer.Deserialize<EndMark>(lines[^1], Json) is not { End: { } count } || count != lines.Length - 1)
+            if (lines.Length == 0 || JsonSerializer.Deserialize<EndMark>(lines[^1], Json) is not { End: { } count } end || count != lines.Length - 1 || !Storage.Edition.IsValid(end.Edition ?? Storage.Edition.First))
                 return null;
+            edition = end.Edition ?? Storage.Edition.First;
             return lines[..^1].Select(l => JsonSerializer.Deserialize<Change>(l, Json)!).ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
@@ -1049,7 +1250,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     private void Send()
     {
-        if (outbox.Count == 0)
+        // A reset is sent also when it left nothing to send.
+        if (outbox.Count == 0 && (IsEditionSent || Edition == Storage.Edition.First))
             return;
         var own = Directory.CreateDirectory(Path.Combine(folder, ownName)).FullName;
         // No PC would read it there.
@@ -1064,8 +1266,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         var text = new StringBuilder();
         foreach (var change in outbox)
             text.Append(JsonSerializer.Serialize(change, Json)).Append('\n');
-        text.Append(JsonSerializer.Serialize(new EndMark(outbox.Count), Json)).Append('\n');
-        var name = $"{number.ToString("D6", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}.jsonl";
+        text.Append(JsonSerializer.Serialize(new EndMark(outbox.Count, Edition == Storage.Edition.First ? null : Edition), Json)).Append('\n');
+        var name = $"{number.ToString("D6", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}{(Edition == Storage.Edition.First ? "" : "-" + Edition)}.jsonl";
         var path = Path.Combine(own, name);
         File.WriteAllText(path + ".tmp", Seal?.Key is { } key ? SyncEncryption.Encrypt(text.ToString(), keys[key], Seal.Number) : text.ToString(), new UTF8Encoding(false));
         File.Move(path + ".tmp", path, overwrite: false);
@@ -1105,7 +1307,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             if (isKnown && head?.Key == Seal?.Key && !isCovered)
                 continue;
             // Read in full once more: OneDrive can be in the middle of bringing it back, and then it may hold more than it does now.
-            if (isCovered || (isKnown && applied.Contains(name) && TryRead(file, out _) is not null))
+            if (isCovered || IsReplaced(name) || (isKnown && applied.Contains(name) && TryRead(file, out _) is not null))
                 File.Delete(file);
             else
                 isAnyLeft = true;
@@ -1133,5 +1335,5 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private bool IsDamaged(string file) => File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromHours(1)
         && TryRead(file, out var head) is null && (head is null || keys.ContainsKey(head.Key));
 
-    private sealed record EndMark(int? End);
+    private sealed record EndMark(int? End, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Edition = null);
 }

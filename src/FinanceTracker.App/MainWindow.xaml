@@ -48,11 +48,18 @@
         </Grid>
 
         <!-- Above everything, as it can be during the first start too. -->
-        <InfoBar x:Name="ProblemBar" Grid.Row="1" Margin="12,4,12,8" IsOpen="False" Visibility="Collapsed" Severity="Warning">
-            <InfoBar.ActionButton>
-                <Button x:Name="ReportButton" Content="Report a problem…" Click="OnReport" />
-            </InfoBar.ActionButton>
-        </InfoBar>
+        <StackPanel Grid.Row="1">
+            <InfoBar x:Name="ProblemBar" Margin="12,4,12,8" IsOpen="False" Visibility="Collapsed" Severity="Warning">
+                <InfoBar.ActionButton>
+                    <Button x:Name="ReportButton" Content="Report a problem…" Click="OnReport" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <InfoBar x:Name="ReplacedBar" Margin="12,4,12,8" IsOpen="False" Visibility="Collapsed" Severity="Informational">
+                <InfoBar.ActionButton>
+                    <Button x:Name="SnapshotsButton" Content="Show snapshots" Click="OnSnapshots" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+        </StackPanel>
 
         <NavigationView
             x:Name="Nav"

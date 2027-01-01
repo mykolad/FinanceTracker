@@ -464,7 +464,7 @@ public sealed partial class ReviewPage : Page, IKeepsViewState
 
     // ------------------------------------------------------- between which accounts
 
-    private const string HiddenSetting = "hiddenTransfers";
+    internal const string HiddenSetting = "hiddenTransfers";
 
     // Kept on this PC, and in the database, as an account's number is in it.
     private HiddenSides? _hidden;
