@@ -5,10 +5,11 @@ namespace FinanceTracker.Suggestions;
 
 /// <summary>Payments that one answer of a model is for.</summary>
 /// <param name="Memo">What a payment to or from a person was for, as one person can be paid for very different things. Empty for a shop.</param>
-public readonly record struct ModelSubject(string Merchant, string Memo, bool IsOut)
+/// <param name="MayAsk">See <see cref="ModelTurn.MayAsk"/>. Part of it, as a transfer with only a name and a card payment can have the same text.</param>
+public readonly record struct ModelSubject(string Merchant, string Memo, bool IsOut, bool MayAsk)
 {
     public static ModelSubject Of(Transaction tx) =>
-        new(Suggestions.Merchant.GroupKey(tx), Suggestions.Merchant.IsPerson(tx) ? Suggestions.Merchant.Memo(tx).ToUpperInvariant() : "", tx.Amount < 0);
+        new(Suggestions.Merchant.GroupKey(tx), Suggestions.Merchant.IsPerson(tx) ? Suggestions.Merchant.Memo(tx).ToUpperInvariant() : "", tx.Amount < 0, ModelTurn.MayAsk(tx));
 }
 
 /// <summary>

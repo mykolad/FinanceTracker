@@ -115,7 +115,7 @@ internal sealed class BackgroundSorter
                 // Rows imported in the meantime can be of a merchant that was asked about already.
                 // By the same model, that is: after a switch the new one is asked.
                 var asked = (AppServices.Model.Chosen, merchant.Key);
-                if (!_answers.TryGetValue(asked, out var answer) && ModelTurn.MayAsk(merchant.First().Tx) && known.Any(k => k.Suggestion is not { Confidence: Confidence.High }))
+                if (!_answers.TryGetValue(asked, out var answer) && merchant.Key.MayAsk && known.Any(k => k.Suggestion is not { Confidence: Confidence.High }))
                 {
                     // Before it: loading that stops half-way can have the model in memory already.
                     isLoaded = true;
