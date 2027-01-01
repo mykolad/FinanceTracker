@@ -64,6 +64,8 @@ struct TransactionsPage: View {
         .onChange(of: ledger.opening, initial: true) { if case .payment(let id) = ledger.opening { (chosen, opened, ledger.opening) = (nil, id, nil) } }
         .onChange(of: ledger.period) { if chosen != nil { chosen = [] } }
         .onChange(of: ledger.tab) { if chosen != nil { chosen = [] } }
+        // One that left the list, such as with another tag while only Shared is shown, may not be changed unseen with the next choice.
+        .onChange(of: chosen == nil ? [] : shownIds) { _, shown in chosen?.formIntersection(shown) }
         .sidePanel(isPresented: Binding { isWide && opened != nil } set: { if !$0, isWide { opened = nil } }) { details }
         // After the panel, as on a Mac that has a white background of its own behind the title.
         .background(Color.page, ignoresSafeAreaEdges: .all)
@@ -175,9 +177,11 @@ struct TransactionsPage: View {
         .padding(.horizontal, 20).padding(.bottom, 8)
     }
 
+    private var shownIds: Set<String> { Set(ledger.page?.days.flatMap(\.rows).map(\.id) ?? []) }
+
     private var selectionBar: some View {
         let chosen = chosen ?? []
-        let all = Set(ledger.page?.days.flatMap(\.rows).map(\.id) ?? [])
+        let all = shownIds
         return HStack(spacing: 20) {
             Text("\(chosen.count) selected").fontWeight(.semibold).monospacedDigit()
             Button(chosen == all ? "Select none" : "Select all") { self.chosen = chosen == all ? [] : all }
