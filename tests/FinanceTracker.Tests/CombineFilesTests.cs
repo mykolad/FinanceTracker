@@ -202,9 +202,48 @@ public sealed class CombineFilesTests : IDisposable
         ADayLater();
         Sync(a);
         var late = Pc();
-        Sync(late);
+        // Nor does anybody wait for the rest of it.
+        Assert.Null(Sync(late));
         Assert.Equal(All(a), All(late));
         Assert.Equal(4, late.Rows.Count);
+    }
+
+    [Fact]
+    public void Files_that_are_too_much_for_one_are_combined_a_part_at_a_time()
+    {
+        var a = Pc(from: 100);
+        for (var i = 0; i < 13; i++)
+        {
+            Add(a, $"SHOP {i} {new string('X', 1000)}");
+            Sync(a);
+        }
+        // Three or so fit in one.
+        (a.Sync.FileLimit, a.Sync.CombineFrom) = (12_000, 12);
+        var before = Files(a).Length;
+        Sync(a);
+        Assert.Equal(before + 1, Files(a).Length);
+        ADayLater();
+        Sync(a);
+        Assert.InRange(Files(a).Length, 1, before - 1);
+    }
+
+    [Fact]
+    public void What_was_in_a_receipt_is_kept_also_where_it_was_emptied()
+    {
+        var a = Combined();
+        var b = Pc();
+        Sync(b);
+        // An old file that has it, while the new one only says that it was emptied.
+        var content = new Entry(StateStore.Content, "f", "data");
+        string Text(params Change[] changes) => string.Concat(changes.Select(c => System.Text.Json.JsonSerializer.Serialize(c, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)) + "\n")) + $"{{\"end\":{changes.Length}}}\n";
+        var one = Files(a)[^1];
+        var lines = File.ReadAllLines(one);
+        var emptied = Text(new Change(content.Kind, content.Id, content.Field, null, "001000000000009-00000-x")).Split('\n')[0];
+        File.WriteAllLines(one, [.. lines[..^1], emptied, $"{{\"end\":{lines.Length}}}"]);
+        File.WriteAllText(Files(a)[1], Text(new Change(content.Kind, content.Id, content.Field, "\"AQID\"", "001000000000001-00000-x")));
+        ADayLater();
+        Sync(a);
+        Assert.Equal(2, Files(a).Length);
     }
 
     [Fact]
