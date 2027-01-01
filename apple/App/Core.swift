@@ -4,6 +4,9 @@ import Foundation
 actor Core {
     static let shared = Core()
 
+    /// Something is being edited, so a reset or a snapshot of another device waits. Said at once, as a sync may be on its way.
+    nonisolated static func hold(_ isHeld: Bool) { _ = ask(#"{"do":"hold","yes":\#(isHeld)}"#) }
+
     nonisolated static func ask(_ question: String) -> String {
         guard let answer = ob_call(question) else { return "" }
         defer { ob_free(answer) }

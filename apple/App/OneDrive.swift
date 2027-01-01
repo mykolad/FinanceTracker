@@ -339,8 +339,9 @@ actor OneDrive {
     private func send(_ names: [String]) async throws {
         guard let copy else { return }
         for name in names {
-            // The sync can have removed it since.
-            guard let content = try? Data(contentsOf: copy.appending(path: name)) else { continue }
+            let content: Data
+            // The sync can have removed it since. One that is there and can't be read ends this, as what it replaces may not go before it is sent.
+            do { content = try Data(contentsOf: copy.appending(path: name)) } catch CocoaError.fileReadNoSuchFile { continue }
             let (data, _) = try await ask(Self.root + "/special/approot:/\(Self.path(name)):/content", "PUT") { request in
                 var request = request
                 request.timeoutInterval = 120

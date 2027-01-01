@@ -20,6 +20,8 @@ public static class Bridge
     private static Workspace? _data;
     private static ImportPage? _import;
     private static string? _replaced;
+    // Something is being edited, so what another device did to all the data waits.
+    private static volatile bool _isHeld;
 
     private static Workspace Data => _data ?? throw new InvalidOperationException("Nothing is open.");
     private static ImportPage Import => _import ??= new(Data);
@@ -30,6 +32,12 @@ public static class Bridge
         {
             var asked = JsonNode.Parse(request)!.AsObject();
             var what = (string)asked["do"]!;
+            // At once, as it is said while a sync may be on its way.
+            if (what == "hold")
+            {
+                _isHeld = (bool)asked["yes"]!;
+                return Said([]);
+            }
             // The folder can take its time, and the app is used meanwhile.
             if (what == "syncNow")
                 return Said(SyncNow((bool?)asked["yes"] != false));
@@ -127,7 +135,7 @@ public static class Bridge
                 lock (Gate)
                 {
                     // Locked or closed meanwhile. It is taken in at the next start.
-                    if (_data != data || (job.Replaces && !mayReplace))
+                    if (_data != data || (job.Replaces && (!mayReplace || _isHeld)))
                         break;
                     var result = data.FinishSync(job);
                     received += result.Received.Count;

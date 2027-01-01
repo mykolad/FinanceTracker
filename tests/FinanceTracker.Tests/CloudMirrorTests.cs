@@ -206,6 +206,22 @@ public sealed class CloudMirrorTests : IDisposable
     }
 
     [Fact]
+    public void Nothing_is_removed_from_the_cloud_while_a_new_file_was_not_sent()
+    {
+        Put(Theirs, "one");
+        var mirror = Mirror();
+        SharedFiles.Mirror = mirror;
+        Fetch(mirror, Never);
+        var combined = Path.Combine(mirror.Folder, Theirs.Replace(".jsonl", "9.jsonl", StringComparison.Ordinal));
+        File.WriteAllText(combined, "one, in a new file");
+        SharedFiles.Delete(Path.Combine(mirror.Folder, Theirs));
+        // It couldn't be read, or came after the list of what to send.
+        Assert.Empty(mirror.ToRemove());
+        Send(mirror, Never);
+        Assert.Equal([SyncJob.NameOf(mirror.Folder, combined)], In(Cloud));
+    }
+
+    [Fact]
     public void Nothing_readable_goes_to_a_folder_that_was_encrypted_meanwhile()
     {
         var mirror = Mirror();

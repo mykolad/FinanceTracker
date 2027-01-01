@@ -211,11 +211,14 @@ public sealed class CloudMirror
         }
     }
 
-    /// <summary>What the sync removed, as name and id. Only after everything was sent: new files can hold what was in these.</summary>
+    /// <summary>
+    /// What the sync removed, as name and id. Nothing while a file waits to be sent, such as one that couldn't be read or that was written
+    /// since: it can be the only one with what was in these. A snapshot holds nothing of them.
+    /// </summary>
     public IReadOnlyList<(string Name, string Id)> ToRemove()
     {
         lock (_gate)
-            return [.. _known.Gone.Where(g => g.Value.DoneAt is null).Select(g => (g.Key, g.Value.Id))];
+            return !ToSend().All(IsSnapshot) ? [] : [.. _known.Gone.Where(g => g.Value.DoneAt is null).Select(g => (g.Key, g.Value.Id))];
     }
 
     public void Removed(string name)

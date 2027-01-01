@@ -52,7 +52,10 @@ final class Ledger {
     var isChoosingFiles = false
     var error: String?
     /// Says an error itself while it is open, as nothing can come up behind it.
-    var openSheets = 0
+    var openSheets = 0 { didSet { Core.hold(isHeld) } }
+    /// What is typed outside a sheet and not saved yet.
+    var unsaved: Set<UUID> = [] { didSet { Core.hold(isHeld) } }
+    private var isHeld: Bool { openSheets > 0 || !unsaved.isEmpty }
     /// The page that is open.
     var place = Place.transactions
     /// The payments in Transactions that are open or ticked, which the menu bar is about.
@@ -425,7 +428,7 @@ final class Ledger {
             if isInFront { SharedFolder.look(at: folder) { Task { @MainActor in self.syncSoon() } } }
             await SharedFolder.fetch(folder)
         }
-        guard let received = await Core.sync(mayReplace: phase == .ready && openSheets == 0) else { return }
+        guard let received = await Core.sync(mayReplace: phase == .ready && !isHeld) else { return }
         if isOneDrive { await send() }
         // It can be closed by now.
         guard let now = try? await Core.shared.ask(Question("setup"), as: SetupAnswer.self) else { return }

@@ -388,11 +388,14 @@ extension Ledger {
     func importRules(_ files: [URL]) async -> String? {
         let folder = Folders.rules.appending(path: UUID().uuidString)
         var says: String?
+        // They are for the data that is open now, and not for what another device may put in its place meanwhile.
+        let generation = await Core.shared.generation
         await attempt {
             // Side by side, as the C# code goes by the names of the files.
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let copies = await Folders.copy(files)
             var question = Question("importRules")
+            question.generation = generation
             question.paths = try copies.map { copy in let place = folder.appending(path: copy.lastPathComponent); try FileManager.default.moveItem(at: copy, to: place); return place.path }
             let done = try await Core.shared.ask(question, as: RulesImported.self)
             let parts = [done.rules > 0 ? Words.count(done.rules, "rule", "rules") : nil, done.tagRules > 0 ? Words.count(done.tagRules, "rule about tags", "rules about tags") : nil, done.categories > 0 ? Words.count(done.categories, "new category", "new categories") : nil]

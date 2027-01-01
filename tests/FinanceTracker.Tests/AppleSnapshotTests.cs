@@ -109,6 +109,11 @@ public sealed class AppleSnapshotTests : IDisposable
         SyncPc();
         Ask("syncNow", ("yes", false));
         Assert.Equal((2, 0), (Rows(), (int)Ask("setup")["generation"]!));
+        // Opened while the sync was on its way.
+        Ask("hold", ("yes", true));
+        Ask("syncNow", ("yes", true));
+        Assert.Equal((2, 0), (Rows(), (int)Ask("setup")["generation"]!));
+        Ask("hold", ("yes", false));
         Ask("syncNow", ("yes", true));
         var setup = Ask("setup", ("generation", 0));
         Assert.Equal((0, 1, "reset"), (Rows(), (int)setup["generation"]!, (string?)setup["replaced"]));

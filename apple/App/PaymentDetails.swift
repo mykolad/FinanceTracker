@@ -13,6 +13,7 @@ struct PaymentDetails: View {
     @State private var isChoosingPhoto = false
     @State private var isChoosingFile = false
     @State private var photo: PhotosPickerItem?
+    @State private var editor = UUID()
     @FocusState private var isWriting: Bool
     let payment: Payment
     let done: () -> Void
@@ -40,7 +41,9 @@ struct PaymentDetails: View {
         .formStyle(.grouped).besideList()
         .task(id: ledger.version) { await load() }
         .onChange(of: isWriting) { if !isWriting { saveNote() } }
-        .onDisappear { saveNote() }
+        .onDisappear { saveNote(); ledger.unsaved.remove(editor) }
+        // Data that another device replaces waits until the note is saved.
+        .onChange(of: hasNewNote) { if hasNewNote { ledger.unsaved.insert(editor) } else { ledger.unsaved.remove(editor) } }
         .paymentDialogs($dialog)
         .quickLookPreview($shown)
         .photosPicker(isPresented: $isChoosingPhoto, selection: $photo, matching: .images)
@@ -158,8 +161,10 @@ struct PaymentDetails: View {
         extra = found
     }
 
+    private var hasNewNote: Bool { extra.map { note.trimmingCharacters(in: .whitespacesAndNewlines) != $0.note ?? "" } ?? false }
+
     private func saveNote() {
-        guard let extra, note.trimmingCharacters(in: .whitespacesAndNewlines) != extra.note ?? "" else { return }
+        guard hasNewNote else { return }
         Task { await ledger.note(payment, note) }
     }
 
