@@ -70,7 +70,7 @@ public static class SuggestPage
         foreach (var row in rows)
         {
             // Where the user's own payments point two ways, the model doesn't get to settle it.
-            var own = history.KnowsMerchant(row.Tx) ? history.Suggest(row.Tx) : null;
+            var own = history.SuggestSame(row.Tx);
             if ((own is { Confidence: Confidence.High } or { Alternatives.Count: > 0 } ? own : ModelPrompt.Parse(answer, row.Tx, data.Tree) ?? own) is { } suggestion)
                 found.Add((row.Id, suggestion.MadeFor(row.Tx)));
         }

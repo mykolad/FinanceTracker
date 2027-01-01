@@ -423,6 +423,57 @@ public class SuggestionTests
     }
 
     [Fact]
+    public void A_word_in_common_with_another_merchant_is_offered_and_is_no_suggestion()
+    {
+        using var w = TestWorkspace.With(Tx(-90m, "QUIBBLE HOTEL"), Tx(-5m, "QUIBBLE CORNER"), Tx(-6m, "QUIBBLE PLACE"));
+        w.SetCategory(["r0"], TestWorkspace.Supermarket);
+        w.SetCategory(["r1"], TestWorkspace.Takeaway);
+        var history = new HistorySuggester(w.Tree, w.Rows);
+        var row = w.Row(2);
+
+        Assert.Null(ModelTurn.Choose(history.SuggestSame(row.Tx), null));
+        Assert.Equal(2, OfferedCategories.For(row, history, w.Tree, w.Sharing).Count);
+        // Two such merchants filed differently don't stand in the model's way either.
+        var answer = ModelPrompt.Parse("{\"category\": \"Takeaway\"}", row.Tx, w.Tree);
+        Assert.Same(answer, ModelTurn.Choose(history.SuggestSame(row.Tx), answer));
+    }
+
+    [Fact]
+    public void The_users_own_payments_of_a_merchant_come_before_the_model_where_they_are_certain_or_go_two_ways()
+    {
+        var answer = new Suggestion(TestWorkspace.Takeaway, Confidence.Medium, "", []);
+        Suggestion Own(Confidence confidence, params string[] others) => new(TestWorkspace.Supermarket, confidence, "", others);
+
+        Assert.Equal(TestWorkspace.Supermarket, ModelTurn.Choose(Own(Confidence.High), answer)!.CategoryId);
+        Assert.Equal(TestWorkspace.Supermarket, ModelTurn.Choose(Own(Confidence.Low, TestWorkspace.Takeaway), answer)!.CategoryId);
+        Assert.Equal(TestWorkspace.Takeaway, ModelTurn.Choose(Own(Confidence.Medium), answer)!.CategoryId);
+        Assert.Equal(TestWorkspace.Supermarket, ModelTurn.Choose(Own(Confidence.Medium), null)!.CategoryId);
+    }
+
+    [Fact]
+    public void A_payment_to_a_person_is_asked_about_by_what_it_was_for()
+    {
+        Transaction To(string description, string name = "FRIEND EXAMPLE") => new()
+        {
+            Date = new(2026, 1, 10), Bank = "SEB", Account = "Account A", Description = description, Counterparty = name, CounterpartyIban = "EE000000000000000001", Amount = -10m, Currency = "EUR",
+        };
+
+        Assert.False(ModelTurn.MayAsk(To("To FRIEND EXAMPLE")));
+        Assert.False(ModelTurn.MayAsk(To("Mobile payment")));
+        Assert.True(ModelTurn.MayAsk(To("Piano lesson")));
+        Assert.True(ModelTurn.MayAsk(To("Mobile payment", "QUIBBLE OÜ")));
+        Assert.True(ModelTurn.MayAsk(Tx(-10m, "QUIBBLE CORNER")));
+
+        Assert.NotEqual(ModelSubject.Of(To("Piano lesson")), ModelSubject.Of(To("Firewood")));
+        Assert.Equal(ModelSubject.Of(To("Piano lesson 1")), ModelSubject.Of(To("piano lesson 2")));
+        Assert.Equal(ModelSubject.Of(To("Invoice A", "QUIBBLE OÜ")), ModelSubject.Of(To("Order B", "QUIBBLE OÜ")));
+        // The same text, and only one of them is to a person.
+        var (bare, card) = (ModelSubject.Of(To("Mobile payment", "QUIBBLE CORNER")), ModelSubject.Of(Tx(-10m, "QUIBBLE CORNER")));
+        Assert.Equal((false, true), (bare.MayAsk, card.MayAsk));
+        Assert.NotEqual(bare, card);
+    }
+
+    [Fact]
     public void The_model_is_shown_how_this_user_files_other_merchants()
     {
         using var w = TestWorkspace.With(Tx(-1m, "BOOKNOOK"), Tx(-2m, "QUIBBLE CORNER"), Tx(-3m, "QUIBBLE PLACE"), Tx(-4m, "QUIBBLE PLACE"), Tx(-5m, "NEVER SEEN"), Tx(-6m, "BOOKNOOK SECOND"));

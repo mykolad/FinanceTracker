@@ -48,6 +48,8 @@ namespace FinanceTracker.Storage;
 [JsonSerializable(typeof(SyncJob.EndMark))]
 [JsonSerializable(typeof(SyncSeal))]
 [JsonSerializable(typeof(CombinedFiles))]
+[JsonSerializable(typeof(List<SyncFolder.Replaced>))]
+[JsonSerializable(typeof(SharedSnapshot))]
 [JsonSerializable(typeof(CloudMirror.Known))]
 [JsonSerializable(typeof(SyncEncryption.Head))]
 [JsonSerializable(typeof(DataNote))]
