@@ -6,17 +6,17 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace FinanceTracker.App.Views;
 
-/// <summary>Settings › Data and lock: where the data is, whether it is encrypted, and when the app locks.</summary>
+/// <summary>Settings › Data and lock: where the data is, its snapshots, whether it is encrypted, and when the app locks.</summary>
 internal sealed partial class DataSettings : SettingsGroup
 {
     private static readonly Unlocking[] Ways = [Unlocking.Hello, Unlocking.Passphrase, Unlocking.Windows];
     private static readonly int[] LockTimes = [1, 2, AppLock.Usual, 10, 15, 30, AppLock.WithWindows, AppLock.Never];
 
-    private readonly Button _syncOff, _syncFolder, _folderAnswer, _passphrase;
+    private readonly Button _restore, _syncOff, _syncFolder, _folderAnswer, _passphrase;
     private readonly ToggleSwitch _encrypt;
     private readonly ComboBoxItem _hello = new() { Content = "Windows Hello" };
     private readonly ComboBox _way = new() { MinWidth = 200 }, _lock = new() { MinWidth = 200 };
-    private readonly SettingRow _sync, _folder, _encryption, _passphraseRow, _wayRow, _lockRow, _lockNow;
+    private readonly SettingRow _snapshots, _reset, _sync, _folder, _encryption, _passphraseRow, _wayRow, _lockRow, _lockNow;
 
     public DataSettings()
     {
@@ -25,6 +25,11 @@ internal sealed partial class DataSettings : SettingsGroup
         _sync = Add(new SettingRow("Sync folder", "", _syncOff, _syncFolder));
         _folderAnswer = SettingRow.Button("", OnFolder);
         _folder = Add(new SettingRow("Encryption of the sync folder", "", _folderAnswer));
+
+        Heading("Snapshots");
+        _restore = SettingRow.Button("Go back…", OnRestore, "Go back to a snapshot");
+        _snapshots = Add(new SettingRow("Snapshots", "", SettingRow.Button("Take a snapshot", OnSnapshot), _restore));
+        _reset = Add(new SettingRow("Reset all data", "", SettingRow.Button("Reset…", OnReset, "Reset all data")));
 
         Heading("Lock");
         _encrypt = Switch(OnEncrypt);
@@ -86,6 +91,12 @@ internal sealed partial class DataSettings : SettingsGroup
                 + (sync.IsSwitching ? " The files haven't been written anew yet."
                     : sync.HasOthersOldFiles ? " Some files from before can't be read on this PC. The PC that wrote them removes them once the app is open and unlocked there." : sync.TellsOfOldFiles ? " The files from before are still there. The app removes them once it has read them all." : "");
 
+        var snapshots = Data.Snapshots;
+        _snapshots.Text = snapshots.Count == 0 ? "A snapshot keeps all your data as it is now, so that you can go back to it."
+            : $"{(snapshots.Count == 1 ? "1 snapshot" : $"{snapshots.Count} snapshots")} on this PC, the last from {SnapshotDialogs.When(snapshots[0])}";
+        _restore.Visibility = Ui.Show(snapshots.Count > 0);
+        _reset.Text = folder is null ? "Deletes everything in the app on this PC, so that you can start again." : "Deletes everything in the app, on this PC and on every other device that uses your sync folder.";
+
         _encrypt.IsOn = file.IsEncrypted;
         _encryption.Text = DataEncryptionDialogs.Status() + (file.IsEncrypted ? " Nobody can reset the passphrase for you." : "");
         _passphraseRow.IsShown = _wayRow.IsShown = file.IsEncrypted;
@@ -100,6 +111,24 @@ internal sealed partial class DataSettings : SettingsGroup
         };
         _lockRow.IsShown = _lockNow.IsShown = AppLock.CanLock;
         _lock.SelectedIndex = Array.IndexOf(LockTimes, AppLock.After);
+    }
+
+    private void OnSnapshot()
+    {
+        Data.TakeSnapshot();
+        Show();
+    }
+
+    private async void OnRestore()
+    {
+        await SnapshotDialogs.RestoreAsync();
+        Show();
+    }
+
+    private async void OnReset()
+    {
+        await SnapshotDialogs.ResetAsync();
+        Show();
     }
 
     private async Task ShowHelloAsync() => _hello.IsEnabled = AppServices.DataFile.Way == Unlocking.Hello || await WindowsHello.IsSetUpAsync();
@@ -190,6 +219,9 @@ internal sealed partial class DataSettings : SettingsGroup
                 AppServices.Sync.FolderChanged();
                 await Task.Delay(800);
                 break;
+            case "snapshot": Data.TakeSnapshot(); break;
+            case "askrestore": _ = SnapshotDialogs.RestoreAsync(); break;
+            case "askreset": _ = SnapshotDialogs.ResetAsync(); break;
             case "askdata": _ = DataEncryptionDialogs.TurnOnAsync(); break;
             case "changedata": _ = DataEncryptionDialogs.ChangeAsync(); break;
             case "offdata": _ = DataEncryptionDialogs.TurnOffAsync(); break;

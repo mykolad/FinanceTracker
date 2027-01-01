@@ -39,6 +39,7 @@ internal static class AppServices
         workspace.Sync.Protect = key => ProtectedData.Protect(key, null, DataProtectionScope.CurrentUser);
         workspace.Sync.Unprotect = key => ProtectedData.Unprotect(key, null, DataProtectionScope.CurrentUser);
         workspace.EmptyRemovedFiles();
+        workspace.DeleteOldSnapshots();
         return workspace;
     });
 
@@ -67,6 +68,14 @@ internal static class AppServices
 
     /// <summary>Transactions, Summary and the page about the two show the whole year that <see cref="Month"/> is in. The same on all three, until the app is closed.</summary>
     public static bool IsYear { get; set; }
+
+    /// <summary>The data was replaced, so nothing of before is shown any more.</summary>
+    public static void ForgetShown()
+    {
+        Sorting.Stop();
+        ImportSession.Clear();
+        (IsImportReviewed, IsYear, _month) = (false, false, null);
+    }
 
     /// <summary>Documents\Offworld Budget, where exports go.</summary>
     public static string ExportFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), Name);
@@ -328,6 +337,13 @@ internal sealed class SyncService
                 // One that was running already waits with what it found.
                 while (_released is { } released)
                     await released.Task;
+                // It takes everything away that a dialog is about, so that is finished first.
+                if (job.Replaces && (Controls.Ui.IsDialogOpen || Pickers.IsOpen) && !_hasFinished)
+                {
+                    _again!.Interval = TimeSpan.FromSeconds(10);
+                    _again.Start();
+                    return;
+                }
                 // The app was closed meanwhile, and what shows the result is gone. It is taken in at the next start.
                 if (_hasFinished)
                     return;
@@ -366,7 +382,8 @@ internal sealed class SyncService
         while (TimeSpan.FromSeconds(3) - time.Elapsed is var left && left > TimeSpan.Zero && AppServices.Workspace.Sync.Prepare() is { } job)
         {
             job.IsReadOnly = IsReadOnly;
-            if (!Task.Run(job.Run).Wait(left) || !AppServices.Workspace.FinishSync(job).IsMore)
+            // Another device replaced all the data. The next start shows that, as there is no window any more.
+            if (!Task.Run(job.Run).Wait(left) || job.Replaces || !AppServices.Workspace.FinishSync(job).IsMore)
                 return;
         }
     }

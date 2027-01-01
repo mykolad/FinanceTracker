@@ -1,0 +1,444 @@
+using FinanceTracker.Importing;
+using FinanceTracker.Ledger;
+using FinanceTracker.Storage;
+using static FinanceTracker.Tests.TestData;
+
+namespace FinanceTracker.Tests;
+
+/// <summary>Snapshots, and a reset or a restore that counts on every device.</summary>
+public sealed class SnapshotTests : IDisposable
+{
+    private const string Passphrase = "correct horse battery";
+
+    private readonly string _folder = Directory.CreateTempSubdirectory("ft-snapshot").FullName;
+    private DateTimeOffset _now = DateTimeOffset.Parse("2026-11-01T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
+
+    public void Dispose() => Directory.Delete(_folder, true);
+
+    private static void Add(Workspace w, params Models.Transaction[] rows) =>
+        w.AddImport(new ImportRecord("i", "test.csv", "SEB", "", "2026-01-01", "2026-01-31", rows.Length, rows.Length, 0, []), rows.Select(r => r.WithId(r.Description)));
+
+    private Workspace Alone(params Models.Transaction[] rows)
+    {
+        var w = new Workspace(new StateStore(":memory:", () => _now));
+        if (rows.Length > 0)
+            Add(w, rows);
+        return w;
+    }
+
+    private Workspace Pc(params Models.Transaction[] rows)
+    {
+        var w = Alone(rows);
+        w.Sync.Connect(_folder);
+        return w;
+    }
+
+    private string? Sync(params Workspace[] pcs)
+    {
+        string? waiting = null;
+        foreach (var w in pcs)
+        {
+            _now = _now.AddSeconds(1);
+            for (var (isMore, i) = (true, 0); isMore; i++)
+            {
+                Assert.True(i < 20, "It never ends.");
+                var job = w.Sync.Prepare()!;
+                job.Run();
+                (waiting, isMore) = w.FinishSync(job) is var result ? (result.Waiting, result.IsMore) : default;
+            }
+        }
+        return waiting;
+    }
+
+    private static void Encrypt(Workspace w, string passphrase = Passphrase)
+    {
+        var (seal, key) = SyncEncryption.Create(passphrase, w.Sync.NextNumber());
+        Assert.True(w.Sync.Encrypt(seal, key));
+    }
+
+    private static void Unlock(Workspace w, string passphrase = Passphrase) => w.Sync.Unlock(w.Sync.Locked!, SyncEncryption.Open(w.Sync.Locked!, passphrase)!);
+
+    private string[] Files => Directory.GetFiles(_folder, "*.jsonl", SearchOption.AllDirectories);
+
+    private static string[] Shops(Workspace w) => [.. w.Rows.Select(r => r.Tx.Description).Order(StringComparer.Ordinal)];
+
+    [Fact]
+    public void A_snapshot_brings_back_everything_as_it_was()
+    {
+        using var w = Alone(Tx(-10, "QUIBBLE"), Tx(-20, "FROBNITZ"));
+        var (quibble, leaf) = (w.Rows.Single(r => r.Tx.Description == "QUIBBLE").Id, w.Tree.Leaves.First(l => w.Tree.SectionOf(l.Id) == CategoryTree.Spending).Id);
+        w.SetCategory([quibble], leaf);
+        w.SetNoteAndFiles(quibble, "For the trip", [("receipt.txt", [1, 2, 3])], [], new DateOnly(2026, 11, 1));
+        var snapshot = w.TakeSnapshot();
+        Assert.Equal((2, SnapshotReason.User), (snapshot.Transactions, snapshot.Reason));
+
+        w.SetNoteAndFiles(quibble, null, [], w.FilesOf(quibble).Select(f => f.Id).ToList(), new DateOnly(2026, 11, 1));
+        Add(w, Tx(-30, "LATER"));
+        _now = _now.AddDays(8);
+        Assert.Equal(1, w.EmptyRemovedFiles());
+
+        var told = new List<DataReplaced>();
+        w.Replaced += told.Add;
+        w.Restore(snapshot.Id);
+        Assert.Equal([DataReplaced.Here], told);
+        Assert.Equal(["FROBNITZ", "QUIBBLE"], Shops(w));
+        Assert.Equal(leaf, w.Rows.Single(r => r.Id == quibble).CategoryId);
+        Assert.Equal("For the trip", w.NoteOf(quibble));
+        Assert.Equal([1, 2, 3], w.ReadFile(w.FilesOf(quibble).Single().Id));
+        Assert.Empty(w.Changes);
+
+        // And the way back from that.
+        var before = w.Snapshots.Single(s => s.Reason == SnapshotReason.Restore);
+        Assert.Equal(3, before.Transactions);
+        w.Restore(before.Id);
+        Assert.Equal(["FROBNITZ", "LATER", "QUIBBLE"], Shops(w));
+        Assert.Null(w.NoteOf(quibble));
+    }
+
+    [Fact]
+    public void A_reset_leaves_what_a_new_user_starts_with()
+    {
+        using var w = Alone(Tx(-10, "QUIBBLE"));
+        using var fresh = Alone();
+        w.SetSetting("partner", "Anna");
+        w.RecordFirstExport(new YearMonth(2026, 10));
+        w.Reset();
+        Assert.Empty(w.Rows);
+        Assert.Equal("", w.StoredPartner);
+        Assert.Equal(fresh.Tree.Leaves.Count(), w.Tree.Leaves.Count());
+        Assert.Equal(fresh.Rules.Count, w.Rules.Count);
+        // It begins no new trial.
+        Assert.Equal(new YearMonth(2026, 10), w.FirstExports.Single().Month);
+        // Nothing to keep the second time.
+        w.Reset();
+        Assert.Single(w.Snapshots);
+    }
+
+    [Fact]
+    public void A_snapshot_the_app_made_goes_after_a_while_and_one_of_the_user_stays()
+    {
+        using var w = Alone(Tx(-10, "QUIBBLE"));
+        w.TakeSnapshot();
+        w.Reset();
+        Assert.Equal(2, w.Snapshots.Count);
+        _now = _now.AddDays(31);
+        w.DeleteOldSnapshots();
+        Assert.Equal(SnapshotReason.User, w.Snapshots.Single().Reason);
+        w.Restore(w.Snapshots.Single().Id);
+        Assert.Equal(["QUIBBLE"], Shops(w));
+        w.DeleteSnapshot(w.Snapshots.Single().Id);
+        Assert.Empty(w.Snapshots);
+    }
+
+    [Fact]
+    public void Snapshots_survive_encrypting_the_database()
+    {
+        var folder = Path.Combine(_folder, "data");
+        var file = new DataFile(Directory.CreateDirectory(folder).FullName);
+        using var w = new Workspace(file.Open());
+        Add(w, Tx(-10, "QUIBBLE"));
+        w.SetNoteAndFiles(w.Rows[0].Id, null, [("receipt.txt", [1, 2, 3])], [], new DateOnly(2026, 11, 1));
+        w.TakeSnapshot();
+        file.Encrypt(DataFile.Create(Passphrase), Unlocking.Windows);
+        w.Reset();
+        w.Restore(w.Snapshots.Single(s => s.Reason == SnapshotReason.User).Id);
+        Assert.Equal([1, 2, 3], w.ReadFile(w.FilesOf(w.Rows.Single().Id).Single().Id));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_reset_empties_every_device_also_one_that_was_away_with_changes_of_its_own(bool isEncrypted)
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        using var away = Pc();
+        if (isEncrypted)
+            Encrypt(a);
+        Sync(a, b, away);
+        if (isEncrypted)
+        {
+            Unlock(b);
+            Unlock(away);
+        }
+        Sync(a, b, away, a, b, away);
+        Assert.Equal(["QUIBBLE"], Shops(away));
+        Add(away, Tx(-20, "UNSENT"));
+
+        var told = new List<DataReplaced>();
+        b.Replaced += told.Add;
+        a.Reset();
+        Add(a, Tx(-30, "REAL"));
+        Sync(a, b);
+        Assert.Equal([DataReplaced.ResetElsewhere], told);
+        Assert.Equal(["REAL"], Shops(b));
+        // Long after the old files are gone.
+        for (var i = 0; i < 3; i++)
+        {
+            _now = _now.AddDays(1);
+            Sync(a, b);
+        }
+        Assert.All(Files, f => Assert.Contains(".reset.", f, StringComparison.Ordinal));
+
+        Assert.Null(Sync(away));
+        Assert.Null(Sync(a, b, away));
+        foreach (var w in new[] { a, b, away })
+            Assert.Equal(["REAL"], Shops(w));
+        // What it never sent isn't lost.
+        var kept = away.Snapshots.Single();
+        Assert.Equal((SnapshotReason.ResetElsewhere, 2), (kept.Reason, kept.Transactions));
+        away.Restore(kept.Id);
+        Sync(away, a, b);
+        foreach (var w in new[] { a, b, away })
+            Assert.Equal(["QUIBBLE", "UNSENT"], Shops(w));
+    }
+
+    [Fact]
+    public void A_file_of_deleted_data_that_arrives_late_changes_nothing_and_is_removed()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Sync(a, b, a);
+        // B was offline: it writes to a folder that doesn't show the reset yet.
+        Add(b, Tx(-20, "STALE"));
+        var before = Files.ToHashSet();
+        Sync(b);
+        var late = Files.Except(before).Single();
+        var text = File.ReadAllText(late);
+        File.Delete(late);
+
+        a.Reset();
+        Sync(a);
+        File.WriteAllText(late, text);
+        Assert.Null(Sync(a));
+        Assert.Empty(a.Rows);
+        _now = _now.AddMinutes(11);
+        Sync(a);
+        Assert.False(File.Exists(late));
+        Sync(b, a);
+        Assert.Empty(b.Rows);
+        Assert.Empty(a.Rows);
+    }
+
+    [Fact]
+    public void Two_devices_that_reset_at_once_settle_on_the_same_data()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Sync(a, b, a);
+        a.Reset();
+        Add(a, Tx(-1, "FROM A"));
+        b.Reset();
+        Add(b, Tx(-2, "FROM B"));
+        Sync(a, b, a, b);
+        Assert.Equal(Shops(a), Shops(b));
+        Assert.Single(a.Rows);
+    }
+
+    [Fact]
+    public void A_device_that_joins_adds_its_data_whatever_was_reset_before()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        a.Reset();
+        Add(a, Tx(-20, "REAL"));
+        Sync(a);
+        using var joins = Pc(Tx(-30, "OWN"));
+        Sync(joins, a);
+        Assert.Equal(["OWN", "REAL"], Shops(a));
+        Assert.Equal(["OWN", "REAL"], Shops(joins));
+        Assert.Empty(joins.Snapshots);
+    }
+
+    [Fact]
+    public void Nothing_joins_data_that_has_not_arrived_in_full()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        a.Reset();
+        Add(a, Tx(-20, "REAL"));
+        Sync(a);
+        var later = Files.Single(f => f.Contains(".reset.", StringComparison.Ordinal));
+        var text = File.ReadAllText(later);
+        File.WriteAllText(later, "");
+        using var joins = Pc(Tx(-30, "OWN"));
+        var count = Files.Length;
+        Assert.NotNull(Sync(joins));
+        Assert.Equal(count, Files.Length);
+        File.WriteAllText(later, text);
+        Assert.Null(Sync(joins, a));
+        Assert.Contains("OWN", Shops(a));
+        Assert.Contains("OWN", Shops(joins));
+    }
+
+    [Fact]
+    public void A_device_without_the_passphrase_follows_once_it_has_it()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Sync(a, b, a);
+        Encrypt(a);
+        Sync(a, b);
+        a.Reset();
+        Sync(a, b);
+        // It can't tell yet.
+        Assert.Equal(["QUIBBLE"], Shops(b));
+        Unlock(b);
+        Sync(b, a);
+        Assert.Empty(b.Rows);
+        Assert.Empty(a.Rows);
+    }
+
+    [Fact]
+    public void Somebody_without_the_key_can_not_delete_anything()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Encrypt(a);
+        Sync(a, b);
+        Unlock(b);
+        Sync(b, a);
+        var forged = Path.Combine(Directory.CreateDirectory(Path.Combine(_folder, "device-forged")).FullName, "000001-abcd1234-000009.reset.abcd1234.jsonl");
+        File.WriteAllText(forged, "{\"end\":0,\"edition\":\"000009.reset.abcd1234\"}\n");
+        Sync(a, b);
+        Assert.Equal(["QUIBBLE"], Shops(a));
+        Assert.Equal(["QUIBBLE"], Shops(b));
+        Assert.Empty(a.Snapshots);
+    }
+
+    [Fact]
+    public void A_folder_that_was_emptied_is_asked_about_and_choosing_it_again_goes_on()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        Sync(a);
+        a.Reset();
+        Add(a, Tx(-20, "REAL"));
+        Sync(a);
+        foreach (var file in Files)
+            File.Delete(file);
+        using var fresh = Pc(Tx(-30, "NEW"));
+        Sync(fresh);
+        a.SetSetting("partner", "Anna");
+        Assert.Contains("choose the same folder again", Sync(a), StringComparison.Ordinal);
+        Sync(fresh);
+        Assert.Equal(["NEW"], Shops(fresh));
+        a.Sync.Connect(_folder);
+        Assert.Null(Sync(a, fresh));
+        Assert.Equal(["NEW", "REAL"], Shops(fresh));
+        Assert.Equal(["NEW", "REAL"], Shops(a));
+    }
+
+    [Fact]
+    public void Sync_that_was_off_meanwhile_does_not_bring_the_old_data_back()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Sync(a, b, a);
+        b.Sync.Disconnect();
+        a.Reset();
+        Sync(a);
+        b.Sync.Connect(_folder);
+        Sync(b, a);
+        Assert.Empty(a.Rows);
+        Assert.Empty(b.Rows);
+    }
+
+    [Fact]
+    public void A_reset_while_a_sync_runs_counts()
+    {
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        Sync(a, b, a);
+        Add(b, Tx(-20, "MORE"));
+        Sync(b);
+        var job = a.Sync.Prepare()!;
+        job.Run();
+        a.Reset();
+        Assert.True(a.FinishSync(job).IsMore);
+        Assert.Empty(a.Rows);
+        Sync(a, b, a);
+        Assert.Empty(a.Rows);
+        Assert.Empty(b.Rows);
+    }
+
+    [Fact]
+    public void A_restore_too_large_for_one_file_arrives_in_full()
+    {
+        using var a = Pc([.. Enumerable.Range(1, 60).Select(i => Tx(-i, $"SHOP {i}"))]);
+        using var b = Pc();
+        a.Sync.FileLimit = b.Sync.FileLimit = 2000;
+        Sync(a, b, a);
+        var snapshot = a.TakeSnapshot();
+        a.Reset();
+        Sync(a, b);
+        Assert.Empty(b.Rows);
+        a.Restore(snapshot.Id);
+        Sync(a, b);
+        Assert.Equal(60, b.Rows.Count);
+    }
+
+    /// <summary>Three devices that are on, off, reset, restored and encrypted in any order end up with the same, and with nothing from before the last reset that all know of.</summary>
+    [Theory]
+    [MemberData(nameof(Seeds))]
+    public void Any_order_ends_with_the_same_data_everywhere(int seed)
+    {
+        var random = new Random(seed);
+        var made = 0;
+        Workspace[] pcs = [Pc(Tx(-1, "FIRST")), Pc(), Pc()];
+        string? passphrase = null;
+        void Settle()
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                _now = _now.AddMinutes(i < 3 ? 0 : 11);
+                foreach (var w in pcs)
+                {
+                    Sync(w);
+                    if (w.Sync.Locked is not null)
+                    {
+                        Unlock(w, passphrase!);
+                        Sync(w);
+                    }
+                }
+            }
+        }
+        try
+        {
+            Settle();
+            for (var step = 0; step < 25; step++)
+            {
+                var w = pcs[random.Next(3)];
+                _now = _now.AddMinutes(random.Next(8));
+                switch (random.Next(12))
+                {
+                    case < 4: Add(w, Tx(-(++made + 1), $"SHOP {made}")); break;
+                    case < 8: Sync(w); break;
+                    case 8: w.Reset(); break;
+                    case 9: w.TakeSnapshot(); break;
+                    case 10 when w.Snapshots is { Count: > 0 } some: w.Restore(some[random.Next(some.Count)].Id); break;
+                    case 11 when random.Next(3) == 0:
+                        Settle();
+                        Encrypt(w, passphrase = $"{Passphrase} {step}");
+                        break;
+                }
+            }
+            Settle();
+            Assert.Equal(Shops(pcs[0]), Shops(pcs[1]));
+            Assert.Equal(Shops(pcs[0]), Shops(pcs[2]));
+            Assert.All(pcs, w => Assert.Null(Sync(w)));
+
+            pcs[0].Reset();
+            Add(pcs[1], Tx(-5000, "STALE"));
+            Settle();
+            Assert.All(pcs, w => Assert.Empty(w.Rows));
+            Assert.Single(Files.Select(Edition.Of).Distinct());
+        }
+        finally
+        {
+            foreach (var w in pcs)
+                w.Dispose();
+        }
+    }
+
+    public static TheoryData<int> Seeds => [.. Enumerable.Range(0, int.TryParse(Environment.GetEnvironmentVariable("SNAPSHOT_SEEDS"), out var count) ? count : 12)];
+}
