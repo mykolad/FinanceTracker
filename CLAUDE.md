@@ -235,7 +235,7 @@ for the account. `SyncEncryptionTests` runs three PCs in random order: run it wi
 **A reset, or going back to a snapshot, replaces the data on every device** (`Workspace.Reset`, `Restore`, `SyncFolder.Replace`). Sync only ever merges, so this begins a new edition of the data (`Edition`), which each file says
 inside and in its name. A device that finds a later edition drops all it has, its unsent changes too, and takes in only files of that one; files of an earlier one are never read again, whenever they arrive, and removed ten
 minutes later. So a device that was off or locked can't bring anything back. What the file itself says counts, not its name, and in an encrypted folder only a file with the folder's own key may do this (`SyncJob.Receive`).
-A device that never synced with the folder has no edition (null): its data joins what is there. When none of its edition's files are there any more, as in a folder that was emptied, it sends nothing until the folder is chosen again.
+A device that never synced with the folder has no edition (null): its data joins what is there. Which one it had is kept for each folder it was in, so one that comes back follows a reset too. When none of its edition's files are there any more, as in a folder that was emptied, it sends nothing until the folder is chosen again.
 `SnapshotTests` runs three devices in random order: run it with many seeds (`SNAPSHOT_SEEDS`) after any change here.
 
 **Snapshots are in the database of the device that took them** (`Snapshots.cs`), so they are encrypted with it and never synced. Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or

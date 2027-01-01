@@ -32,7 +32,7 @@ public sealed record SyncFolderLook(bool HasData, bool IsEncrypted);
 public sealed class SyncFolder(StateStore store)
 {
     private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CoveredMeta = "syncCovered", CleanupMeta = "syncCleanup", ResetMeta = "syncReset", NoOldFilesMeta = "syncNoOldFiles", TriedMeta = "syncCleanupTried",
-        EditionMeta = "syncEdition", EditionFolderMeta = "syncEditionFolder", EditionSentMeta = "syncEditionSent", EditionAtMeta = "syncEditionAt", EditionGoneMeta = "syncEditionGone";
+        EditionMeta = "syncEdition", EditionFolderMeta = "syncEditionFolder", EditionSentMeta = "syncEditionSent", EditionAtMeta = "syncEditionAt", EditionGoneMeta = "syncEditionGone", EditionsMeta = "syncEditions";
     private const string DevicePrefix = "device-";
 
     /// <summary>How long the new files are there before the old ones go, so that OneDrive has had time to send them.</summary>
@@ -174,13 +174,27 @@ public sealed class SyncFolder(StateStore store)
         Directory.CreateDirectory(folder);
         store.AtOnce(() =>
         {
+            KeepEdition();
             store.QueueEverything();
             Forget();
             store.SetMeta(FolderMeta, folder);
-            // In another folder the data here joins what is there. So it does where the folder was emptied since. Back in the same one, it is
+            // In another folder the data here joins what is there. So it does where the folder was emptied since. Back in one it was in before, it is
             // still known which data this was, or a reset meanwhile would be undone.
-            if (store.GetMeta(EditionFolderMeta) != NameOf(folder) || store.GetMeta(EditionGoneMeta) is not null)
+            if (store.GetMeta(EditionGoneMeta) is not null)
                 ForgetEdition();
+            if (store.GetMeta(EditionFolderMeta) is var last && last != NameOf(folder))
+            {
+                var editions = KnownEditions();
+                // One that was begun here and not sent in full is of no use later: what is here then is something else.
+                if (last is not null && Edition is { } left && store.GetMeta(EditionSentMeta) is not null)
+                    editions[last] = left;
+                else if (last is not null)
+                    editions.Remove(last);
+                store.SetMeta(EditionsMeta, JsonSerializer.Serialize(editions, Json));
+                ForgetEdition();
+                if (editions.TryGetValue(NameOf(folder), out var back))
+                    SetEdition(back);
+            }
             store.SetMeta(EditionFolderMeta, NameOf(folder));
             // Connected before: what was known of it still counts, also while OneDrive shows only a part of it.
             if (KnownFolders().TryGetValue(NameOf(folder), out var known))
@@ -201,6 +215,7 @@ public sealed class SyncFolder(StateStore store)
     {
         store.AtOnce(() =>
         {
+            KeepEdition();
             store.ClearOutbox();
             Forget();
             store.SetMeta(FolderMeta, null);
@@ -257,6 +272,18 @@ public sealed class SyncFolder(StateStore store)
     /// <remarks>Where an earlier version of the app synced with the folder, its data is a part of it too, and nothing says so but the files it took in.</remarks>
     private string? Edition => store.GetMeta(EditionMeta)
         ?? (Path is not null && store.GetMeta(EditionFolderMeta) is null && store.AppliedFiles().Count > 0 ? Storage.Edition.First : null);
+
+    // What only the files say that an earlier version took in, before they are forgotten.
+    private void KeepEdition()
+    {
+        if (Path is not { } folder || store.GetMeta(EditionFolderMeta) is not null || Edition is not { } edition)
+            return;
+        SetEdition(edition);
+        store.SetMeta(EditionFolderMeta, NameOf(folder));
+    }
+
+    // By the folder, for those that were left for another one.
+    private Dictionary<string, string> KnownEditions() => store.GetMeta(EditionsMeta) is { } saved ? JsonSerializer.Deserialize<Dictionary<string, string>>(saved, Json)! : [];
 
     private void ForgetEdition()
     {

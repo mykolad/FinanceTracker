@@ -372,6 +372,56 @@ public sealed class SnapshotTests : IDisposable
         Assert.Equal(1, b.Snapshots[0].Transactions);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Choosing_the_folder_again_after_an_update_still_follows_a_reset(bool isOffFirst)
+    {
+        var store = new StateStore(":memory:", () => _now);
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = new Workspace(store);
+        b.Sync.Connect(_folder);
+        Sync(a, b, a);
+        foreach (var name in (string[])["syncEdition", "syncEditionFolder", "syncEditionSent", "syncEditionAt"])
+            store.SetMeta(name, null);
+        a.Reset();
+        Sync(a);
+        if (isOffFirst)
+            b.Sync.Disconnect();
+        b.Sync.Connect(_folder);
+        Sync(b, a, b);
+        Assert.Empty(a.Rows);
+        Assert.Empty(b.Rows);
+    }
+
+    [Fact]
+    public void A_device_that_was_in_another_folder_meanwhile_follows_a_reset()
+    {
+        var other = Directory.CreateTempSubdirectory("ft-snapshot-other").FullName;
+        using var a = Pc(Tx(-10, "QUIBBLE"));
+        using var b = Pc();
+        using var c = Alone(Tx(-30, "ELSEWHERE"));
+        c.Sync.Connect(other);
+        Sync(a, b, a, c);
+        // There its data joins, as in any folder that is new to it.
+        b.Sync.Connect(other);
+        Sync(b, c);
+        Assert.Equal(["ELSEWHERE", "QUIBBLE"], Shops(c));
+        a.Reset();
+        Add(a, Tx(-20, "REAL"));
+        Sync(a);
+        b.Sync.Connect(_folder);
+        Sync(b, a, b);
+        Assert.Equal(["REAL"], Shops(a));
+        Assert.Equal(["REAL"], Shops(b));
+        Assert.Equal(2, b.Snapshots[0].Transactions);
+        // And back there, where nothing was reset.
+        b.Sync.Connect(other);
+        Sync(b, c);
+        Assert.Equal(["ELSEWHERE", "QUIBBLE", "REAL"], Shops(c));
+        Directory.Delete(other, true);
+    }
+
     [Fact]
     public void Sync_that_was_off_meanwhile_does_not_bring_the_old_data_back()
     {
