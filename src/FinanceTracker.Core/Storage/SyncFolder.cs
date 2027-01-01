@@ -622,8 +622,6 @@ public sealed class SyncFolder(StateStore store)
             store.Apply([], sent);
         }
         _missing = job.MissingSnapshots;
-        if (job.CombinedFile is { } one)
-            store.Apply([], one.File);
         if (job.IsSent)
             store.RemoveFromOutbox(job.LastNumber);
         // From here on the data here is a part of what is in the folder. What was begun here counts as sent once all of it is there.
@@ -1438,7 +1436,12 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         }
         // Mostly files that can't be read: not worth it, and it would be tried again at every sync.
         if (old.Count > 1 && (isFull || old.Count >= CombineFrom / 2))
-            CombinedFile = new CombinedFiles(WriteFile(Merge(changes)), old);
+        {
+            var merged = Merge(changes);
+            CombinedFile = new CombinedFiles(WriteFile(merged), old);
+            // Taken in here like any other: OneDrive, or another PC in the same subfolder, can have put more into one since it was read.
+            Files.Add((CombinedFile.File, merged, Seal?.Key));
+        }
     }
 
     /// <summary>What counts of these, whoever takes them in and whatever they have already.</summary>
@@ -1459,8 +1462,13 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             // It is there and OneDrive can't hand it over, such as when the PC is offline.
             if (isThere && FirstLine(path) is null && new FileInfo(path).Length > 0)
                 return Removal.Waits;
-            if (!combined.Old.All(o => File.Exists(Path.Combine(folder, o))))
-                return Removal.Lost;
+            foreach (var file in combined.Old.Select(o => Path.Combine(folder, o)))
+            {
+                if (!File.Exists(file))
+                    return Removal.Lost;
+                if (TryRead(file, out _) is null)
+                    return FirstLine(file) is null && new FileInfo(file).Length > 0 ? Removal.Waits : Removal.Lost;
+            }
             // The other devices would wait for the rest of it for good.
             if (isThere)
                 File.Delete(path);
