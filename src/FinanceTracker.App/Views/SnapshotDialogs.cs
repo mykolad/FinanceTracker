@@ -49,6 +49,14 @@ internal static class SnapshotDialogs
 
     public static async Task ResetAsync()
     {
+        var kept = Ui.Text("");
+        AutomationProperties.SetLiveSetting(kept, AutomationLiveSetting.Polite);
+        var withSnapshots = new CheckBox { Content = Data.Sync.Path is null ? "Delete all snapshots too" : "Delete all snapshots too, on every device" };
+        void Say() => kept.Text = withSnapshots.IsChecked == true ? "Nothing is kept, so there is no way back."
+            : $"What was there is kept as a snapshot for {Snapshot.KeptFor.Days} days, on each device its own. Earlier snapshots stay too.";
+        withSnapshots.Checked += (_, _) => Say();
+        withSnapshots.Unchecked += (_, _) => Say();
+        Say();
         var dialog = Ui.Dialog("Reset all data?", new StackPanel
         {
             Spacing = 12,
@@ -57,12 +65,13 @@ internal static class SnapshotDialogs
             {
                 Ui.Text("This deletes your transactions, categories, rules, events, notes, files and the choices you made in Settings. The app then starts as new."),
                 Ui.Text(Elsewhere("Your other devices are emptied too,")),
-                Ui.Text($"What was there is kept as a snapshot for {Snapshot.KeptFor.Days} days, on each device its own. Earlier snapshots stay too. You can delete them in Settings."),
+                withSnapshots,
+                kept,
             },
         }, "Reset");
         dialog.DefaultButton = ContentDialogButton.Close;
         if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary)
-            await ReplaceAsync(Data.Reset);
+            await ReplaceAsync(() => Data.Reset(withSnapshots.IsChecked == true));
     }
 
     public static async Task RestoreAsync()
@@ -79,7 +88,7 @@ internal static class SnapshotDialogs
             Width = 520,
             Children =
             {
-                Ui.Text("Everything in the app will be as it was then. Later changes and imports are gone."),
+                Ui.Text("Everything in the app will be as it was then. Later changes and imports are gone." + (Data.Sync.Path is null ? "" : " All your devices share these snapshots, so one you delete goes on each.")),
                 list,
                 said,
                 Ui.Text(Elsewhere("Your other devices get the same data")),
@@ -101,16 +110,43 @@ internal static class SnapshotDialogs
         }
         dialog.IsPrimaryButtonEnabled = false;
         list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null;
-        if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary && list.SelectedItem is Grid { Tag: string id })
-            await ReplaceAsync(() => Data.Restore(id));
+        SnapshotFetch? fetched = null;
+        dialog.PrimaryButtonClick += async (_, e) =>
+        {
+            // OneDrive may have to download it first. The dialog stays meanwhile, and when it can't be used yet.
+            var deferral = e.GetDeferral();
+            try
+            {
+                if (list.SelectedItem is not Grid { Tag: string id })
+                {
+                    e.Cancel = true;
+                    return;
+                }
+                dialog.IsPrimaryButtonEnabled = list.IsEnabled = false;
+                SharingDialogs.Say(said, "Getting the snapshot…");
+                fetched = Data.Fetch(id);
+                await Task.Run(fetched.Run);
+                e.Cancel = !fetched.IsReady;
+                SharingDialogs.Say(said, fetched.IsReady ? "" : "This snapshot isn't on this PC in full yet. Try again once OneDrive has finished, or choose another one.");
+            }
+            finally
+            {
+                list.IsEnabled = true;
+                dialog.IsPrimaryButtonEnabled = list.SelectedItem is not null;
+                deferral.Complete();
+            }
+        };
+        if (await Ui.ShowAsync(dialog) == ContentDialogResult.Primary && fetched is { IsReady: true })
+            await ReplaceAsync(() => Data.Restore(fetched));
     }
 
     private static Grid Line(Snapshot snapshot, Action<Grid> deleted)
     {
+        var from = snapshot.IsFromElsewhere ? Data.IsSnapshotThere(snapshot) ? " · From another device" : " · From another device, still on its way" : "";
         var words = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { Ui.Text(When(snapshot)), Ui.Text($"{What(snapshot)} · {Why(snapshot)}", "MutedCaptionStyle") },
+            Children = { Ui.Text(When(snapshot)), Ui.Text($"{What(snapshot)} · {Why(snapshot)}{from}", "MutedCaptionStyle") },
         };
         var delete = new Button { Content = "Delete", FontSize = 12, Padding = new Thickness(10, 4, 10, 4), VerticalAlignment = VerticalAlignment.Center };
         AutomationProperties.SetName(delete, $"Delete the snapshot of {When(snapshot)}");
@@ -122,7 +158,7 @@ internal static class SnapshotDialogs
             ColumnDefinitions = { new() { Width = new GridLength(1, GridUnitType.Star) }, new() { Width = GridLength.Auto } },
             Children = { words, delete },
         };
-        AutomationProperties.SetName(line, $"{When(snapshot)}, {What(snapshot)}, {Why(snapshot)}");
+        AutomationProperties.SetName(line, $"{When(snapshot)}, {What(snapshot)}, {Why(snapshot)}{from}");
         Grid.SetColumn(delete, 1);
         // Nothing brings it back, and there is no room for another dialog, so it takes a second click.
         var isSure = false;

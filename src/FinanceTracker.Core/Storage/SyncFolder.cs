@@ -32,7 +32,7 @@ public sealed record SyncFolderLook(bool HasData, bool IsEncrypted);
 public sealed class SyncFolder(StateStore store)
 {
     private const string FolderMeta = "syncFolder", KeysMeta = "syncKeys", SealMeta = "syncSeal", AheadMeta = "syncAhead", LastKeyMeta = "syncLastKey", FoldersMeta = "syncFolders", UnclearMeta = "syncUnclear", NextMeta = "syncNext", FolderKeysMeta = "syncFolderKeys", NewFilesMeta = "syncNewFiles", WasEncryptedMeta = "syncWasEncrypted", HoldMeta = "syncHold", CoveredMeta = "syncCovered", CleanupMeta = "syncCleanup", ResetMeta = "syncReset", NoOldFilesMeta = "syncNoOldFiles", TriedMeta = "syncCleanupTried",
-        EditionMeta = "syncEdition", EditionFolderMeta = "syncEditionFolder", EditionSentMeta = "syncEditionSent", EditionAtMeta = "syncEditionAt", EditionGoneMeta = "syncEditionGone", EditionsMeta = "syncEditions", CombinedMeta = "syncCombined";
+        EditionMeta = "syncEdition", EditionFolderMeta = "syncEditionFolder", EditionSentMeta = "syncEditionSent", EditionAtMeta = "syncEditionAt", EditionGoneMeta = "syncEditionGone", EditionsMeta = "syncEditions", CombinedMeta = "syncCombined", ReplacedFromMeta = "syncReplacedFrom";
     private const string DevicePrefix = "device-";
 
     /// <summary>How long the new files are there before the old ones go, so that OneDrive has had time to send them.</summary>
@@ -305,18 +305,29 @@ public sealed class SyncFolder(StateStore store)
     /// Puts a snapshot, or nothing, in the place of all the data: here now, and on the user's other devices when they sync the next time. Without a sync folder,
     /// here only. What there was is kept as a snapshot. Not while a sync runs, as that one would have to begin again.
     /// </summary>
-    internal void Replace(string? snapshotId)
+    /// <param name="fetched">For a snapshot of another device.</param>
+    /// <param name="keeps">False when nothing of it is to be left.</param>
+    internal void Replace(string? snapshotId, IReadOnlyList<Change>? fetched = null, bool keeps = true)
     {
+        var isReset = snapshotId is null && fetched is null;
         // Above all that are there, also one from another device that wasn't taken in yet.
         var last = Path is null ? null : EditionsIn(Path).Append(Edition ?? Storage.Edition.First).Max(StringComparer.Ordinal);
-        store.Replace(snapshotId, snapshotId is null ? SnapshotReason.Reset : SnapshotReason.Restore, () =>
+        store.Replace(snapshotId, fetched, isReset ? SnapshotReason.Reset : SnapshotReason.Restore, keeps, () =>
         {
             ForgetEdition();
             ForgetFiles();
             if (last is not null)
-                store.SetMeta(EditionMeta, Storage.Edition.After(last, isReset: snapshotId is null));
+                store.SetMeta(EditionMeta, Storage.Edition.After(last, isReset));
         });
     }
+
+    internal string? EditionNow => Edition;
+
+    /// <summary>Which data this device had before another one replaced it, and when it heard of that.</summary>
+    internal (string Edition, DateTimeOffset At)? ReplacedFrom =>
+        store.GetMeta(ReplacedFromMeta)?.Split(' ') is [var at, var edition] ? (edition, DateTimeOffset.FromUnixTimeMilliseconds(long.Parse(at, CultureInfo.InvariantCulture))) : null;
+
+    internal void ForgetReplacedFrom() => store.SetMeta(ReplacedFromMeta, null);
 
     private static List<string> EditionsIn(string folder)
     {
@@ -541,7 +552,13 @@ public sealed class SyncFolder(StateStore store)
         var isTimeToClean = long.TryParse(store.GetMeta(CleanupMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
         // Two reasons to remove files at once would be hard to keep apart, and the other one makes a few new files of everything anyway.
         var combined = HasOldFiles ? null : Combined;
+        var (shared, gone) = store.SnapshotsToShare();
+        (string, byte[], byte[], IReadOnlyList<Change>)? toWrite = null;
+        // One at a time, and only once the folder was seen to have none of it.
+        if (_missing.FirstOrDefault(shared.ContainsKey) is { } missing && store.Pack(missing) is var (state, content))
+            toWrite = (missing, shared[missing], state, content);
         return new SyncJob(folder, OwnName, store.AppliedFiles(), changes, last, Seal, Ahead, LastKey, Unclear, Next, NewFiles, Covered, Keys(), isTimeToClean, _headOfFile) { IsHeld = IsHeld, IsHeldUnknown = IsHeldUnknown, WasSetUpAgain = store.GetMeta(ResetMeta) is not null, Limit = FileLimit,
+            Snapshots = [.. shared.Keys], SnapshotsGone = gone, SnapshotToWrite = toWrite,
             CombineFrom = HasOldFiles || combined is not null ? int.MaxValue : CombineFrom, ToRemove = combined is not null && store.Now.ToUnixTimeSeconds() - combined.At >= CombinedDelay.TotalSeconds ? combined : null,
             OwnEdition = Edition, Edition = Edition ?? Storage.Edition.First, IsEditionSent = store.GetMeta(EditionSentMeta) is not null, IsTimeToCleanEditions = IsTimeToCleanEditions };
     }
@@ -575,8 +592,11 @@ public sealed class SyncFolder(StateStore store)
             }
             else
             {
-                store.Replace(null, Storage.Edition.IsReset(job.Edition) ? SnapshotReason.ResetElsewhere : SnapshotReason.RestoreElsewhere, () =>
+                // Nothing is kept where all snapshots were deleted too. Should that only arrive later, the one that is made now goes then.
+                var isCleared = files.SelectMany(f => f.Changes).Any(c => c is { Kind: StateStore.SharedSnapshots, Field: "cleared", Value: { } value } && Storage.Edition.IsAfter(JsonSerializer.Deserialize<string>(value, Json)!, job.OwnEdition!));
+                store.Replace(null, null, Storage.Edition.IsReset(job.Edition) ? SnapshotReason.ResetElsewhere : SnapshotReason.RestoreElsewhere, !isCleared, () =>
                 {
+                    store.SetMeta(ReplacedFromMeta, $"{store.Now.ToUnixTimeMilliseconds()} {job.OwnEdition}");
                     ForgetEdition();
                     ForgetFiles();
                     SetEdition(job.Edition);
@@ -598,6 +618,7 @@ public sealed class SyncFolder(StateStore store)
                 store.SetMeta(NewFilesMeta, JsonSerializer.Serialize(written.Append(sent), Json));
             store.Apply([], sent);
         }
+        _missing = job.MissingSnapshots;
         if (job.CombinedFile is { } one)
             store.Apply([], one.File);
         if (job.IsSent)
@@ -670,8 +691,11 @@ public sealed class SyncFolder(StateStore store)
         }
         else if (store.GetMeta(CleanupMeta) == "" && job.IsSent && !store.HasOutbox)
             store.SetMeta(CleanupMeta, store.Now.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture));
-        return new SyncResult(received, job.Waiting, isReplaced || (files.Count > 0 && job.IsMore) || (job.IsSent && store.HasOutbox)) { IsReplaced = isReplaced };
+        return new SyncResult(received, job.Waiting, isReplaced || (files.Count > 0 && job.IsMore) || (job.IsSent && (store.HasOutbox || _missing.Count > 0))) { IsReplaced = isReplaced };
     }
+
+    // Snapshots of this device that aren't in the folder, as the last sync saw.
+    private IReadOnlyList<string> _missing = [];
 
     private void KeepCombined(SyncJob job)
     {
@@ -883,6 +907,14 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     private void WaitForEdition(string edition) => _coming = Storage.Edition.IsAfter(edition, _coming) ? edition : _coming;
 
+    /// <summary>Those that this PC has in its database and shares.</summary>
+    internal IReadOnlyList<string> Snapshots { get; init; } = [];
+    internal IReadOnlySet<string> SnapshotsGone { get; init; } = new HashSet<string>();
+    internal (string Id, byte[] Key, byte[] State, IReadOnlyList<Change> Content)? SnapshotToWrite { get; init; }
+
+    /// <summary>Of <see cref="Snapshots"/>, those that the folder doesn't have. Empty also when it can't be written to.</summary>
+    internal IReadOnlyList<string> MissingSnapshots { get; private set; } = [];
+
     internal int CombineFrom { get; init; } = int.MaxValue;
     internal CombinedFiles? ToRemove { get; init; }
 
@@ -946,6 +978,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
                     Removal = RemoveCombined(ToRemove);
                 Combine();
             }
+            ShareSnapshots();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -1348,6 +1381,26 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         File.Move(path + ".tmp", path, overwrite: false);
         _names.Add($"{ownName}/{name}");
         return $"{ownName}/{name}";
+    }
+
+    // They are only named here: reading one would have OneDrive download it.
+    private void ShareSnapshots()
+    {
+        var own = Path.Combine(folder, SnapshotFile.FolderName);
+        if (Directory.Exists(own))
+        {
+            if (!IsHere(own))
+                return;
+            foreach (var file in Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension).Where(f => SnapshotsGone.Contains(Path.GetFileNameWithoutExtension(f)))
+                .Concat(Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension + ".tmp").Where(IsAbandoned)).ToList())
+                File.Delete(file);
+        }
+        if (SnapshotToWrite is var (id, key, state, content) && !File.Exists(SnapshotFile.PathOf(folder, id)))
+        {
+            Directory.CreateDirectory(own);
+            SnapshotFile.Write(SnapshotFile.PathOf(folder, id), id, key, state, content);
+        }
+        MissingSnapshots = Snapshots.Where(s => !File.Exists(SnapshotFile.PathOf(folder, s))).ToList();
     }
 
     // Many small files of this PC become one. Only those that were taken in here, so that all of it can be written again should anything go wrong, and of the

@@ -8,12 +8,15 @@ namespace FinanceTracker.Storage;
 /// <summary>Why a snapshot was made. All but the user's own are made by the app, just before an import or before the data on this device is replaced.</summary>
 public enum SnapshotReason { User, Reset, Restore, ResetElsewhere, RestoreElsewhere, Import }
 
-/// <summary>All the data as it was at one moment, kept in this device's database.</summary>
+/// <summary>All the data as it was at one moment.</summary>
 /// <param name="Transactions">How many there were.</param>
 /// <param name="First">The day of the earliest transaction. Null when there were none, or when it was made before the app kept this.</param>
 /// <param name="Last">The day of the latest one.</param>
 public sealed record Snapshot(string Id, DateTimeOffset Made, SnapshotReason Reason, int Transactions, DateOnly? First = null, DateOnly? Last = null)
 {
+    /// <summary>Another device that shares the sync folder took it. Otherwise it is in this one's database.</summary>
+    public bool IsFromElsewhere { get; init; }
+
     /// <summary>How long one is kept that the app made before the data was replaced.</summary>
     public static readonly TimeSpan KeptFor = TimeSpan.FromDays(30);
 
@@ -34,14 +37,16 @@ public sealed partial class StateStore
             CREATE TABLE IF NOT EXISTS snapshot_dates (snapshot TEXT PRIMARY KEY, first TEXT NOT NULL, last TEXT NOT NULL) WITHOUT ROWID;
             """;
 
-    // The month that the trial exported first. It is no data of the user's, and a reset doesn't begin another trial.
-    private const string NotReplaced = "export";
+    // The month that the trial exported first, as it is no data of the user's and a reset doesn't begin another trial. And what is known of the snapshots: going back to
+    // one may not lose the others.
+    private static bool IsReplaced(string kind) => kind is not ("export" or SharedSnapshots);
+    internal const string SharedSnapshots = "snapshot";
 
     /// <summary>The day of each transaction there is, for the snapshots that are made here.</summary>
     internal Func<IReadOnlyCollection<DateOnly>> TransactionDays { get; set; } = () => [];
 
     /// <summary>Whether anybody has done anything yet, so that there is something to keep.</summary>
-    internal bool HasAnything => _state.Any(s => s.Key.Kind != NotReplaced && !s.Value.Stamp.EndsWith("-seed", StringComparison.Ordinal));
+    internal bool HasAnything => _state.Any(s => IsReplaced(s.Key.Kind) && !s.Value.Stamp.EndsWith("-seed", StringComparison.Ordinal));
 
     /// <summary>Whether a snapshot was made of what the last <see cref="Replace"/> replaced.</summary>
     internal bool HasKept { get; private set; }
@@ -78,7 +83,7 @@ public sealed partial class StateStore
         {
             foreach (var (entry, cell) in _state)
             {
-                if (entry.Kind is not (Content or NotReplaced))
+                if (entry.Kind != Content && IsReplaced(entry.Kind))
                     text.Write(JsonSerializer.Serialize(new Change(entry.Kind, entry.Id, entry.Field, cell.Value, cell.Stamp)) + "\n");
             }
         }
@@ -110,31 +115,57 @@ public sealed partial class StateStore
         Execute("DELETE FROM snapshot_content WHERE NOT EXISTS (SELECT 1 FROM snapshot_files f WHERE f.id = snapshot_content.id AND f.field = snapshot_content.field)");
     });
 
-    /// <summary>Deletes those that the app made and doesn't keep any longer.</summary>
-    internal void DeleteOldSnapshots()
+    /// <summary>A snapshot as it goes to the sync folder.</summary>
+    internal (byte[] State, IReadOnlyList<Change> Content)? Pack(string snapshotId)
     {
-        var all = Snapshots();
-        var old = all.Where(s => s.IsAutomatic && s.Reason != SnapshotReason.Import && _now() - s.Made > Snapshot.KeptFor)
-            .Concat(all.Where(s => s.Reason == SnapshotReason.Import).Skip(Snapshot.KeptBeforeImports)).Select(s => s.Id).ToList();
-        if (old.Count > 0)
-            DeleteSnapshots(old);
+        using var state = Command("SELECT state FROM snapshots WHERE id = $id", ("$id", snapshotId));
+        if (state.ExecuteScalar() is not byte[] packed)
+            return null;
+        using var files = Command($"SELECT f.id, f.field, c.value, f.stamp FROM {FilesOfSnapshot}", ("$snapshot", snapshotId));
+        using var reader = files.ExecuteReader();
+        var content = new List<Change>();
+        while (reader.Read())
+            content.Add(new Change(Content, reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
+        return (packed, content);
     }
+
+    /// <summary>The keys of those in this database that go to the sync folder, and which ones were deleted, here or elsewhere.</summary>
+    internal (Dictionary<string, byte[]> Shared, HashSet<string> Gone) SnapshotsToShare()
+    {
+        var here = Snapshots().Select(s => s.Id).ToHashSet();
+        var (shared, gone) = (new Dictionary<string, byte[]>(), new HashSet<string>());
+        foreach (var id in Ids(SharedSnapshots).Where(SnapshotFile.IsId))
+        {
+            if (Get(new Entry(SharedSnapshots, id, Workspace.Deleted)) == "true")
+                gone.Add(id);
+            else if (here.Contains(id) && Get(new Entry(SharedSnapshots, id, Workspace.Doc)) is { } doc)
+                shared[id] = Convert.FromBase64String(JsonSerializer.Deserialize<SharedSnapshot>(doc, SharedJson)!.Key);
+        }
+        return (shared, gone);
+    }
+
+    private static readonly JsonSerializerOptions SharedJson = new(JsonSerializerDefaults.Web);
+
+    private const string FilesOfSnapshot = "snapshot_files f JOIN snapshot_content c ON c.id = f.id AND c.field = f.field WHERE f.snapshot = $snapshot";
 
     /// <summary>
     /// Puts a snapshot, or nothing, in the place of all there is, in one step that also keeps what there was. All of it is queued for the sync folder when there is one.
     /// </summary>
-    /// <param name="snapshotId">The snapshot to go back to, or null to begin empty.</param>
+    /// <param name="snapshotId">The snapshot in this database to go back to, or null for another one or to begin empty.</param>
+    /// <param name="fetched">All that is in one from another device.</param>
     /// <param name="reason">For the snapshot of what there was. None is made when nobody has done anything yet.</param>
+    /// <param name="keeps">False when the user wants nothing of it to be left.</param>
     /// <param name="also">Settings of the store that change with it.</param>
-    internal void Replace(string? snapshotId, SnapshotReason reason, Action also)
+    internal void Replace(string? snapshotId, IReadOnlyList<Change>? fetched, SnapshotReason reason, bool keeps, Action also)
     {
-        var next = snapshotId is null ? [] : Read(snapshotId);
-        var isToKeep = HasAnything;
+        // What is no data of the user's stays as it is here, whoever wrote the file.
+        var next = (snapshotId is null ? fetched ?? [] : Read(snapshotId)).Where(c => IsReplaced(c.Kind)).ToList();
+        var isToKeep = keeps && HasAnything;
         AtOnce(() =>
         {
             if (isToKeep)
                 Keep(reason);
-            Execute($"DELETE FROM state WHERE kind <> '{NotReplaced}'; DELETE FROM outbox; DELETE FROM applied_files;");
+            Execute($"DELETE FROM state WHERE kind NOT IN ('export', '{SharedSnapshots}'); DELETE FROM outbox; DELETE FROM applied_files;");
             using (var insert = Command("INSERT INTO state VALUES ($kind, $id, $field, $value, $stamp)"))
             {
                 foreach (var name in (string[])["$kind", "$id", "$field", "$value", "$stamp"])
@@ -148,7 +179,7 @@ public sealed partial class StateStore
             }
             if (snapshotId is not null)
             {
-                using var files = Command($"INSERT INTO state SELECT '{Content}', f.id, f.field, c.value, f.stamp FROM snapshot_files f JOIN snapshot_content c ON c.id = f.id AND c.field = f.field WHERE f.snapshot = $snapshot", ("$snapshot", snapshotId));
+                using var files = Command($"INSERT INTO state SELECT '{Content}', f.id, f.field, c.value, f.stamp FROM {FilesOfSnapshot}", ("$snapshot", snapshotId));
                 files.ExecuteNonQuery();
             }
             if (GetMeta("syncFolder") is not null)

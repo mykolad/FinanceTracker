@@ -460,10 +460,10 @@ public sealed class CombineFilesTests : IDisposable
     public static TheoryData<int> Seeds => [.. Enumerable.Range(0, int.TryParse(Environment.GetEnvironmentVariable("COMBINE_SEEDS"), out var count) ? count : 12)];
 
     /// <summary>What OneDrive does between the folders of several PCs.</summary>
-    private sealed class Cloud
+    internal sealed class Cloud
     {
         private readonly string _home;
-        private readonly Dictionary<string, string> _files = [];
+        private readonly Dictionary<string, byte[]> _files = [];
         private readonly HashSet<string> _gone = [];
         // What each PC was told, or told itself. What it has and the cloud doesn't is new, and the other way round it was removed.
         private readonly List<HashSet<string>> _known = [];
@@ -509,7 +509,7 @@ public sealed class CombineFilesTests : IDisposable
             var here = Directory.GetFiles(folder, "*", SearchOption.AllDirectories).Where(f => !f.EndsWith(".tmp", StringComparison.Ordinal)).Select(f => Path.GetRelativePath(folder, f).Replace('\\', '/')).ToHashSet();
             var left = new List<(string, Action<bool>)>();
             foreach (var name in here.Where(n => !known.Contains(n) && !_files.ContainsKey(n) && !_gone.Contains(n)))
-                left.Add((name, _ => (_files[name], _) = (File.ReadAllText(Path.Combine(folder, name)), known.Add(name))));
+                left.Add((name, _ => (_files[name], _) = (File.ReadAllBytes(Path.Combine(folder, name)), known.Add(name))));
             foreach (var name in known.Where(n => !here.Contains(n) && !_gone.Contains(n)))
                 left.Add((name, _ => (_, _) = (_files.Remove(name), _gone.Add(name))));
             foreach (var (name, text) in _files.Where(f => !known.Contains(f.Key)))
@@ -518,7 +518,7 @@ public sealed class CombineFilesTests : IDisposable
                 {
                     var path = Path.Combine(folder, name);
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    File.WriteAllText(path, isPart && name.Contains('/') ? text[..(text.Length * 2 / 3)] : text);
+                    File.WriteAllBytes(path, isPart && name.Contains('/') ? text[..(text.Length * 2 / 3)] : text);
                     // One that came in part comes again.
                     if (!isPart || !name.Contains('/'))
                         known.Add(name);

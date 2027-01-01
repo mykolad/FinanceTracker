@@ -242,7 +242,12 @@ minutes later. So a device that was off or locked can't bring anything back. Wha
 A device that never synced with the folder has no edition (null): its data joins what is there. Which one it had is kept for each folder it was in, so one that comes back follows a reset too. When none of its edition's files are there any more, as in a folder that was emptied, it sends nothing until the folder is chosen again.
 `SnapshotTests` runs three devices in random order: run it with many seeds (`SNAPSHOT_SEEDS`) after any change here.
 
-**Snapshots are in the database of the device that took them** (`Snapshots.cs`), so they are encrypted with it and never synced. Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or
+**All devices share the snapshots** (`SharedSnapshots.cs`), those of the user and those before an import. What is known of one, with a key of its own, is an entry in the state like any other (kind `snapshot`), so it is synced, encrypted and deleted
+like the rest, and a new passphrase needs nothing more. The snapshot itself is a file in the folder's `snapshots`, encrypted with that key, which only going back to it reads, and which the device that took it puts there again when it is gone.
+A reset or going back replaces everything but these entries. What the app keeps when the data is replaced is what one device had, and stays there. "Delete all snapshots too" leaves a note with its edition, so a device that was away drops its own as well.
+`SharedSnapshotTests` runs devices behind a slow cloud: run it with many seeds (`COMBINE_SEEDS`) after any change here.
+
+**A snapshot is also in the database of the device that took it** (`Snapshots.cs`). Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or
 from another device, the app keeps one by itself, for 30 days. It also takes one before the first import of a day that brings something (`Workspace.KeepBeforeImport`) and keeps the latest six of those, however old, as people import once or twice a month. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
 `Workspace.Replaced` tells the window, which closes every page, and sync waits with it while a dialog is open. A box that saves when it is left uses `Ui.SaveOnLeave`, and work in the background compares `Workspace.Generation`, or what was
 begun before would go into the new data.
