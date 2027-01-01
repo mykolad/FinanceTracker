@@ -360,6 +360,17 @@ public sealed class CreditCardTests : IDisposable
     }
 
     [Fact]
+    public void A_debit_card_payment_read_later_leaves_no_gap()
+    {
+        string[] credit = [.. File.ReadLines(Fixture("seb-card-sample.csv")).Skip(1), Line(CurrentAccount, "05.02.2026", "", "122,00", "RO09", "Krediitkaardi leping 0000/põhiosa/L0000")];
+        bool IsProven() => _workspace.Rows.Single(r => r.Tx.Amount == -122m).IsTransfer;
+        Import(_workspace, [.. DebitRows(CurrentAccount).Select(l => l.Replace("40,63", "?")), .. DebitRows(DebitCard).Select(l => l.Replace("40,63", "?")), .. credit]);
+        Assert.False(IsProven());
+        Import(_workspace, [.. DebitRows(CurrentAccount), .. DebitRows(DebitCard)]);
+        Assert.True(IsProven());
+    }
+
+    [Fact]
     public void Only_the_banks_reference_pairs_a_card_with_an_account()
     {
         Import(_workspace, [.. DebitRows(CurrentAccount).Take(1), .. DebitRows(DebitCard).Take(1).Select(l => l.Replace("RO01", "RO77"))]);
