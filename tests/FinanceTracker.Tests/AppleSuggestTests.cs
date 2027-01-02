@@ -29,7 +29,7 @@ public sealed class AppleSuggestTests : IDisposable
     {
         var left = new List<int>();
         var answered = new List<string>();
-        while (SuggestPage.Next(_data) is { } next)
+        while (SuggestPage.Step(_data).Next is { } next)
         {
             Assert.All(next.Ids, id => Assert.True(RowOf(id).LacksSuggestion));
             Assert.Contains("Transaction: ", next.Prompt);
@@ -49,19 +49,19 @@ public sealed class AppleSuggestTests : IDisposable
     {
         // A merchant that resembles nothing, or the user's history would say something where the model doesn't.
         _data.AddByHand(new("byhand-test", new DateOnly(2026, 12, 20), "ZYXWV QQ", -12m, "EUR"));
-        var next = SuggestPage.Next(_data)!;
+        var next = SuggestPage.Step(_data).Next!;
         while (!next.Prompt.EndsWith("\"ZYXWV QQ\", money out, 12.00 EUR", StringComparison.Ordinal))
         {
             SuggestPage.Answered(_data, next.Ids, next.About, null);
-            next = SuggestPage.Next(_data)!;
+            next = SuggestPage.Step(_data).Next!;
         }
         SuggestPage.Answered(_data, next.Ids, next.About, "I can't help with that.");
-        Assert.DoesNotContain(next.Ids, id => SuggestPage.Next(_data)?.Ids.Contains(id) == true);
+        Assert.DoesNotContain(next.Ids, id => SuggestPage.Step(_data).Next?.Ids.Contains(id) == true);
         Assert.All(next.Ids, id => Assert.False(RowOf(id).Suggestion is { } s && ModelPrompt.IsGuess(s)));
         // "Look again" in Settings.
         _data.SetLocal("askedAppleModel", null);
         var open = next.Ids.Where(id => RowOf(id).LacksSuggestion).ToList();
-        Assert.Equal(open.Count > 0, SuggestPage.Next(_data)?.Ids.Intersect(open).Any() == true);
+        Assert.Equal(open.Count > 0, SuggestPage.Step(_data).Next?.Ids.Intersect(open).Any() == true);
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public sealed class AppleSuggestTests : IDisposable
 
         // Each on its own, as the same person can be paid for very different things.
         var asked = new List<string>();
-        while (SuggestPage.Next(data) is { } next)
+        while (SuggestPage.Step(data).Next is { } next)
         {
             asked.Add(data.Rows.Single(r => r.Id == next.Ids.Single()).Tx.Description);
             SuggestPage.Answered(data, next.Ids, next.About, Said("Shopping > Online"));
@@ -99,9 +99,29 @@ public sealed class AppleSuggestTests : IDisposable
     }
 
     [Fact]
+    public void ASuggestionFromTheUsersOwnHistoryIsNewsAlsoWithNothingLeftToAsk()
+    {
+        string Line(int number, string what) =>
+            $"\"EE000000000000000001\";\"{number}\";\"1{number}.12.2026\";\"EE000000000000000097\";\"OTHER PERSON\";\"\";\"MK\";\"D\";\"3{number},00\";\"\";\"202612100000000{number}\";\"{what}\";\"0,00\";\"EUR\";\"\"";
+        var header = File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "seb-sample.csv")).First();
+        var file = Path.Combine(_folder, "people.csv");
+        File.WriteAllLines(file, [header, Line(1, "Lunch"), Line(2, "Lunch"), Line(3, "Mobile payment")]);
+        using var data = new Workspace(new StateStore(":memory:"));
+        new ImportPage(data).Add([file]);
+        var eatingOut = TestWorkspace.Restaurant;
+        RulesPage.Save(data, new RuleWish(null, "contains", "Lunch", null, null, null, eatingOut, null));
+        Assert.Single(data.Rows, r => r.LacksSuggestion);
+
+        // The model isn't asked about a payment that says nothing but the name.
+        Assert.Equal(new SuggestStep(null, true), SuggestPage.Step(data));
+        Assert.Equal(eatingOut, data.Rows.Single(r => r.Tx.Description == "Mobile payment").Suggestion?.CategoryId);
+        Assert.Equal(new SuggestStep(null, false), SuggestPage.Step(data));
+    }
+
+    [Fact]
     public void WhatTheUserFiledMeanwhileStays()
     {
-        var next = SuggestPage.Next(_data)!;
+        var next = SuggestPage.Step(_data).Next!;
         var mine = _data.Tree.Leaves.Single(l => _data.Tree.ShortPath(l.Id) == "Shopping › Clothing").Id;
         _data.SetCategory([.. next.Ids], mine);
         SuggestPage.Answered(_data, next.Ids, next.About, Said("Shopping > Online"));
@@ -112,18 +132,18 @@ public sealed class AppleSuggestTests : IDisposable
     public void AnAnswerIsNotForACashPaymentThatWasChangedMeanwhile()
     {
         _data.AddByHand(new("byhand-test", new DateOnly(2026, 12, 20), "ZYXWV QQ", -12m, "EUR"));
-        var next = SuggestPage.Next(_data)!;
+        var next = SuggestPage.Step(_data).Next!;
         while (!next.Ids.Contains("byhand-test"))
         {
             SuggestPage.Answered(_data, next.Ids, next.About, null);
-            next = SuggestPage.Next(_data)!;
+            next = SuggestPage.Step(_data).Next!;
         }
         _data.ChangeByHand(new("byhand-test", new DateOnly(2026, 12, 20), "VWXYZ PP", -12m, "EUR"));
         SuggestPage.Answered(_data, next.Ids, next.About, Said("Shopping > Online"));
         Assert.True(RowOf("byhand-test").LacksSuggestion);
         // It is asked about as it is now.
         var asked = new List<string>();
-        while (SuggestPage.Next(_data) is { } again)
+        while (SuggestPage.Step(_data).Next is { } again)
         {
             asked.Add(again.Prompt);
             SuggestPage.Answered(_data, again.Ids, again.About, null);
