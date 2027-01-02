@@ -414,7 +414,8 @@ public static class Bridge
                 SettingsPage.SetFact(Data, Text("name"), (bool)asked["yes"]!);
                 return [];
             case "nextToSuggest":
-                return new() { ["next"] = JsonSerializer.SerializeToNode(SuggestPage.Next(Data, (bool?)asked["yes"] == true), AppleJson.Default.SuggestQuestion), ["generation"] = Data.Generation };
+                var step = SuggestPage.Step(Data, (bool?)asked["yes"] == true);
+                return new() { ["next"] = JsonSerializer.SerializeToNode(step.Next, AppleJson.Default.SuggestQuestion), ["hasNews"] = step.HasNews, ["generation"] = Data.Generation };
             case "suggested":
                 SuggestPage.Answered(Data, [.. asked["ids"]!.AsArray().Select(i => (string)i!)], [.. asked["names"]!.AsArray().Select(n => (string)n!)], (string?)asked["note"]);
                 return [];

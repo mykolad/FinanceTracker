@@ -12,6 +12,10 @@ namespace FinanceTracker.Apple;
 /// <param name="Choices">What the answer's category has to be one of.</param>
 public sealed record SuggestQuestion(IReadOnlyList<string> Ids, IReadOnlyList<string> About, int Left, string Instructions, string Prompt, IReadOnlyList<string> Choices);
 
+/// <param name="Next">Null when nothing is left.</param>
+/// <param name="HasNews">Payments got a suggestion from the user's own history, so the lists have to be read again, also with nothing left to ask.</param>
+public sealed record SuggestStep(SuggestQuestion? Next, bool HasNews);
+
 /// <param name="Filed">What the user filed it as. More than one for a merchant that goes different ways.</param>
 /// <param name="Windows">What the model of the Windows app suggested for it at the time, or null when it wasn't asked or had no answer.</param>
 public sealed record MeasureQuestion(string Id, string Title, string Prompt, IReadOnlyList<string> Filed, Measured? Windows);
@@ -31,9 +35,9 @@ public static class SuggestPage
     private const string AskedAbout = "askedAppleModel";
     private const int Examples = 24, FewExamples = 6, Measures = 100;
 
-    /// <summary>The merchant to ask about next, the one with the most payments first. Null when nothing is left.</summary>
+    /// <summary>The merchant to ask about next, the one with the most payments first.</summary>
     /// <param name="isShort">With few examples, for a model that said the question is too long.</param>
-    public static SuggestQuestion? Next(Workspace data, bool isShort = false)
+    public static SuggestStep Step(Workspace data, bool isShort = false)
     {
         var asked = Asked(data);
         var history = new HistorySuggester(data.Tree, data.Rows);
@@ -51,7 +55,7 @@ public static class SuggestPage
         }
         if (known.Count > 0)
             data.SetSuggestions(known);
-        return next;
+        return new(next, known.Count > 0);
     }
 
     /// <param name="answer">Null when the model had none. It isn't asked about these payments again.</param>
