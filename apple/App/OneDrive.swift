@@ -341,20 +341,88 @@ actor OneDrive {
         for name in names {
             let content: Data
             // The sync can have removed it since. One that is there and can't be read ends this, as what it replaces may not go before it is sent.
-            do { content = try Data(contentsOf: copy.appending(path: name)) } catch CocoaError.fileReadNoSuchFile { continue }
-            let (data, _) = try await ask(Self.root + "/special/approot:/\(Self.path(name)):/content", "PUT") { request in
-                var request = request
-                request.timeoutInterval = 120
-                request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
-                return try await Self.session.upload(for: request, from: content)
-            }
-            let item = try JSONDecoder().decode(Item.self, from: data)
+            // Not read into memory at once, as a snapshot holds every receipt.
+            do { content = try Data(contentsOf: copy.appending(path: name), options: .mappedIfSafe) } catch CocoaError.fileReadNoSuchFile { continue }
+            let item = content.count > Self.most ? try await sendInParts(name, content) : try await sendWhole(name, content)
             // Cut short on the way: it is sent again.
             guard item.size == content.count else { throw Problem.changing }
             var question = Question("mirrorSent")
             question.cloud = CloudFile(name: name, id: item.id, tag: item.cTag ?? item.eTag ?? "", size: content.count)
             try await Core.shared.tell(question)
         }
+    }
+
+    /// OneDrive takes up to 250 MB at once. Well below that, as a connection that drops means sending all of it again.
+    private static let most = 50 << 20
+    /// It has to be a multiple of 320 KiB, and less than 60 MiB.
+    private static let part = 32 * 320 << 10
+
+    private func sendWhole(_ name: String, _ content: Data) async throws -> Item {
+        let (data, _) = try await ask(Self.root + "/special/approot:/\(Self.path(name)):/content", "PUT") { request in
+            var request = request
+            request.timeoutInterval = 120
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            return try await Self.session.upload(for: request, from: content)
+        }
+        return try JSONDecoder().decode(Item.self, from: data)
+    }
+
+    /// The file is there only once its last part is, so one that is given up halfway leaves nothing behind.
+    private func sendInParts(_ name: String, _ content: Data) async throws -> Item {
+        struct Upload: Decodable { let uploadUrl: String }
+        let wish = Data(#"{"item":{"@microsoft.graph.conflictBehavior":"replace","fileSize":\#(content.count)}}"#.utf8)
+        let (made, _) = try await ask(Self.root + "/special/approot:/\(Self.path(name)):/createUploadSession", "POST") { request in
+            var request = request
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            return try await Self.session.upload(for: request, from: wish)
+        }
+        guard let address = URL(string: try JSONDecoder().decode(Upload.self, from: made).uploadUrl) else { throw Problem.refused(0) }
+
+        var (start, failures) = (0, 0)
+        while true {
+            do {
+                if let item = try await send(content, from: start, to: address) { return try await withTag(item) }
+                (start, failures) = (min(start + Self.part, content.count), 0)
+            } catch let problem as Problem where problem != .full && failures < 3 {
+                // The part can have arrived all the same, so OneDrive says where to go on.
+                failures += 1
+                try await Task.sleep(for: .seconds(failures * 2))
+                start = try await next(at: address, in: content)
+            }
+        }
+    }
+
+    /// The address is for this file alone and needs no key to the account, which may not go there.
+    /// - Returns: The file once all of it is there.
+    private func send(_ content: Data, from start: Int, to address: URL) async throws -> Item? {
+        let end = min(start + Self.part, content.count)
+        var request = URLRequest(url: address)
+        (request.httpMethod, request.timeoutInterval) = ("PUT", 120)
+        request.setValue("bytes \(start)-\(end - 1)/\(content.count)", forHTTPHeaderField: "Content-Range")
+        let (data, answer) = try await Self.reach { [request] in try await Self.session.upload(for: request, from: content[start..<end]) }
+        switch answer.statusCode {
+        case 200, 201: return try JSONDecoder().decode(Item.self, from: data)
+        case 202: return nil
+        case 429, 503: throw Problem.busy
+        case 507: throw Problem.full
+        case let code: throw Problem.refused(code)
+        }
+    }
+
+    private func next(at address: URL, in content: Data) async throws -> Int {
+        struct State: Decodable { let nextExpectedRanges: [String] }
+        let (data, answer) = try await Self.reach { try await Self.session.data(from: address) }
+        guard answer.statusCode == 200 else { throw Problem.refused(answer.statusCode) }
+        let ranges = try JSONDecoder().decode(State.self, from: data).nextExpectedRanges
+        guard let start = ranges.first?.split(separator: "-").first.flatMap({ Int($0) }), content.indices.contains(start) else { throw Problem.changing }
+        return start
+    }
+
+    /// Without a tag the next look at OneDrive would take it for a file that changed.
+    private func withTag(_ item: Item) async throws -> Item {
+        guard item.cTag == nil else { return item }
+        let (data, _) = try await ask(Self.root + "/items/\(Self.path(item.id))?$select=id,name,size,cTag,eTag") { try await Self.session.data(for: $0) }
+        return try JSONDecoder().decode(Item.self, from: data)
     }
 
     private var copy: URL?
