@@ -512,10 +512,10 @@ public sealed partial class Workspace
 
     private const string Search = "search:";
 
-    private sealed record StoredSearch(string Name, RowSearch Search)
+    internal sealed record StoredSearch(string Name, RowSearch Search)
     {
         [System.Text.Json.Serialization.JsonExtensionData]
-        public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+        public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; set; }
     }
 
     /// <summary>The searches the user keeps, by name.</summary>
@@ -647,6 +647,9 @@ public sealed partial class Workspace
     /// <summary>Says that a run isn't one. Payments that join it later are covered as well.</summary>
     public UndoStep TurnDown(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], $"{RepeatPayments.No} {payment.Every}{(payment.Varies ? $" {RepeatPayments.Varying}" : "")}", payment);
 
+    /// <summary>The same for one that was paid once and isn't found as a run yet.</summary>
+    public UndoStep TurnDown(LedgerRow row, RepeatInterval every) => SetRepeats(row, $"{RepeatPayments.No} {every}", null);
+
     /// <summary>Leaves it to the app again.</summary>
     public UndoStep ForgetRepeats(RepeatPayment payment) => SetRepeats(payment.Latest.Rows[0], null, payment);
 
@@ -700,6 +703,21 @@ public sealed partial class Workspace
     // ----------------------------------------------------------------- rules
 
     public UndoStep SaveRules(IEnumerable<AppRule> rules) => CommitRules(rules.SelectMany(Writes).ToList());
+
+    /// <summary>Saves rules for later payments: one that is filed already stays as it is, with its tag. One without a category is filed all the same.</summary>
+    /// <param name="deleted">Rules that go along with it, which changes nothing of those payments either.</param>
+    public UndoStep SaveRulesForLater(IEnumerable<AppRule> rules, IEnumerable<string>? deleted = null)
+    {
+        var writes = rules.SelectMany(Writes).Concat((deleted ?? []).Select(id => Delete(RuleEntry, id))).ToList();
+        var before = Rows.Where(r => !r.IsPayingBack && (r.CategoryId is not null || r.IsSplit)).ToDictionary(r => r.Id);
+        // After the rules' own time, or they would beat what it says.
+        var now = _store.NextStamp();
+        writes.AddRange(RowsWith(writes).Where(r => before.TryGetValue(r.Id, out var was) && !was.IsUserCategory && !IsFiledAlike(was, r)).Select(r => AsFiled(before[r.Id], now)).ToList());
+        // Also one that would be without a tag from now on, as its category has no usual one.
+        writes.AddRange(RowsWith(writes).Where(r => !r.IsUserTag && (r.Tag is not null || (CategoryTree.HasTags(r.SectionId) && !r.IsSplit)) && before.TryGetValue(r.Id, out var was) && was.Tag is not null && was.Tag != r.Tag)
+            .Select(r => Set(Assign, r.Id, "tag", before[r.Id].Tag)).ToList());
+        return CommitRules(writes);
+    }
 
     // What was filed by earlier choices stays when a rule takes those over and says nothing of the row itself.
     private UndoStep CommitRules(IReadOnlyList<(Entry Entry, string? Value)> writes, Func<Entry, bool>? keepsPlace = null, Func<Entry, bool>? alsoUnchanged = null)

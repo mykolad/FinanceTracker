@@ -33,3 +33,7 @@ Examples/
 
 # Store packages.
 /artifacts/
+
+# Xcode: what it keeps for one person, and the Apple team.
+xcuserdata/
+/apple/Signing.local.xcconfig

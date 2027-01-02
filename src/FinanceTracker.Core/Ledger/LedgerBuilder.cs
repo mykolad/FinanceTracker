@@ -182,9 +182,11 @@ public static class LedgerBuilder
         {
             var row = rows[i];
             // A rule that leaves rows Uncategorized asks for a decision each time, so there a past choice is only offered.
-            if (Habits.IsDecided(row) || row.IsPayingBack || row.IsReviewed || row.IsLeftOpen || row.IsTransfer || row.IsByInvestingAccount)
-                continue;
             var rule = Choice(row);
+            // One that a rule filed stays as it was when that rule was changed for later payments only, also when it was reviewed or has a tag of the user's.
+            var isBeforeRule = rule is not null && !row.IsSplit && input.Assignments.GetValueOrDefault(row.Id)?.Filed is { IsByRule: false } then && string.CompareOrdinal(rule.ChangedAt, then.At) <= 0;
+            if ((!isBeforeRule && (Habits.IsDecided(row) || row.IsReviewed)) || row.IsPayingBack || row.IsLeftOpen || row.IsTransfer || row.IsByInvestingAccount)
+                continue;
             var habit = habits.For(row.Tx, rule, input.SplitLikeBefore);
             var filed = input.Assignments.GetValueOrDefault(row.Id)?.Filed;
             // The user accepted it as the rules have it, so what covers it now says what it is, and not the choices for the merchant.

@@ -17,6 +17,9 @@ public sealed record Snapshot(string Id, DateTimeOffset Made, SnapshotReason Rea
     /// <summary>Another device that shares the sync folder took it. Otherwise it is in this one's database.</summary>
     public bool IsFromElsewhere { get; init; }
 
+    /// <summary>What it is called in the sync folder, where it is shared.</summary>
+    public string FileName => $"{SnapshotFile.FolderName}/{Id}{SnapshotFile.Extension}";
+
     /// <summary>How long one is kept that the app made before the data was replaced.</summary>
     public static readonly TimeSpan KeptFor = TimeSpan.FromDays(30);
 
@@ -102,7 +105,7 @@ public sealed partial class StateStore
             foreach (var (entry, cell) in _state)
             {
                 if (entry.Kind != Content && IsReplaced(entry.Kind))
-                    text.Write(JsonSerializer.Serialize(new Change(entry.Kind, entry.Id, entry.Field, cell.Value, cell.Stamp)) + "\n");
+                    text.Write(JsonSerializer.Serialize(new Change(entry.Kind, entry.Id, entry.Field, cell.Value, cell.Stamp), CoreJson.Default.Change) + "\n");
             }
         }
         using (var insert = Command("INSERT INTO snapshots VALUES ($id, $made, $reason, $transactions, $state)", ("$id", snapshot.Id), ("$made", snapshot.Made.ToUnixTimeMilliseconds()),
@@ -162,7 +165,7 @@ public sealed partial class StateStore
         return (shared, gone);
     }
 
-    private static readonly JsonSerializerOptions SharedJson = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions SharedJson = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
 
     private const string FilesOfSnapshot = "snapshot_files f JOIN snapshot_content c ON c.id = f.id AND c.field = f.field WHERE f.snapshot = $snapshot";
 
@@ -219,7 +222,7 @@ public sealed partial class StateStore
         using var text = new StreamReader(new GZipStream(new MemoryStream(packed), CompressionMode.Decompress));
         var changes = new List<Change>();
         while (text.ReadLine() is { } line)
-            changes.Add(JsonSerializer.Deserialize<Change>(line)!);
+            changes.Add(JsonSerializer.Deserialize(line, CoreJson.Default.Change)!);
         return changes;
     }
 }

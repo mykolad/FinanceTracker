@@ -63,6 +63,29 @@ public sealed class SnapshotTests : IDisposable
     private static string[] Shops(Workspace w) => [.. w.Rows.Select(r => r.Tx.Description).Order(StringComparer.Ordinal)];
 
     [Fact]
+    public void What_is_known_of_a_folder_goes_along_when_it_is_found_somewhere_else()
+    {
+        using var w = Pc(Tx(-10, "QUIBBLE"));
+        Encrypt(w);
+        Sync(w);
+        var edition = w.Sync.EditionNow;
+        Assert.NotNull(edition);
+        var moved = Path.Combine(_folder, "moved");
+        Directory.CreateDirectory(moved);
+        foreach (var entry in Directory.GetFileSystemEntries(_folder).Where(e => e != moved))
+            Directory.Move(entry, Path.Combine(moved, Path.GetFileName(entry)));
+        // With another passphrase since. A device that was away the whole time has only the first key.
+        var (seal, key) = SyncEncryption.Create("another passphrase", w.Sync.NextNumber());
+        var first = w.Sync.PrepareStopping()!.New.Signatures!.Split(':')[0];
+        Assert.True(w.Sync.Encrypt(seal, key));
+        w.Sync.IsNowAt(moved);
+        Assert.All([first, key.Id], id => Assert.Contains(id, w.Sync.PrepareStopping()!.New.Signatures!));
+        w.Sync.Disconnect();
+        w.Sync.Connect(moved);
+        Assert.Equal((edition, true, null), (w.Sync.EditionNow, w.Sync.IsEncrypted, w.Sync.Locked));
+    }
+
+    [Fact]
     public void A_snapshot_brings_back_everything_as_it_was()
     {
         using var w = Alone(Tx(-10, "QUIBBLE"), Tx(-20, "FROBNITZ"));

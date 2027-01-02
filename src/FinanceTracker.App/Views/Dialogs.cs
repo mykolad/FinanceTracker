@@ -419,13 +419,16 @@ internal static class FormatDialog
         var balance = Column(guess.Balance, true);
         var reference = Column(guess.Reference, true);
         var accountColumn = Column(guess.Account, true);
+        var moneyIn = Column(null, true);
+        var direction = Column(guess.Direction, true);
         if (known is not null)
         {
             (bank.Text, account.Text, currencyCode.Text) = (known.Bank, known.Account, known.Currency);
             (dateFormat.SelectedItem, separator.SelectedIndex) = (known.DateFormat, known.DecimalSeparator == ',' ? 0 : 1);
             // A column the file doesn't have is left to be chosen again.
             foreach (var (box, column) in new (ComboBox, int?)[] { (date, known.DateColumn), (description, known.DescriptionColumn), (amount, known.AmountColumn), (counterparty, known.CounterpartyColumn),
-                (currency, known.CurrencyColumn), (balance, known.BalanceColumn), (reference, known.ReferenceColumn), (accountColumn, known.AccountColumn) })
+                (currency, known.CurrencyColumn), (balance, known.BalanceColumn), (reference, known.ReferenceColumn), (accountColumn, known.AccountColumn),
+                (moneyIn, known.MoneyInColumn), (direction, known.DirectionColumn) })
                 box.SelectedIndex = column is { } c && c < guess.Columns.Length ? c + 1 : 0;
         }
         static int? Index(ComboBox box) => box.SelectedIndex <= 0 ? null : box.SelectedIndex - 1;
@@ -450,6 +453,8 @@ internal static class FormatDialog
             BalanceColumn = Index(balance),
             ReferenceColumn = Index(reference),
             AccountColumn = Index(accountColumn),
+            MoneyInColumn = Index(moneyIn),
+            DirectionColumn = Index(direction),
             Currency = currencyCode.Text.Trim().Length == 3 ? currencyCode.Text.Trim().ToUpperInvariant() : "EUR",
         };
 
@@ -475,10 +480,13 @@ internal static class FormatDialog
                     preview.Children.Add(Ui.Text($"{Ui.ShortDate(t.Date)} {t.Date.Year}   {Money.Format(t.Amount, t.Currency)}   {t.Description}", "MonoStyle"));
                 if (result.Problems.Count > 0)
                     preview.Children.Add(Ui.Text($"{Ui.Rows(result.Problems.Count)} can't be read. {result.Problems[0].Message}", "BadTextStyle"));
+                // All of it would count as income.
+                if (readable > 0 && result.Transactions.All(t => t.Amount >= 0))
+                    preview.Children.Add(Ui.Text("Every payment here is money coming in. If that is wrong, choose the column for money in, or the one that says D or C.", "BadTextStyle"));
             }
             dialog.IsPrimaryButtonEnabled = readable > 0 && bank.Text.Trim() != "";
         }
-        foreach (var box in new[] { date, description, amount, counterparty, currency, balance, reference, accountColumn, dateFormat, separator })
+        foreach (var box in new[] { date, description, amount, counterparty, currency, balance, reference, accountColumn, moneyIn, direction, dateFormat, separator })
             box.SelectionChanged += (_, _) => Check();
         bank.TextChanged += (_, _) => Check();
         currencyCode.TextChanged += (_, _) => Check();
@@ -490,7 +498,7 @@ internal static class FormatDialog
             ("Date", date), ("Description", description), ("Amount", amount),
             ("Date format", dateFormat), ("Amount format", separator), ("Counterparty", counterparty),
             ("Currency column", currency), ("Balance", balance), ("Reference", reference),
-            ("Account column", accountColumn),
+            ("Account column", accountColumn), ("Money in, if separate", moneyIn), ("D or C, for out or in", direction),
         ];
         for (var i = 0; i < all.Length; i++)
         {

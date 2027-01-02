@@ -44,10 +44,10 @@ public sealed partial class Workspace
     private readonly Dictionary<string, RowFile> _files = [];
     private ILookup<string, RowFile>? _filesByRow;
 
-    private sealed record StoredFile(string Row, string Name, long Size, string Added)
+    internal sealed record StoredFile(string Row, string Name, long Size, string Added)
     {
         [System.Text.Json.Serialization.JsonExtensionData]
-        public Dictionary<string, JsonElement>? Unknown { get; init; }
+        public Dictionary<string, JsonElement>? Unknown { get; set; }
     }
 
     public string? NoteOf(string rowId) => Parse<string>(Current(new Entry(Assign, rowId, Note)));

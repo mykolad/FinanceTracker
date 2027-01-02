@@ -27,14 +27,14 @@ public sealed record HiddenSides(IReadOnlyList<TransferSide> From, IReadOnlyList
 
     public bool IsNone => From.Count + To.Count == 0;
 
-    public string? Write() => IsNone ? null : JsonSerializer.Serialize(this);
+    public string? Write() => IsNone ? null : JsonSerializer.Serialize(this, Storage.CoreJson.Default.HiddenSides);
 
     /// <summary>What can't be read hides nothing.</summary>
     public static HiddenSides Read(string? stored)
     {
         try
         {
-            return stored is not null && JsonSerializer.Deserialize<HiddenSides>(stored) is { From: { } from, To: { } to } ? new([.. from.OfType<TransferSide>()], [.. to.OfType<TransferSide>()]) : None;
+            return stored is not null && JsonSerializer.Deserialize(stored, Storage.CoreJson.Default.HiddenSides) is { From: { } from, To: { } to } ? new([.. from.OfType<TransferSide>()], [.. to.OfType<TransferSide>()]) : None;
         }
         catch (JsonException)
         {

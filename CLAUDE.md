@@ -12,11 +12,13 @@ Runs fully offline. The only network access is the first NuGet restore. Keep it
 that way — no bank APIs, no telemetry, no cloud services. The Windows app adds
 three exceptions, all started by the user: the one-time AI model download, the
 download of the European Central Bank's exchange rates and the Microsoft Store
-purchase.
+purchase. The iPad and Mac app adds one, also started by the user: its own folder in
+the user's OneDrive, which it asks Microsoft for itself.
 
-Two front ends share `src/FinanceTracker.Core`: the console app
+Three front ends share `src/FinanceTracker.Core`: the console app
 (`src/FinanceTracker`), which everything below describes unless it says
-otherwise, and the Windows app (`src/FinanceTracker.App`, see **Windows app**).
+otherwise, the Windows app (`src/FinanceTracker.App`, see **Windows app**), and the
+iPad and Mac app (`apple`, see **iPad and Mac app**).
 
 ## Commands
 
@@ -222,6 +224,7 @@ file has two writers.
 **A PC combines its own small files once there are 20** (`SyncJob.Combine`), as a new device has to fetch each one. The new file holds just what they said (`Merge`), so who has them finds nothing new in it. They go a day later
 (`RemoveCombined`), and only those whose every change is in the new file as it is in the folder then. Should that one be gone while some of them are too, the PC writes all it has again. It waits while old files are removed
 after the encryption changed, and a reset or another key ends it. `CombineFilesTests` runs devices in random order, with files that arrive late: run it with many seeds (`COMBINE_SEEDS`) after any change here.
+`CloudMirrorTests` does the same with iPads, where what the sync removes also has to go from OneDrive.
 
 **Windows doesn't tell of every file that OneDrive brings**, so `SyncService` doesn't rely on the watcher alone: it looks every 15 seconds for names that the
 last sync didn't see (`SyncFolder.HasNews`), which downloads nothing. A file that is there but can't be read yet is tried again after 10 seconds, then less and less often.
@@ -232,6 +235,13 @@ folder, or finds encrypted files without the note, writes nothing there. Files t
 who has the key. Without that the user is asked. What was seen in the folder still counts when OneDrive shows it no longer
 (`syncAhead`), and a file that isn't there in full is never taken for an old one. Data goes
 to a folder with no note about encryption only after the user was asked (`SyncFolder.IsHeld`). Switching writes everything anew, and the old files go only ten minutes after that was sent, and only those this PC has taken in.
+Whatever changes a file in the folder goes through `SharedFiles`: on an iPad and a Mac the system passes it on to OneDrive only then (`apple/App/SharedFolder.swift`).
+
+**An iPad can't choose a folder in OneDrive**, as OneDrive doesn't hand one over, so the app signs in with Microsoft itself (`apple/App/OneDrive.swift`) and may use its own folder in Apps only. `SyncFolder` knows
+nothing of it: it syncs with a copy on the device, and `CloudMirror` says what to fetch and send. Always fetch in full, sync, then send, and don't sync when the fetch failed, or the copy may lack what another device wrote. Only a file that the
+sync itself removed is removed in OneDrive, after everything was sent, and never because it isn't on the device. Files are fetched eight at a time (`OneDrive.atOnce`), as nearly all the time goes by waiting for answers, and the encryption's notes before them. What somebody waits for says how far it is (`Ledger.connecting`) and is patient with a busy OneDrive (`isWatched`). `CloudMirrorTests` runs a PC and two such devices with a network that fails: run it with many seeds (`FINANCETRACKER_SEEDS`) after a change.
+In the trial version `--onedrive http://localhost:<port>` uses a made-up OneDrive.
+
 A folder that was emptied and encrypted anew has a note this PC can't open while its own is gone: it asks for the passphrase then (`SyncJob.IsSetUpAgain`), as putting its own back would lock out the others.
 What still arrives in an old file is passed on in a new one first. The passphrase is never kept; the key is, encrypted by Windows
 for the account. `SyncEncryptionTests` runs three PCs in random order: run it with many seeds after any change here.
@@ -246,11 +256,14 @@ A device that never synced with the folder has no edition (null): its data joins
 like the rest, and a new passphrase needs nothing more. The snapshot itself is a file in the folder's `snapshots`, encrypted with that key, which only going back to it reads, and which the device that took it puts there again when it is gone.
 A reset or going back replaces everything but these entries. What the app keeps when the data is replaced is what one device had, and stays there. "Delete all snapshots too" leaves a note with its edition, so a device that was away drops all it knew until then. That note is about one folder only (`SyncFolder.Connect`), and can arrive after a later reset (`TakeReplacedBefore`).
 `SharedSnapshotTests` runs devices behind a slow cloud: run it with many seeds (`COMBINE_SEEDS`) after any change here.
+On an iPad their files stay in OneDrive (`CloudMirror.IsSnapshot`), and the app fetches one only to go back to it. Whether the folder has one is asked with `SharedFiles.Exists`, never `File.Exists`.
 
 **A snapshot is also in the database of the device that took it** (`Snapshots.cs`). Each is the whole state with its stamps, and receipts are there once for all of them. Before any replacing, here or
 from another device, the app keeps one by itself, for 30 days. It also takes one before the first import of a day that brings something (`Workspace.KeepBeforeImport`) and keeps the latest six of those, however old, as people import once or twice a month. What is of this device only isn't in one. The month that the trial exported stays as it is, whatever is replaced. After it nothing of before may be shown or undone:
 `Workspace.Replaced` tells the window, which closes every page, and sync waits with it while a dialog is open. A box that saves when it is left uses `Ui.SaveOnLeave`, and work in the background compares `Workspace.Generation`, or what was
 begun before would go into the new data.
+On an iPad and a Mac every question says which generation its screen shows, and `Bridge` refuses one about data that was replaced since, so a page needs nothing of its own for this. `Ledger.startAnew` closes the pages
+first and only then goes by the new one. What another device replaced waits while a sheet is open (`SyncNow`). `IsEmptied` has a button there, as nobody can choose the same OneDrive folder again.
 
 **The setup says when the chosen folder has data already** (`SyncFolder.Look`), before anything is connected. It goes by names alone, so OneDrive downloads nothing for it, and looks
 again every few seconds while the step is open. Finding nothing is never said, as OneDrive may only not show it yet.
@@ -642,6 +655,36 @@ Environment variables: `FINANCETRACKER_DATA_FOLDER` uses a throwaway database
 as an unbought copy, and in Debug builds `FINANCETRACKER_CAPTURE` runs a list of
 steps and saves screenshots (`Services/DebugCapture.cs`), `FINANCETRACKER_CAPTURE_UNLOCK` does so on the unlock screen,
 `FINANCETRACKER_CAPTURE_THEN` in the process after a lock, `FINANCETRACKER_SIMULATE_GRAPHICS` (`able`, `tooOld` or `none`) stands in for the graphics card, and `FINANCETRACKER_SIMULATE_HELLO` (`1` or `cancel`) stands in for Windows Hello.
+
+## iPad and Mac app
+
+The same app as on Windows, in SwiftUI for iPadOS 26 and macOS 26, and not released yet. What **Windows app** says of the data, the rules, sync and the words on screen holds here too,
+so a change of how something works goes into Core, where both get it. `apple` has:
+
+- `App`: the Swift code, for both. What differs on a Mac is behind `#if os(macOS)`. On a Mac it says click where an iPad says tap (`Words`).
+- `Bridge`: C# on top of Core, a file for each page, which works out what a page shows. Swift sends one question as JSON and gets one answer (`Bridge.Handle`, `Core.ask`), and works out no amounts
+  itself. The tests `Apple*Tests` cover it on any system. Its `Sample` holds invented months.
+- `Check`: answers `questions.jsonl` with ordinary .NET. CI asks the built app the same and compares (`.github/workflows/apple.yml`).
+
+```bash
+apple/build-app.sh osx-arm64|iossimulator-arm64 <folder>   # the trial version, without an Xcode project
+xcodebuild -project apple/OffworldBudget.xcodeproj -scheme OffworldBudget -destination "generic/platform=iOS" build   # for an iPad, signed
+```
+
+The Apple team is personal and stands in `apple/Signing.local.xcconfig`, which git leaves out.
+
+**The C# code is compiled ahead of time there** (NativeAOT), so nothing may make code while it runs. Each type that is read or written as JSON has to be in `CoreJson` or `AppleJson`, and a property with a default, or for what this version
+doesn't know, needs `set` and not `init`, or its default is lost without a word. `CoreJsonTests` looks for that.
+
+**What is for trying things is behind `#if TRIAL`** (`SelfCheck`), which the build for users doesn't have: `--sample --ready` starts with invented payments, `--go <page>` opens a page, and `--data <name>` uses data of its own.
+
+**Suggestions come from Apple's own model on the device** (`AppleModel`, `Suggester`), so nothing is downloaded. What it is asked about, and what becomes of an answer, is `ModelTurn` in Core, as on Windows.
+
+**On an iPad, what stands beside a page's list is no part of that page** (`sidePanel`, `besidePages`), as the details in Transactions. With two things that scroll in one page, the system picks by chance which of them the large title
+follows, and changes its mind when the details open: the title goes over the list, or the top of the list trembles. Marking the list for it doesn't help, as that is such a change too. So use no `.inspector` there, and no `NavigationLink` or toolbar in the panel. Try a change with a payment opened by a tap
+halfway down the list, and then scroll to the top, several times, as one good run proves nothing. Only the list in Transactions syncs when pulled down.
+
+**An iPad asks for Face ID by itself, once each time the lock page comes to the front** (`Ledger.mayAskForFace`), as people expect there. Never after "Lock now", nor again when the question was cancelled. A Mac waits for the button, as Windows does.
 
 ## Non-obvious constraints
 

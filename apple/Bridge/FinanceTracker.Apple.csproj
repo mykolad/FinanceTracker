@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The C# code as a library that the Swift code of the iPad and Mac app calls. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>FinanceTracker.Apple</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Nothing of Core may be trimmed away, as only the tests of ordinary .NET would say so. -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <SuppressTrimAnalysisWarnings>false</SuppressTrimAnalysisWarnings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\FinanceTracker.Core\FinanceTracker.Core.csproj" />
+    <TrimmerRootAssembly Include="FinanceTracker.Core" />
+    <EmbeddedResource Include="Sample\sample.json" LogicalName="sample.json" />
+    <InternalsVisibleTo Include="FinanceTracker.Tests" />
+  </ItemGroup>
+
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <PublishAotUsingRuntimePack>true</PublishAotUsingRuntimePack>
+    <NativeLib>Shared</NativeLib>
+  </PropertyGroup>
+
+  <!-- SQLite with encryption is a static library on iOS, so it goes into ours. On a Mac it is a library of its own that ours is linked to, as it isn't looked for in a framework. -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('ios')) Or $(RuntimeIdentifier.StartsWith('osx'))">
+    <PackageReference Include="SQLite3MC.PCLRaw.lib" Version="2.8.0" GeneratePathProperty="true" />
+    <DirectPInvoke Include="sqlite3mc" />
+    <NativeLibrary Condition="$(RuntimeIdentifier.StartsWith('ios'))" Include="$(PkgSQLite3MC_PCLRaw_lib)/runtimes/$(RuntimeIdentifier)/native/sqlite3mc.a" />
+    <NativeLibrary Condition="$(RuntimeIdentifier.StartsWith('osx'))" Include="$(PkgSQLite3MC_PCLRaw_lib)/runtimes/$(RuntimeIdentifier)/native/libsqlite3mc.dylib" />
+  </ItemGroup>
+</Project>

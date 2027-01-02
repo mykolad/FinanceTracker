@@ -47,7 +47,7 @@ public sealed class SyncFolder(StateStore store)
     /// <summary>How long the small files stay once what is in them is in one. Nothing is lost when they go too soon, but a new device could have a part of the data for a while.</summary>
     public static readonly TimeSpan CombinedDelay = TimeSpan.FromDays(1);
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
 
     public string? Path => store.GetMeta(FolderMeta);
 
@@ -183,7 +183,7 @@ public sealed class SyncFolder(StateStore store)
     /// that another PC encrypted it. Also on a new PC, where the first import would follow.</param>
     public void Connect(string folder, bool asks = false)
     {
-        Directory.CreateDirectory(folder);
+        SharedFiles.CreateDirectory(folder);
         store.AtOnce(() =>
         {
             KeepEdition();
@@ -225,6 +225,51 @@ public sealed class SyncFolder(StateStore store)
             // The user chose another place and not to go without encryption, so that is asked first.
             store.SetMeta(HoldMeta, IsEncrypted ? null : store.GetMeta(WasEncryptedMeta) is not null ? "1" : asks && Seal is null ? HoldUnknown : null);
         });
+    }
+
+    /// <summary>The same folder is found somewhere else now, as on an iPad after an update of the app. What is known of it holds.</summary>
+    public void IsNowAt(string folder)
+    {
+        if (Path is not { } path)
+            return;
+        // Everything about the folder is kept by its path. An earlier version changed only the first of these, so the edition's own says where it was before that.
+        var (now, before) = (NameOf(folder), new[] { NameOf(path), store.GetMeta(EditionFolderMeta) }.OfType<string>().ToHashSet());
+        before.Remove(now);
+        store.AtOnce(() =>
+        {
+            store.SetMeta(FolderMeta, folder);
+            if (before.Count == 0)
+                return;
+            if (store.GetMeta(EditionFolderMeta) is not null)
+                store.SetMeta(EditionFolderMeta, now);
+            if (ReplacedFrom() is { Count: > 0 } replaced)
+                SaveReplacedFrom(replaced.Select(r => before.Contains(r.Folder) ? r with { Folder = now } : r));
+            var (editions, folders, keys) = (KnownEditions(), KnownFolders(), FolderKeys());
+            // All it ever had, as a device that was away since the first of them only believes that one.
+            HashSet<string> had = [.. before.Append(now).SelectMany(name => keys.GetValueOrDefault(name) ?? [])];
+            if (Move(keys))
+            {
+                keys[now] = had;
+                store.SetMeta(FolderKeysMeta, JsonSerializer.Serialize(keys, Json));
+            }
+            if (Move(editions))
+                store.SetMeta(EditionsMeta, JsonSerializer.Serialize(editions, Json));
+            if (Move(folders))
+                store.SetMeta(FoldersMeta, JsonSerializer.Serialize(folders, Json));
+        });
+
+        bool Move<T>(Dictionary<string, T> known)
+        {
+            var isChanged = false;
+            foreach (var name in before)
+            {
+                if (!known.Remove(name, out var value))
+                    continue;
+                known[now] = value;
+                isChanged = true;
+            }
+            return isChanged;
+        }
     }
 
     /// <summary>Stops syncing. The folder's files stay, for the other PCs.</summary>
@@ -291,6 +336,9 @@ public sealed class SyncFolder(StateStore store)
     private string? Edition => store.GetMeta(EditionMeta)
         ?? (Path is not null && store.GetMeta(EditionFolderMeta) is null && store.AppliedFiles().Count > 0 ? Storage.Edition.First : null);
 
+    /// <summary>None of the files that this device's data is a part of are there any more. Nothing is sent until the folder is chosen again.</summary>
+    public bool IsEmptied => store.GetMeta(EditionGoneMeta) is not null;
+
     // What only the files say that an earlier version took in, before they are forgotten.
     private void KeepEdition()
     {
@@ -346,7 +394,7 @@ public sealed class SyncFolder(StateStore store)
     }
 
     // Which snapshots there were, and not until when: the clocks of other devices can be wrong, and they can have taken one of the new data already.
-    private sealed record Replaced(string Folder, string Edition, IReadOnlyList<string> Snapshots);
+    internal sealed record Replaced(string Folder, string Edition, IReadOnlyList<string> Snapshots);
 
     private List<Replaced> ReplacedFrom() => store.GetMeta(ReplacedFromMeta) is { } saved ? JsonSerializer.Deserialize<List<Replaced>>(saved, Json)! : [];
 
@@ -381,7 +429,7 @@ public sealed class SyncFolder(StateStore store)
 
     private bool IsTimeToCleanEditions => long.TryParse(store.GetMeta(EditionAtMeta), out var since) && store.Now.ToUnixTimeSeconds() - since >= CleanupDelay.TotalSeconds;
 
-    private sealed record KnownFolder(SyncSeal? Seal, SyncSeal? Ahead, SyncSeal? LastKey, HashSet<string>? Unclear, SyncSeal? Next);
+    internal sealed record KnownFolder(SyncSeal? Seal, SyncSeal? Ahead, SyncSeal? LastKey, HashSet<string>? Unclear, SyncSeal? Next);
 
     private Dictionary<string, KnownFolder> KnownFolders() => store.GetMeta(FoldersMeta) is { } saved ? JsonSerializer.Deserialize<Dictionary<string, KnownFolder>>(saved, Json)! : [];
 
@@ -821,7 +869,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     private readonly SyncSeal? _lastSeal = lastSeal;
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
 
     internal string Folder => folder;
     internal long LastNumber => lastNumber;
@@ -1061,8 +1109,11 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         var written = $"{path}.{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllText(written, JsonSerializer.Serialize(seal, Json));
-            File.Move(written, path, overwrite: true);
+            SharedFiles.Write(path, () =>
+            {
+                File.WriteAllText(written, JsonSerializer.Serialize(seal, Json));
+                File.Move(written, path, overwrite: true);
+            });
         }
         catch
         {
@@ -1278,7 +1329,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         if (!DataFiles(folder).Any(f => Storage.Edition.Of(f) == Edition))
             return;
         foreach (var file in DataFiles(folder).Concat(HalfWritten().Where(f => f.Contains(".jsonl", StringComparison.Ordinal) && IsAbandoned(f))).Where(IsReplaced).ToList())
-            File.Delete(file);
+            SharedFiles.Delete(file);
     }
 
     private IEnumerable<string> HalfWritten() => DeviceFolders(folder).SelectMany(d => Directory.EnumerateFiles(d, "*.jsonl.tmp")).Concat(Directory.EnumerateFiles(folder, SyncSeal.Pattern + ".*.tmp"));
@@ -1289,7 +1340,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
 
     internal static string NameOf(string folder, string file) => Path.GetRelativePath(folder, file).Replace('\\', '/');
 
-    private static string? FirstLine(string file)
+    internal static string? FirstLine(string file)
     {
         try
         {
@@ -1396,7 +1447,8 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     // Returns its name.
     private string WriteFile(IReadOnlyCollection<Change> changes)
     {
-        var own = Directory.CreateDirectory(Path.Combine(folder, ownName)).FullName;
+        var own = Path.GetFullPath(Path.Combine(folder, ownName));
+        SharedFiles.CreateDirectory(own);
         // No PC would read it there.
         if (!IsHere(own))
             throw new IOException("This PC's folder leads somewhere else.");
@@ -1412,8 +1464,12 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         text.Append(JsonSerializer.Serialize(new EndMark(changes.Count, Edition == Storage.Edition.First ? null : Edition), Json)).Append('\n');
         var name = $"{number.ToString("D6", CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..8]}{(Edition == Storage.Edition.First ? "" : "-" + Edition)}.jsonl";
         var path = Path.Combine(own, name);
-        File.WriteAllText(path + ".tmp", Seal?.Key is { } key ? SyncEncryption.Encrypt(text.ToString(), keys[key], Seal.Number) : text.ToString(), new UTF8Encoding(false));
-        File.Move(path + ".tmp", path, overwrite: false);
+        var written = Seal?.Key is { } key ? SyncEncryption.Encrypt(text.ToString(), keys[key], Seal.Number) : text.ToString();
+        SharedFiles.Write(path, () =>
+        {
+            File.WriteAllText(path + ".tmp", written, new UTF8Encoding(false));
+            File.Move(path + ".tmp", path, overwrite: false);
+        });
         _names.Add($"{ownName}/{name}");
         return $"{ownName}/{name}";
     }
@@ -1422,20 +1478,21 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private void ShareSnapshots()
     {
         var own = Path.Combine(folder, SnapshotFile.FolderName);
+        if (Directory.Exists(own) && !IsHere(own))
+            return;
+        foreach (var file in SharedFiles.Snapshots(folder).Where(f => SnapshotsGone.Contains(Path.GetFileNameWithoutExtension(f))))
+            SharedFiles.Delete(file);
         if (Directory.Exists(own))
         {
-            if (!IsHere(own))
-                return;
-            foreach (var file in Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension).Where(f => SnapshotsGone.Contains(Path.GetFileNameWithoutExtension(f)))
-                .Concat(Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension + ".tmp").Where(IsAbandoned)).ToList())
-                File.Delete(file);
+            foreach (var file in Directory.EnumerateFiles(own, "*" + SnapshotFile.Extension + ".tmp").Where(IsAbandoned).ToList())
+                SharedFiles.Delete(file);
         }
-        if (SnapshotToWrite is var (id, key, state, content) && !File.Exists(SnapshotFile.PathOf(folder, id)))
+        if (SnapshotToWrite is var (id, key, state, content) && SnapshotFile.PathOf(folder, id) is var path && !SharedFiles.Exists(path))
         {
-            Directory.CreateDirectory(own);
-            SnapshotFile.Write(SnapshotFile.PathOf(folder, id), id, key, state, content);
+            SharedFiles.CreateDirectory(own);
+            SharedFiles.Write(path, () => SnapshotFile.Write(path, id, key, state, content));
         }
-        MissingSnapshots = Snapshots.Where(s => !File.Exists(SnapshotFile.PathOf(folder, s))).ToList();
+        MissingSnapshots = Snapshots.Where(s => !SharedFiles.Exists(SnapshotFile.PathOf(folder, s))).ToList();
     }
 
     // Many small files of this PC become one. Only those that were taken in here, so that all of it can be written again should anything go wrong, and of the
@@ -1504,7 +1561,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             }
             // The other devices would wait for the rest of it for good.
             if (isThere)
-                File.Delete(path);
+                SharedFiles.Delete(path);
             return Removal.Dropped;
         }
         var last = all.GroupBy(c => c.Entry).ToDictionary(g => g.Key, g => g.Select(c => c.Stamp).Max(StringComparer.Ordinal)!);
@@ -1515,7 +1572,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
             // One that is left is combined the next time.
             if (TryRead(file, out _)?.All(c => last.TryGetValue(c.Entry, out var stamp) && string.CompareOrdinal(c.Stamp, stamp) <= 0
                 && (c is not { Kind: StateStore.Content, Value: not null } || contents.Contains(c.Entry))) == true)
-                File.Delete(file);
+                SharedFiles.Delete(file);
         }
         return Removal.Done;
     }
@@ -1553,7 +1610,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
                 continue;
             // Read in full once more: OneDrive can be in the middle of bringing it back, and then it may hold more than it does now.
             if (isCovered || IsReplaced(name) || (isKnown && applied.Contains(name) && TryRead(file, out _) is not null))
-                File.Delete(file);
+                SharedFiles.Delete(file);
             else
                 isAnyLeft = true;
         }
@@ -1561,7 +1618,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         foreach (var file in HalfWritten().ToList())
         {
             if (IsAbandoned(file))
-                File.Delete(file);
+                SharedFiles.Delete(file);
             else
                 isAnyLeft = true;
         }
@@ -1572,7 +1629,7 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
         Notes(folder, out var notes);
         // By the name it was found under: OneDrive can have renamed a copy.
         foreach (var (file, _) in notes.Where(n => Seal!.IsAfter(n.Seal)))
-            File.Delete(file);
+            SharedFiles.Delete(file);
         IsClean = true;
     }
 
@@ -1580,5 +1637,5 @@ public sealed class SyncJob(string folder, string ownName, IReadOnlySet<string> 
     private bool IsDamaged(string file) => File.Exists(file) && DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromHours(1)
         && TryRead(file, out var head) is null && (head is null || keys.ContainsKey(head.Key));
 
-    private sealed record EndMark(int? End, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Edition = null);
+    internal sealed record EndMark(int? End, [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Edition = null);
 }

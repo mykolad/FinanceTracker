@@ -13,32 +13,32 @@ public enum RuleKind { Category, Tag }
 public sealed record AppRule
 {
     public required string Id { get; init; }
-    public RuleKind Kind { get; init; }
-    public string Name { get; init; } = "";
-    public double Order { get; init; }
+    public RuleKind Kind { get; set; }
+    public string Name { get; set; } = "";
+    public double Order { get; set; }
 
     /// <summary>Made from a correction in Review.</summary>
-    public bool Learned { get; init; }
+    public bool Learned { get; set; }
 
-    public List<RuleCondition> Conditions { get; init; } = [];
-    public string? Regex { get; init; }
+    public List<RuleCondition> Conditions { get; set; } = [];
+    public string? Regex { get; set; }
 
     /// <summary>"out", "in", or null for either.</summary>
-    public string? Direction { get; init; }
-    public decimal? AmountMin { get; init; }
-    public decimal? AmountMax { get; init; }
+    public string? Direction { get; set; }
+    public decimal? AmountMin { get; set; }
+    public decimal? AmountMax { get; set; }
 
     /// <summary>The subcategory a category rule files under; null leaves the row Uncategorized on purpose.</summary>
-    public string? CategoryId { get; init; }
+    public string? CategoryId { get; set; }
 
-    public string? Tag { get; init; }
+    public string? Tag { get; set; }
 
     /// <summary>
     /// What a newer version of the app, on another PC, put in the rule that this one doesn't know. Kept and
     /// written back, so the rule is whole again after an update.
     /// </summary>
     [JsonExtensionData]
-    public Dictionary<string, JsonElement>? Unknown { get; init; }
+    public Dictionary<string, JsonElement>? Unknown { get; set; }
 
     /// <summary>
     /// The rule asks for something this version can't check. Run without that, it would match more than the
@@ -54,7 +54,7 @@ public sealed record AppRule
 
     /// <summary>When it was last saved, in the store's clock: a choice the user made before then is no argument against the rule.</summary>
     [JsonIgnore]
-    public string ChangedAt { get; init; } = "";
+    public string ChangedAt { get; set; } = "";
 
     /// <summary>Whether two rules say the same. Records compare their lists by reference, which is no use here.</summary>
     public bool SameAs(AppRule other) =>

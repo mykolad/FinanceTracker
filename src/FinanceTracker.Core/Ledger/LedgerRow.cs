@@ -11,11 +11,11 @@ public enum RowSource { None, Rule, Learned, Suggested, You, OwnAccount }
 public sealed record SplitLine(string? CategoryId, string? Tag, decimal Amount)
 {
     /// <summary>The kind of shared the user chose, or null for the usual one.</summary>
-    public string? Kind { get; init; }
+    public string? Kind { get; set; }
 
     /// <summary>What a newer version of the app, on another PC, put in the line that this one doesn't know. Kept and written back.</summary>
     [System.Text.Json.Serialization.JsonExtensionData]
-    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; set; }
 }
 
 /// <summary>
@@ -42,14 +42,14 @@ public sealed class EventNames(IReadOnlyList<string?> names)
 public sealed record FiledAs(string? CategoryId, List<SplitLine>? Split, string At)
 {
     /// <summary>A rule filed it and the user accepted that. While a rule covers the row, that one says what it is, and no past choice. So it names no category itself.</summary>
-    public bool IsByRule { get; init; }
+    public bool IsByRule { get; set; }
 
     /// <summary>It was like an earlier payment with the partner that wasn't paying back. Accepted so, it isn't either, whatever becomes of that one.</summary>
-    public bool IsNotPayingBack { get; init; }
+    public bool IsNotPayingBack { get; set; }
 
     /// <summary>What a newer version of the app, on another PC, put in it that this one doesn't know. Kept and written back.</summary>
     [System.Text.Json.Serialization.JsonExtensionData]
-    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; init; }
+    public Dictionary<string, System.Text.Json.JsonElement>? Unknown { get; set; }
 }
 
 /// <summary>What the user, or the Suggested step, has said about a row. What the rules say is not stored: they are applied afresh.</summary>
@@ -324,6 +324,16 @@ public sealed class LedgerRow
             amounts[counted.MaxBy(i => Math.Abs(amounts[i]))] += (counted.Count == Parts.Count ? conversion.Amount : In(counted.Sum(i => Parts[i].Amount))) - counted.Sum(i => amounts[i]);
         // A line that is a transfer stays as it is, like a whole transfer.
         row.Parts = Parts.Select((p, i) => p.SectionId == CategoryTree.Transfers ? p : p with { Amount = amounts[i], OriginalAmount = p.Amount, Converted = conversion }).ToList();
+        return row;
+    }
+
+    /// <summary>The same row with only some of its lines, such as those that are in an event.</summary>
+    public LedgerRow With(Func<LedgerPart, bool> isKept)
+    {
+        if (Parts.All(isKept))
+            return this;
+        var row = (LedgerRow)MemberwiseClone();
+        row.Parts = Parts.Where(isKept).ToList();
         return row;
     }
 

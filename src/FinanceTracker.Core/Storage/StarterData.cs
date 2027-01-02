@@ -51,7 +51,7 @@ public static class StarterData
     internal static IEnumerable<(string Id, string Name, string ParentId)> Moved()
     {
         var values = Values().Where(v => v.Item1 is { Kind: "node", Field: "name" or "parent" } entry && CategoryTree.Renamed.Values.Contains(entry.Id))
-            .ToDictionary(v => (v.Item1.Id, v.Item1.Field), v => JsonSerializer.Deserialize<string>(v.Item2!)!);
+            .ToDictionary(v => (v.Item1.Id, v.Item1.Field), v => JsonSerializer.Deserialize(v.Item2!, CoreJson.Default.String)!);
         return values.Keys.Select(k => k.Id).Distinct().Select(id => (id, values[(id, "name")], values[(id, "parent")]));
     }
 

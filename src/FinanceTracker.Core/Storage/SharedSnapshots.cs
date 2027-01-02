@@ -26,7 +26,7 @@ internal static class SnapshotFile
     internal const string FolderName = "snapshots", Extension = ".snapshot";
     private const int Piece = 1 << 20, NonceSize = 12, TagSize = 16;
     private static readonly byte[] Start = "OFFWORLD SNAPSHOT 1\n"u8.ToArray();
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { TypeInfoResolver = CoreJson.Default };
 
     /// <summary>It becomes part of a file's name, so nothing else may pass.</summary>
     internal static bool IsId(string id) => id.Length == 32 && id.All(char.IsAsciiHexDigitLower);

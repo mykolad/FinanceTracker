@@ -61,7 +61,8 @@ public sealed partial class Workspace : IDisposable
     internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new JsonStringEnumConverter<RuleKind>(), new JsonStringEnumConverter<Confidence>() },
+        TypeInfoResolver = CoreJson.Default,
     };
 
     // Rows of a single-account statement have a kind of their own. A version of the app that doesn't know
@@ -1313,11 +1314,11 @@ public sealed partial class Workspace : IDisposable
     public void Dispose() => _store.Dispose();
 
     /// <summary>What the user typed in, as one value, so that two PCs can't each change another half of it.</summary>
-    private sealed record StoredByHand(string? Date, string? What, decimal Amount, string? Currency)
+    internal sealed record StoredByHand(string? Date, string? What, decimal Amount, string? Currency)
     {
         /// <summary>What a newer version of the app, on another PC, stored with it. Kept when this one writes it again.</summary>
         [JsonExtensionData]
-        public Dictionary<string, JsonElement>? Unknown { get; init; }
+        public Dictionary<string, JsonElement>? Unknown { get; set; }
 
         public Transaction? ToTransaction(string id) => Date is null || !IsDay(Date) || Amount == 0 ? null
             : new TransactionByHand(id, DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture), What ?? "", Amount, Currency ?? "EUR").ToTransaction();
@@ -1330,7 +1331,7 @@ public sealed partial class Workspace : IDisposable
     {
         /// <summary>What a newer version of the app, on another PC, stored with the row. Kept when this one writes it again.</summary>
         [JsonExtensionData]
-        public Dictionary<string, JsonElement>? Unknown { get; init; }
+        public Dictionary<string, JsonElement>? Unknown { get; set; }
 
         public static StoredTransaction From(Transaction t) => new(t.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), t.Bank, t.Account,
             t.Description, t.Counterparty, t.Amount, t.Currency, NullIfEmpty(t.BankCategory), NullIfEmpty(t.Reference), t.BalanceAfter,
