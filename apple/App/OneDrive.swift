@@ -167,13 +167,18 @@ actor OneDrive {
             case 401 where !isLast: access = nil
             case 401: throw Problem.signIn
             case 429, 503:
-                pause = .now + min(600, max(5, TimeInterval(answer.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 30))
-                throw Problem.busy
+                throw busy(answer)
             case 507: throw Problem.full
             case let code: throw Problem.refused(code)
             }
         }
         throw Problem.signIn
+    }
+
+    /// Nothing is asked before the time that OneDrive gives.
+    private func busy(_ answer: HTTPURLResponse) -> Problem {
+        pause = .now + min(600, max(5, TimeInterval(answer.value(forHTTPHeaderField: "Retry-After") ?? "") ?? 30))
+        return .busy
     }
 
     private struct Item: Decodable {
@@ -378,18 +383,19 @@ actor OneDrive {
         }
         guard let address = URL(string: try JSONDecoder().decode(Upload.self, from: made).uploadUrl) else { throw Problem.refused(0) }
 
-        var (start, failures) = (0, 0)
-        while true {
+        var start: Int? = 0, failures = 0, sent: Item?
+        while sent == nil {
             do {
-                if let item = try await send(content, from: start, to: address) { return try await withTag(item) }
-                (start, failures) = (min(start + Self.part, content.count), 0)
-            } catch let problem as Problem where problem != .full && failures < 3 {
-                // The part can have arrived all the same, so OneDrive says where to go on.
-                failures += 1
-                try await Task.sleep(for: .seconds(failures * 2))
-                start = try await next(at: address, in: content)
+                // After a failure OneDrive says where to go on, as the part can have arrived all the same.
+                let from = if let start { start } else { try await next(at: address, in: content) }
+                sent = try await send(content, from: from, to: address)
+                (start, failures) = (from + Self.part < content.count ? from + Self.part : nil, 0)
+            } catch let problem as Problem where problem != .full && failures < 3 && pause.timeIntervalSinceNow < 60 {
+                (start, failures) = (nil, failures + 1)
+                try await Task.sleep(for: .seconds(max(Double(failures * 2), pause.timeIntervalSinceNow)))
             }
         }
+        return try await withTag(sent!)
     }
 
     /// The address is for this file alone and needs no key to the account, which may not go there.
@@ -403,7 +409,7 @@ actor OneDrive {
         switch answer.statusCode {
         case 200, 201: return try JSONDecoder().decode(Item.self, from: data)
         case 202: return nil
-        case 429, 503: throw Problem.busy
+        case 429, 503: throw busy(answer)
         case 507: throw Problem.full
         case let code: throw Problem.refused(code)
         }
@@ -412,6 +418,7 @@ actor OneDrive {
     private func next(at address: URL, in content: Data) async throws -> Int {
         struct State: Decodable { let nextExpectedRanges: [String] }
         let (data, answer) = try await Self.reach { try await Self.session.data(from: address) }
+        if [429, 503].contains(answer.statusCode) { throw busy(answer) }
         guard answer.statusCode == 200 else { throw Problem.refused(answer.statusCode) }
         let ranges = try JSONDecoder().decode(State.self, from: data).nextExpectedRanges
         guard let start = ranges.first?.split(separator: "-").first.flatMap({ Int($0) }), content.indices.contains(start) else { throw Problem.changing }
